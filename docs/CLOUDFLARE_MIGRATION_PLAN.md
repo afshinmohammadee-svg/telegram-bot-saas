@@ -105,3 +105,15 @@ References:
 - Replaced the shared application pg.Pool with short-lived node-postgres clients for individual queries and dedicated clients for transaction blocks. Hyperdrive manages the origin connection pool.
 - Converted Better Auth setup into a factory so the Worker can create and close its database pool per request; the Node HTTP server also creates auth per request. The CLI admin creation command now uses a dedicated config entrypoint.
 - These are integration changes, not yet validated. Run the Worker test suite and TypeScript/Vite build before any remote deployment. In particular, verify Better Auth's Worker handler, AWS S3 SDK runtime compatibility, session cookies, and transaction behavior.
+
+
+## Automated validation result (2026-11-29)
+
+GitHub Actions passed on the current Preview-preparation branch:
+
+- `npm run test:cloudflare-worker`: 6 tests passed.
+- `npm run build`: TypeScript and Vite build passed.
+- `node --check scripts/sync-cloudflare-preview-secrets.mjs`: passed.
+- `npx --yes wrangler@latest deploy --dry-run`: passed; Wrangler bundled the Worker and confirmed the `HYPERDRIVE` and `ASSETS` bindings.
+
+This confirms compile/package readiness only. A real Cloudflare Preview deployment and live Neon connection check are still outstanding, as are Better Auth session, Neon Object Storage, and isolated Telegram test-bot checks.
