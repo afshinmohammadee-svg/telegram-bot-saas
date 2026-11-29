@@ -271,6 +271,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:"✅ پیام شما برای مدیر ارسال شد."});
         }
       }
+      // Restore the main menu after the visitor message has been handled.
+      await showMenu(decryptToken(bot.encrypted_token),bot.id,message.chat.id,null,visitorId);
     }
     return json(res, 200, { ok: true, stored: true });
   } catch (error) {
