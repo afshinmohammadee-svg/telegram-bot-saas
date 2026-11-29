@@ -1,0 +1,35 @@
+name: Cloudflare Preview Runtime Checks
+
+on:
+  push:
+    branches:
+      - infra/cloudflare-migration-prep
+    paths:
+      - "api/**"
+      - "cloudflare/**"
+      - "src/lib/auth*.ts"
+      - "server.ts"
+      - "tests/cloudflare-worker.test.ts"
+      - "wrangler.jsonc"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/cloudflare-preview-checks.yml"
+  pull_request:
+    branches:
+      - infra/cloudflare-migration-prep
+
+permissions:
+  contents: read
+
+jobs:
+  worker-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:cloudflare-worker
+      - run: npm run build
