@@ -2,7 +2,7 @@ import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEq
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Client } from "pg";
 import { createAuth } from "../../src/lib/auth.js";
-import { runtimeDatabaseUrl, runtimeEnv, runtimeVariables } from "./cloudflare-context.js";
+import { runtimeClient, runtimeDatabaseUrl, runtimeEnv, runtimeVariables } from "./cloudflare-context.js";
 
 function connectionString() {
   const value = runtimeDatabaseUrl();
@@ -14,6 +14,8 @@ function connectionString() {
 // standalone query; transaction users explicitly acquire one client via connect().
 export const db = {
   async query(text: string, values?: unknown[]) {
+    const requestClient = runtimeClient();
+    if (requestClient) return requestClient.query(text, values as never[]);
     const client = new Client({ connectionString: connectionString() });
     await client.connect();
     try { return await client.query(text, values as never[]); }
