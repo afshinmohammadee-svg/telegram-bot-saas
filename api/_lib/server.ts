@@ -1,18 +1,33 @@
 import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Pool } from "pg";
-import { auth } from "../../src/lib/auth.js";
+import { Client } from "pg";
+import { createAuth } from "../../src/lib/auth.js";
+import { runtimeDatabaseUrl, runtimeEnv } from "./cloudflare-context.js";
 
-const globalForPool = globalThis as typeof globalThis & { __telegramPool?: Pool };
-const databaseUrl = process.env.DATABASE_URL;
-const secureDatabaseUrl = databaseUrl?.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full");
-export const db = globalForPool.__telegramPool ?? new Pool({
-  connectionString: secureDatabaseUrl,
-  max: 5,
-  idleTimeoutMillis: 10_000,
-  connectionTimeoutMillis: 10_000,
-});
-if (process.env.NODE_ENV !== "production") globalForPool.__telegramPool = db;
+function connectionString() {
+  const value = runtimeDatabaseUrl();
+  if (!value) throw new Error("DATABASE_URL or Hyperdrive binding is not configured");
+  return value.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full");
+}
+
+// Hyperdrive owns the upstream pool. Create a short-lived pg client for each
+// standalone query; transaction users explicitly acquire one client via connect().
+export const db = {
+  async query(text: string, values?: unknown[]) {
+    const client = new Client({ connectionString: connectionString() });
+    await client.connect();
+    try { return await client.query(text, values as never[]); }
+    finally { await client.end().catch(() => undefined); }
+  },
+  async connect() {
+    const client = new Client({ connectionString: connectionString() });
+    await client.connect();
+    return {
+      query: (text: string, values?: unknown[]) => client.query(text, values as never[]),
+      release: () => client.end(),
+    };
+  },
+};
 
 export type ApiRequest = IncomingMessage & { query: Record<string, string | string[] | undefined>; body?: unknown };
 export type ApiResponse = ServerResponse & { status?: (code: number) => ApiResponse; json?: (value: unknown) => void };
@@ -37,8 +52,15 @@ export async function currentUser(req: ApiRequest) {
     if (Array.isArray(value)) headers.set(key, value.join(", "));
     else if (value !== undefined) headers.set(key, value);
   }
-  const session = await auth.api.getSession({ headers });
-  return session?.user ?? null;
+  const runtimeVariables = Object.fromEntries(Object.keys(process.env).map((key) => [key, runtimeEnv(key)]));
+  const database = connectionString();
+  const { auth, pool } = createAuth({ ...runtimeVariables, DATABASE_URL: database });
+  try {
+    const session = await auth.api.getSession({ headers });
+    return session?.user ?? null;
+  } finally {
+    await pool.end();
+  }
 }
 
 export async function requireUser(req: ApiRequest, res: ApiResponse) {
