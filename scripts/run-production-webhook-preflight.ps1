@@ -1,4 +1,6 @@
-param()
+param(
+    [switch]$Apply
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -22,10 +24,17 @@ try {
     Read-SecretEnv "TARGET_DATABASE_URL"
     Read-SecretEnv "BOT_TOKEN_ENCRYPTION_KEY"
 
-    Write-Host "Running webhook preflight (DRY RUN only)..."
-    & npx.cmd tsx scripts/reconnect-production-webhooks.ts
+    if ($Apply) {
+        Write-Host "Applying production webhook reconnection..."
+        & npx.cmd tsx scripts/reconnect-production-webhooks.ts --apply
+    }
+    else {
+        Write-Host "Running webhook preflight (DRY RUN only)..."
+        & npx.cmd tsx scripts/reconnect-production-webhooks.ts
+    }
+
     if ($LASTEXITCODE -ne 0) {
-        throw "Preflight failed with exit code $LASTEXITCODE"
+        throw "Webhook operation failed with exit code $LASTEXITCODE"
     }
 }
 finally {
