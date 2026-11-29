@@ -88,8 +88,9 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
   const url = new URL(request.url);
   const variables = runtimeVariables(bindings, url.origin);
   if (!variables.DATABASE_URL) return Response.json({ error: "Hyperdrive binding is not configured" }, { status: 503 });
+  const databaseUrl = variables.DATABASE_URL;
 
-  return withCloudflareRuntime({ databaseUrl: variables.DATABASE_URL, variables }, async () => {
+  return withCloudflareRuntime({ databaseUrl, variables }, async () => {
     if (url.pathname === "/api/auth" || url.pathname.startsWith("/api/auth/")) {
       const { auth, pool } = createAuth(variables);
       try { return await auth.handler(request); }
@@ -99,10 +100,10 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
     const query = queryObject(url);
     const handler = await resolveHandler(url.pathname, query);
     if (!handler) return Response.json({ error: "API route not found" }, { status: 404 });
-    const client = new Client({ connectionString: variables.DATABASE_URL });
+    const client = new Client({ connectionString: databaseUrl });
     try {
       await client.connect();
-      return await withCloudflareRuntime({ databaseUrl: variables.DATABASE_URL, variables, databaseClient: client }, async () => {
+      return await withCloudflareRuntime({ databaseUrl, variables, databaseClient: client }, async () => {
         const headers = Object.fromEntries(request.headers.entries());
         let body: unknown;
         if (request.method !== "GET" && request.method !== "HEAD") {
