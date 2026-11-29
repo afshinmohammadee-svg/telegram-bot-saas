@@ -68,6 +68,5 @@ export function createAuth(env: AuthEnvironment) {
   return { auth, pool };
 }
 
-// Node.js deployments keep the existing singleton behavior. Cloudflare creates
-// a request-scoped instance through createAuth() and closes its pool afterwards.
-export const auth = createAuth(process.env).auth;
+// Call createAuth() inside each request. Avoid opening a database pool at module load,
+// which is not safe in the Workers runtime.
