@@ -1,8 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { Client } from "pg";
 
 export interface CloudflareRuntimeContext {
   databaseUrl: string;
   variables: Record<string, string | undefined>;
+  databaseClient?: Client;
 }
 
 const runtime = new AsyncLocalStorage<CloudflareRuntimeContext>();
@@ -19,6 +21,8 @@ export function runtimeVariables(): Record<string, string | undefined> {
   const variables = runtime.getStore()?.variables;
   return variables ?? { ...process.env };
 }
+
+export function runtimeClient(): Client | undefined { return runtime.getStore()?.databaseClient; }
 
 export function runtimeDatabaseUrl(): string | undefined {
   return runtime.getStore()?.databaseUrl ?? process.env.DATABASE_URL;
