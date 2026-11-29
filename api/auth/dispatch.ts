@@ -1,13 +1,14 @@
 import { toNodeHandler } from "better-auth/node";
 import { createAuth } from "../../src/lib/auth.js";
 
-type AuthRequest = Parameters<typeof authHandler>[0] & {
+type AuthHandler = ReturnType<typeof toNodeHandler>;
+type AuthRequest = Parameters<AuthHandler>[0] & {
   query: Record<string, string | string[] | undefined>;
 };
 
 export default function handler(
   req: AuthRequest,
-  res: Parameters<typeof authHandler>[1],
+  res: Parameters<AuthHandler>[1],
 ) {
   const { auth, pool } = createAuth(process.env);
   const authHandler = toNodeHandler(auth);
