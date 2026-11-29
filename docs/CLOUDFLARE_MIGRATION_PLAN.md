@@ -1,6 +1,6 @@
 # Cloudflare Migration Preparation
 
-Status: scaffold validated locally; API/auth/database/storage adapters are not implemented. This branch does not change the Production runtime, database, Telegram webhooks, DNS, Railway, or Vercel.
+Status: Cloudflare Worker API adapter and request-scoped database/auth wiring have been added to the Preview preparation branch. Build, runtime compatibility, live Hyperdrive, auth, object storage, and Telegram behavior still require local and deployed Preview validation. This branch does not change the Production runtime, database, Telegram webhooks, DNS, Railway, or Vercel.
 
 ## Current Production architecture (reviewed from `production`)
 
@@ -96,3 +96,12 @@ References:
 - Cloudflare Static Assets: https://developers.cloudflare.com/workers/static-assets/
 - Cloudflare Cron Triggers: https://developers.cloudflare.com/workers/configuration/cron-triggers/
 - Better Auth Cloudflare guide: https://better-auth.com/docs/guides/cloudflare
+
+
+## Current implementation state (2026-11-29)
+
+- Added a Worker API adapter that dispatches the existing dashboard, bot, conversation, admin, Telegram webhook, image-upload, and reminder handlers through Web Request/Response.
+- Added request-scoped runtime context for Worker bindings and secrets. API code reads runtime settings from that context instead of assuming Worker bindings exist in process.env.
+- Replaced the shared application pg.Pool with short-lived node-postgres clients for individual queries and dedicated clients for transaction blocks. Hyperdrive manages the origin connection pool.
+- Converted Better Auth setup into a factory so the Worker can create and close its database pool per request; the Node HTTP server also creates auth per request. The CLI admin creation command now uses a dedicated config entrypoint.
+- These are integration changes, not yet validated. Run the Worker test suite and TypeScript/Vite build before any remote deployment. In particular, verify Better Auth's Worker handler, AWS S3 SDK runtime compatibility, session cookies, and transaction behavior.
