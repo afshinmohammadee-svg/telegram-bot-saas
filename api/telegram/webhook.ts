@@ -256,23 +256,25 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const visitorContent = (message.text ?? message.caption ?? "").trim().slice(0, 3500);
     const mediaKind = message.photo ? "عکس" : message.document ? "فایل" : message.video ? "ویدئو" : message.voice ? "پیام صوتی" : message.audio ? "صوت" : message.sticker ? "استیکر" : "";
     if (awaitingManagerMessage && (visitorContent || mediaKind)) {
+      // Attach the root menu keyboard to the confirmation itself. Do not send a
+      // second welcome/menu message after the visitor's message is forwarded.
+      const rootMenu = await menuKeyboard(bot.id,null,appearance);
+      const confirmationMarkup = {reply_markup:rootMenu.keyboard};
       if (!process.env.MANAGEMENT_BOT_TOKEN) {
-        await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:"پیام شما در گفتگو ثبت شد، اما در حال حاضر اتصال ربات مدیریت برای اطلاع‌رسانی در دسترس نیست."});
+        await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:"پیام شما در گفتگو ثبت شد، اما در حال حاضر اتصال ربات مدیریت برای اطلاع‌رسانی در دسترس نیست.",...confirmationMarkup});
       } else {
         const ownerTelegram = await db.query("SELECT telegram_user_id FROM customer_telegram_accounts WHERE user_id=$1 LIMIT 1", [bot.owner_id]);
         if (!ownerTelegram.rowCount) {
-          await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:"پیام شما ثبت شد، اما مدیر هنوز حساب تلگرام خود را به ربات مدیریت متصل نکرده است."});
+          await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:"پیام شما ثبت شد، اما مدیر هنوز حساب تلگرام خود را به ربات مدیریت متصل نکرده است.",...confirmationMarkup});
         } else {
           const visitorName = [sender.first_name, sender.last_name].filter(Boolean).join(" ") || "بازدیدکننده";
           const visitorHandle = sender.username ? "@"+sender.username : "بدون نام کاربری";
           const notification = "📩 پیام جدید بازدیدکننده\nربات: "+String(bot.display_name || "ربات مشتری")+"\nبازدیدکننده: "+visitorName+" ("+visitorHandle+")\nشناسه: "+String(sender.id)+"\n\n"+(visitorContent || "پیام رسانه‌ای: "+mediaKind)+"\n\nبرای پاسخ، روی همین پیام Reply بزن.";
           const sent = await telegram<{message_id:number}>(process.env.MANAGEMENT_BOT_TOKEN,"sendMessage",{chat_id:ownerTelegram.rows[0].telegram_user_id,text:notification,disable_web_page_preview:true});
           await db.query("INSERT INTO visitor_message_forward_map(management_message_id,management_chat_id,bot_id,owner_user_id,visitor_chat_id,conversation_id,visitor_telegram_user_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (management_chat_id,management_message_id) DO NOTHING",[sent.message_id,ownerTelegram.rows[0].telegram_user_id,bot.id,bot.owner_id,message.chat.id,conversationId,sender.id]);
-          await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:"✅ پیام شما برای مدیر ارسال شد."});
+          await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:"✅ پیام شما برای مدیر ارسال شد.",...confirmationMarkup});
         }
       }
-      // Restore the main menu after the visitor message has been handled.
-      await showMenu(decryptToken(bot.encrypted_token),bot.id,message.chat.id,null,visitorId,false);
     }
     return json(res, 200, { ok: true, stored: true });
   } catch (error) {
