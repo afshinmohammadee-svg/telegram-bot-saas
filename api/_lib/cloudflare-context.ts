@@ -22,6 +22,8 @@ export function runtimeVariables(): Record<string, string | undefined> {
   return variables ?? { ...process.env };
 }
 
+export function hasCloudflareRuntime(): boolean { return runtime.getStore() !== undefined; }
+
 export function runtimeClient(): Client | undefined { return runtime.getStore()?.databaseClient; }
 
 export function runtimeDatabaseUrl(): string | undefined {
