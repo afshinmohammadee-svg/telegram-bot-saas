@@ -29,7 +29,7 @@ if (!env.CLOUDFLARE_WORKERS_API_TOKEN) throw new Error("CLOUDFLARE_WORKERS_API_T
 const command = process.platform === "win32" ? "npx.cmd" : "npx";
 const child = spawn(command, ["--yes", "wrangler@4.169.1", "deploy"], {
   cwd: process.cwd(),
-  env: { ...process.env, CLOUDFLARE_WORKERS_API_TOKEN: env.CLOUDFLARE_WORKERS_API_TOKEN },
+  env: { ...process.env, CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_WORKERS_API_TOKEN, CLOUDFLARE_ACCOUNT_ID: "7712ea92c0cd4ad5203bef267109dd30" },
   stdio: "inherit",
   shell: process.platform === "win32",
 });
