@@ -26,6 +26,19 @@ const source = await readFile(resolve(process.cwd(), ".env.local"), "utf8").catc
 const env = parseEnv(source);
 if (!env.CLOUDFLARE_WORKERS_API_TOKEN) throw new Error("CLOUDFLARE_WORKERS_API_TOKEN is missing from .env.local.");
 
+// Sync Preview-only secrets before every deployment so the Worker never
+// boots with missing Better Auth, encryption, or object-storage configuration.
+const syncCode = await new Promise((resolveExit, reject) => {
+  const sync = spawn(process.execPath, ["scripts/sync-cloudflare-preview-secrets.mjs"], {
+    cwd: process.cwd(),
+    env: { ...process.env },
+    stdio: "inherit",
+  });
+  sync.once("error", reject);
+  sync.once("exit", (exitCode) => resolveExit(exitCode ?? 1));
+});
+if (syncCode !== 0) throw new Error(`Preview secret synchronization failed with exit code ${syncCode}. Deployment was not started.`);
+
 const command = process.platform === "win32" ? "npx.cmd" : "npx";
 const child = spawn(command, ["--yes", "wrangler@4.169.1", "deploy"], {
   cwd: process.cwd(),
