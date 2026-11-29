@@ -1,3 +1,4 @@
+import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { randomBytes } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { currentUser, db, json, sha256, telegram } from "../_lib/server.js";
@@ -22,7 +23,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     // Resolve the username from the exact bot token configured in this deployment.
     // Never use a hard-coded/default username: it can send Preview customers to the
     // legacy Vercel/Production bot even when Preview has a different central bot token.
-    const managementToken = process.env.MANAGEMENT_BOT_TOKEN;
+    const managementToken = runtimeEnv("MANAGEMENT_BOT_TOKEN");
     if (!managementToken) {
       return json(res, 503, { error: "ربات مرکزی این محیط هنوز پیکربندی نشده است." });
     }
