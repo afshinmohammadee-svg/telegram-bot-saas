@@ -32,7 +32,7 @@ After the first Preview deployment, configure only the Preview database/auth/sto
 
 The helper deliberately does not upload management-bot credentials, customer bot tokens, CRON credentials, or super-admin IDs. Webhook-related secrets can be added later after an isolated test-bot plan is in place. It also forces `ALLOW_PREVIEW_TELEGRAM_WEBHOOK=false`.
 
-The API token in `.env.local` must have both **Hyperdrive Write** and **Workers Scripts Write** permissions, scoped to this account only. The deploy helper reads the token from `.env.local` without echoing it, and runs pinned Wrangler 4.169.1. Then run:
+Use two separate least-privilege tokens in `.env.local`, both scoped to this account only: `CLOUDFLARE_API_TOKEN` with **Hyperdrive Write** (already used to create the Hyperdrive config), and `CLOUDFLARE_WORKERS_API_TOKEN` with **Workers Scripts Write** for deploying the Worker and uploading its secrets. The deployment helper reads the second token locally without echoing it and runs pinned Wrangler 4.169.1. No DNS, Zone, or account-admin permissions are needed. Then run:
 
 ```cmd
 npm run cloudflare:preview:deploy
