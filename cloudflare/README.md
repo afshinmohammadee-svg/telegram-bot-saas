@@ -32,10 +32,10 @@ After the first Preview deployment, configure only the Preview database/auth/sto
 
 The helper deliberately does not upload management-bot credentials, customer bot tokens, CRON credentials, or super-admin IDs. Webhook-related secrets can be added later after an isolated test-bot plan is in place. It also forces `ALLOW_PREVIEW_TELEGRAM_WEBHOOK=false`.
 
-The API token in `.env.local` must have both **Hyperdrive Write** and **Workers Scripts Write** permissions, scoped to this account only. Then run:
+The API token in `.env.local` must have both **Hyperdrive Write** and **Workers Scripts Write** permissions, scoped to this account only. The deploy helper reads the token from `.env.local` without echoing it, and runs pinned Wrangler 4.169.1. Then run:
 
 ```cmd
-npx --yes wrangler@latest deploy
+npm run cloudflare:preview:deploy
 npm run cloudflare:preview:secrets
 ```
 
