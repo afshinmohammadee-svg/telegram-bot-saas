@@ -15,6 +15,8 @@ export function runtimeEnv(name: string): string | undefined {
   return runtime.getStore()?.variables[name] ?? process.env[name];
 }
 
+export function runtimeVariables(): Record<string, string | undefined> { return runtime.getStore()?.variables ?? {}; }
+
 export function runtimeDatabaseUrl(): string | undefined {
   return runtime.getStore()?.databaseUrl ?? process.env.DATABASE_URL;
 }
