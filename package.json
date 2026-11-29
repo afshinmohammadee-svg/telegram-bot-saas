@@ -13,7 +13,8 @@
     "test:image-assets": "node --import tsx --test tests/image-assets.test.ts",
     "storage:smoke": "tsx scripts/storage-smoke.ts",
     "test:cloudflare-worker": "node --import tsx --test tests/cloudflare-worker.test.ts",
-    "cloudflare:hyperdrive:create": "node scripts/create-cloudflare-hyperdrive.mjs"
+    "cloudflare:hyperdrive:create": "node scripts/create-cloudflare-hyperdrive.mjs",
+    "cloudflare:preview:secrets": "node scripts/sync-cloudflare-preview-secrets.mjs"
   },
   "dependencies": {
     "better-auth": "^1.6.0",
