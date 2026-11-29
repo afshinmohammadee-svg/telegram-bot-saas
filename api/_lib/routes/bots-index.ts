@@ -3,6 +3,7 @@ import menuAppearanceHandler from "../bot-menu-appearance.js";
 import { randomBytes } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../server.js";
 import { db, bodyOf, decryptToken, encryptToken, json, ownedBot, requireUser, sha256, telegram } from "../server.js";
+import { runtimeEnv } from "../cloudflare-context.js";
 
 type TelegramMe = { id: number; username?: string; first_name?: string };
 
@@ -13,8 +14,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const user = await requireUser(req, res);
     if (!user) return;
     if (req.method === "POST" && req.query.resource === "webhook-reconnect") {
-      const railwayPreview = process.env.RAILWAY_ENVIRONMENT_NAME === "preview" || process.env.DEPLOY_ENV === "preview";
-      const isPreview = process.env.VERCEL_ENV === "preview" || railwayPreview;
+      const railwayPreview = runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" || runtimeEnv("DEPLOY_ENV") === "preview";
+      const isPreview = runtimeEnv("VERCEL_ENV") === "preview" || railwayPreview;
       if (!isPreview) return json(res, 403, { error: "ثبت دوباره وبهوک فقط از نسخه آزمایشی مجاز است." });
       const rawBotId = bodyOf(req).botId;
       const botId = typeof rawBotId === "string" ? rawBotId : "";
@@ -22,11 +23,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const bot = await ownedBot(user.id, botId);
       if (!bot || !bot.encrypted_token) return json(res, 404, { error: "ربات موردنظر پیدا نشد." });
       if (bot.status !== "active") return json(res, 409, { error: "ربات غیرفعال است." });
-      if (process.env.ALLOW_PREVIEW_TELEGRAM_WEBHOOK !== "true") return json(res, 403, { error: "اتصال وبهوک در پیش‌نمایش فعال نشده است." });
-      const appUrl = (process.env.APP_URL || process.env.BETTER_AUTH_URL || "").replace(/\/$/, "");
+      if (runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true") return json(res, 403, { error: "اتصال وبهوک در پیش‌نمایش فعال نشده است." });
+      const appUrl = (runtimeEnv("APP_URL") || runtimeEnv("BETTER_AUTH_URL") || "").replace(/\/$/, "");
       if (!appUrl.startsWith("https://")) return json(res, 500, { error: "نشانی امن برنامه روی سرور تنظیم نشده است." });
-      const bypassSecret = process.env.VERCEL_ENV === "preview" ? process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim() : undefined;
-      if (process.env.VERCEL_ENV === "preview" && !bypassSecret) return json(res, 503, { error: "دسترسی امن وبهوک در پیش‌نمایش تنظیم نشده است." });
+      const bypassSecret = runtimeEnv("VERCEL_ENV") === "preview" ? runtimeEnv("VERCEL_AUTOMATION_BYPASS_SECRET")?.trim() : undefined;
+      if (runtimeEnv("VERCEL_ENV") === "preview" && !bypassSecret) return json(res, 503, { error: "دسترسی امن وبهوک در پیش‌نمایش تنظیم نشده است." });
       const token = decryptToken(bot.encrypted_token);
       const current = await telegram<{ url?: string }>(token, "getWebhookInfo");
       if (current.url) {
@@ -124,17 +125,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const me = await telegram<TelegramMe>(token, "getMe");
     const botId = crypto.randomUUID();
     const webhookSecret = randomBytes(32).toString("hex");
-    const isPreview = process.env.VERCEL_ENV === "preview" || process.env.RAILWAY_ENVIRONMENT_NAME === "preview" || process.env.DEPLOY_ENV === "preview";
-    if (isPreview && process.env.ALLOW_PREVIEW_TELEGRAM_WEBHOOK !== "true") {
+    const isPreview = runtimeEnv("VERCEL_ENV") === "preview" || runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" || runtimeEnv("DEPLOY_ENV") === "preview";
+    if (isPreview && runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true") {
       return json(res, 403, { error: "اتصال ربات در پیش‌نمایش هنوز فعال نشده است." });
     }
-    const appUrl = (process.env.APP_URL || process.env.BETTER_AUTH_URL || "").replace(/\/$/, "");
+    const appUrl = (runtimeEnv("APP_URL") || runtimeEnv("BETTER_AUTH_URL") || "").replace(/\/$/, "");
     if (!appUrl.startsWith("https://")) return json(res, 500, { error: "نشانی امن برنامه روی سرور تنظیم نشده است." });
     const webhookUrl = new URL(`${appUrl}/api/telegram/webhook`);
     webhookUrl.searchParams.set("botId", botId);
     if (isPreview) {
-      const bypassSecret = process.env.VERCEL_ENV === "preview" ? process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim() : undefined;
-      if (process.env.VERCEL_ENV === "preview" && !bypassSecret) return json(res, 503, { error: "دسترسی امن وبهوک در پیش‌نمایش تنظیم نشده است." });
+      const bypassSecret = runtimeEnv("VERCEL_ENV") === "preview" ? runtimeEnv("VERCEL_AUTOMATION_BYPASS_SECRET")?.trim() : undefined;
+      if (runtimeEnv("VERCEL_ENV") === "preview" && !bypassSecret) return json(res, 503, { error: "دسترسی امن وبهوک در پیش‌نمایش تنظیم نشده است." });
       if (bypassSecret) webhookUrl.searchParams.set("x-vercel-protection-bypass", bypassSecret);
     }
     if (isPreview) {
