@@ -96,11 +96,13 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
       finally { await pool.end(); }
     }
 
+    const query = queryObject(url);
+    const handler = await resolveHandler(url.pathname, query);
+    if (!handler) return Response.json({ error: "API route not found" }, { status: 404 });
     const client = new Client({ connectionString: variables.DATABASE_URL });
     try {
       await client.connect();
       return await withCloudflareRuntime({ databaseUrl: variables.DATABASE_URL, variables, databaseClient: client }, async () => {
-        const query = queryObject(url);
         const headers = Object.fromEntries(request.headers.entries());
         let body: unknown;
         if (request.method !== "GET" && request.method !== "HEAD") {
@@ -114,8 +116,6 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
         }
         const req = { method: request.method, url: request.url, headers, query, body };
         const res = legacyResponse();
-        const handler = await resolveHandler(url.pathname, query);
-        if (!handler) return Response.json({ error: "API route not found" }, { status: 404 });
         try {
           await handler(req, res);
           return res.toResponse();
