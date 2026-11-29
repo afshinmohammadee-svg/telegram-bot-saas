@@ -44,11 +44,6 @@ if (missing.length) throw new Error(`Missing Preview settings in .env.local: ${m
 
 const names = [
   ...required,
-  "MANAGEMENT_BOT_TOKEN",
-  "MANAGEMENT_BOT_USERNAME",
-  "MANAGEMENT_BOT_WEBHOOK_SECRET",
-  "CRON_SECRET",
-  "PLATFORM_SUPERADMIN_TELEGRAM_IDS",
 ];
 const secrets = {};
 for (const name of names) {
