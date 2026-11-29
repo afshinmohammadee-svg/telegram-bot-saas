@@ -3,11 +3,19 @@
   "name": "telegram-bot-saas-cloudflare-preview",
   "main": "cloudflare/worker.ts",
   "compatibility_date": "2026-11-29",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": true
-  }
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "983bf5a0255f40239145789496338656"
+    }
+  ]
 }
