@@ -1,3 +1,4 @@
+import { Client } from "pg";
 import { createAuth } from "../../src/lib/auth.js";
 import { withCloudflareRuntime } from "./cloudflare-context.js";
 
@@ -95,28 +96,36 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
       finally { await pool.end(); }
     }
 
-    const query = queryObject(url);
-    const headers = Object.fromEntries(request.headers.entries());
-    let body: unknown;
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      const contentType = request.headers.get("content-type") || "";
-      if (contentType.includes("application/json")) {
-        try { body = await request.json(); }
-        catch { return Response.json({ error: "Invalid JSON body" }, { status: 400 }); }
-      } else {
-        body = await request.text();
-      }
-    }
-    const req = { method: request.method, url: request.url, headers, query, body };
-    const res = legacyResponse();
-    const handler = await resolveHandler(url.pathname, query);
-    if (!handler) return Response.json({ error: "API route not found" }, { status: 404 });
+    const client = new Client({ connectionString: variables.DATABASE_URL });
     try {
-      await handler(req, res);
-      return res.toResponse();
-    } catch (error) {
-      console.error("cloudflare_api_adapter_error", error instanceof Error ? error.message : "unknown error");
-      return Response.json({ error: "Request failed" }, { status: 500 });
+      await client.connect();
+      return await withCloudflareRuntime({ databaseUrl: variables.DATABASE_URL, variables, databaseClient: client }, async () => {
+        const query = queryObject(url);
+        const headers = Object.fromEntries(request.headers.entries());
+        let body: unknown;
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          const contentType = request.headers.get("content-type") || "";
+          if (contentType.includes("application/json")) {
+            try { body = await request.json(); }
+            catch { return Response.json({ error: "Invalid JSON body" }, { status: 400 }); }
+          } else {
+            body = await request.text();
+          }
+        }
+        const req = { method: request.method, url: request.url, headers, query, body };
+        const res = legacyResponse();
+        const handler = await resolveHandler(url.pathname, query);
+        if (!handler) return Response.json({ error: "API route not found" }, { status: 404 });
+        try {
+          await handler(req, res);
+          return res.toResponse();
+        } catch (error) {
+          console.error("cloudflare_api_adapter_error", error instanceof Error ? error.message : "unknown error");
+          return Response.json({ error: "Request failed" }, { status: 500 });
+        }
+      });
+    } finally {
+      await client.end().catch(() => undefined);
     }
   });
 }
