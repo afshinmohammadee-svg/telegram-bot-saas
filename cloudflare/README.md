@@ -12,12 +12,13 @@ The Worker now exposes `GET /api/health/db`, which opens a request-scoped `pg.Cl
 
 To provision the preview Hyperdrive without printing or pasting the Neon connection string:
 
-1. Keep the preview-only `CLOUDFLARE_PREVIEW_DATABASE_URL` in your local, git-ignored `.env.local` (make sure it points to Neon branch `br-icy-shape-bh6tzhqa`, not Production).
-2. Pull this branch and run `npm run cloudflare:hyperdrive:create`.
-3. Wrangler creates a separate Cloudflare Hyperdrive config named `telegram-saas-neon-preview` and adds its binding ID to the local `wrangler.jsonc`.
-4. Commit/push the resulting `wrangler.jsonc` change to this branch, then validate `/api/health/db` in local or Cloudflare preview.
+1. Keep the rotated, preview-only `CLOUDFLARE_PREVIEW_DATABASE_URL` in your local, git-ignored `.env.local`.
+2. Create a Cloudflare API token scoped to this account with **Hyperdrive Write** permission, and store it locally as `CLOUDFLARE_API_TOKEN` in the same `.env.local`. Never paste either value into chat.
+3. Pull this branch and run `npm run cloudflare:hyperdrive:create`.
+4. The helper calls the Cloudflare API directly, creates `telegram-saas-neon-preview` with caching disabled, and writes the binding ID to local `wrangler.jsonc`. The DB URL and API token are not passed as process arguments or printed.
+5. Commit/push only the resulting `wrangler.jsonc` change to this branch, then validate `/api/health/db` in local or Cloudflare preview.
 
-The helper reads only `CLOUDFLARE_PREVIEW_DATABASE_URL` from `.env.local`; it does not print the value. Use the Neon **preview** branch URL, not Production, for this preview binding.
+The helper validates the configured hostname against the known Neon **Preview** branch and refuses other database hosts. Never use a Production URL for this binding.
 
 ## Still intentionally disabled
 
