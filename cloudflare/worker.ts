@@ -1,4 +1,5 @@
 import { Client } from "pg";
+import { handleCloudflareApi } from "../api/_lib/cloudflare-adapter.js";
 
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -41,13 +42,8 @@ export default {
       return databaseHealth(env);
     }
 
-    // Application API handlers and Better Auth are not enabled until their
-    // request-scoped PostgreSQL and authentication adapters are integrated.
     if (url.pathname.startsWith("/api/")) {
-      return json(
-        { error: "Cloudflare API runtime is not enabled yet.", stage: "preview" },
-        503,
-      );
+      return handleCloudflareApi(request, env);
     }
 
     if (request.method !== "GET" && request.method !== "HEAD") {
