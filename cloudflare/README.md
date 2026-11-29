@@ -20,10 +20,28 @@ To provision the preview Hyperdrive without printing or pasting the Neon connect
 
 The helper validates the configured hostname against the known Neon **Preview** branch and refuses other database hosts. Never use a Production URL for this binding.
 
-## Still intentionally disabled
+## API runtime adapter
 
-- Existing application API routes and Better Auth: return 503 until request-scoped DB and Worker-compatible auth adapters are implemented.
-- Telegram webhooks, object-storage operations, and scheduled reminders.
+The Worker now dispatches the existing API route handlers through a Web Request/Response compatibility adapter. Database queries use short-lived `pg.Client` connections through Hyperdrive; transaction handlers acquire and release their own client. Better Auth is created per request and uses the Hyperdrive-backed PostgreSQL pool. Runtime secrets are read from Worker bindings through request context, not committed to source.
+
+Before testing authenticated routes, configure these Worker secrets/vars in the Preview Worker (never commit their values):
+
+- `BETTER_AUTH_SECRET`
+- `BOT_TOKEN_ENCRYPTION_KEY` (must match the existing Preview key; never rotate as part of this migration)
+- `MANAGEMENT_BOT_TOKEN`, `MANAGEMENT_BOT_USERNAME`, `MANAGEMENT_BOT_WEBHOOK_SECRET`
+- `CRON_SECRET`
+- `NEON_S3_ACCESS_KEY_ID`, `NEON_S3_SECRET_ACCESS_KEY`, `NEON_S3_BUCKET`, `NEON_S3_ENDPOINT`, `NEON_S3_REGION`
+- `PLATFORM_SUPERADMIN_TELEGRAM_IDS`
+- Optional preview controls: `ALLOW_PREVIEW_TELEGRAM_WEBHOOK`, `APP_URL`, `BETTER_AUTH_URL`
+
+Use Preview-only credentials and an isolated test bot. Do not configure customer or Production bot secrets/webhooks yet.
+
+## Still not validated
+
+- Real Hyperdrive database connectivity from a deployed Worker.
+- Better Auth cookies/session flows and admin plugin behavior in Workers.
+- Neon S3 Object Storage read/write/delete from Workers.
+- Telegram webhook and media round trips through Workers.
 - Production routes, domains, secrets, and webhooks.
 
 Do not deploy this scaffold as the production app. Vercel fallback and Railway production remain untouched.
