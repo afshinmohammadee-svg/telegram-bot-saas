@@ -55,11 +55,10 @@ async function main() {
 
   if (!rawUrl) throw new Error("CLOUDFLARE_PREVIEW_DATABASE_URL is missing from .env.local.");
   if (!apiToken) throw new Error("CLOUDFLARE_API_TOKEN is missing from .env.local. Use a scoped token with Hyperdrive Edit permission.");
-  if (!rawUrl.includes("br-icy-shape-bh6tzhqa")) {
-    throw new Error("The configured database URL does not identify the expected Neon Preview branch. No Cloudflare resource was created.");
-  }
-
   const origin = parseDatabaseUrl(rawUrl);
+  if (origin.host !== "ep-dawn-darkness-bh1ca0ya-pooler.c-10.eu-central-1.aws.neon.tech") {
+    throw new Error("The configured database host does not match the approved Neon Preview branch. No Cloudflare resource was created.");
+  }
   const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/hyperdrive/configs`, {
     method: "POST",
     headers: {
