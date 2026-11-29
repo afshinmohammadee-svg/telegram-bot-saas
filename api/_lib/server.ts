@@ -2,7 +2,7 @@ import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEq
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Client } from "pg";
 import { createAuth } from "../../src/lib/auth.js";
-import { runtimeDatabaseUrl, runtimeEnv } from "./cloudflare-context.js";
+import { runtimeDatabaseUrl, runtimeEnv, runtimeVariables } from "./cloudflare-context.js";
 
 function connectionString() {
   const value = runtimeDatabaseUrl();
@@ -24,7 +24,7 @@ export const db = {
     await client.connect();
     return {
       query: (text: string, values?: unknown[]) => client.query(text, values as never[]),
-      release: () => client.end(),
+      release: () => { void client.end(); },
     };
   },
 };
@@ -52,9 +52,8 @@ export async function currentUser(req: ApiRequest) {
     if (Array.isArray(value)) headers.set(key, value.join(", "));
     else if (value !== undefined) headers.set(key, value);
   }
-  const runtimeVariables = Object.fromEntries(Object.keys(process.env).map((key) => [key, runtimeEnv(key)]));
-  const database = connectionString();
-  const { auth, pool } = createAuth({ ...runtimeVariables, DATABASE_URL: database });
+  const variables = { ...runtimeVariables(), DATABASE_URL: connectionString() };
+  const { auth, pool } = createAuth(variables);
   try {
     const session = await auth.api.getSession({ headers });
     return session?.user ?? null;
@@ -73,7 +72,7 @@ export async function requireUser(req: ApiRequest, res: ApiResponse) {
 }
 
 export function encryptionKey(): Buffer {
-  const raw = process.env.BOT_TOKEN_ENCRYPTION_KEY;
+  const raw = runtimeEnv("BOT_TOKEN_ENCRYPTION_KEY");
   if (!raw) throw new Error("BOT_TOKEN_ENCRYPTION_KEY is not configured");
   if (/^[a-f0-9]{64}$/i.test(raw)) return Buffer.from(raw, "hex");
   const decoded = Buffer.from(raw, "base64");
