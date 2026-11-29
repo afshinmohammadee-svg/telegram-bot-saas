@@ -31,7 +31,7 @@ test("Neon health endpoint fails safely when Hyperdrive is not bound", async () 
   });
 });
 
-test("unported API routes fail closed", async () => {
+test("API routes require a configured Hyperdrive binding", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/telegram/webhook"), env());
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: "Hyperdrive binding is not configured" });
