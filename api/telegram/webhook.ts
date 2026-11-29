@@ -261,7 +261,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       // second welcome/menu message after the visitor's message is forwarded.
       const rootMenu = await menuKeyboard(bot.id,null,appearance);
       const confirmationMarkup = {reply_markup:rootMenu.keyboard};
-      if (!runtimeEnv("MANAGEMENT_BOT_TOKEN")) {
+      const managementBotToken = runtimeEnv("MANAGEMENT_BOT_TOKEN");
+      if (!managementBotToken) {
         await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:"پیام شما در گفتگو ثبت شد، اما در حال حاضر اتصال ربات مدیریت برای اطلاع‌رسانی در دسترس نیست.",...confirmationMarkup});
       } else {
         const ownerTelegram = await db.query("SELECT telegram_user_id FROM customer_telegram_accounts WHERE user_id=$1 LIMIT 1", [bot.owner_id]);
@@ -271,7 +272,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           const visitorName = [sender.first_name, sender.last_name].filter(Boolean).join(" ") || "بازدیدکننده";
           const visitorHandle = sender.username ? "@"+sender.username : "بدون نام کاربری";
           const notification = "📩 پیام جدید بازدیدکننده\nربات: "+String(bot.display_name || "ربات مشتری")+"\nبازدیدکننده: "+visitorName+" ("+visitorHandle+")\nشناسه: "+String(sender.id)+"\n\n"+(visitorContent || "پیام رسانه‌ای: "+mediaKind)+"\n\nبرای پاسخ، روی همین پیام Reply بزن.";
-          const sent = await telegram<{message_id:number}>(runtimeEnv("MANAGEMENT_BOT_TOKEN"),"sendMessage",{chat_id:ownerTelegram.rows[0].telegram_user_id,text:notification,disable_web_page_preview:true});
+          const sent = await telegram<{message_id:number}>(managementBotToken,"sendMessage",{chat_id:ownerTelegram.rows[0].telegram_user_id,text:notification,disable_web_page_preview:true});
           await db.query("INSERT INTO visitor_message_forward_map(management_message_id,management_chat_id,bot_id,owner_user_id,visitor_chat_id,conversation_id,visitor_telegram_user_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (management_chat_id,management_message_id) DO NOTHING",[sent.message_id,ownerTelegram.rows[0].telegram_user_id,bot.id,bot.owner_id,message.chat.id,conversationId,sender.id]);
           await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:"✅ پیام شما برای مدیر ارسال شد.",...confirmationMarkup});
         }
