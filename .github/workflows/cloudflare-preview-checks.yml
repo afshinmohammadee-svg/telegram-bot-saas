@@ -32,3 +32,4 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run test:cloudflare-worker
       - run: npm run build
+      - run: npx --yes wrangler@latest deploy --dry-run
