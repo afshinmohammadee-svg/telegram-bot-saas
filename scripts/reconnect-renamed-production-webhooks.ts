@@ -5,7 +5,7 @@ const DATABASE_URL = process.env.TARGET_DATABASE_URL || process.env.DATABASE_URL
 const ENCRYPTION_KEY = process.env.BOT_TOKEN_ENCRYPTION_KEY;
 const APP_URL = "https://bimerobot.up.railway.app";
 const EXPECTED_BOT_IDS = new Set([
-  "fe14615b-1239-44ba-a885-b8c8c815abdf5",
+  "fe14615b-1239-44ba-a885-b8c5dce85396",
   "797ec808-d42c-4939-b451-8b8c815abdf5",
 ]);
 const ALLOWED_CURRENT_HOSTS = new Set([
