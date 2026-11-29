@@ -1,6 +1,6 @@
 # Cloudflare Migration Preparation
 
-Status: assessment only. This branch does not change the Production runtime, database, Telegram webhooks, DNS, Railway, or Vercel.
+Status: scaffold validated locally; API/auth/database/storage adapters are not implemented. This branch does not change the Production runtime, database, Telegram webhooks, DNS, Railway, or Vercel.
 
 ## Current Production architecture (reviewed from `production`)
 
@@ -59,6 +59,28 @@ Status: assessment only. This branch does not change the Production runtime, dat
 - No Telegram webhook changes.
 - No DNS/domain changes.
 
+
+## Local scaffold validation (reported 2026-11-29)
+
+The repository owner ran the following checks locally on `infra/cloudflare-migration-prep`:
+
+- `npm ci`: completed; npm reported zero vulnerabilities. Two dependency install scripts (`esbuild`) were blocked by npm's install-script approval policy; the subsequent Vite build nevertheless completed.
+- `npm run build`: passed (`tsc -b && vite build`).
+- `npm run test:cloudflare-worker`: 4 tests passed, 0 failed.
+- `wrangler dev`: started at `http://127.0.0.1:8787`.
+- `GET /healthz`: HTTP 200 and scaffold health JSON.
+- `GET /`: HTTP 200 and the Persian Vite application HTML.
+- `GET /api/health`: HTTP 503, intentionally fail-closed because API support is not implemented.
+
+These checks validate only the scaffold, static asset delivery, and fail-closed behavior. They do not validate API routes, authentication, PostgreSQL, Neon Object Storage, Telegram webhooks, or production readiness.
+
+## Implementation blockers confirmed by source audit
+
+- The existing API handlers expect Node `IncomingMessage`/`ServerResponse` and are dispatched by the `server.ts` listener. A Worker-native request/response adapter and route dispatcher are still required.
+- Shared database helpers create a `pg.Pool` from `process.env.DATABASE_URL` at module scope. Worker request-scoped Hyperdrive integration must be designed and tested before these helpers can be reused.
+- Better Auth is currently initialized in `src/lib/auth.ts` with a module-scope PostgreSQL Pool and is mounted through `better-auth/node`. It needs a separately validated Worker-compatible handler and database adapter.
+- Token encryption currently uses Node crypto and Buffer. The Worker implementation must preserve the exact v1 AES-256-GCM serialization and key derivation; production keys and ciphertext must not be changed.
+- Neon Object Storage currently uses the AWS S3 SDK and Buffer. Its signing/runtime compatibility must be proven in a Worker before image routes are enabled.
 
 ## Updated platform findings (2026-11-29)
 
