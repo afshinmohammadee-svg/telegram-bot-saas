@@ -12,6 +12,7 @@ on:
       - "tests/cloudflare-worker.test.ts"
       - "wrangler.jsonc"
       - "scripts/sync-cloudflare-preview-secrets.mjs"
+      - "scripts/deploy-cloudflare-preview.mjs"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/cloudflare-preview-checks.yml"
@@ -34,4 +35,5 @@ jobs:
       - run: npm run test:cloudflare-worker
       - run: npm run build
       - run: node --check scripts/sync-cloudflare-preview-secrets.mjs
+      - run: node --check scripts/deploy-cloudflare-preview.mjs
       - run: npx --yes wrangler@latest deploy --dry-run
