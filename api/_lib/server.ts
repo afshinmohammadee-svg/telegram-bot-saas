@@ -7,7 +7,9 @@ import { hasCloudflareRuntime, runtimeClient, runtimeDatabaseUrl, runtimeEnv, ru
 function connectionString() {
   const value = runtimeDatabaseUrl();
   if (!value) throw new Error("DATABASE_URL or Hyperdrive binding is not configured");
-  return value.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full");
+  // Hyperdrive provides its own managed connection string and TLS settings.
+  // Preserve it verbatim in Workers; retain strict verification for direct Node deployments.
+  return hasCloudflareRuntime() ? value : value.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full");
 }
 
 // Node deployments retain a shared Pool. Worker requests instead use one
