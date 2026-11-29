@@ -27,8 +27,8 @@ const source = await readFile(ENV_FILE, "utf8").catch(() => {
   throw new Error(".env.local was not found. Create it locally; never commit it.");
 });
 const env = parseEnv(source);
-const apiToken = env.CLOUDFLARE_API_TOKEN;
-if (!apiToken) throw new Error("CLOUDFLARE_API_TOKEN is missing from .env.local.");
+const apiToken = env.CLOUDFLARE_WORKERS_API_TOKEN;
+if (!apiToken) throw new Error("CLOUDFLARE_WORKERS_API_TOKEN is missing from .env.local.");
 
 const required = [
   "BETTER_AUTH_SECRET",
