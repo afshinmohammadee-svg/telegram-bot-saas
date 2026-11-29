@@ -8,7 +8,10 @@ type AuthEnvironment = Record<string, string | undefined>;
 export function createAuth(env: AuthEnvironment) {
   const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is not configured");
-  const secureDatabaseUrl = databaseUrl.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full");
+  // Hyperdrive supplies a managed connection string; do not rewrite its TLS parameters.
+  const secureDatabaseUrl = env.DEPLOY_ENV === "cloudflare-preview"
+    ? databaseUrl
+    : databaseUrl.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full");
   if (!env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET is not configured");
 
   const pool = new Pool({
