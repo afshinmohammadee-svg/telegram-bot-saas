@@ -4,7 +4,7 @@ Status: assessment only. This branch does not change the Production runtime, dat
 
 ## Current Production architecture (reviewed from `production`)
 
-- `server.ts` is a custom Node.js HTTP server. It uses `node:http`, `node:fs`, `node:path`, `node:url`, Node streams, and a local `dist` directory for SPA delivery.
+- `server.ts` starts a custom Node.js HTTP listener and serves a local `dist` directory. Cloudflare supports many Node APIs (including Buffer, crypto, streams, fs and HTTP modules with compatibility), but a Worker should use the platform `fetch()` entrypoint and Static Assets rather than starting this long-lived listener or relying on a local build directory.
 - API routes are dynamically imported from the Node server. Better Auth is mounted with `better-auth/node`.
 - `api/_lib/server.ts` uses Node crypto primitives, `pg.Pool`, Node HTTP request/response types, and process environment variables.
 - `src/lib/auth.ts` uses Better Auth with a PostgreSQL Pool.
@@ -17,10 +17,10 @@ Status: assessment only. This branch does not change the Production runtime, dat
 | Area | Cloudflare Workers compatibility | Required work |
 | --- | --- | --- |
 | React/Vite frontend | Good | Serve Vite build using Workers Static Assets or an asset binding; remove dependency on local Node filesystem. |
-| Custom Node HTTP server | Not a direct fit | Replace `server.ts` with a Worker `fetch()` entrypoint and route dispatcher. |
+| Custom Node HTTP server | Not a direct fit | Replace the `listen()`-based process with a Worker `fetch()` entrypoint and route dispatcher. Workers now support many Node built-ins, but this does not make the Railway-style long-lived server lifecycle the right Worker entrypoint. |
 | API request/response types | Requires adaptation | Replace IncomingMessage/ServerResponse with Web Request/Response or a tested compatibility adapter. |
-| PostgreSQL | Feasible, but not with the current Pool lifecycle unchanged | Evaluate Neon serverless driver over HTTP/WebSockets or Cloudflare Hyperdrive. Preserve transactions where required and test concurrent webhook load. |
-| Better Auth | Needs a dedicated proof of compatibility | Remove `better-auth/node`; use the supported Web API integration and verify cookies, trusted origins, sessions, and admin plugin behavior. |
+| PostgreSQL application queries | Feasible | Cloudflare recommends Hyperdrive with `pg@8.16.3` for standard Worker queries. Refactor pool ownership to request-scoped clients and test transaction pooling carefully. |
+| Better Auth | Needs a dedicated proof of compatibility | Use the standard Web Request/Response handler, not `better-auth/node`. Better Auth's Cloudflare guide specifically warns against a module-scope open `pg` pool in Workers; evaluate an HTTP-based database adapter for auth while retaining Hyperdrive/`pg` for application queries. Verify cookies, trusted origins, sessions, and admin plugin behavior. |
 | Node crypto and Buffer | Adaptable, not drop-in | Use Web Crypto and Uint8Array. Preserve the existing AES-256-GCM encrypted-token wire format exactly; do not rotate the encryption key or rewrite stored ciphertext. |
 | Neon Object Storage | Likely retainable, needs runtime test | Verify the existing S3-compatible endpoint with Workers-compatible signing/fetch. Do not move or delete objects. |
 | Telegram API | Good | Existing fetch-based calls can be reused after request/response adaptation. Validate webhook response time and retries. |
@@ -29,7 +29,7 @@ Status: assessment only. This branch does not change the Production runtime, dat
 
 ## Recommended target architecture
 
-1. Keep Neon Postgres as the system of record. Do not migrate customer rows, licenses, conversations, encrypted bot tokens, or auth data as part of the compute migration.
+1. Keep Neon Postgres as the system of record. Do not migrate customer rows, licenses, conversations, encrypted bot tokens, or auth data as part of the compute migration. Use Hyperdrive for the app's `pg` queries where appropriate; do not assume Better Auth can share a module-scope Hyperdrive-backed `pg.Pool`.
 2. Keep the existing Neon Object Storage bucket and object keys. No bulk file copy is needed unless a later compatibility test proves otherwise.
 3. Build a separate Cloudflare Worker entrypoint for HTTP/API and Telegram webhooks, with the Vite frontend served as static assets.
 4. Use a Worker-compatible database connection strategy and a Web-API-compatible Better Auth setup.
@@ -58,3 +58,19 @@ Status: assessment only. This branch does not change the Production runtime, dat
 - No Vercel changes.
 - No Telegram webhook changes.
 - No DNS/domain changes.
+
+
+## Updated platform findings (2026-11-29)
+
+- Cloudflare's Node.js compatibility has expanded: for compatibility dates on/after 2026-08-04, Node.js compatibility is enabled by default. Buffer, crypto, streams, fs, HTTP and other APIs have varying levels of support. This reduces low-level porting work but does not remove the need for a Worker `fetch()` entrypoint.
+- Cloudflare Hyperdrive officially recommends `node-postgres` (`pg`) and lists `pg@8.16.3` as the minimum supported version. The current repository already uses `pg@8.16.3`, so application queries are a promising fit.
+- Better Auth's current Cloudflare guide explicitly says not to keep a module-scope database client with open connections (including `pg`/Hyperdrive) across Worker requests. It recommends using a driver that queries over HTTP for auth. This is a key design split: Hyperdrive for ordinary app SQL; an HTTP-based adapter for Better Auth, subject to schema/behavior compatibility tests.
+- Cloudflare Static Assets are the preferred way to serve the built React/Vite frontend alongside the Worker.
+- Cloudflare Cron Triggers can replace the existing HTTP cron invocation after idempotency is verified.
+
+References:
+- Cloudflare Node.js compatibility: https://developers.cloudflare.com/workers/runtime-apis/nodejs/
+- Cloudflare Hyperdrive PostgreSQL: https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/
+- Cloudflare Static Assets: https://developers.cloudflare.com/workers/static-assets/
+- Cloudflare Cron Triggers: https://developers.cloudflare.com/workers/configuration/cron-triggers/
+- Better Auth Cloudflare guide: https://better-auth.com/docs/guides/cloudflare
