@@ -24,17 +24,22 @@ The helper validates the configured hostname against the known Neon **Preview** 
 
 The Worker now dispatches the existing API route handlers through a Web Request/Response compatibility adapter. Database queries use short-lived `pg.Client` connections through Hyperdrive; transaction handlers acquire and release their own client. Better Auth is created per request and uses the Hyperdrive-backed PostgreSQL pool. Runtime secrets are read from Worker bindings through request context, not committed to source.
 
-Before testing authenticated routes, configure these Worker secrets/vars in the Preview Worker (never commit their values):
+After the first Preview deployment, configure only the Preview database/auth/storage secrets. In your private `.env.local`, make sure these values are copied from the Railway **Preview** environment (never Production):
 
 - `BETTER_AUTH_SECRET`
-- `BOT_TOKEN_ENCRYPTION_KEY` (must match the existing Preview key; never rotate as part of this migration)
-- `MANAGEMENT_BOT_TOKEN`, `MANAGEMENT_BOT_USERNAME`, `MANAGEMENT_BOT_WEBHOOK_SECRET`
-- `CRON_SECRET`
+- `BOT_TOKEN_ENCRYPTION_KEY` — must exactly match the existing Preview key; never rotate it
 - `NEON_S3_ACCESS_KEY_ID`, `NEON_S3_SECRET_ACCESS_KEY`, `NEON_S3_BUCKET`, `NEON_S3_ENDPOINT`, `NEON_S3_REGION`
-- `PLATFORM_SUPERADMIN_TELEGRAM_IDS`
-- Optional preview controls: `ALLOW_PREVIEW_TELEGRAM_WEBHOOK`, `APP_URL`, `BETTER_AUTH_URL`
 
-Use Preview-only credentials and an isolated test bot. Do not configure customer or Production bot secrets/webhooks yet.
+The helper deliberately does not upload management-bot credentials, customer bot tokens, CRON credentials, or super-admin IDs. Webhook-related secrets can be added later after an isolated test-bot plan is in place. It also forces `ALLOW_PREVIEW_TELEGRAM_WEBHOOK=false`.
+
+The API token in `.env.local` must have both **Hyperdrive Write** and **Workers Scripts Write** permissions, scoped to this account only. Then run:
+
+```cmd
+npx --yes wrangler@latest deploy
+npm run cloudflare:preview:secrets
+```
+
+The secret sync helper reads values locally, uploads them through Cloudflare's bulk-secret API, and prints only the number of names uploaded. Never paste secrets into chat or commit `.env.local`. Preview Worker URLs are public unless you add an access control policy.
 
 ## Still not validated
 
