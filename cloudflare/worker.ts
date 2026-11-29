@@ -1,7 +1,7 @@
 import { Client } from "pg";
 import { handleCloudflareApi } from "../api/_lib/cloudflare-adapter.js";
 
-interface Env {
+interface Env extends Record<string, unknown> {
   ASSETS: { fetch(request: Request): Promise<Response> };
   HYPERDRIVE?: { connectionString: string };
 }
