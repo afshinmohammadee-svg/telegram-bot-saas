@@ -47,3 +47,11 @@ test("non-read methods are rejected for static paths", async () => {
   const response = await worker.fetch(new Request("https://example.test/", { method: "POST" }), env());
   assert.equal(response.status, 405);
 });
+
+
+test("Worker dispatches unknown API paths through the request adapter", async () => {
+  const bindings = { ...env(), HYPERDRIVE: { connectionString: "postgres://preview.invalid/telegram_saas" } };
+  const response = await worker.fetch(new Request("https://example.test/api/not-a-real-route"), bindings);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "API route not found" });
+});
