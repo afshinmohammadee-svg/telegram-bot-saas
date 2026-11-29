@@ -22,7 +22,7 @@ function readEnv(name) {
 
 const connectionString = readEnv("CLOUDFLARE_PREVIEW_DATABASE_URL");
 if (!connectionString || !/^postgres(?:ql)?:\/\//i.test(connectionString)) {
-  console.error("CLOUDFLARE_PREVIEW_CLOUDFLARE_PREVIEW_DATABASE_URL is missing or is not a PostgreSQL URL in .env.local.");
+  console.error("CLOUDFLARE_PREVIEW_DATABASE_URL is missing or is not a PostgreSQL URL in .env.local.");
   process.exit(1);
 }
 
