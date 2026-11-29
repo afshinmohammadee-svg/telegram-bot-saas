@@ -1,0 +1,20 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
+export interface CloudflareRuntimeContext {
+  databaseUrl: string;
+  variables: Record<string, string | undefined>;
+}
+
+const runtime = new AsyncLocalStorage<CloudflareRuntimeContext>();
+
+export function withCloudflareRuntime<T>(context: CloudflareRuntimeContext, callback: () => T): T {
+  return runtime.run(context, callback);
+}
+
+export function runtimeEnv(name: string): string | undefined {
+  return runtime.getStore()?.variables[name] ?? process.env[name];
+}
+
+export function runtimeDatabaseUrl(): string | undefined {
+  return runtime.getStore()?.databaseUrl ?? process.env.DATABASE_URL;
+}
