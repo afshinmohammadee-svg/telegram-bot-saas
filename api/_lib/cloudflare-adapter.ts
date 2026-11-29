@@ -107,12 +107,19 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
         const headers = Object.fromEntries(request.headers.entries());
         let body: unknown;
         if (request.method !== "GET" && request.method !== "HEAD") {
-          const contentType = request.headers.get("content-type") || "";
-          if (contentType.includes("application/json")) {
-            try { body = await request.json(); }
-            catch { return Response.json({ error: "Invalid JSON body" }, { status: 400 }); }
-          } else {
-            body = await request.text();
+          const bytes = await request.arrayBuffer();
+          if (bytes.byteLength > 2 * 1024 * 1024) {
+            return Response.json({ error: "Request body too large" }, { status: 413 });
+          }
+          if (bytes.byteLength > 0) {
+            const raw = new TextDecoder().decode(bytes);
+            const contentType = request.headers.get("content-type") || "";
+            if (contentType.includes("application/json")) {
+              try { body = JSON.parse(raw); }
+              catch { return Response.json({ error: "Invalid JSON body" }, { status: 400 }); }
+            } else {
+              body = raw;
+            }
           }
         }
         const req = { method: request.method, url: request.url, headers, query, body };
