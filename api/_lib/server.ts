@@ -1,8 +1,8 @@
 import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Client } from "pg";
+import { Client, Pool } from "pg";
 import { createAuth } from "../../src/lib/auth.js";
-import { runtimeClient, runtimeDatabaseUrl, runtimeEnv, runtimeVariables } from "./cloudflare-context.js";
+import { hasCloudflareRuntime, runtimeClient, runtimeDatabaseUrl, runtimeEnv, runtimeVariables } from "./cloudflare-context.js";
 
 function connectionString() {
   const value = runtimeDatabaseUrl();
@@ -10,18 +10,28 @@ function connectionString() {
   return value.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full");
 }
 
-// Hyperdrive owns the upstream pool. Create a short-lived pg client for each
-// standalone query; transaction users explicitly acquire one client via connect().
+// Node deployments retain a shared Pool. Worker requests instead use one
+// request-scoped pg.Client; Hyperdrive owns the upstream connection pool.
+const nodeDatabaseUrl = !hasCloudflareRuntime() ? process.env.DATABASE_URL : undefined;
+const nodePool = nodeDatabaseUrl ? new Pool({
+  connectionString: nodeDatabaseUrl.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full"),
+  max: 5,
+  idleTimeoutMillis: 10_000,
+  connectionTimeoutMillis: 10_000,
+}) : undefined;
+
 export const db = {
   async query(text: string, values?: unknown[]) {
     const requestClient = runtimeClient();
     if (requestClient) return requestClient.query(text, values as never[]);
+    if (nodePool) return nodePool.query(text, values as never[]);
     const client = new Client({ connectionString: connectionString() });
     await client.connect();
     try { return await client.query(text, values as never[]); }
     finally { await client.end().catch(() => undefined); }
   },
   async connect() {
+    if (!hasCloudflareRuntime() && nodePool) return nodePool.connect();
     const client = new Client({ connectionString: connectionString() });
     await client.connect();
     return Object.assign(client, { release: () => { void client.end(); } });
