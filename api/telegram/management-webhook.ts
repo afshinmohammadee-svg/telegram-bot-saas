@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { db, decryptToken, json, safeEqualHex, sha256, telegram } from "../_lib/server.js";
+import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { deleteImage, putImage } from "../_lib/object-storage.js";
 import { exceedsImageQuota, imageSha256, isLegacyTelegramPhoto, newImageKey, validateImage } from "../_lib/image-assets.js";
 
@@ -36,7 +37,7 @@ const guestKeyboard = {
 };
 
 function configuredAdminIds() {
-  return new Set((process.env.PLATFORM_SUPERADMIN_TELEGRAM_IDS ?? "")
+  return new Set((runtimeEnv("PLATFORM_SUPERADMIN_TELEGRAM_IDS") ?? "")
     .split(",").map((value) => value.trim()).filter((value) => /^\d+$/.test(value)));
 }
 
@@ -130,8 +131,8 @@ function normalizeCommand(value: string) {
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
-  const token = process.env.MANAGEMENT_BOT_TOKEN;
-  const webhookSecret = process.env.MANAGEMENT_BOT_WEBHOOK_SECRET;
+  const token = runtimeEnv("MANAGEMENT_BOT_TOKEN");
+  const webhookSecret = runtimeEnv("MANAGEMENT_BOT_WEBHOOK_SECRET");
   if (!token || !webhookSecret) return json(res, 503, { error: "Management bot is not configured" });
   const suppliedSecret = req.headers["x-telegram-bot-api-secret-token"];
   if (typeof suppliedSecret !== "string" || !safeEqualHex(sha256(suppliedSecret), sha256(webhookSecret))) {
