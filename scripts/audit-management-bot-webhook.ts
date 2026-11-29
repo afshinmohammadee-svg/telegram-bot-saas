@@ -1,5 +1,3 @@
-import "dotenv/config";
-
 const TOKEN = process.env.MANAGEMENT_BOT_TOKEN?.trim();
 const SECRET = process.env.MANAGEMENT_BOT_WEBHOOK_SECRET?.trim();
 const TARGET = "https://telegram-bot-saas-app-ggr7-production.up.railway.app/api/telegram/management-webhook";
