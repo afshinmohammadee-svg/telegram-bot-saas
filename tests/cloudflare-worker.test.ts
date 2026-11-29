@@ -11,17 +11,27 @@ function env() {
   };
 }
 
-test("health endpoint identifies the isolated Worker scaffold", async () => {
+test("health endpoint identifies the Cloudflare preview runtime", async () => {
   const response = await worker.fetch(new Request("https://example.test/healthz"), env());
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     ok: true,
     runtime: "cloudflare-workers",
-    stage: "scaffold",
+    stage: "preview",
   });
 });
 
-test("API routes fail closed until the adapters are implemented", async () => {
+test("Neon health endpoint fails safely when Hyperdrive is not bound", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/health/db"), env());
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    ok: false,
+    database: "neon",
+    error: "Hyperdrive binding is not configured",
+  });
+});
+
+test("unported API routes fail closed", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/telegram/webhook"), env());
   assert.equal(response.status, 503);
   assert.match((await response.text()), /not enabled yet/);
