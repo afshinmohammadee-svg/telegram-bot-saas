@@ -22,10 +22,7 @@ export const db = {
   async connect() {
     const client = new Client({ connectionString: connectionString() });
     await client.connect();
-    return {
-      query: (text: string, values?: unknown[]) => client.query(text, values as never[]),
-      release: () => { void client.end(); },
-    };
+    return Object.assign(client, { release: () => { void client.end(); } });
   },
 };
 
