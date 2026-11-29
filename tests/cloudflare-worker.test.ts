@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../cloudflare/worker.ts";
+
+function env() {
+  return {
+    ASSETS: {
+      fetch: async (request: Request) =>
+        new Response(new URL(request.url).pathname, { status: 200 }),
+    },
+  };
+}
+
+test("health endpoint identifies the isolated Worker scaffold", async () => {
+  const response = await worker.fetch(new Request("https://example.test/healthz"), env());
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true,
+    runtime: "cloudflare-workers",
+    stage: "scaffold",
+  });
+});
+
+test("API routes fail closed until the adapters are implemented", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/telegram/webhook"), env());
+  assert.equal(response.status, 503);
+  assert.match((await response.text()), /not enabled yet/);
+});
+
+test("static requests are delegated to the Assets binding", async () => {
+  const response = await worker.fetch(new Request("https://example.test/dashboard"), env());
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "/dashboard");
+});
+
+test("non-read methods are rejected for static paths", async () => {
+  const response = await worker.fetch(new Request("https://example.test/", { method: "POST" }), env());
+  assert.equal(response.status, 405);
+});
