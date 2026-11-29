@@ -54,7 +54,7 @@ async function main() {
   const apiToken = values.CLOUDFLARE_API_TOKEN;
 
   if (!rawUrl) throw new Error("CLOUDFLARE_PREVIEW_DATABASE_URL is missing from .env.local.");
-  if (!apiToken) throw new Error("CLOUDFLARE_API_TOKEN is missing from .env.local. Use a scoped token with Hyperdrive Edit permission.");
+  if (!apiToken) throw new Error("CLOUDFLARE_API_TOKEN is missing from .env.local. Use a scoped token with Hyperdrive Write permission.");
   const origin = parseDatabaseUrl(rawUrl);
   if (origin.host !== "ep-dawn-darkness-bh1ca0ya-pooler.c-10.eu-central-1.aws.neon.tech") {
     throw new Error("The configured database host does not match the approved Neon Preview branch. No Cloudflare resource was created.");
@@ -79,10 +79,7 @@ async function main() {
     throw new Error("Cloudflare returned an unreadable response. No connection details were printed.");
   }
   if (!response.ok || !payload?.success || !payload?.result?.id) {
-    const messages = Array.isArray(payload?.errors)
-      ? payload.errors.map((item) => item?.message).filter(Boolean).join("; ")
-      : "";
-    throw new Error(messages || `Cloudflare Hyperdrive creation failed (HTTP ${response.status}).`);
+    throw new Error(`Cloudflare Hyperdrive creation failed (HTTP ${response.status}). Check the token scope and account permissions; no connection details were printed.`);
   }
 
   const configPath = "wrangler.jsonc";
