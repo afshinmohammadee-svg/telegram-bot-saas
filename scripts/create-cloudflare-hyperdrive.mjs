@@ -6,7 +6,7 @@ let source;
 try {
   source = readFileSync(envPath, "utf8");
 } catch {
-  console.error("Missing .env.local. Keep DATABASE_URL in that local file; do not paste it into chat.");
+  console.error("Missing .env.local. Keep CLOUDFLARE_PREVIEW_DATABASE_URL in that local file; do not paste it into chat.");
   process.exit(1);
 }
 
@@ -20,9 +20,9 @@ function readEnv(name) {
   return value;
 }
 
-const connectionString = readEnv("DATABASE_URL");
+const connectionString = readEnv("CLOUDFLARE_PREVIEW_DATABASE_URL");
 if (!connectionString || !/^postgres(?:ql)?:\/\//i.test(connectionString)) {
-  console.error("DATABASE_URL is missing or is not a PostgreSQL URL in .env.local.");
+  console.error("CLOUDFLARE_PREVIEW_CLOUDFLARE_PREVIEW_DATABASE_URL is missing or is not a PostgreSQL URL in .env.local.");
   process.exit(1);
 }
 
