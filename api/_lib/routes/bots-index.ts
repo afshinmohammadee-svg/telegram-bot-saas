@@ -14,8 +14,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const user = await requireUser(req, res);
     if (!user) return;
     if (req.method === "POST" && req.query.resource === "webhook-reconnect") {
+      const cloudflarePreview = runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
       const railwayPreview = runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" || runtimeEnv("DEPLOY_ENV") === "preview";
-      const isPreview = runtimeEnv("VERCEL_ENV") === "preview" || railwayPreview;
+      const isPreview = runtimeEnv("VERCEL_ENV") === "preview" || railwayPreview || cloudflarePreview;
       if (!isPreview) return json(res, 403, { error: "ثبت دوباره وبهوک فقط از نسخه آزمایشی مجاز است." });
       const rawBotId = bodyOf(req).botId;
       const botId = typeof rawBotId === "string" ? rawBotId : "";
@@ -125,7 +126,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const me = await telegram<TelegramMe>(token, "getMe");
     const botId = crypto.randomUUID();
     const webhookSecret = randomBytes(32).toString("hex");
-    const isPreview = runtimeEnv("VERCEL_ENV") === "preview" || runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" || runtimeEnv("DEPLOY_ENV") === "preview";
+    const isPreview = runtimeEnv("VERCEL_ENV") === "preview" || runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" || runtimeEnv("DEPLOY_ENV") === "preview" || runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
     if (isPreview && runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true") {
       return json(res, 403, { error: "اتصال ربات در پیش‌نمایش هنوز فعال نشده است." });
     }
