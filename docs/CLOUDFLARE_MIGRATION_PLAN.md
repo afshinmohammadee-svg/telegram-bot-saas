@@ -131,3 +131,13 @@ This confirms compile/package readiness only. A real Cloudflare Preview deployme
 - The Worker currently has no dedicated management-bot credentials or super-admin Telegram ID binding. Do not point the real central management bot or any customer visitor bot at this Preview Worker. Use isolated Telegram test bots before webhook testing.
 - No Production DB, Railway deployment, production Worker, DNS, customer webhook, or existing customer token was changed.
 
+## Deployment automation and Telegram isolation (2026-11-30)
+
+- Connected the Cloudflare Preview Worker build configuration to this GitHub repository and changed its watched branch from `main` to `infra/cloudflare-migration-prep`. The deploy command targets only the Preview Worker name in `wrangler.jsonc`; Production Worker build configuration remains on its original branch and is untouched.
+- Disabled Cloudflare-generated per-PR Worker previews for this Preview Worker and narrowed build path filters to application/runtime files to avoid unnecessary builds.
+- Cloudflare's push-triggered build for commit `23ce9c3b8ffbfbce43124f24ba3e128a52ba40e3` was queued at the time of this update; verify its final result before considering the latest Worker source deployed.
+- Updated the bot creation and webhook-reconnect guards so `DEPLOY_ENV=cloudflare-preview` is treated as Preview. The existing `ALLOW_PREVIEW_TELEGRAM_WEBHOOK=false` secret therefore blocks visitor-bot webhook registration until a dedicated test bot is deliberately enabled.
+- Updated management-bot setup/admin routes to recognize Cloudflare Preview and require the same explicit opt-in before changing a management webhook. Production is not allowed through these Preview-only endpoints.
+- GitHub Actions validation passed after these changes: Worker unit tests, TypeScript/Vite build, helper syntax checks, and Wrangler dry-run.
+- The separate Cloudflare Worker named `telegram-bot-saas` is not the Preview Worker: its current settings show no application bindings, and its build configuration watches GitHub `main`. Do not treat it as production-ready or change it until the Preview acceptance checks pass and a dedicated Production config is prepared.
+
