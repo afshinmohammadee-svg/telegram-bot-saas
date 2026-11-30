@@ -4,8 +4,12 @@ import { runtimeEnv } from "../_lib/cloudflare-context.js";
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
-  const isPreview = runtimeEnv("VERCEL_ENV") === "preview" || runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" || runtimeEnv("DEPLOY_ENV") === "preview";
-  if (!isPreview) return json(res, 403, { error: "راه‌اندازی وبهوک فقط در محیط آزمایشی مجاز است." });
+  const deployEnv = runtimeEnv("DEPLOY_ENV");
+  const isCloudflarePreview = deployEnv === "cloudflare-preview";
+  const isPreview = runtimeEnv("VERCEL_ENV") === "preview" || runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" || deployEnv === "preview" || isCloudflarePreview;
+  if (!isPreview || (isCloudflarePreview && runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true")) {
+    return json(res, 403, { error: "راه‌اندازی وبهوک فقط در Preview مجاز و برای Cloudflare نیازمند فعال‌سازی صریح است." });
+  }
 
   const token = runtimeEnv("MANAGEMENT_BOT_TOKEN");
   const secret = runtimeEnv("MANAGEMENT_BOT_WEBHOOK_SECRET");
@@ -19,7 +23,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const bypass = runtimeEnv("VERCEL_ENV") === "preview" ? runtimeEnv("VERCEL_AUTOMATION_BYPASS_SECRET")?.trim() : undefined;
   let appUrl: URL;
   try { appUrl = new URL(rawAppUrl); } catch { return json(res, 503, { error: "APP_URL معتبر برای Preview تنظیم نشده است." }); }
-  if (appUrl.protocol !== "https:" || (runtimeEnv("VERCEL_ENV") === "preview" && !bypass)) {
+  const validHost = isCloudflarePreview
+    ? appUrl.hostname.endsWith(".workers.dev")
+    : appUrl.hostname.endsWith("up.railway.app") || appUrl.hostname.endsWith(".vercel.app");
+  if (appUrl.protocol !== "https:" || !validHost || (runtimeEnv("VERCEL_ENV") === "preview" && !bypass)) {
     return json(res, 503, { error: "نشانی یا دسترسی امن محیط آزمایشی تنظیم نشده است." });
   }
 
