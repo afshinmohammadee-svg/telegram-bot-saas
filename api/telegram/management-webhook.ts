@@ -159,7 +159,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const telegramId = String(from.id);
     const rawText = (message.text ?? "").trim();
     const command = normalizeCommand(rawText);
-    const startMatch = rawText.match(/^\/start(?:\s+([A-Za-z0-9_-]{16,64}))?/);
+    const startMatch = rawText.match(/^\/start(?:@[A-Za-z0-9_]+)?(?:\s+([A-Za-z0-9_-]{16,64}))?$/i);
     const admin = configuredAdminIds().has(telegramId);
 
     if (startMatch?.[1]) {
