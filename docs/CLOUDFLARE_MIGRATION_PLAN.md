@@ -149,3 +149,11 @@ This confirms compile/package readiness only. A real Cloudflare Preview deployme
 - A storage credential scoped to the new branch exists, but its access-key/secret pair is not installed in the Worker. Until those two values are configured, Neon Object Storage read/write operations are not validated and may fail. Do not re-point the endpoint to the parent branch as a workaround.
 - Cloudflare build success confirms compilation and deployment, not live API/database health. External requests to the Worker URL could not be made from the current validation environment; `/api/health/db`, auth, image operations, and Telegram round trips remain to be tested.
 
+## Production branch isolation finding (2026-11-30)
+
+- GitHub comparison shows `infra/cloudflare-migration-prep` and `production` have diverged (89 commits ahead, 3 behind; 26 changed files). Do not merge this branch wholesale into `production`.
+- The repository `main` branch is 204 commits behind `production` and has no Worker entrypoint/config. The existing Cloudflare Worker `telegram-bot-saas` currently has no application bindings and its build config watches `main`; it is not a production-ready app runtime.
+- The production Worker build configuration, branch, bindings, and secrets remain unchanged. The production Neon branch and Railway runtime remain unchanged.
+- Production cutover requires a selective port of the Worker adapter/runtime changes onto a branch based on the actual `production` commit, full validation against the Production schema, then a separate Production Worker build configuration and carefully staged webhook/DNS switch. Do not repoint the existing production build config to the migration branch.
+- A Production Hyperdrive config was not created; the attempt to transfer the Production database credential into Cloudflare was blocked by the secure tool boundary. Keep this as a deliberate outstanding step rather than bypassing the boundary.
+
