@@ -157,3 +157,9 @@ This confirms compile/package readiness only. A real Cloudflare Preview deployme
 - Production cutover requires a selective port of the Worker adapter/runtime changes onto a branch based on the actual `production` commit, full validation against the Production schema, then a separate Production Worker build configuration and carefully staged webhook/DNS switch. Do not repoint the existing production build config to the migration branch.
 - A Production Hyperdrive config was not created; the attempt to transfer the Production database credential into Cloudflare was blocked by the secure tool boundary. Keep this as a deliberate outstanding step rather than bypassing the boundary.
 
+## Automated post-deploy smoke check (2026-11-30)
+
+- Added `scripts/cloudflare-preview-smoke.mjs`, which calls the deployed Preview Worker from the Cloudflare build runner and checks `/healthz`, `/api/health/db` (live Hyperdrive-to-Neon query), and the static frontend root.
+- Wired the smoke script after `wrangler deploy` in the Cloudflare Preview build trigger. This is intentionally a read-only database check and does not create or modify application data.
+- GitHub Actions passed for the new smoke script and Worker tests. The first Cloudflare build that includes the smoke step was still initializing at the time of this note; its final status must be checked before declaring live DB connectivity verified.
+
