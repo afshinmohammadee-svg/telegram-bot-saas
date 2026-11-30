@@ -141,3 +141,11 @@ This confirms compile/package readiness only. A real Cloudflare Preview deployme
 - GitHub Actions validation passed after these changes: Worker unit tests, TypeScript/Vite build, helper syntax checks, and Wrangler dry-run.
 - The separate Cloudflare Worker named `telegram-bot-saas` is not the Preview Worker: its current settings show no application bindings, and its build configuration watches GitHub `main`. Do not treat it as production-ready or change it until the Preview acceptance checks pass and a dedicated Production config is prepared.
 
+## Latest Preview deployment result (2026-11-30)
+
+- Cloudflare Workers Builds completed successfully for commit `23ce9c3b8ffbfbce43124f24ba3e128a52ba40e3`; the build ran `npm run build` and `npx wrangler deploy`, then deployed 100% traffic to the Preview Worker.
+- The deployed version includes the updated Preview-only Telegram webhook guards and the isolated Neon Hyperdrive binding. Cloudflare settings confirm all previously configured secret bindings remain present.
+- The Preview Worker's Neon Storage endpoint was changed from the parent Preview branch endpoint to the new `cloudflare-preview` branch endpoint, preventing image operations from writing to the parent branch.
+- A storage credential scoped to the new branch exists, but its access-key/secret pair is not installed in the Worker. Until those two values are configured, Neon Object Storage read/write operations are not validated and may fail. Do not re-point the endpoint to the parent branch as a workaround.
+- Cloudflare build success confirms compilation and deployment, not live API/database health. External requests to the Worker URL could not be made from the current validation environment; `/api/health/db`, auth, image operations, and Telegram round trips remain to be tested.
+
