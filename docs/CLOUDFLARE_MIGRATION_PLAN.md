@@ -117,3 +117,17 @@ GitHub Actions passed on the current Preview-preparation branch:
 - `npx --yes wrangler@latest deploy --dry-run`: passed; Wrangler bundled the Worker and confirmed the `HYPERDRIVE` and `ASSETS` bindings.
 
 This confirms compile/package readiness only. A real Cloudflare Preview deployment and live Neon connection check are still outstanding, as are Better Auth session, Neon Object Storage, and isolated Telegram test-bot checks.
+
+## Cloudflare Preview infrastructure provisioned (2026-11-30)
+
+- Created Neon branch `cloudflare-preview` (`br-twilight-field-bhaplln6`) from the existing Preview branch `feat-license-customer-menu-architecture`, not from Production `main`.
+- Confirmed database `telegram_saas`, PostgreSQL 16.16, 29 public tables, and the private `menu-assets` bucket.
+- Created a dedicated Hyperdrive configuration `telegram-saas-cloudflare-preview` (`f2a567255fac4d77bd842ac369c0c642`) with caching disabled and a five-connection origin limit. It targets only the new Neon branch.
+- Updated the Cloudflare Preview Worker `telegram-bot-saas-cloudflare-preview` HYPERDRIVE binding to that dedicated configuration. Existing non-database bindings and secret names were preserved.
+- Updated `wrangler.jsonc` on this branch to use the new Hyperdrive ID.
+- GitHub Actions run 46516446852 passed: Worker tests, TypeScript/Vite build, deployment-helper syntax checks, and Wrangler dry-run all succeeded.
+- The deployed Worker has not yet been re-uploaded from this commit. Its latest observed code version predates this Hyperdrive reconfiguration; the API health endpoint could not be externally reached from the current validation tools.
+- A branch-scoped Neon Storage credential was issued for this branch. Its secret material has not been installed in Cloudflare; do not assume the previous Preview storage credential can access this child branch.
+- The Worker currently has no dedicated management-bot credentials or super-admin Telegram ID binding. Do not point the real central management bot or any customer visitor bot at this Preview Worker. Use isolated Telegram test bots before webhook testing.
+- No Production DB, Railway deployment, production Worker, DNS, customer webhook, or existing customer token was changed.
+
