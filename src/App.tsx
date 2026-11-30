@@ -336,8 +336,12 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
       let binary = ''
       for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
       const result = await api<{ imageKey: string }>('/api/image-upload', { method: 'POST', body: JSON.stringify({ kind, menuId, imageBase64: btoa(binary) }) })
-      if (kind === 'banner') setMenuAppearance(current => ({ ...current, banner_file_id: result.imageKey }))
-      else {
+      if (kind === 'banner') {
+        // Read back the persisted appearance rather than trusting only local state.
+        // This keeps the panel synchronized with Production after replacing a banner.
+        const persisted = await api<{ appearance: MenuAppearance }>('/api/bots?resource=menu-appearance')
+        setMenuAppearance(persisted.appearance)
+      } else {
         setMenuDraft(current => ({ ...current, responseType: 'photo', responseContent: result.imageKey }))
         const data = await api<{ menus: BotMenu[] }>('/api/bot-menus')
         setMenus(data.menus)
