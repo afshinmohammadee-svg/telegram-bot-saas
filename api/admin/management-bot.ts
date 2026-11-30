@@ -5,7 +5,8 @@ import { runtimeEnv } from "../_lib/cloudflare-context.js";
 function isPreview() {
   return runtimeEnv("VERCEL_ENV") === "preview" ||
     runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" ||
-    runtimeEnv("DEPLOY_ENV") === "preview";
+    runtimeEnv("DEPLOY_ENV") === "preview" ||
+    runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -14,6 +15,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!actor) return;
     if (actor.role !== "super_admin") return json(res, 403, { error: "دسترسی مدیر کل لازم است." });
     if (!isPreview()) return json(res, 403, { error: "مدیریت ربات مرکزی از این مسیر فقط در Preview مجاز است." });
+    const isCloudflarePreview = runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
+    if (isCloudflarePreview && runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true") {
+      return json(res, 403, { error: "فعال‌سازی وبهوک Cloudflare Preview صراحتاً غیرفعال است." });
+    }
 
     const token = runtimeEnv("MANAGEMENT_BOT_TOKEN");
     const secret = runtimeEnv("MANAGEMENT_BOT_WEBHOOK_SECRET");
@@ -39,7 +44,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (req.method === "POST") {
       let appUrl: URL;
       try { appUrl = new URL(rawAppUrl); } catch { return json(res, 503, { error: "APP_URL معتبر برای Preview تنظیم نشده است." }); }
-      if (appUrl.protocol !== "https:" || !appUrl.hostname.endsWith("up.railway.app")) {
+      const validHost = isCloudflarePreview
+        ? appUrl.hostname.endsWith(".workers.dev")
+        : appUrl.hostname.endsWith("up.railway.app");
+      if (appUrl.protocol !== "https:" || !validHost) {
         return json(res, 403, { error: "نشانی امن Railway Preview برای وبهوک تنظیم نشده است." });
       }
       const webhookUrl = new URL("/api/telegram/management-webhook", appUrl);
