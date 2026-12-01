@@ -11,13 +11,13 @@ function env() {
   };
 }
 
-test("health endpoint identifies the Cloudflare preview runtime", async () => {
+test("health endpoint identifies the Cloudflare production runtime", async () => {
   const response = await worker.fetch(new Request("https://example.test/healthz"), env());
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     ok: true,
     runtime: "cloudflare-workers",
-    stage: "preview",
+    stage: "production",
   });
 });
 
