@@ -1,18 +1,44 @@
 import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Pool } from "pg";
-import { auth } from "../../src/lib/auth.js";
+import { Client, Pool } from "pg";
+import { createAuth } from "../../src/lib/auth.js";
+import { hasCloudflareRuntime, runtimeClient, runtimeDatabaseUrl, runtimeEnv, runtimeVariables } from "./cloudflare-context.js";
 
-const globalForPool = globalThis as typeof globalThis & { __telegramPool?: Pool };
-const databaseUrl = process.env.DATABASE_URL;
-const secureDatabaseUrl = databaseUrl?.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full");
-export const db = globalForPool.__telegramPool ?? new Pool({
-  connectionString: secureDatabaseUrl,
+function connectionString() {
+  const value = runtimeDatabaseUrl();
+  if (!value) throw new Error("DATABASE_URL or Hyperdrive binding is not configured");
+  // Hyperdrive provides its own managed connection string and TLS settings.
+  // Preserve it verbatim in Workers; retain strict verification for direct Node deployments.
+  return hasCloudflareRuntime() ? value : value.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full");
+}
+
+// Node deployments retain a shared Pool. Worker requests instead use one
+// request-scoped pg.Client; Hyperdrive owns the upstream connection pool.
+const nodeDatabaseUrl = !hasCloudflareRuntime() ? process.env.DATABASE_URL : undefined;
+const nodePool = nodeDatabaseUrl ? new Pool({
+  connectionString: nodeDatabaseUrl.replace(/([?&]sslmode=)require(?=(&|$))/i, "$1verify-full"),
   max: 5,
   idleTimeoutMillis: 10_000,
   connectionTimeoutMillis: 10_000,
-});
-if (process.env.NODE_ENV !== "production") globalForPool.__telegramPool = db;
+}) : undefined;
+
+export const db = {
+  async query(text: string, values?: unknown[]) {
+    const requestClient = runtimeClient();
+    if (requestClient) return requestClient.query(text, values as never[]);
+    if (nodePool) return nodePool.query(text, values as never[]);
+    const client = new Client({ connectionString: connectionString() });
+    await client.connect();
+    try { return await client.query(text, values as never[]); }
+    finally { await client.end().catch(() => undefined); }
+  },
+  async connect() {
+    if (!hasCloudflareRuntime() && nodePool) return nodePool.connect();
+    const client = new Client({ connectionString: connectionString() });
+    await client.connect();
+    return Object.assign(client, { release: () => { void client.end(); } });
+  },
+};
 
 export type ApiRequest = IncomingMessage & { query: Record<string, string | string[] | undefined>; body?: unknown };
 export type ApiResponse = ServerResponse & { status?: (code: number) => ApiResponse; json?: (value: unknown) => void };
@@ -37,8 +63,14 @@ export async function currentUser(req: ApiRequest) {
     if (Array.isArray(value)) headers.set(key, value.join(", "));
     else if (value !== undefined) headers.set(key, value);
   }
-  const session = await auth.api.getSession({ headers });
-  return session?.user ?? null;
+  const variables = { ...runtimeVariables(), DATABASE_URL: connectionString() };
+  const { auth, pool } = createAuth(variables);
+  try {
+    const session = await auth.api.getSession({ headers });
+    return session?.user ?? null;
+  } finally {
+    await pool.end();
+  }
 }
 
 export async function requireUser(req: ApiRequest, res: ApiResponse) {
@@ -51,7 +83,7 @@ export async function requireUser(req: ApiRequest, res: ApiResponse) {
 }
 
 export function encryptionKey(): Buffer {
-  const raw = process.env.BOT_TOKEN_ENCRYPTION_KEY;
+  const raw = runtimeEnv("BOT_TOKEN_ENCRYPTION_KEY");
   if (!raw) throw new Error("BOT_TOKEN_ENCRYPTION_KEY is not configured");
   if (/^[a-f0-9]{64}$/i.test(raw)) return Buffer.from(raw, "hex");
   const decoded = Buffer.from(raw, "base64");
