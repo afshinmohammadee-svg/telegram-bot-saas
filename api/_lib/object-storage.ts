@@ -1,7 +1,8 @@
+import { runtimeEnv } from "./cloudflare-context.js";
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 function required(name: string): string {
-  const value = process.env[name]?.trim();
+  const value = runtimeEnv(name)?.trim();
   if (!value) throw new Error("Object storage is not configured");
   return value;
 }
