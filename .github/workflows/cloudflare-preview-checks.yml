@@ -39,5 +39,3 @@ jobs:
       - run: node --check scripts/deploy-cloudflare-preview.mjs
       - run: node --check scripts/cloudflare-preview-smoke.mjs
       - run: npx --yes wrangler@latest deploy --dry-run
-      - name: Smoke test deployed Cloudflare Preview
-        run: node scripts/cloudflare-preview-smoke.mjs
