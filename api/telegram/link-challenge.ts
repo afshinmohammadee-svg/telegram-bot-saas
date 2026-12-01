@@ -1,3 +1,4 @@
+import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { randomBytes } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { currentUser, db, json, sha256, telegram } from "../_lib/server.js";
@@ -9,7 +10,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!user) return json(res, 401, { error: "برای اتصال تلگرام ابتدا وارد حساب شو." });
     // Verify the exact central bot identity before creating a challenge. If Telegram
     // is temporarily unavailable, do not invalidate links that users already received.
-    const managementToken = process.env.MANAGEMENT_BOT_TOKEN;
+    const managementToken = runtimeEnv("MANAGEMENT_BOT_TOKEN");
     if (!managementToken) {
       return json(res, 503, { error: "ربات مرکزی این محیط هنوز پیکربندی نشده است." });
     }
@@ -25,8 +26,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     );
     if (recent.rows[0].total >= 5) return json(res, 429, { error: "تعداد درخواست لینک زیاد است؛ چند دقیقه دیگر دوباره تلاش کن." });
     const token = randomBytes(24).toString("base64url");
-    // Keep previously issued links valid until their own expiry. Users often tap
-    // the connect button more than once or open an earlier message from the panel.
+    // Keep previously issued links valid until their own expiry.
     await db.query(
       `INSERT INTO telegram_link_challenges (user_id,token_hash,expires_at)
        VALUES ($1,$2,now()+interval '10 minutes')`,
