@@ -39,19 +39,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         webhookConfigured: Boolean(info.url && expectedUrl && info.url.startsWith(expectedUrl)),
         pendingUpdates: info.pending_update_count ?? 0,
         appUrlConfigured: Boolean(expectedUrl),
-        canConfigureWebhook: isPreview(),
+        canConfigureWebhook: isPreview() || isProduction,
       });
     }
 
     if (req.method === "POST") {
-      if (isProduction) return json(res, 403, { error: "در Cloudflare Production مشاهده وضعیت مجاز است؛ تغییر وبهوک تا پایان آزمون‌ها غیرفعال می‌ماند." });
       let appUrl: URL;
       try { appUrl = new URL(rawAppUrl); } catch { return json(res, 503, { error: "APP_URL معتبر برای Preview تنظیم نشده است." }); }
-      const validHost = isCloudflarePreview
-        ? appUrl.hostname.endsWith(".workers.dev")
-        : appUrl.hostname.endsWith("up.railway.app");
+      const validHost = isProduction
+        ? appUrl.hostname === "telegram-bot-saas.afshin-mohammadee.workers.dev"
+        : isCloudflarePreview
+          ? appUrl.hostname.endsWith(".workers.dev")
+          : appUrl.hostname.endsWith("up.railway.app");
       if (appUrl.protocol !== "https:" || !validHost) {
-        return json(res, 403, { error: "نشانی امن Railway Preview برای وبهوک تنظیم نشده است." });
+        return json(res, 403, { error: "نشانی امن محیط اجرا برای وبهوک تنظیم نشده است." });
       }
       const webhookUrl = new URL("/api/telegram/management-webhook", appUrl);
       await telegram(token, "setWebhook", {
