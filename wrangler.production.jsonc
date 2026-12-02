@@ -7,7 +7,9 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
-    "DEPLOY_ENV": "production"
+    "DEPLOY_ENV": "production",
+    "APP_URL": "https://telegram-bot-saas.afshin-mohammadee.workers.dev",
+    "BETTER_AUTH_URL": "https://telegram-bot-saas.afshin-mohammadee.workers.dev"
   },
   "hyperdrive": [
     {
