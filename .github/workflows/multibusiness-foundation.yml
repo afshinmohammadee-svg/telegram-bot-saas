@@ -10,6 +10,7 @@ on:
     paths:
       - "db/migrations/0013_multibusiness_billing_trial_foundation.sql"
       - "db/migrations/0014_trial_plan_seed.sql"
+      - "db/migrations/0015_trial_event_anonymization.sql"
       - "tests/multibusiness-foundation.test.ts"
       - "src/lib/auth.ts"
       - "api/workspaces/**"
