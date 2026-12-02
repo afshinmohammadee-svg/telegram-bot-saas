@@ -1,0 +1,41 @@
+name: Cloudflare Production Preparation Checks
+
+on:
+  push:
+    branches:
+      - cloudflare-production-prep
+    paths:
+      - "api/**"
+      - "cloudflare/**"
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
+      - "wrangler.production.jsonc"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/cloudflare-production-prep.yml"
+  pull_request:
+    branches:
+      - production
+    paths:
+      - "api/**"
+      - "cloudflare/**"
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
+      - "wrangler.production.jsonc"
+      - "package.json"
+      - "package-lock.json"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run test:cloudflare-worker
+      - run: npm run build
+      - run: npx --yes wrangler@latest deploy --dry-run --config wrangler.production.jsonc

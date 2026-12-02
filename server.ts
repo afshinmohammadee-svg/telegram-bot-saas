@@ -63,11 +63,13 @@ function sendJson(res: ServerResponse, status: number, value: unknown) {
 async function serveApi(req: ApiRequest, res: ApiResponse, url: URL) {
   const path = url.pathname;
   if (path === "/api/auth" || path.startsWith("/api/auth/")) {
-    const [{ toNodeHandler }, { auth }] = await Promise.all([
+    const [{ toNodeHandler }, { createAuth }] = await Promise.all([
       import("better-auth/node"),
       import("./src/lib/auth.js"),
     ]);
-    return toNodeHandler(auth)(req, res);
+    const { auth, pool } = createAuth(process.env);
+    try { return await toNodeHandler(auth)(req, res); }
+    finally { await pool.end(); }
   }
 
   let handler: ((req: ApiRequest, res: ApiResponse) => unknown) | null = null;

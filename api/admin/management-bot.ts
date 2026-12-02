@@ -1,10 +1,12 @@
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { json, requireUser, telegram } from "../_lib/server.js";
+import { runtimeEnv } from "../_lib/cloudflare-context.js";
 
 function isPreview() {
-  return process.env.VERCEL_ENV === "preview" ||
-    process.env.RAILWAY_ENVIRONMENT_NAME === "preview" ||
-    process.env.DEPLOY_ENV === "preview";
+  return runtimeEnv("VERCEL_ENV") === "preview" ||
+    runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" ||
+    runtimeEnv("DEPLOY_ENV") === "preview" ||
+    runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -12,11 +14,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const actor = await requireUser(req, res);
     if (!actor) return;
     if (actor.role !== "super_admin") return json(res, 403, { error: "دسترسی مدیر کل لازم است." });
-    if (!isPreview()) return json(res, 403, { error: "مدیریت ربات مرکزی از این مسیر فقط در Preview مجاز است." });
+    const isProduction = runtimeEnv("DEPLOY_ENV") === "production";
+    const isCloudflarePreview = runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
+    if (!isPreview() && !isProduction) return json(res, 403, { error: "محیط اجرای مدیریت ربات مرکزی مجاز نیست." });
+    if (isCloudflarePreview && runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true") {
+      return json(res, 403, { error: "فعال‌سازی وبهوک Cloudflare Preview صراحتاً غیرفعال است." });
+    }
 
-    const token = process.env.MANAGEMENT_BOT_TOKEN;
-    const secret = process.env.MANAGEMENT_BOT_WEBHOOK_SECRET;
-    const rawAppUrl = process.env.APP_URL ?? "";
+    const token = runtimeEnv("MANAGEMENT_BOT_TOKEN");
+    const secret = runtimeEnv("MANAGEMENT_BOT_WEBHOOK_SECRET");
+    const rawAppUrl = runtimeEnv("APP_URL") ?? "";
     if (!token || !secret) return json(res, 503, { configured: false, error: "متغیرهای امن MANAGEMENT_BOT_TOKEN و MANAGEMENT_BOT_WEBHOOK_SECRET در Preview تنظیم نشده‌اند." });
 
     if (req.method === "GET") {
@@ -32,14 +39,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         webhookConfigured: Boolean(info.url && expectedUrl && info.url.startsWith(expectedUrl)),
         pendingUpdates: info.pending_update_count ?? 0,
         appUrlConfigured: Boolean(expectedUrl),
+        canConfigureWebhook: isPreview() || isProduction,
       });
     }
 
     if (req.method === "POST") {
       let appUrl: URL;
       try { appUrl = new URL(rawAppUrl); } catch { return json(res, 503, { error: "APP_URL معتبر برای Preview تنظیم نشده است." }); }
-      if (appUrl.protocol !== "https:" || !appUrl.hostname.endsWith("up.railway.app")) {
-        return json(res, 403, { error: "نشانی امن Railway Preview برای وبهوک تنظیم نشده است." });
+      const validHost = isProduction
+        ? appUrl.hostname === "telegram-bot-saas.afshin-mohammadee.workers.dev"
+        : isCloudflarePreview
+          ? appUrl.hostname.endsWith(".workers.dev")
+          : appUrl.hostname.endsWith("up.railway.app");
+      if (appUrl.protocol !== "https:" || !validHost) {
+        return json(res, 403, { error: "نشانی امن محیط اجرا برای وبهوک تنظیم نشده است." });
       }
       const webhookUrl = new URL("/api/telegram/management-webhook", appUrl);
       await telegram(token, "setWebhook", {

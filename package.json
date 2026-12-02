@@ -9,9 +9,14 @@
     "preview": "vite preview --host 0.0.0.0",
     "start": "tsx server.ts",
     "typecheck": "tsc -b",
-    "auth:create-admin": "auth create-admin --config ./src/lib/auth.ts",
+    "auth:create-admin": "auth create-admin --config ./src/lib/auth-cli.ts",
     "test:image-assets": "node --import tsx --test tests/image-assets.test.ts",
-    "storage:smoke": "tsx scripts/storage-smoke.ts"
+    "storage:smoke": "tsx scripts/storage-smoke.ts",
+    "test:cloudflare-worker": "node --import tsx --test tests/cloudflare-worker.test.ts",
+    "cloudflare:hyperdrive:create": "node scripts/create-cloudflare-hyperdrive.mjs",
+    "cloudflare:preview:secrets": "node scripts/sync-cloudflare-preview-secrets.mjs",
+    "cloudflare:preview:deploy": "node scripts/deploy-cloudflare-preview.mjs",
+    "deploy:cloudflare:production": "npx --yes wrangler@4 deploy --config wrangler.production.jsonc"
   },
   "dependencies": {
     "better-auth": "^1.6.0",
