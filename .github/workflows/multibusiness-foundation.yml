@@ -8,8 +8,9 @@ on:
     branches:
       - cloudflare-production-prep
     paths:
-      - "db/migrations/0005_multibusiness_billing_trial_foundation.sql"
+      - "db/migrations/0013_multibusiness_billing_trial_foundation.sql"
       - "tests/multibusiness-foundation.test.ts"
+      - "src/lib/auth.ts"
       - "package.json"
       - ".github/workflows/multibusiness-foundation.yml"
 
