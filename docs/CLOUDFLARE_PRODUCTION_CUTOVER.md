@@ -1,68 +1,52 @@
-# Cloudflare Production Cutover Runbook
+# Cloudflare Production Runtime Status and Cutover Runbook
 
 ## Current deployment target
 
 - Cloudflare Worker: `telegram-bot-saas`
-- Git branch: `cloudflare-production-prep` (based on the current `production` branch)
-- Worker config: `wrangler.production.jsonc`
-- Production Postgres: Neon project `telegram-bot-saas`, branch `main` (`br-empty-truth-bhpa13hm`), database `telegram_saas`
-- Production object storage: Neon Storage on the same production branch, bucket `menu-assets`
-- Current Railway Production remains authoritative until the cutover is explicitly completed.
+- Preparation branch: `cloudflare-production-prep`, based on Production commit `47650f0a02207968c3a249ffbfff5d8dbcf01a1a`
+- Production Worker URL: `https://telegram-bot-saas.afshin-mohammadee.workers.dev`
+- Production Neon database: project `telegram-bot-saas`, branch `main` (`br-empty-truth-bhpa13hm`), database `telegram_saas`
+- Production object storage: Neon Storage bucket `menu-assets`
+- Railway Production remains the primary/rollback service until an explicit final cutover.
 
-Do not bind the Production Worker to the `cloudflare-preview` Neon branch. Preview has its own branch and Hyperdrive config.
+## Verified current state (2026-12-02)
 
-## What is already prepared
+- Cloudflare Worker deployment is active with 100% of Worker traffic on version 28 (`c7533d8d-f246-4a28-a008-42cd4f678dc6`).
+- The latest cleanup commit `42e182870007ae109757a8bbf8d833b1de329bb5` removed the temporary Storage smoke-test route and file. Cloudflare Build and Deploy completed successfully.
+- GitHub Actions run 30 passed: Worker tests, TypeScript/Vite build, and Wrangler Production-config dry run.
+- Worker `APP_URL` and `BETTER_AUTH_URL` both use the canonical hyphenated `afshin-mohammadee.workers.dev` hostname.
+- Worker `DEPLOY_ENV` is `production`.
+- `HYPERDRIVE` is bound to the dedicated Production config `6a34e75a2fc84c02ada2d3c2f767d927`, targeting Neon Production `main`; caching is disabled. Do not replace it with the Preview Hyperdrive.
+- Required auth, Telegram, encryption, and Neon Storage secret bindings are present (values must never be logged or committed). The existing `BOT_TOKEN_ENCRYPTION_KEY` was preserved; it was not rotated.
+- Non-secret Neon Storage variables are configured: endpoint, region `eu-central-1`, bucket `menu-assets`.
+- The user confirmed successful login and loading of existing data, Super Admin panel data, bot listing/details, and the disposable Storage write/read/delete test.
+- The user previously confirmed both Worker health endpoints returned OK: `/healthz` and `/api/health/db`.
+- The temporary endpoint `/api/admin/storage-smoke-test` is removed from the deployed source. Do not re-add it outside a controlled test.
 
-- Added the Cloudflare Worker entrypoint and request adapter to a branch based on the live Production code, without merging the divergent migration branch.
-- Added request-scoped PostgreSQL access through Hyperdrive and request-scoped Better Auth construction.
-- Added Cloudflare runtime environment support for bot-token encryption, auth, object storage, webhook setup, and cron handler code.
-- Added a separate Production Wrangler config. It deliberately has no Hyperdrive binding yet, so it cannot accidentally read or write the Production database.
-- CI passes: Worker tests, TypeScript/Vite build, and Wrangler Production-config dry run.
-- Neon Production and Cloudflare Preview schemas were compared: both have 29 public tables, 245 columns, and the same schema hash. This verifies schema parity, not data parity.
-- Cloudflare Preview is deployed separately and points to its dedicated Neon branch. Railway Production and its Telegram webhooks remain unchanged.
+## Remaining cutover gates
 
-## Production bindings and secrets required
+- The central management-bot panel can read bot identity and webhook information, but a live end-to-end Telegram message test on the Cloudflare Worker has not been confirmed.
+- The central management bot webhook has NOT been moved. Production POST configuration is intentionally blocked in `api/admin/management-bot.ts`.
+- Visitor-bot webhooks have NOT been migrated. Their current webhook hosts and per-bot delivery must be inventoried and verified before any change.
+- Public domain/DNS has NOT been moved to Cloudflare.
+- The existing reminder/cron scheduler has not been identified. Railway has no configured cron schedule; do not create a duplicate scheduler.
 
-### Non-secret Worker variables
+## Safe cutover sequence
 
-- `DEPLOY_ENV=production`
-- `APP_URL=<final Cloudflare Production URL>`
-- `BETTER_AUTH_URL=<same final Cloudflare Production URL>`
-- `MANAGEMENT_BOT_USERNAME=<existing central bot username>`
+1. Keep Railway Production online and available for rollback.
+2. Run an end-to-end Telegram management-bot test against Cloudflare: verify `getMe`, inspect `getWebhookInfo`, and test message processing without changing the existing webhook.
+3. Identify the existing external reminder scheduler and verify no duplicate execution will occur.
+4. Inventory visitor-bot webhook destinations and pending updates. Design a controlled migration that preserves pending updates; do not drop them.
+5. Only after the above checks, explicitly authorize and perform the central and visitor-bot webhook migration.
+6. Verify inbound messages, menu navigation, media/banner delivery, customer replies, and webhook status.
+7. Only after critical paths pass, move the public domain/DNS. Keep Railway available during the initial observation/rollback window.
+8. Retire Railway only after sustained successful operation and an explicit decision.
 
-### Secret bindings
+## Environment separation and safety
 
-Transfer from the current Railway Production service through an approved secret-management path. Never commit these values or print them in logs.
-
-- `BETTER_AUTH_SECRET`
-- `BOT_TOKEN_ENCRYPTION_KEY` — must remain byte-for-byte identical to Railway Production; do not rotate.
-- `CRON_SECRET`
-- `MANAGEMENT_BOT_TOKEN`
-- `MANAGEMENT_BOT_WEBHOOK_SECRET`
-- `NEON_S3_ACCESS_KEY_ID`
-- `NEON_S3_SECRET_ACCESS_KEY`
-- `NEON_S3_ENDPOINT`
-- `NEON_S3_REGION`
-- `NEON_S3_BUCKET` (expected: `menu-assets`)
-
-Do not set `DATABASE_URL` as a Worker secret. Bind a dedicated Hyperdrive config targeting the Neon Production `main` branch and let the adapter consume `env.HYPERDRIVE.connectionString`.
-
-## Cutover order
-
-1. Create a dedicated Hyperdrive config for Neon Production `main`, with caching disabled; bind it as `HYPERDRIVE`.
-2. Install the non-secret variables and required secret bindings. Verify the encryption key is identical to Railway's.
-3. Deploy the Worker to its workers.dev URL first; do not move the production domain or Telegram webhooks yet.
-4. Verify `/healthz`, protected login/session flows, a read-only database query, Super Admin access, bot listing, and object-storage upload/read/delete using a disposable test object.
-5. Verify the central management bot identity and current webhook with Telegram `getMe` and `getWebhookInfo`; only then switch its webhook.
-6. Move visitor-bot webhooks only after a controlled migration routine verifies each bot's current webhook host is the known Railway Production host. Preserve pending updates and do not drop them.
-7. Verify inbound visitor updates, menu navigation, media/banner delivery, manager replies, and webhook status.
-8. Move the public domain/DNS only after the Worker and all critical paths pass. Keep Railway available for immediate rollback.
-9. Confirm cron/reminder scheduling. Railway's Production service currently has no Railway cron schedule; do not invent a new reminder time or run a second scheduler until the existing external schedule is identified.
-10. Monitor errors and database/storage operations, then decide when Railway can be retired. Do not delete it during the initial cutover window.
-
-## Current blockers
-
-- The connected Railway integration redacts Production variable values, and the secure tool boundary does not permit transferring secret material directly into Cloudflare. The values must be installed via an approved secret-management path.
-- Production Hyperdrive has not been created or bound. The existing Preview Hyperdrive must not be reused.
-- No live Worker-to-Neon Production query, auth round-trip, Storage operation, central-bot webhook, or visitor-bot webhook migration has been performed.
-- The Production Worker build configuration and public domain have not been switched.
+- Cloudflare Production Worker uses only the dedicated Neon Production Hyperdrive ID above.
+- Cloudflare Preview must use its own Worker and dedicated Preview Hyperdrive; never point it at Production.
+- Never rotate `BOT_TOKEN_ENCRYPTION_KEY`.
+- Do not expose secret values in chat, logs, commits, or documentation.
+- Do not change production database credentials as part of this runbook.
+- Do not switch DNS or Telegram webhooks as an incidental side effect of code deployment.
