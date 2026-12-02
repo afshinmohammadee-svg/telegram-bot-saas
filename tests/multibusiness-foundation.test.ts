@@ -37,6 +37,7 @@ test("billing prices use integer minor units and explicit currency", () => {
 });
 
 const authSource = await readFile(new URL("../src/lib/auth.ts", import.meta.url), "utf8");
+const botRoutes = await readFile(new URL("../api/_lib/routes/bots-index.ts", import.meta.url), "utf8");
 const workspaceRoute = await readFile(new URL("../api/workspaces/index.ts", import.meta.url), "utf8");
 const trialPlan = await readFile(new URL("../db/migrations/0014_trial_plan_seed.sql", import.meta.url), "utf8");
 const adminTrialRoute = await readFile(new URL("../api/admin/trials.ts", import.meta.url), "utf8");
@@ -82,4 +83,10 @@ test("trial event ledger permits actor anonymization but blocks other mutations"
   assert.match(anonymizationMigration, /NEW\.actor_user_id IS NULL/);
   assert.match(anonymizationMigration, /to_jsonb\(NEW\) - 'actor_user_id'/);
   assert.match(anonymizationMigration, /RAISE EXCEPTION/);
+});
+
+
+test("runtime routing contains no Vercel or Railway dependencies", () => {
+  assert.doesNotMatch(authSource, /VERCEL|RAILWAY/i);
+  assert.doesNotMatch(botRoutes, /VERCEL|RAILWAY/i);
 });
