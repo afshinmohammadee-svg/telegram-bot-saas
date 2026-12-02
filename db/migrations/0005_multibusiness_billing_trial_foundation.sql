@@ -245,3 +245,16 @@ CREATE TABLE IF NOT EXISTS workspace_usage_counters (
 
 CREATE INDEX IF NOT EXISTS idx_workspace_usage_period
   ON workspace_usage_counters(workspace_id, period_end);
+
+-- Trial event history is append-only. Corrections are represented by a new event.
+CREATE OR REPLACE FUNCTION prevent_trial_event_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'trial_events is append-only; insert a corrective event instead';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trial_events_no_update ON trial_events;
+CREATE TRIGGER trial_events_no_update
+  BEFORE UPDATE OR DELETE ON trial_events
+  FOR EACH ROW EXECUTE FUNCTION prevent_trial_event_mutation();
