@@ -52,7 +52,7 @@ test("trial plan is seeded with limited capabilities for all business profiles",
   assert.match(trialPlan, /'insurance'/);
   assert.match(trialPlan, /'services'/);
   assert.match(trialPlan, /'products'/);
-  assert.match(trialPlan, /'channels\\.instagram', NULL::bigint, false/);
+  assert.match(trialPlan, /'channels\.instagram', NULL::bigint, false/);
   assert.match(trialPlan, /'ai_replies_monthly', 100::bigint/);
 });
 
