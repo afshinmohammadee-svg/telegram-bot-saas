@@ -1,0 +1,92 @@
+# Multi-channel commerce platform — architecture and implementation plan
+
+## Scope and product decisions
+
+This project is evolving from a Telegram-bot SaaS into a multi-tenant, multi-business, multi-channel customer conversation and commerce platform.
+
+Confirmed product decisions:
+- A user account can own multiple businesses/workspaces and switch between them.
+- Each business selects one or more business profiles: insurance sales, services, and physical/digital products.
+- The signup/onboarding flow asks which business profile(s) are needed and provisions the matching workspace experience.
+- Conversations, customers, agents, AI configuration, channel adapters, audit history, and analytics belong to a shared platform core.
+- Instagram is the first social channel: direct messages and comments, AI-assisted answers, order/request capture, human handoff, and operator controls. Telegram remains supported. Future channels (including Bale) must plug in without changing the conversation engine.
+- Orders/requests retain source channel, source conversation, customer, assigned operator, status history, and timestamps through fulfillment.
+- Insurance, service, and product workflows are domain-specific modules over a common order/request lifecycle.
+- Pricing is hybrid: a base subscription per business/profile and tier (Basic/Pro/Enterprise), plus purchasable add-ons/usage allowances.
+- A limited three-day trial is available once per eligible owner. Trial start/end, profile, entitlement snapshot, and outcome must be recorded. A deleted workspace or account must not erase the anti-abuse eligibility record. Super Admin may grant an exception with a mandatory reason and audit event.
+- Expiration disables paid capabilities without deleting customer, conversation, or order data.
+
+## Current repository findings (Production baseline / Cloudflare prep branch)
+
+- Better Auth is used with PostgreSQL and a Super Admin role.
+- Self-service sign-up is currently disabled (emailAndPassword.disableSignUp is true); onboarding must be introduced deliberately rather than assuming public registration already exists.
+- license_plans and licenses already exist through db/migrations/0004_license_catalog_and_menu_builder.sql.
+- Current plans contain duration, bot/menu/visitor limits, and a JSON feature snapshot. They do not yet model prices, billing intervals, business profiles, purchasable add-ons, channel quotas, AI usage, operator seats, or per-workspace subscriptions.
+- License issuance and activation are currently user-scoped. The current API revokes a user's other active licenses when issuing a new one. That model must be evolved to workspace-scoped entitlements before multi-business accounts are introduced.
+- subscriptions remains as a compatibility layer for older expiry checks.
+- subscriptionActive(userId) checks license records and falls back to legacy subscriptions only when no license history exists.
+- Bot creation checks the active license and maxBots; limits are currently not a general entitlement service.
+- There is no confirmed generalized Instagram/channel adapter, unified commerce order model, or immutable trial-claim ledger in the inspected Production baseline.
+- Existing API routing is explicit and centralized through server.ts / API dispatch; new routes must be wired for both supported runtimes.
+- Cloudflare preparation branch already contains request-scoped auth/database runtime changes and must remain the integration base for this feature branch.
+
+## Target architecture
+
+### 1. Tenant and business model
+- workspaces: business tenant, owner, display name, status, locale/timezone.
+- workspace_members: user-to-workspace membership, role, and granular permissions.
+- business_profiles: one or more of insurance, services, products per workspace, with profile-specific configuration.
+- All customer, conversation, channel, order, catalog, and AI configuration rows carry workspace_id.
+- Enforce tenant isolation in every query and mutation; never trust a workspace ID without membership authorization.
+
+### 2. Channel-independent conversation core
+- Canonical entities: customers, channel_accounts, channel_identities, conversations, messages, attachments, conversation_assignments, conversation_events.
+- Adapter contract handles inbound webhook normalization, outbound message delivery, comment/reply actions, capability discovery, token lifecycle, and webhook verification.
+- Channel-specific IDs and payloads stay in adapter metadata; the conversation engine consumes canonical message events.
+- AI orchestration is channel-agnostic and receives workspace policy, profile knowledge, conversation context, and channel capability constraints.
+- Human handoff pauses or constrains automation according to workspace rules and records the operator and reason.
+- Identity linking across channels is opt-in/verified and auditable; do not merge people on display name alone.
+
+### 3. Commerce and profile workflows
+- Common orders / requests records track source channel, source conversation, customer, profile type, totals/currency where applicable, assigned operator, and current status.
+- order_status_events is append-only for status transitions and records actor, timestamp, previous/new state, and note.
+- Product profile: catalog, variants, stock, cart, payment, fulfillment, shipment, returns/refunds.
+- Services profile: service catalog, quote/request, appointment, assignment, completion, settlement.
+- Insurance profile: insurance product/coverage catalog, quote/lead, required data/documents, expert review, issuance/renewal follow-up. AI must not promise coverage or issue a policy without required human/insurer authorization.
+- Each profile owns configurable workflow definitions; reporting maps them into common lifecycle metrics.
+
+### 4. Entitlements, pricing, and trial
+- Catalog: plans, plan_prices, plan_profile_eligibility, plan_entitlements, addons, addon_prices.
+- Workspace subscription: workspace, selected profile(s), plan, billing interval, status, price snapshot, start/renewal/end timestamps.
+- Purchased add-ons and usage counters are workspace-scoped. A single entitlement resolver is used by APIs, jobs, and UI; frontend-only limits are insufficient.
+- Store monetary amounts as integer minor units with an explicit ISO currency code. Never calculate historical invoices from mutable current plan prices.
+- Three-day trial: immutable trial_claims / trial_events ledger with a pseudonymous owner eligibility key, workspace/profile, start/end, entitlement snapshot, outcome, and audit metadata. Protect against races with a unique constraint on the eligibility key and transactional claim creation.
+- Account/workspace deletion must not cascade-delete the eligibility ledger. Minimize retained personal data; store a keyed digest rather than raw email/phone for anti-abuse matching. Define retention and privacy policy before enabling public signup.
+- Super Admin trial exceptions require reason, actor, and audit log.
+
+### 5. Admin and user experience
+- Onboarding selects business profile(s), creates workspace(s), then offers trial or paid plan.
+- Workspace switcher at account level.
+- User panel exposes channel connections, AI rules/knowledge, inbox, operators, profile-specific catalog/workflows, orders, reports, plan/add-ons/usage.
+- Super Admin manages plan catalog, prices, entitlements, add-ons, trial policy/history/exceptions, workspace subscriptions, invoices, and audit trail.
+- Preserve existing Telegram and license functionality during migration.
+
+## Safe implementation sequence
+
+1. Foundation and schema: workspace tenancy, profile model, generalized entitlement schema, trial claim/event ledger, additive migrations only.
+2. Compatibility layer: adapt current user-scoped licenses and bot limits to workspace entitlements without breaking existing customers; add migration/backfill strategy and rollback notes.
+3. Onboarding and licensing: signup policy, workspace creation, profile selection, three-day trial transaction, trial history in Super Admin, plan/add-on catalog and pricing.
+4. Conversation core: canonical customer/conversation/message model and adapter contract; migrate Telegram incrementally.
+5. Instagram adapter: official Meta API capabilities, permissions, webhook verification, direct messages/comments, account connection and token lifecycle; respect platform messaging windows and limitations.
+6. Commerce workflows: common order/request timeline plus product/service/insurance modules.
+7. Operator and AI controls: routing, human handoff, knowledge/policy, safety boundaries, analytics.
+8. Verification and rollout: tenant-isolation tests, entitlement tests, trial race/abuse tests, migration tests, channel contract tests, and full Preview E2E before any Production change.
+
+## Non-negotiable safety constraints
+
+- Additive, reversible migrations where possible; no destructive rewrite of existing users, bots, subscriptions, or licenses.
+- No Production DB migration, Production deploy, webhook transfer, DNS change, or secret rotation as part of this planning branch.
+- Do not print or log secret values or customer tokens.
+- Preview must use its dedicated Neon branch and Cloudflare Worker bindings.
+- Keep Railway Production as the rollback authority until Cloudflare cutover is independently verified.
+- Existing encryption key remains unchanged.
