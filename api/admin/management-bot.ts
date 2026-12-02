@@ -14,8 +14,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const actor = await requireUser(req, res);
     if (!actor) return;
     if (actor.role !== "super_admin") return json(res, 403, { error: "دسترسی مدیر کل لازم است." });
-    if (!isPreview()) return json(res, 403, { error: "مدیریت ربات مرکزی از این مسیر فقط در Preview مجاز است." });
+    const isProduction = runtimeEnv("DEPLOY_ENV") === "production";
     const isCloudflarePreview = runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
+    if (!isPreview() && !isProduction) return json(res, 403, { error: "محیط اجرای مدیریت ربات مرکزی مجاز نیست." });
     if (isCloudflarePreview && runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true") {
       return json(res, 403, { error: "فعال‌سازی وبهوک Cloudflare Preview صراحتاً غیرفعال است." });
     }
@@ -38,10 +39,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         webhookConfigured: Boolean(info.url && expectedUrl && info.url.startsWith(expectedUrl)),
         pendingUpdates: info.pending_update_count ?? 0,
         appUrlConfigured: Boolean(expectedUrl),
+        canConfigureWebhook: isPreview(),
       });
     }
 
     if (req.method === "POST") {
+      if (isProduction) return json(res, 403, { error: "در Cloudflare Production مشاهده وضعیت مجاز است؛ تغییر وبهوک تا پایان آزمون‌ها غیرفعال می‌ماند." });
       let appUrl: URL;
       try { appUrl = new URL(rawAppUrl); } catch { return json(res, 503, { error: "APP_URL معتبر برای Preview تنظیم نشده است." }); }
       const validHost = isCloudflarePreview
