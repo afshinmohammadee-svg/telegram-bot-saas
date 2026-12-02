@@ -11,8 +11,9 @@
 
 ## Verified current state (2026-12-02)
 
-- Cloudflare Worker deployment is active with 100% of Worker traffic on version 28 (`c7533d8d-f246-4a28-a008-42cd4f678dc6`).
+- Cloudflare Worker deployment is active with 100% of Worker traffic on version 29 (`36edeecf-5e9a-4b73-9e57-aada7650fe4e`).
 - The latest cleanup commit `42e182870007ae109757a8bbf8d833b1de329bb5` removed the temporary Storage smoke-test route and file. Cloudflare Build and Deploy completed successfully.
+- Duplicate Cloudflare build configuration was removed; one canonical Production build trigger remains. Documentation-only changes under `docs/**` are excluded from Worker deployments to avoid unnecessary production releases.
 - GitHub Actions run 30 passed: Worker tests, TypeScript/Vite build, and Wrangler Production-config dry run.
 - Worker `APP_URL` and `BETTER_AUTH_URL` both use the canonical hyphenated `afshin-mohammadee.workers.dev` hostname.
 - Worker `DEPLOY_ENV` is `production`.
