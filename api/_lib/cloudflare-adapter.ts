@@ -51,6 +51,7 @@ function runtimeVariables(bindings: Bindings, origin: string) {
 
 async function resolveHandler(path: string, query: Record<string, string | string[]>): Promise<LegacyHandler | null> {
   if (path === "/api/admin/management-bot") return (await import("../admin/management-bot.js")).default;
+  if (path === "/api/admin/storage-smoke-test") return (await import("../admin/storage-smoke-test.js")).default;
   if (path === "/api/admin" || path === "/api/admin/users" || path === "/api/admin/licenses" || path === "/api/admin/license-plans") {
     if (path.endsWith("/users")) query.resource = "users";
     if (path.endsWith("/licenses")) query.resource = "licenses";
