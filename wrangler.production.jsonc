@@ -9,7 +9,10 @@
   "vars": {
     "DEPLOY_ENV": "production",
     "APP_URL": "https://telegram-bot-saas.afshin-mohammadee.workers.dev",
-    "BETTER_AUTH_URL": "https://telegram-bot-saas.afshin-mohammadee.workers.dev"
+    "BETTER_AUTH_URL": "https://telegram-bot-saas.afshin-mohammadee.workers.dev",
+    "NEON_S3_ENDPOINT": "https://br-empty-truth-bhpa13hm.storage.c-10.eu-central-1.aws.neon.tech",
+    "NEON_S3_REGION": "eu-central-1",
+    "NEON_S3_BUCKET": "menu-assets"
   },
   "hyperdrive": [
     {
