@@ -79,10 +79,11 @@ async function serveApi(req: ApiRequest, res: ApiResponse, url: URL) {
     handler = (await import("./api/workspaces/index.js")).default;
   } else if (path === "/api/admin/management-bot") {
     handler = (await import("./api/admin/management-bot.js")).default;
-  } else if (path === "/api/admin" || path === "/api/admin/users" || path === "/api/admin/licenses" || path === "/api/admin/license-plans") {
+  } else if (path === "/api/admin" || path === "/api/admin/users" || path === "/api/admin/licenses" || path === "/api/admin/license-plans" || path === "/api/admin/trials") {
     if (path.endsWith("/users")) query.resource = "users";
     if (path.endsWith("/licenses")) query.resource = "licenses";
     if (path.endsWith("/license-plans")) query.resource = "license-plans";
+    if (path.endsWith("/trials")) query.resource = "trials";
     handler = (await import("./api/admin/index.js")).default;
   } else if (path === "/api/bots" || path === "/api/bots/start-link" || /^\/api\/bots\/[^/]+$/.test(path)) {
     if (path === "/api/bots/start-link") query.resource = "start-link";
