@@ -14,9 +14,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const user = await requireUser(req, res);
     if (!user) return;
     if (req.method === "POST" && req.query.resource === "webhook-reconnect") {
-      const cloudflarePreview = runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
-      const railwayPreview = runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" || runtimeEnv("DEPLOY_ENV") === "preview";
-      const isPreview = runtimeEnv("VERCEL_ENV") === "preview" || railwayPreview || cloudflarePreview;
+      const isPreview = runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
       if (!isPreview) return json(res, 403, { error: "ثبت دوباره وبهوک فقط از نسخه آزمایشی مجاز است." });
       const rawBotId = bodyOf(req).botId;
       const botId = typeof rawBotId === "string" ? rawBotId : "";
@@ -27,8 +25,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true") return json(res, 403, { error: "اتصال وبهوک در پیش‌نمایش فعال نشده است." });
       const appUrl = (runtimeEnv("APP_URL") || runtimeEnv("BETTER_AUTH_URL") || "").replace(/\/$/, "");
       if (!appUrl.startsWith("https://")) return json(res, 500, { error: "نشانی امن برنامه روی سرور تنظیم نشده است." });
-      const bypassSecret = runtimeEnv("VERCEL_ENV") === "preview" ? runtimeEnv("VERCEL_AUTOMATION_BYPASS_SECRET")?.trim() : undefined;
-      if (runtimeEnv("VERCEL_ENV") === "preview" && !bypassSecret) return json(res, 503, { error: "دسترسی امن وبهوک در پیش‌نمایش تنظیم نشده است." });
       const token = decryptToken(bot.encrypted_token);
       const current = await telegram<{ url?: string }>(token, "getWebhookInfo");
       if (current.url) {
@@ -36,16 +32,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         try { currentUrl = new URL(current.url); } catch { return json(res, 409, { error: "نشانی وبهوک فعلی معتبر نیست؛ تغییری انجام نشد." }); }
         const configured = new URL(appUrl);
         const alreadyOnPreview = currentUrl.host === configured.host && currentUrl.pathname === "/api/telegram/webhook";
-        // Only permit the explicitly identified legacy Vercel Preview endpoint to be migrated.
-        // Never move webhooks from production or arbitrary third-party hosts.
-        const knownLegacyPreview = currentUrl.hostname === "telegram-bot-saas-git-feat-license-customer-menu-a5fd88-afshin7.vercel.app"
-          && currentUrl.pathname === "/api/telegram/webhook";
-        const previewDestination = configured.hostname === "telegram-bot-saas-app-preview.up.railway.app";
-        if (!alreadyOnPreview && !(knownLegacyPreview && previewDestination)) return json(res, 409, { error: "این ربات به نشانی دیگری متصل است؛ وبهوک تغییر داده نشد." });
+        // Preview may only reconnect a webhook already pointing to this exact Cloudflare Worker.
+        if (!alreadyOnPreview) return json(res, 409, { error: "این ربات به نشانی دیگری متصل است؛ وبهوک تغییر داده نشد." });
       }
       const webhookUrl = new URL(appUrl + "/api/telegram/webhook");
       webhookUrl.searchParams.set("botId", botId);
-      if (bypassSecret) webhookUrl.searchParams.set("x-vercel-protection-bypass", bypassSecret);
       const webhookSecret = randomBytes(32).toString("hex");
       const previousSecretHash = bot.webhook_secret_hash;
       await db.query("UPDATE bots SET webhook_secret_hash=$1 WHERE id=$2 AND owner_id=$3", [sha256(webhookSecret), botId, user.id]);
@@ -126,7 +117,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const me = await telegram<TelegramMe>(token, "getMe");
     const botId = crypto.randomUUID();
     const webhookSecret = randomBytes(32).toString("hex");
-    const isPreview = runtimeEnv("VERCEL_ENV") === "preview" || runtimeEnv("RAILWAY_ENVIRONMENT_NAME") === "preview" || runtimeEnv("DEPLOY_ENV") === "preview" || runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
+    const isPreview = runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
     if (isPreview && runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true") {
       return json(res, 403, { error: "اتصال ربات در پیش‌نمایش هنوز فعال نشده است." });
     }
@@ -134,11 +125,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!appUrl.startsWith("https://")) return json(res, 500, { error: "نشانی امن برنامه روی سرور تنظیم نشده است." });
     const webhookUrl = new URL(`${appUrl}/api/telegram/webhook`);
     webhookUrl.searchParams.set("botId", botId);
-    if (isPreview) {
-      const bypassSecret = runtimeEnv("VERCEL_ENV") === "preview" ? runtimeEnv("VERCEL_AUTOMATION_BYPASS_SECRET")?.trim() : undefined;
-      if (runtimeEnv("VERCEL_ENV") === "preview" && !bypassSecret) return json(res, 503, { error: "دسترسی امن وبهوک در پیش‌نمایش تنظیم نشده است." });
-      if (bypassSecret) webhookUrl.searchParams.set("x-vercel-protection-bypass", bypassSecret);
-    }
+
     if (isPreview) {
       const configuredHost = new URL(appUrl).host;
       const webhookInfo = await telegram<{ url?: string }>(token, "getWebhookInfo");
