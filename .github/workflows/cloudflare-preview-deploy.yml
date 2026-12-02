@@ -1,0 +1,47 @@
+name: Cloudflare Preview Deploy
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/multichannel-commerce-foundation
+    paths:
+      - "api/**"
+      - "cloudflare/**"
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
+      - "wrangler.preview.jsonc"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/cloudflare-preview-deploy.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-preview-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy-preview:
+    runs-on: ubuntu-latest
+    environment: cloudflare-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - run: npm run test:cloudflare-worker
+      - run: npm run test:multibusiness-foundation
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Deploy to Cloudflare Preview only
+        run: npx --yes wrangler@4 deploy --config wrangler.preview.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
