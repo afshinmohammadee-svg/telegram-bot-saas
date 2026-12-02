@@ -254,7 +254,6 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trial_events_no_update ON trial_events;
 CREATE TRIGGER trial_events_no_update
   BEFORE UPDATE OR DELETE ON trial_events
   FOR EACH ROW EXECUTE FUNCTION prevent_trial_event_mutation();
