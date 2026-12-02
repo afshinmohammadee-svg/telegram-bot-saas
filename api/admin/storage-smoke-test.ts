@@ -4,7 +4,8 @@ import { json, requireUser } from "../_lib/server.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { deleteImage, getImage, putImage } from "../_lib/object-storage.js";
 
-export default async function handler(_req: ApiRequest, res: ApiResponse) {
+export default async function handler(req: ApiRequest, res: ApiResponse) {
+  if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" });
   const actor = await requireUser(_req, res);
   if (!actor) return;
   if (actor.role !== "super_admin") return json(res, 403, { error: "دسترسی مدیر کل لازم است." });
