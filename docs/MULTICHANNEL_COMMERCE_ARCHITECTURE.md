@@ -32,6 +32,12 @@ Confirmed product decisions:
 
 ## Target architecture
 
+### Deployment boundary
+- Cloudflare Workers is the sole deployment/runtime target for this product.
+- Do not deploy, configure, or depend on Vercel or Railway for this project.
+- Preview and Production are separate Cloudflare Workers with separate Hyperdrive bindings and Neon branches.
+
+
 ### 1. Tenant and business model
 - workspaces: business tenant, owner, display name, status, locale/timezone.
 - workspace_members: user-to-workspace membership, role, and granular permissions.
@@ -73,7 +79,7 @@ Confirmed product decisions:
 
 ## Safe implementation sequence
 
-1. Foundation and schema: workspace tenancy, profile model, generalized entitlement schema, trial claim/event ledger, additive migrations only.
+1. Foundation and schema: workspace tenancy, profile model, generalized entitlement schema, trial claim/event ledger, additive migration `0013_multibusiness_billing_trial_foundation.sql` only.
 2. Compatibility layer: adapt current user-scoped licenses and bot limits to workspace entitlements without breaking existing customers; add migration/backfill strategy and rollback notes.
 3. Onboarding and licensing: signup policy, workspace creation, profile selection, three-day trial transaction, trial history in Super Admin, plan/add-on catalog and pricing.
 4. Conversation core: canonical customer/conversation/message model and adapter contract; migrate Telegram incrementally.
@@ -88,5 +94,5 @@ Confirmed product decisions:
 - No Production DB migration, Production deploy, webhook transfer, DNS change, or secret rotation as part of this planning branch.
 - Do not print or log secret values or customer tokens.
 - Preview must use its dedicated Neon branch and Cloudflare Worker bindings.
-- Keep Railway Production as the rollback authority until Cloudflare cutover is independently verified.
+- Keep all rollout and rollback operations within Cloudflare; do not use Vercel or Railway.
 - Existing encryption key remains unchanged.
