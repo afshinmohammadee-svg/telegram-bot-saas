@@ -8,8 +8,8 @@
   "preview_urls": false,
   "vars": {
     "DEPLOY_ENV": "production",
-    "APP_URL": "https://telegram-bot-saas.afshin-mohammadee.workers.dev",
-    "BETTER_AUTH_URL": "https://telegram-bot-saas.afshin-mohammadee.workers.dev",
+    "APP_URL": "https://telegram-bot-saas.afshinmohammadee.workers.dev",
+    "BETTER_AUTH_URL": "https://telegram-bot-saas.afshinmohammadee.workers.dev",
     "NEON_S3_ENDPOINT": "https://br-empty-truth-bhpa13hm.storage.c-10.eu-central-1.aws.neon.tech",
     "NEON_S3_REGION": "eu-central-1",
     "NEON_S3_BUCKET": "menu-assets"
