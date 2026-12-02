@@ -41,6 +41,7 @@ const workspaceRoute = await readFile(new URL("../api/workspaces/index.ts", impo
 const trialPlan = await readFile(new URL("../db/migrations/0014_trial_plan_seed.sql", import.meta.url), "utf8");
 const adminTrialRoute = await readFile(new URL("../api/admin/trials.ts", import.meta.url), "utf8");
 const eligibilityHelper = await readFile(new URL("../api/_lib/trial-eligibility.ts", import.meta.url), "utf8");
+const anonymizationMigration = await readFile(new URL("../db/migrations/0015_trial_event_anonymization.sql", import.meta.url), "utf8");
 
 test("authentication origin configuration is Cloudflare-only", () => {
   assert.doesNotMatch(authSource, /VERCEL/i);
@@ -74,4 +75,11 @@ test("super-admin trial exceptions require a reason and create audit history", (
   assert.match(adminTrialRoute, /INSERT INTO trial_events/);
   assert.match(adminTrialRoute, /INSERT INTO audit_logs/);
   assert.match(eligibilityHelper, /createHmac\("sha256"/);
+});
+
+test("trial event ledger permits actor anonymization but blocks other mutations", () => {
+  assert.match(anonymizationMigration, /OLD\.actor_user_id IS NOT NULL/);
+  assert.match(anonymizationMigration, /NEW\.actor_user_id IS NULL/);
+  assert.match(anonymizationMigration, /to_jsonb\(NEW\) - 'actor_user_id'/);
+  assert.match(anonymizationMigration, /RAISE EXCEPTION/);
 });
