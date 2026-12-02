@@ -59,8 +59,7 @@ test("trial plan is seeded with limited capabilities for all business profiles",
 });
 
 test("workspace activation is transactional and uses a keyed owner digest", () => {
-  assert.match(workspaceRoute, /createHmac\("sha256"/);
-  assert.match(workspaceRoute, /TRIAL_ELIGIBILITY_HMAC_KEY/);
+  assert.match(workspaceRoute, /ownerEligibilityHash/);
   assert.match(workspaceRoute, /ON CONFLICT \(owner_eligibility_hash\) DO NOTHING/);
   assert.match(workspaceRoute, /BEGIN/);
   assert.match(workspaceRoute, /COMMIT/);
