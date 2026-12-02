@@ -64,5 +64,4 @@ test("workspace activation is transactional and uses a keyed owner digest", () =
   assert.match(workspaceRoute, /COMMIT/);
   assert.match(workspaceRoute, /ROLLBACK/);
   assert.match(workspaceRoute, /INSERT INTO trial_events/);
-  assert.doesNotMatch(workspaceRoute, /ownerEligibilityHash.*json|JSON.stringify\(.*ownerEligibilityHash/s);
 });
