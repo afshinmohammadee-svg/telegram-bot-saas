@@ -16,6 +16,7 @@ on:
       - "api/workspaces/**"
       - "api/admin/**"
       - "api/_lib/trial-eligibility.ts"
+      - "api/_lib/routes/bots-index.ts"
       - "api/_lib/cloudflare-adapter.ts"
       - "api/admin/index.ts"
       - "server.ts"
