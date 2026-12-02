@@ -39,6 +39,8 @@ test("billing prices use integer minor units and explicit currency", () => {
 const authSource = await readFile(new URL("../src/lib/auth.ts", import.meta.url), "utf8");
 const workspaceRoute = await readFile(new URL("../api/workspaces/index.ts", import.meta.url), "utf8");
 const trialPlan = await readFile(new URL("../db/migrations/0014_trial_plan_seed.sql", import.meta.url), "utf8");
+const adminTrialRoute = await readFile(new URL("../api/admin/trials.ts", import.meta.url), "utf8");
+const eligibilityHelper = await readFile(new URL("../api/_lib/trial-eligibility.ts", import.meta.url), "utf8");
 
 test("authentication origin configuration is Cloudflare-only", () => {
   assert.doesNotMatch(authSource, /VERCEL/i);
@@ -64,4 +66,13 @@ test("workspace activation is transactional and uses a keyed owner digest", () =
   assert.match(workspaceRoute, /COMMIT/);
   assert.match(workspaceRoute, /ROLLBACK/);
   assert.match(workspaceRoute, /INSERT INTO trial_events/);
+});
+
+test("super-admin trial exceptions require a reason and create audit history", () => {
+  assert.match(adminTrialRoute, /actor\.role !== "super_admin"/);
+  assert.match(adminTrialRoute, /reason\.length < 5/);
+  assert.match(adminTrialRoute, /trial\.exception_granted/);
+  assert.match(adminTrialRoute, /INSERT INTO trial_events/);
+  assert.match(adminTrialRoute, /INSERT INTO audit_logs/);
+  assert.match(eligibilityHelper, /createHmac\("sha256"/);
 });
