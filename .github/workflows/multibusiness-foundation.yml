@@ -1,0 +1,30 @@
+name: Multi-business foundation checks
+
+on:
+  push:
+    branches:
+      - feat/multichannel-commerce-foundation
+  pull_request:
+    branches:
+      - cloudflare-production-prep
+    paths:
+      - "db/migrations/0005_multibusiness_billing_trial_foundation.sql"
+      - "tests/multibusiness-foundation.test.ts"
+      - "package.json"
+      - ".github/workflows/multibusiness-foundation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run test:multibusiness-foundation
+      - run: npm run typecheck
+      - run: npm run build
