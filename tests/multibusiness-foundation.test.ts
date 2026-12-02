@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const migration = await readFile(
-  new URL("../db/migrations/0005_multibusiness_billing_trial_foundation.sql", import.meta.url),
+  new URL("../db/migrations/0013_multibusiness_billing_trial_foundation.sql", import.meta.url),
   "utf8",
 );
 
@@ -34,4 +34,13 @@ test("billing prices use integer minor units and explicit currency", () => {
   assert.match(migration, /currency_code char\(3\) NOT NULL/i);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS plan_prices/i);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS addon_prices/i);
+});
+
+const authSource = await readFile(new URL("../src/lib/auth.ts", import.meta.url), "utf8");
+
+test("authentication origin configuration is Cloudflare-only", () => {
+  assert.doesNotMatch(authSource, /VERCEL/i);
+  assert.match(authSource, /env\.BETTER_AUTH_URL/);
+  assert.match(authSource, /env\.APP_URL/);
+  assert.match(authSource, /trustedOrigins/);
 });
