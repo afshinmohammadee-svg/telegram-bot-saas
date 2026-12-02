@@ -37,10 +37,32 @@ test("billing prices use integer minor units and explicit currency", () => {
 });
 
 const authSource = await readFile(new URL("../src/lib/auth.ts", import.meta.url), "utf8");
+const workspaceRoute = await readFile(new URL("../api/workspaces/index.ts", import.meta.url), "utf8");
+const trialPlan = await readFile(new URL("../db/migrations/0014_trial_plan_seed.sql", import.meta.url), "utf8");
 
 test("authentication origin configuration is Cloudflare-only", () => {
   assert.doesNotMatch(authSource, /VERCEL/i);
   assert.match(authSource, /env\.BETTER_AUTH_URL/);
   assert.match(authSource, /env\.APP_URL/);
   assert.match(authSource, /trustedOrigins/);
+});
+
+test("trial plan is seeded with limited capabilities for all business profiles", () => {
+  assert.match(trialPlan, /'trial-3d'/);
+  assert.match(trialPlan, /'insurance'/);
+  assert.match(trialPlan, /'services'/);
+  assert.match(trialPlan, /'products'/);
+  assert.match(trialPlan, /'channels\\.instagram', NULL::bigint, false/);
+  assert.match(trialPlan, /'ai_replies_monthly', 100::bigint/);
+});
+
+test("workspace activation is transactional and uses a keyed owner digest", () => {
+  assert.match(workspaceRoute, /createHmac\("sha256"/);
+  assert.match(workspaceRoute, /TRIAL_ELIGIBILITY_HMAC_KEY/);
+  assert.match(workspaceRoute, /ON CONFLICT \(owner_eligibility_hash\) DO NOTHING/);
+  assert.match(workspaceRoute, /BEGIN/);
+  assert.match(workspaceRoute, /COMMIT/);
+  assert.match(workspaceRoute, /ROLLBACK/);
+  assert.match(workspaceRoute, /INSERT INTO trial_events/);
+  assert.doesNotMatch(workspaceRoute, /ownerEligibilityHash.*json|JSON.stringify\(.*ownerEligibilityHash/s);
 });
