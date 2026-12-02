@@ -1,19 +1,9 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { bodyOf, db, json, requireUser } from "../_lib/server.js";
-import { runtimeEnv } from "../_lib/cloudflare-context.js";
+import { ownerEligibilityHash } from "../_lib/trial-eligibility.js";
 
 const PROFILE_TYPES = new Set(["insurance", "services", "products"]);
-
-function eligibilityHash(email: string): string {
-  const key = runtimeEnv("TRIAL_ELIGIBILITY_HMAC_KEY");
-  if (!key || !/^[a-f0-9]{64,}$/i.test(key)) {
-    throw new Error("TRIAL_ELIGIBILITY_HMAC_KEY is not configured correctly");
-  }
-  return createHmac("sha256", key)
-    .update(email.trim().toLowerCase(), "utf8")
-    .digest("hex");
-}
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
@@ -57,9 +47,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return json(res, 400, { error: "برای فعال‌سازی آزمایش، ایمیل معتبر حساب لازم است." });
     }
 
-    let ownerEligibilityHash: string;
+    let ownerEligibilityHashForUser: string;
     try {
-      ownerEligibilityHash = eligibilityHash(user.email);
+      ownerEligibilityHashForUser = ownerEligibilityHash(user.email);
     } catch {
       return json(res, 503, { error: "سرویس فعال‌سازی آزمایش هنوز پیکربندی نشده است." });
     }
@@ -68,16 +58,33 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     try {
       await client.query("BEGIN");
 
-      const claim = await client.query(
+      const newClaim = await client.query(
         `INSERT INTO trial_claims (owner_eligibility_hash,owner_user_id,profile_types,status)
          VALUES ($1,$2,$3,'active')
          ON CONFLICT (owner_eligibility_hash) DO NOTHING
-         RETURNING id,started_at,ends_at`,
-        [ownerEligibilityHash, user.id, profileTypes],
+         RETURNING id`,
+        [ownerEligibilityHashForUser, user.id, profileTypes],
       );
-      if (!claim.rowCount) {
-        await client.query("ROLLBACK");
-        return json(res, 409, { error: "سهمیه آزمایش رایگان این مالک قبلاً استفاده شده است." });
+      let claimId: string;
+      if (newClaim.rowCount) {
+        claimId = newClaim.rows[0].id;
+      } else {
+        const existingClaim = await client.query(
+          `SELECT id,status,ends_at,workspace_id FROM trial_claims
+            WHERE owner_eligibility_hash=$1 FOR UPDATE`,
+          [ownerEligibilityHashForUser],
+        );
+        const exception = existingClaim.rows[0];
+        if (!exception || exception.status !== "exception_granted" ||
+            new Date(exception.ends_at).getTime() <= Date.now() || exception.workspace_id) {
+          await client.query("ROLLBACK");
+          return json(res, 409, { error: "سهمیه آزمایش رایگان این مالک قبلاً استفاده شده است." });
+        }
+        claimId = exception.id;
+        await client.query(
+          "UPDATE trial_claims SET owner_user_id=$2,profile_types=$3,updated_at=now() WHERE id=$1",
+          [claimId, user.id, profileTypes],
+        );
       }
 
       const planResult = await client.query(
@@ -131,7 +138,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         `UPDATE trial_claims
             SET workspace_id=$2,entitlement_snapshot=$3::jsonb,ends_at=now()+interval '3 days',updated_at=now()
           WHERE id=$1`,
-        [claim.rows[0].id, workspace.id, JSON.stringify(entitlementSnapshot)],
+        [claimId, workspace.id, JSON.stringify(entitlementSnapshot)],
       );
 
       const subscription = await client.query(
@@ -142,13 +149,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
          VALUES ($1,$2,'trialing','trial','{"amountMinor":0,"currency":null,"planCode":"trial-3d"}'::jsonb,
                  $3::jsonb,now(),now(),now()+interval '3 days',$4,$5)
          RETURNING id,status,current_period_ends_at`,
-        [workspace.id, plan.id, JSON.stringify(entitlementSnapshot), claim.rows[0].id, user.id],
+        [workspace.id, plan.id, JSON.stringify(entitlementSnapshot), claimId, user.id],
       );
 
       await client.query(
         `INSERT INTO trial_events (trial_claim_id,event_type,actor_user_id,reason,metadata)
          VALUES ($1,'started',$2,'workspace activation',$3::jsonb)`,
-        [claim.rows[0].id, user.id, JSON.stringify({ workspaceId: workspace.id, profileTypes, planCode: plan.code })],
+        [claimId, user.id, JSON.stringify({ workspaceId: workspace.id, profileTypes, planCode: plan.code })],
       );
 
       await client.query("COMMIT");
