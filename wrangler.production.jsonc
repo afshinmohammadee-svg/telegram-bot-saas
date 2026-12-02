@@ -9,6 +9,12 @@
   "vars": {
     "DEPLOY_ENV": "production"
   },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "6a34e75a2fc84c02ada2d3c2f767d927"
+    }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
