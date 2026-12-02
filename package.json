@@ -16,7 +16,8 @@
     "cloudflare:hyperdrive:create": "node scripts/create-cloudflare-hyperdrive.mjs",
     "cloudflare:preview:secrets": "node scripts/sync-cloudflare-preview-secrets.mjs",
     "cloudflare:preview:deploy": "node scripts/deploy-cloudflare-preview.mjs",
-    "deploy:cloudflare:production": "npx --yes wrangler@4 deploy --config wrangler.production.jsonc"
+    "deploy:cloudflare:production": "npx --yes wrangler@4 deploy --config wrangler.production.jsonc",
+    "test:multibusiness-foundation": "node --import tsx --test tests/multibusiness-foundation.test.ts"
   },
   "dependencies": {
     "better-auth": "^1.6.0",
