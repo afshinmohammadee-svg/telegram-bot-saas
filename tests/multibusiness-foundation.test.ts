@@ -127,6 +127,10 @@ const cloudflareAdapter = await readFile(new URL("../api/_lib/cloudflare-adapter
 test("legacy bot assignment is explicit, owner-scoped, transactional, and audited", () => {
   assert.ok(legacyBotRoute.includes("owner_id=$1 AND workspace_id IS NULL"));
   assert.ok(legacyBotRoute.includes("FOR UPDATE"));
+  assert.ok(legacyBotRoute.includes("workspace_subscriptions"));
+  assert.ok(legacyBotRoute.includes("current_period_ends_at>now()"));
+  assert.ok(legacyBotRoute.includes("workspace_bot_limit_reached"));
+  assert.ok(legacyBotRoute.includes("count(*)::int AS total"));
   assert.ok(legacyBotRoute.includes("SET workspace_id=$1,updated_at=now()"));
   assert.ok(legacyBotRoute.includes("owner_id=$3 AND workspace_id IS NULL"));
   assert.ok(legacyBotRoute.includes("BEGIN"));
