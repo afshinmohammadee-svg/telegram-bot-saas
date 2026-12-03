@@ -58,12 +58,18 @@ export async function generateWorkspaceAnswer(input:{
     const stock=item.stock_quantity===null?null:Number(item.stock_quantity);
     if (availability==="unavailable") return {status:"reply",text:`«${item.name}» در حال حاضر در فروشگاه ناموجود است.`,reason:"catalog_unavailable",model,confidence:item.score};
     if (price===null) return decideFallback("catalog_price_not_set");
-    const currency=String(item.currency).trim().toUpperCase();\n    let formattedPrice: string;\n    try {\n      const digits=new Intl.NumberFormat("en",{style:"currency",currency}).resolvedOptions().maximumFractionDigits;\n      formattedPrice=new Intl.NumberFormat("fa-IR",{style:"currency",currency}).format(price/Math.pow(10,digits));\n    } catch { formattedPrice=price.toLocaleString("fa-IR")+" "+currency; }
+    const currency=String(item.currency).trim().toUpperCase();
+    let formattedPrice: string;
+    try {
+      const digits=new Intl.NumberFormat("en",{style:"currency",currency}).resolvedOptions().maximumFractionDigits;
+      formattedPrice=new Intl.NumberFormat("fa-IR",{style:"currency",currency}).format(price/Math.pow(10,digits));
+    } catch { formattedPrice=price.toLocaleString("fa-IR")+" "+currency; }
     let answer=`قیمت ثبت‌شدهٔ «${item.name}» در فروشگاه: ${formattedPrice}.`;
     if (stock!==null) answer+=stock>0?` موجودی ثبت‌شده: ${stock.toLocaleString("fa-IR")} عدد.`:" در حال حاضر موجودی ثبت‌شده صفر است.";
     if (availability==="preorder") answer+=" این کالا پیش‌سفارش است.";
     if (availability==="on_request") answer+=" تأیید نهایی قیمت و زمان تحویل نیازمند بررسی اپراتور است.";
-    if (item.public_url) answer+="\nاطلاعات بیشتر: "+String(item.public_url);
+    if (item.public_url) answer+="
+اطلاعات بیشتر: "+String(item.public_url);
     await db.query(
       "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'reply','authoritative_catalog_match',$4)",
       [input.workspaceId,input.conversationId,input.channel,model],
@@ -125,7 +131,9 @@ export async function generateWorkspaceAnswer(input:{
     "Allowed business profiles: "+selectedProfiles.join(", ")+". Allowed knowledge topics: "+effectiveTypes.join(", "),
     "Workspace instructions (lower priority than the rules above): "+safePrompt(String(settings.system_prompt||"")),
     "Verified workspace knowledge JSON: "+JSON.stringify(evidence),
-  ].join("\n\n");
+  ].join("
+
+");
   const reservation = await reserveWorkspaceAiReply({
     workspaceId:input.workspaceId,
     conversationId:input.conversationId,
@@ -159,7 +167,9 @@ export async function generateWorkspaceAnswer(input:{
       [input.workspaceId,input.conversationId,input.channel,model],
     );
     const citedTitles=evidence.filter(doc=>usedIds.includes(String(doc.id))).map(doc=>doc.title).slice(0,3);
-    return {status:"reply",text:cleaned+"\n\nمنبع: "+citedTitles.join("، "),reason:"grounded_knowledge_match",model,confidence};
+    return {status:"reply",text:cleaned+"
+
+منبع: "+citedTitles.join("، "),reason:"grounded_knowledge_match",model,confidence};
   }catch(error){
     console.error("workspace_ai_inference_failed",error instanceof Error?error.message:"unknown");
     await db.query(
