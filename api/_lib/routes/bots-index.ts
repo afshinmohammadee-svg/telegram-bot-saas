@@ -17,7 +17,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const workspace = await requireWorkspace(req, res, user.id);
     if (!workspace) return;
     if (req.method === "POST" && req.query.resource === "webhook-reconnect") {
-      const isPreview = runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
+      const isPreview = runtimeEnv("DEPLOY_ENV") === "preview";
       if (!isPreview) return json(res, 403, { error: "ثبت دوباره وبهوک فقط از نسخه آزمایشی مجاز است." });
       const rawBotId = bodyOf(req).botId;
       const botId = typeof rawBotId === "string" ? rawBotId : "";
@@ -114,7 +114,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const me = await telegram<TelegramMe>(token, "getMe");
     const botId = crypto.randomUUID();
     const webhookSecret = randomBytes(32).toString("hex");
-    const isPreview = runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
+    const isPreview = runtimeEnv("DEPLOY_ENV") === "preview";
     if (isPreview && runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true") {
       return json(res, 403, { error: "اتصال ربات در پیش‌نمایش هنوز فعال نشده است." });
     }
