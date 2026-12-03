@@ -89,29 +89,50 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return json(res, 200, { success: true, duplicate: true, message: existing.rows[0] });
       }
 
+      const queued = await client.query<{ id: string }>(
+        `INSERT INTO channel_messages
+          (conversation_id,external_message_id,direction,sender_type,text_body,metadata,delivery_status)
+         VALUES ($1,$2,'outbound','operator',$3,$4::jsonb,'queued')
+         RETURNING id`,
+        [conversationId,`client:${clientMessageId}`,text,JSON.stringify({ clientMessageId })],
+      );
+      const queuedId = queued.rows[0]?.id;
+      if (!queuedId) throw new Error("Could not queue outbound channel message");
+
       let receipt: { externalMessageId: string; acceptedAt: string; metadata: Record<string, unknown> };
-      if (account.channel === "telegram") {
-        receipt = await telegramAdapter.sendMessage(
-          { botToken: decryptToken(account.credentials_ciphertext) },
-          { externalConversationId: account.external_conversation_id, text },
+      try {
+        if (account.channel === "telegram") {
+          receipt = await telegramAdapter.sendMessage(
+            { botToken: decryptToken(account.credentials_ciphertext) },
+            { externalConversationId: account.external_conversation_id, text },
+          );
+        } else if (account.channel === "instagram") {
+          const credentials = JSON.parse(decryptToken(account.credentials_ciphertext)) as InstagramCredentials;
+          receipt = await instagramAdapter.sendMessage(credentials, {
+            externalConversationId: account.external_conversation_id,
+            text,
+          });
+        } else {
+          await client.query("ROLLBACK");
+          return json(res, 501, { error: "ارسال پیام برای این کانال هنوز پیاده‌سازی نشده است." });
+        }
+      } catch (deliveryError) {
+        const reason = deliveryError instanceof Error ? deliveryError.message.slice(0, 500) : "Channel delivery failed";
+        await client.query(
+          "UPDATE channel_messages SET delivery_status='failed',error_message=$2 WHERE id=$1",
+          [queuedId,reason],
         );
-      } else if (account.channel === "instagram") {
-        const credentials = JSON.parse(decryptToken(account.credentials_ciphertext)) as InstagramCredentials;
-        receipt = await instagramAdapter.sendMessage(credentials, {
-          externalConversationId: account.external_conversation_id,
-          text,
-        });
-      } else {
-        await client.query("ROLLBACK");
-        return json(res, 501, { error: "ارسال پیام برای این کانال هنوز پیاده‌سازی نشده است." });
+        await client.query("COMMIT");
+        return json(res, 502, { error: "ارسال پیام به کانال ناموفق بود.", deliveryStatus: "failed" });
       }
 
       const inserted = await client.query(
-        `INSERT INTO channel_messages
-          (conversation_id,external_message_id,direction,sender_type,text_body,metadata,delivery_status,occurred_at,sent_at)
-         VALUES ($1,$2,'outbound','operator',$3,$4::jsonb,'sent',$5,$5)
-         RETURNING id,external_message_id,direction,sender_type,text_body,delivery_status,sent_at,created_at`,
-        [conversationId,receipt.externalMessageId,text,JSON.stringify({ clientMessageId, ...receipt.metadata }),receipt.acceptedAt],
+        `UPDATE channel_messages
+            SET external_message_id=$2,metadata=metadata || $3::jsonb,
+                delivery_status='sent',occurred_at=$4,sent_at=$4
+          WHERE id=$1
+          RETURNING id,external_message_id,direction,sender_type,text_body,delivery_status,sent_at,created_at`,
+        [queuedId,receipt.externalMessageId,JSON.stringify(receipt.metadata),receipt.acceptedAt],
       );
       await client.query(
         "UPDATE channel_conversations SET last_message_at=$2,updated_at=now() WHERE id=$1",
