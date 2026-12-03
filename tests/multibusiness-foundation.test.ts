@@ -14,6 +14,13 @@ const channelMigration = await readFile(
   new URL("../db/migrations/0018_canonical_channel_storage.sql", import.meta.url),
   "utf8",
 );
+const catalogMigration = await readFile(
+  new URL("../db/migrations/0023_workspace_product_service_catalog.sql", import.meta.url),
+  "utf8",
+);
+const catalogApi = await readFile(new URL("../api/workspace-catalog/index.ts", import.meta.url), "utf8");
+const aiEngineSource = await readFile(new URL("../api/_lib/workspace-ai-engine.ts", import.meta.url), "utf8");
+
 
 test("multi-business foundation is additive and preserves legacy license tables", () => {
   assert.match(migration, /CREATE TABLE IF NOT EXISTS workspaces/i);
@@ -437,4 +444,36 @@ test("Telegram AI reply path preserves operator pause and persists assistant mes
 
 test("Workers AI binding is configured only in Preview", () => {
   assert.match(cloudflarePreviewConfig, /"ai":\s*\{\s*"binding":\s*"AI"/);
+});
+
+
+test("workspace catalog is tenant-scoped, additive, and preserves catalog history", () => {
+  assert.match(catalogMigration,/CREATE TABLE IF NOT EXISTS workspace_catalog_items/i);
+  assert.match(catalogMigration,/workspace_id uuid NOT NULL REFERENCES workspaces\(id\) ON DELETE CASCADE/i);
+  assert.match(catalogMigration,/price_minor bigint/i);
+  assert.match(catalogMigration,/stock_quantity bigint/i);
+  assert.match(catalogMigration,/availability_status/i);
+  assert.match(catalogMigration,/UNIQUE INDEX IF NOT EXISTS idx_workspace_catalog_sku_unique/i);
+  assert.doesNotMatch(catalogMigration,/DROP TABLE|TRUNCATE|DELETE FROM/i);
+  assert.match(catalogApi,/WHERE workspace_id=\$1/);
+  assert.match(catalogApi,/UPDATE workspace_catalog_items SET is_active=false/);
+  assert.match(catalogApi,/workspace\.role/);
+});
+
+test("catalog price replies use authoritative workspace records and enforce plan quota", () => {
+  assert.match(aiEngineSource,/catalog_answers_enabled/);
+  assert.match(aiEngineSource,/workspace_catalog_items WHERE workspace_id=\$1 AND is_active=true/);
+  assert.match(aiEngineSource,/authoritative_catalog_match/);
+  assert.match(aiEngineSource,/catalog_item_ambiguous/);
+  assert.match(aiEngineSource,/catalog_price_not_set/);
+  assert.match(aiEngineSource,/catalogReservation = await reserveWorkspaceAiReply/);
+  assert.doesNotMatch(aiEngineSource,/price_minor[^\n]*ai\.run/);
+});
+
+test("workspace settings UI manages product and service catalog records", async () => {
+  const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(app,/api\/workspace-catalog/);
+  assert.match(app,/addCatalogItem/);
+  assert.match(app,/archiveCatalogItem/);
+  assert.match(app,/کاتالوگ محصولات و خدمات/);
 });
