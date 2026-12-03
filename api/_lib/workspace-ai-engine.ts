@@ -102,6 +102,7 @@ export async function generateWorkspaceAnswer(input:{
       if (!Number.isSafeInteger(ownPrice) || observations.rows.some((row:any)=>!Number.isSafeInteger(Number(row.price_minor)))) return decideFallback("competitor_comparison_numeric_out_of_range");
       const lines=observations.rows.map((row:any)=>`• ${row.external_product_name}: ${formatter.format(Number(row.price_minor)/divisor)} (منبع: ${row.source_name}، مشاهده: ${new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short"}).format(new Date(row.observed_at))}) — ${String(row.external_product_url)}`);
       const answer=`قیمت ثبت‌شدهٔ فروشگاه برای «${item.name}»: ${formatter.format(ownPrice/divisor)}.\nقیمت‌های بیرونیِ مشاهده‌شده برای تطبیق‌های با اطمینان بالا:\n${lines.join("\n")}\nاین قیمت‌ها فقط مشاهدات ثبت‌شده در زمان ذکرشده‌اند و تضمین قیمت فعلی یا یکسان بودن همه مشخصات نیستند.`;
+      if(answer.length>catalogReservation.maxOutputCharacters) return decideFallback("output_too_large");
       await db.query(
         "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'reply','competitor_price_comparison',$4)",
         [input.workspaceId,input.conversationId,input.channel,model],
@@ -111,7 +112,7 @@ export async function generateWorkspaceAnswer(input:{
     const price=item.price_minor===null?null:Number(item.price_minor);
     const stock=item.stock_quantity===null?null:Number(item.stock_quantity);
     if ((price!==null && !Number.isSafeInteger(price)) || (stock!==null && !Number.isSafeInteger(stock))) return decideFallback("catalog_numeric_value_out_of_range");
-    if (availability==="unavailable") return {status:"reply",text:`«${item.name}» در حال حاضر در فروشگاه ناموجود است.`,reason:"catalog_unavailable",model,confidence:item.score};
+    if (availability==="unavailable") { const answer=`«${item.name}» در حال حاضر در فروشگاه ناموجود است.`; if(answer.length>catalogReservation.maxOutputCharacters) return decideFallback("output_too_large"); return {status:"reply",text:answer,reason:"catalog_unavailable",model,confidence:item.score}; }
     if (price===null) return decideFallback("catalog_price_not_set");
     const currency=String(item.currency).trim().toUpperCase();
     let formattedPrice: string;
@@ -124,6 +125,7 @@ export async function generateWorkspaceAnswer(input:{
     if (availability==="preorder") answer+=" این کالا پیش‌سفارش است.";
     if (availability==="on_request") answer+=" تأیید نهایی قیمت و زمان تحویل نیازمند بررسی اپراتور است.";
     if (item.public_url) answer+="\nاطلاعات بیشتر: "+String(item.public_url);
+    if(answer.length>catalogReservation.maxOutputCharacters) return decideFallback("output_too_large");
     await db.query(
       "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'reply','authoritative_catalog_match',$4)",
       [input.workspaceId,input.conversationId,input.channel,model],
@@ -181,7 +183,7 @@ export async function generateWorkspaceAnswer(input:{
         {role:"user",content:input.userText.slice(0,3500)},
       ],
       response_format:{type:"json_object"},
-      max_tokens:500,
+      max_tokens:Math.min(500,Math.max(64,Math.ceil(reservation.maxOutputCharacters/2))),
       temperature:0.1,
     });
     const rawValue=typeof response==="object" && response!==null ? (response as any).response : response;
@@ -191,7 +193,7 @@ export async function generateWorkspaceAnswer(input:{
     const usedIds=Array.isArray(parsed.used_document_ids)?parsed.used_document_ids.filter((id):id is string=>typeof id==="string"):[];
     const allowedIds=new Set(evidence.map(doc=>String(doc.id)));
     const cleaned=typeof parsed.answer==="string"?parsed.answer.trim():"";
-    if(parsed.needs_human===true||!cleaned||cleaned.length>3000||!usedIds.length||usedIds.some(id=>!allowedIds.has(id))) {
+    if(parsed.needs_human===true||!cleaned||cleaned.length>reservation.maxOutputCharacters||!usedIds.length||usedIds.some(id=>!allowedIds.has(id))) {
       return decideFallback("model_declined_or_uncited");
     }
     await db.query(
