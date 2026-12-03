@@ -331,3 +331,19 @@ test("canonical inbound persistence uses transaction and message-level idempoten
   assert.match(source, /unread_count=unread_count\+1/);
   assert.doesNotMatch(source, /rawPayload/);
 });
+
+
+test("Instagram webhook and connection routes verify signatures and encrypt credentials", async () => {
+  const webhook = await readFile(new URL("../api/instagram/webhook.ts", import.meta.url), "utf8");
+  const connection = await readFile(new URL("../api/channels/instagram.ts", import.meta.url), "utf8");
+  const adapter = await readFile(new URL("../api/_lib/cloudflare-adapter.ts", import.meta.url), "utf8");
+  assert.match(webhook, /x-hub-signature-256/);
+  assert.match(webhook, /persistCanonicalInboundMessage/);
+  assert.match(webhook, /credentialsFrom\(account\.credentials_ciphertext\)/);
+  assert.match(connection, /encryptToken\(JSON\.stringify/);
+  assert.match(connection, /sha256\(verifyToken\)/);
+  assert.match(connection, /activeWorkspaceSubscription/);
+  assert.doesNotMatch(connection, /console\.log\([^)]*pageAccessToken/);
+  assert.match(adapter, /\/api\/instagram\/webhook/);
+  assert.match(adapter, /\/api\/channels\/instagram/);
+});
