@@ -1,6 +1,6 @@
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { bodyOf, db, json, requireUser } from "../_lib/server.js";
-import { requireWorkspace } from "../_lib/workspace-context.js";
+import { requireWorkspace, activeWorkspaceSubscription } from "../_lib/workspace-context.js";
 
 const canManage = (role: string) => role === "owner" || role === "admin";
 const validTypes = new Set(["general","insurance_product","service","faq","policy"]);
@@ -67,10 +67,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     if (req.method === "GET") {
       const result = await db.query(
-        "SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,updated_at FROM workspace_ai_settings WHERE workspace_id=$1",
+        "SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,allowed_profile_types,allowed_topics,catalog_answers_enabled,price_comparison_enabled,out_of_scope_behavior,updated_at FROM workspace_ai_settings WHERE workspace_id=$1",
         [workspace.id],
       );
-      return json(res, 200, { settings: result.rows[0] ?? { enabled:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75 } });
+      const subscription = await activeWorkspaceSubscription(workspace.id);
+      const entitlements = subscription?.entitlement_snapshot.entitlements ?? [];
+      const comparisonEntitlement = entitlements.find(item => item.entitlement_key === "ai_price_comparison");
+      const profiles = await db.query("SELECT profile_type FROM business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY profile_type",[workspace.id]);
+      return json(res, 200, { settings: result.rows[0] ?? { enabled:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75,allowed_profile_types:[],allowed_topics:[],catalog_answers_enabled:true,price_comparison_enabled:false,out_of_scope_behavior:"handoff" }, plan:{aiEnabled:subscription?.entitlement_snapshot.features?.aiReplies===true,priceComparisonEnabled:!!comparisonEntitlement?.enabled,allowedProfiles:profiles.rows.map((row:any)=>row.profile_type),monthlyAiLimit:entitlements.find(item=>item.entitlement_key==="ai_replies_monthly")?.quantity_limit??0} });
     }
     if (req.method === "PUT" || req.method === "POST") {
       const body = bodyOf(req);
@@ -79,13 +83,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const model = String(body.model ?? "@cf/meta/llama-3.3-70b-instruct-fp8-fast").trim();
       const prompt = String(body.system_prompt ?? "").trim();
       const fallback = String(body.fallback_behavior ?? "handoff");
-      const threshold = Number(body.confidence_threshold ?? 0.75);
+      const threshold = Number(body.confidence_threshold ?? 0.75);\n      const allowedProfiles = Array.isArray(body.allowed_profile_types) ? body.allowed_profile_types.filter((value): value is string => typeof value === "string") : [];\n      const allowedTopics = Array.isArray(body.allowed_topics) ? body.allowed_topics.filter((value): value is string => typeof value === "string").map(value => value.trim()).filter(Boolean) : [];\n      const catalogAnswersEnabled = body.catalog_answers_enabled !== false;\n      const priceComparisonEnabled = body.price_comparison_enabled === true;\n      const outOfScopeBehavior = String(body.out_of_scope_behavior ?? "handoff");\n      const subscription = await activeWorkspaceSubscription(workspace.id);\n      const entitlements = subscription?.entitlement_snapshot.entitlements ?? [];\n      const comparisonEntitlement = entitlements.find(item => item.entitlement_key === "ai_price_comparison");\n      const profileResult = await db.query("SELECT profile_type FROM business_profiles WHERE workspace_id=$1 AND is_active=true",[workspace.id]);\n      const activeProfiles = new Set(profileResult.rows.map((row:any) => String(row.profile_type)));
       if (!["workers_ai","openai_compatible"].includes(provider) || !model || model.length > 160 ||
-          prompt.length > 12000 || !["handoff","rules_only","no_reply"].includes(fallback) ||
+          prompt.length > 12000 || !["handoff","rules_only","no_reply"].includes(fallback) ||\n          allowedProfiles.length > 3 || new Set(allowedProfiles).size !== allowedProfiles.length || allowedProfiles.some(value => !activeProfiles.has(value)) ||\n          allowedTopics.length > 30 || allowedTopics.some(value => value.length > 80) || !["handoff","no_reply"].includes(outOfScopeBehavior) ||
           !Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
         return json(res, 400, { error: "تنظیمات هوش مصنوعی معتبر نیستند." });
       }
-      // Provider credentials are intentionally not accepted or stored through this API.
+      if (enabled && subscription?.entitlement_snapshot.features?.aiReplies !== true) return json(res, 403, { code:"ai_not_in_plan",error:"قابلیت پاسخ هوشمند در پلن فعال نیست." });\n      if (priceComparisonEnabled && !comparisonEntitlement?.enabled) return json(res, 403, { code:"ai_price_comparison_not_in_plan",error:"مقایسه قیمت رقبا در پلن یا افزونه فعال شما نیست." });\n      if (enabled && allowedProfiles.length === 0) return json(res, 400, { code:"ai_scope_required",error:"برای فعال‌سازی، دست‌کم یک نوع کسب‌وکار مجاز انتخاب کنید." });\n      // Provider credentials are intentionally not accepted or stored through this API.
       const result = await db.query(
         `INSERT INTO workspace_ai_settings(workspace_id,enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,updated_by)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8)
