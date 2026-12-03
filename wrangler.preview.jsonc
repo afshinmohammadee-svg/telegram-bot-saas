@@ -11,6 +11,7 @@
     "APP_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
     "BETTER_AUTH_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev"
   },
+  "ai": { "binding": "AI" },
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
