@@ -152,3 +152,12 @@ The following implementation status applies to `feat/multichannel-commerce-found
 - The initial catalog implementation supports products and services; variants, tax/shipping calculations, promotions, negotiated pricing, inventory reservation, and checkout are intentionally out of scope until separate authoritative workflows exist.
 - Insurance quote, eligibility, premium, coverage, exclusions, and claim questions are not treated as ordinary product prices. They require approved insurance-specific structured rating/quote workflows or a human operator; catalog text alone cannot issue an insurance quote.
 - Competitor price comparison remains a separate plan-gated feature and is not implemented by this catalog slice.
+
+
+### Plan-gated competitor price observations (0024)
+
+- Competitor price comparison is available only when the workspace switch is on and the active subscription snapshot includes the enabled `ai_price_comparison` entitlement; API checks both server-side.
+- Workspace owners/admins register HTTPS source domains and explicitly confirm that they have permission to use the source and comply with its terms. Sources can be paused without deleting history.
+- Price observations are recorded separately from the authoritative workspace catalog and include the linked catalog item, external listing URL/name, variant, ISO currency, minor-unit price, match confidence, observed time, and expiry (maximum 30 days).
+- Observation URLs must use HTTPS and match the registered source domain. Observations cannot update or overwrite the store's catalog price.
+- This slice supports manual, source-attributed observations only. It does not crawl sites, bypass access controls, or imply live/current prices. Automated collection requires an approved API/feed, source-specific permission review, freshness policy, and separate cost/rate controls.
