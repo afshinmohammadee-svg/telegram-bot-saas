@@ -789,17 +789,21 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
 
   return (
     <div className={dark ? 'app dark' : 'app light'}>
-      {!isSuperAdmin && needsWorkspace && <div style={{position:'fixed',inset:0,zIndex:1000,display:'grid',placeItems:'center',padding:24,background:'rgba(5,10,20,.94)'}}>
-        <form onSubmit={createWorkspace} style={{width:'min(100%,520px)',padding:32,borderRadius:20,background:'var(--panel, #151d2d)',border:'1px solid rgba(255,255,255,.12)',display:'grid',gap:18}}>
-          <div className="brand-mark"><Bot size={22}/></div>
-          <h2 style={{margin:0}}>ساخت اولین فضای کاری</h2>
-          <p style={{margin:0,opacity:.75}}>نام کسب‌وکار و نوع پنل را انتخاب کن. دوره آزمایشی سه‌روزه از زمان فعال‌سازی شروع می‌شود.</p>
-          <label style={{display:'grid',gap:8}}>نام کسب‌وکار<input value={workspaceName} onChange={e=>setWorkspaceName(e.target.value)} maxLength={160} required placeholder="مثلاً آژانس بیمه من"/></label>
-          <div style={{display:'grid',gap:10}}><b>نوع پنل کسب‌وکار</b>
-            {([{id:'insurance',label:'فروش و خدمات بیمه'},{id:'services',label:'فروش خدمات'},{id:'products',label:'فروش محصولات'}]).map(item=><label key={item.id} style={{display:'flex',gap:10,alignItems:'center'}}><input type="checkbox" checked={workspaceProfiles.includes(item.id)} onChange={e=>setWorkspaceProfiles(v=>e.target.checked?[...v,item.id]:v.filter(x=>x!==item.id))}/>{item.label}</label>)}
+      {!isSuperAdmin && needsWorkspace && <div className="onboarding-backdrop">
+        <form onSubmit={createWorkspace} className="onboarding-card">
+          <div className="onboarding-brand"><div className="brand-mark"><Bot size={22}/></div><span>راه‌اندازی ساده، بدون نیاز به دانش فنی</span></div>
+          <div className="onboarding-progress"><i/><i/><i/></div>
+          <span className="onboarding-kicker">قدم اول از سه قدم</span>
+          <h2>اول کسب‌وکارت را معرفی کن</h2>
+          <p className="onboarding-intro">فضای کاری، تنظیمات و کاتالوگ مخصوص شغل تو را آماده می‌کنیم. هر زمان خواستی می‌توانی تغییرش بدهی.</p>
+          <label className="onboarding-name">نام کسب‌وکار<input value={workspaceName} onChange={e=>setWorkspaceName(e.target.value)} maxLength={160} required placeholder="مثلاً بیمه آفتاب یا فروشگاه ماهور"/></label>
+          <div className="onboarding-choice-title">چه کاری انجام می‌دهی؟ <small>می‌توانی بیش از یک مورد را انتخاب کنی.</small></div>
+          <div className="onboarding-profile-grid">
+            {[{id:'insurance',emoji:'🛡️',label:'بیمه',desc:'نمایندگی و مشاوره بیمه'},{id:'products',emoji:'🛍️',label:'فروش محصول',desc:'فروشگاه و خرده‌فروشی'},{id:'services',emoji:'✨',label:'ارائه خدمات',desc:'سالن، تعمیرات و مشاوره'}].map(item=><button type="button" key={item.id} className={'onboarding-profile'+(workspaceProfiles.includes(item.id)?' selected':'')} aria-pressed={workspaceProfiles.includes(item.id)} onClick={()=>setWorkspaceProfiles(v=>v.includes(item.id)?v.filter(x=>x!==item.id):[...v,item.id])}><span>{item.emoji}</span><b>{item.label}</b><small>{item.desc}</small>{workspaceProfiles.includes(item.id)&&<i>✓</i>}</button>)}
           </div>
-          {error && <p role="alert" style={{color:'#f87171'}}>{error}</p>}
-          <button className="primary-btn" type="submit" disabled={busy || !workspaceName.trim() || workspaceProfiles.length===0}>{busy?'در حال ساخت...':'ساخت فضا و فعال‌سازی آزمایش رایگان'}</button>
+          {error && <p role="alert" className="onboarding-error">{error}</p>}
+          <button className="primary-btn onboarding-submit" type="submit" disabled={busy || !workspaceName.trim() || workspaceProfiles.length===0}>{busy?'در حال آماده‌سازی…':'ساخت فضای کاری و شروع آزمایشی سه‌روزه'} <span>←</span></button>
+          <small className="onboarding-foot">بدون نیاز به کارت بانکی · اطلاعاتت محفوظ می‌ماند</small>
         </form>
       </div>}
       <aside className={mobileNav ? 'sidebar open' : 'sidebar'}>
