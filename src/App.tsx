@@ -19,7 +19,7 @@ type Rule = { id: string; trigger_text: string; reply_text: string; match_type: 
 type AdminUser = { id: string; name: string; email: string; role: string; expires_at: string | null; subscription_active: boolean }
 type LicensePlan = { id: string; code: string; name: string; description: string | null; duration_days: number; max_bots: number; max_menus: number; max_visitors: number | null; features: Record<string, boolean>; is_active: boolean; issued_count: number }
 type LicenseItem = { id: string; user_id: string; plan_id: string; status: string; starts_at: string; expires_at: string; user_name: string | null; user_email: string | null; plan_name: string; plan_code: string }
-type AiSettings = { enabled:boolean; provider:string; model:string; system_prompt:string; fallback_behavior:string; confidence_threshold:number }
+type AiSettings = { enabled:boolean; provider:string; model:string; system_prompt:string; fallback_behavior:string; confidence_threshold:number; allowed_profile_types:string[]; allowed_topics:string[]; catalog_answers_enabled:boolean; price_comparison_enabled:boolean; out_of_scope_behavior:string }
 type KnowledgeDocument = { id:string; document_type:string; title:string; content:string; status:string; updated_at:string }
 type MenuAppearance = { theme: 'luxury_modern' | 'minimal' | 'vibrant'; button_columns: number; emoji_mode: 'off' | 'subtle' | 'expressive'; welcome_title: string; welcome_text: string; banner_file_id: string; visitor_messages_enabled: boolean }
 type BotMenu = { id: string; title: string; description: string | null; parent_id: string | null; response_type: 'text' | 'photo' | 'document' | 'url' | 'submenu'; response_content: string | null; target_url: string | null; sort_order: number; is_active: boolean }
@@ -93,7 +93,8 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [instagramAccounts, setInstagramAccounts] = useState<{id:string;external_account_id:string;display_name:string|null;status:string;connected_at:string|null}[]>([])
   const [instagramDraft, setInstagramDraft] = useState({ instagramAccountId:'', displayName:'', pageAccessToken:'', appSecret:'' })
   const [instagramWebhookSetup, setInstagramWebhookSetup] = useState<{url:string;verifyToken:string;note:string}|null>(null)
-  const [aiSettings, setAiSettings] = useState<AiSettings>({enabled:false,provider:'workers_ai',model:'@cf/meta/llama-3.3-70b-instruct-fp8-fast',system_prompt:'',fallback_behavior:'handoff',confidence_threshold:0.75})
+  const [aiSettings, setAiSettings] = useState<AiSettings>({enabled:false,provider:'workers_ai',model:'@cf/meta/llama-3.3-70b-instruct-fp8-fast',system_prompt:'',fallback_behavior:'handoff',confidence_threshold:0.75,allowed_profile_types:[],allowed_topics:[],catalog_answers_enabled:true,price_comparison_enabled:false,out_of_scope_behavior:'handoff'})
+  const [aiPlan, setAiPlan] = useState<{aiEnabled:boolean;priceComparisonEnabled:boolean;allowedProfiles:string[];monthlyAiLimit:number|null}>({aiEnabled:false,priceComparisonEnabled:false,allowedProfiles:[],monthlyAiLimit:0})
   const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocument[]>([])
   const [knowledgeDraft, setKnowledgeDraft] = useState({title:'',document_type:'insurance_product',content:''})
   const [conversations, setConversations] = useState<Conversation[]>([])
@@ -140,12 +141,13 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
         const [appearanceData, instagramData, aiData, knowledgeData] = await Promise.all([
           api<{ appearance: MenuAppearance }>('/api/bots?resource=menu-appearance'),
           api<{ accounts: typeof instagramAccounts }>('/api/channels/instagram'),
-          api<{ settings: AiSettings }>('/api/workspace-ai'),
+          api<{ settings: AiSettings; plan: {aiEnabled:boolean;priceComparisonEnabled:boolean;allowedProfiles:string[];monthlyAiLimit:number|null} }>('/api/workspace-ai'),
           api<{ documents: KnowledgeDocument[] }>('/api/workspace-ai/knowledge'),
         ])
         setMenuAppearance(appearanceData.appearance)
         setInstagramAccounts(instagramData.accounts)
         setAiSettings(aiData.settings)
+        setAiPlan(aiData.plan)
         setKnowledgeDocs(knowledgeData.documents)
       }
       if (active === 'ربات مرکزی' && isSuperAdmin) { const status = await api<typeof centralBot>('/api/admin/management-bot'); setCentralBot(status) }
@@ -813,7 +815,17 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
           {!loading && active === 'تنظیمات' && <section className="panel page-panel"><div className="panel-heading"><div><h2>تنظیمات پنل و ربات</h2><p>ترجیحات پنل و نحوه دریافت پیام‌های بازدیدکنندگان</p></div><Settings className="muted-icon"/></div><div className="settings-row"><div><b>دریافت پیام بازدیدکنندگان</b><p>با روشن بودن این گزینه، پیام‌های بازدیدکنندگان رباتت به ربات مرکزی ارسال می‌شود و می‌توانی با Reply به آن‌ها پاسخ بدهی.</p></div><button type="button" role="switch" aria-checked={menuAppearance.visitor_messages_enabled} aria-label="دریافت پیام بازدیدکنندگان" className={'visitor-toggle' + (menuAppearance.visitor_messages_enabled ? ' is-on' : '')} disabled={busy || !bot} onClick={() => toggleVisitorMessages(!menuAppearance.visitor_messages_enabled)}><span className="visitor-toggle-thumb"/><span className="visitor-toggle-state">{menuAppearance.visitor_messages_enabled ? 'روشن' : 'خاموش'}</span></button></div><div className="settings-row"><div><b>پوسته پنل</b><p>حالت روشن یا تاریک رابط کاربری</p></div><button className="outline-btn" onClick={() => setDark(!dark)}>{dark ? <Sun size={16}/> : <Moon size={16}/>} تغییر به حالت {dark ? 'روشن' : 'تاریک'}</button></div><div className="settings-row"><div><b>امنیت توکن</b><p>توکن ربات در سمت سرور با AES-256-GCM رمزنگاری می‌شود.</p></div><ShieldCheck color="#43c99a"/></div><div className="instagram-settings">
   <div className="settings-row"><div><b>دستیار هوشمند پاسخ‌گو</b><p>شخصیت و سیاست پاسخ‌گویی را تنظیم کن. پاسخ‌گویی فقط با اسناد فعال فضای کاری انجام می‌شود؛ در نبود منبع کافی، گفتگو به اپراتور ارجاع می‌شود.</p></div><ShieldCheck className="muted-icon"/></div>
   <form className="instagram-connect-form" onSubmit={saveAiSettings}>
-    <label className="settings-row">فعال‌سازی دستیار <input type="checkbox" checked={aiSettings.enabled} onChange={e=>setAiSettings(v=>({...v,enabled:e.target.checked}))}/></label>
+    <label className="settings-row">فعال‌سازی دستیار <input type="checkbox" checked={aiSettings.enabled} disabled={!aiPlan.aiEnabled} onChange={e=>setAiSettings(v=>({...v,enabled:e.target.checked}))}/></label>
+    {!aiPlan.aiEnabled && <p className="empty-inline">قابلیت پاسخ هوشمند در پلن فعلی فعال نیست.</p>}
+    <div className="settings-row"><div><b>محدوده کسب‌وکار مجاز</b><p>دستیار فقط در حوزه‌های انتخاب‌شده اجازه پاسخ دارد.</p></div></div>
+    {aiPlan.allowedProfiles.map(profile=><label className="settings-row" key={profile}>{profile==='insurance'?'بیمه':profile==='services'?'خدمات':'فروش محصول'} <input type="checkbox" checked={aiSettings.allowed_profile_types.includes(profile)} onChange={e=>setAiSettings(v=>({...v,allowed_profile_types:e.target.checked?[...v.allowed_profile_types,profile]:v.allowed_profile_types.filter(x=>x!==profile)}))}/></label>)}
+    <div className="settings-row"><div><b>موضوعات مجاز برای پاسخ</b><p>فقط اسناد فعال از موضوعات انتخاب‌شده در اختیار مدل قرار می‌گیرند.</p></div></div>
+    {[{id:'insurance_product',label:'محصول و پوشش بیمه‌ای'},{id:'service',label:'خدمات'},{id:'faq',label:'پرسش‌های پرتکرار'},{id:'policy',label:'شرایط و ضوابط'},{id:'general',label:'اطلاعات عمومی کسب‌وکار'}].map(topic=><label className="settings-row" key={topic.id}>{topic.label}<input type="checkbox" checked={aiSettings.allowed_topics.includes(topic.id)} onChange={e=>setAiSettings(v=>({...v,allowed_topics:e.target.checked?[...v.allowed_topics,topic.id]:v.allowed_topics.filter(x=>x!==topic.id)}))}/></label>)}
+    <label className="settings-row">پاسخ به پرسش قیمت/اطلاعات کاتالوگ فروشگاه <input type="checkbox" checked={aiSettings.catalog_answers_enabled} onChange={e=>setAiSettings(v=>({...v,catalog_answers_enabled:e.target.checked}))}/></label>
+    <label className="settings-row">مقایسه قیمت با سایت‌های دیگر <input type="checkbox" checked={aiSettings.price_comparison_enabled} disabled={!aiPlan.priceComparisonEnabled} onChange={e=>setAiSettings(v=>({...v,price_comparison_enabled:e.target.checked}))}/></label>
+    {!aiPlan.priceComparisonEnabled && <p className="empty-inline">این قابلیت به پلن یا افزونهٔ مقایسه قیمت نیاز دارد.</p>}
+    <div className="settings-row"><div><b>سقف ماهانه پاسخ هوشمند</b><p>{aiPlan.monthlyAiLimit===null?'بدون سقف عددی در پلن':String(aiPlan.monthlyAiLimit)+' درخواست در ماه'}</p></div></div>
+    <label>رفتار در سؤال خارج از محدوده<select value={aiSettings.out_of_scope_behavior} onChange={e=>setAiSettings(v=>({...v,out_of_scope_behavior:e.target.value}))}><option value="handoff">ارجاع به اپراتور</option><option value="no_reply">عدم پاسخ</option></select></label>
     <label>سرویس مدل<select value={aiSettings.provider} onChange={e=>setAiSettings(v=>({...v,provider:e.target.value}))}><option value="workers_ai">Cloudflare Workers AI</option><option value="openai_compatible">سرویس سازگار با OpenAI (بعداً)</option></select></label>
     <label>شناسه مدل<input value={aiSettings.model} maxLength={160} onChange={e=>setAiSettings(v=>({...v,model:e.target.value}))}/></label>
     <label>دستورالعمل و شخصیت دستیار<textarea rows={5} maxLength={12000} value={aiSettings.system_prompt} onChange={e=>setAiSettings(v=>({...v,system_prompt:e.target.value}))} placeholder="مثلاً: فارسی، محترمانه و شفاف پاسخ بده؛ درباره پوشش بیمه فقط بر اساس اسناد تأییدشده توضیح بده."/></label>
