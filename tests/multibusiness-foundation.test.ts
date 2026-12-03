@@ -10,6 +10,10 @@ const migration = await readFile(
   new URL("../db/migrations/0013_multibusiness_billing_trial_foundation.sql", import.meta.url),
   "utf8",
 );
+const channelMigration = await readFile(
+  new URL("../db/migrations/0018_canonical_channel_storage.sql", import.meta.url),
+  "utf8",
+);
 
 test("multi-business foundation is additive and preserves legacy license tables", () => {
   assert.match(migration, /CREATE TABLE IF NOT EXISTS workspaces/i);
@@ -301,4 +305,29 @@ test("Instagram adapter verifies Meta signatures, normalizes inbound DMs, and se
   assert.equal(receipt.externalMessageId, "ig-out-88");
   assert.equal(calls[0].accountId, "ig-account-1");
   assert.equal((calls[0].payload.recipient as { id: string }).id, "customer-77");
+});
+
+
+test("canonical channel storage is workspace-scoped, deduplicated, and additive", () => {
+  assert.match(channelMigration, /CREATE TABLE IF NOT EXISTS channel_accounts/i);
+  assert.match(channelMigration, /credentials_ciphertext text NOT NULL/i);
+  assert.match(channelMigration, /UNIQUE \(workspace_id, channel, external_account_id\)/i);
+  assert.match(channelMigration, /CREATE TABLE IF NOT EXISTS channel_contacts/i);
+  assert.match(channelMigration, /UNIQUE \(workspace_id, channel, external_customer_id\)/i);
+  assert.match(channelMigration, /CREATE TABLE IF NOT EXISTS channel_conversations/i);
+  assert.match(channelMigration, /UNIQUE \(channel_account_id, external_conversation_id\)/i);
+  assert.match(channelMigration, /CREATE TABLE IF NOT EXISTS channel_messages/i);
+  assert.match(channelMigration, /UNIQUE \(conversation_id, external_message_id\)/i);
+  assert.match(channelMigration, /CREATE TABLE IF NOT EXISTS channel_webhook_events/i);
+  assert.match(channelMigration, /REFERENCES workspaces\(id\) ON DELETE CASCADE/i);
+  assert.doesNotMatch(channelMigration, /DROP TABLE|TRUNCATE|DELETE FROM/i);
+});
+
+test("canonical inbound persistence uses transaction and message-level idempotency", async () => {
+  const source = await readFile(new URL("../api/_lib/channels/persist.ts", import.meta.url), "utf8");
+  assert.match(source, /BEGIN/);
+  assert.match(source, /ON CONFLICT \(conversation_id,external_message_id\) DO NOTHING/);
+  assert.match(source, /ROLLBACK/);
+  assert.match(source, /unread_count=unread_count\+1/);
+  assert.doesNotMatch(source, /rawPayload/);
 });
