@@ -174,3 +174,14 @@
 .portal-template{gap:12px}.portal-stat-icon{box-shadow:0 7px 17px #213c4310}.portal-current-plan{display:inline-flex;align-items:center;gap:7px;color:#31876a!important;background:#e8f7ee;padding:9px 13px;border-radius:99px;font-size:13px}
 .portal-plan-icon{background:linear-gradient(135deg,#e7eaff,#e0f6ee)!important;color:#5c77bb!important}
 @media(max-width:720px){.portal-current-plan{font-size:11px}}
+
+/* سوپرادمین: نقش، وضعیت و آمار با نشانه‌های رنگی */
+.root-stats article>svg{width:24px;height:24px;padding:4px;box-sizing:content-box;border-radius:10px}
+.root-stat-users>svg{background:#e8efff;color:#5878c8}.root-stat-bots>svg{background:#e5f7ef;color:#32966b}.root-stat-session>svg{background:#fff2df;color:#d18b3b}.root-stat-trials>svg{background:#f4eaff;color:#9861c8}
+.root-stat-trials{background:linear-gradient(145deg,#fff,#fbf6ff)!important}
+.root-role-badge,.root-status-badge{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:6px 10px;font-size:12px;white-space:nowrap}
+.root-role-admin{background:#fff0d9!important;color:#a86a1d!important}.root-role-user{background:#e8f2ff!important;color:#3976b5!important}
+.root-status-badge{background:#e6f7ec;color:#2d8a53}.root-status-badge.is-banned{background:#ffebeb;color:#bd4d4d}
+.root-plan-row>span{display:inline-flex;align-items:center;gap:8px}.root-plan-row>span svg{color:#7b82c9}
+@media(min-width:1051px){.root-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:720px){.root-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
