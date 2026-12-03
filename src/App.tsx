@@ -22,6 +22,8 @@ type LicenseItem = { id: string; user_id: string; plan_id: string; status: strin
 type AiSettings = { enabled:boolean; provider:string; model:string; system_prompt:string; fallback_behavior:string; confidence_threshold:number; allowed_profile_types:string[]; allowed_topics:string[]; catalog_answers_enabled:boolean; price_comparison_enabled:boolean; out_of_scope_behavior:string }
 type KnowledgeDocument = { id:string; document_type:string; title:string; content:string; status:string; updated_at:string }
 type CatalogItem = { id:string; item_type:'product'|'service'; sku:string|null; name:string; description:string; price_minor:number|string|null; currency:string; stock_quantity:number|string|null; availability_status:string; public_url:string|null; is_active:boolean }
+type CompetitorSource = {id:string;source_name:string;domain:string;base_url:string;status:string;access_method:string}
+type CompetitorObservation = {id:string;catalog_item_id:string;catalog_item_name:string;source_id:string;source_name:string;domain:string;external_product_name:string;external_product_url:string;variant_label:string;price_minor:number|string;currency:string;match_confidence:number;observed_at:string;expires_at:string;status:string}
 type MenuAppearance = { theme: 'luxury_modern' | 'minimal' | 'vibrant'; button_columns: number; emoji_mode: 'off' | 'subtle' | 'expressive'; welcome_title: string; welcome_text: string; banner_file_id: string; visitor_messages_enabled: boolean }
 type BotMenu = { id: string; title: string; description: string | null; parent_id: string | null; response_type: 'text' | 'photo' | 'document' | 'url' | 'submenu'; response_content: string | null; target_url: string | null; sort_order: number; is_active: boolean }
 type Page = 'نمای کلی' | 'گفتگوها' | 'بازدیدکنندگان' | 'پاسخ‌های خودکار' | 'مدیریت ربات' | 'مدیریت کاربران' | 'مدیریت پلن‌ها' | 'مدیریت لایسنس' | 'ربات مرکزی' | 'منوساز' | 'اشتراک و اعتبار' | 'تنظیمات'
@@ -100,6 +102,10 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [knowledgeDraft, setKnowledgeDraft] = useState({title:'',document_type:'insurance_product',content:''})
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([])
   const [catalogDraft, setCatalogDraft] = useState({item_type:'product' as 'product'|'service',sku:'',name:'',description:'',price_minor:'',currency:'IRR',stock_quantity:'',availability_status:'available',public_url:''})
+  const [competitorSources, setCompetitorSources] = useState<CompetitorSource[]>([])
+  const [competitorObservations, setCompetitorObservations] = useState<CompetitorObservation[]>([])
+  const [competitorSourceDraft, setCompetitorSourceDraft] = useState({source_name:'',domain:'',base_url:''})
+  const [competitorObservationDraft, setCompetitorObservationDraft] = useState({catalog_item_id:'',source_id:'',external_product_name:'',external_product_url:'',variant_label:'',price_minor:'',currency:'IRR',match_confidence:'0.9'})
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -154,6 +160,11 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
         setAiPlan(aiData.plan)
         setKnowledgeDocs(knowledgeData.documents)
         setCatalogItems(catalogData.items)
+        if (aiData.plan.priceComparisonEnabled && aiData.settings.price_comparison_enabled) {
+          const comparisonData = await api<{sources:CompetitorSource[];observations:CompetitorObservation[]}>('/api/workspace-price-comparisons')
+          setCompetitorSources(comparisonData.sources)
+          setCompetitorObservations(comparisonData.observations)
+        } else { setCompetitorSources([]); setCompetitorObservations([]) }
       }
       if (active === 'ربات مرکزی' && isSuperAdmin) { const status = await api<typeof centralBot>('/api/admin/management-bot'); setCentralBot(status) }
       if (active === 'مدیریت پلن‌ها' && isSuperAdmin) { const data = await api<{plans:LicensePlan[]}>('/api/admin/license-plans'); setLicensePlans(data.plans) }
@@ -397,6 +408,36 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
       await api('/api/workspace-catalog?id='+encodeURIComponent(item.id),{method:'DELETE'})
       setCatalogItems(current=>current.map(row=>row.id===item.id?{...row,is_active:false}:row))
     } catch (cause) { setError(cause instanceof Error?cause.message:'غیرفعال‌سازی ناموفق بود.') }
+    finally { setBusy(false) }
+  }
+
+  async function addCompetitorSource(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(''); setNotice('')
+    try {
+      const result=await api<{source:CompetitorSource}>('/api/workspace-price-comparisons?resource=source',{method:'POST',body:JSON.stringify({...competitorSourceDraft,terms_confirmed:true})})
+      setCompetitorSources(current=>[result.source,...current.filter(item=>item.id!==result.source.id)])
+      setCompetitorSourceDraft({source_name:'',domain:'',base_url:''})
+      setNotice('منبع قیمت ثبت شد؛ فقط داده‌های مجاز و بررسی‌شده را وارد کن.')
+    } catch(cause) { setError(cause instanceof Error?cause.message:'ثبت منبع ناموفق بود.') }
+    finally { setBusy(false) }
+  }
+  async function addCompetitorObservation(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(''); setNotice('')
+    try {
+      const result=await api<{observation:CompetitorObservation}>('/api/workspace-price-comparisons?resource=observation',{method:'POST',body:JSON.stringify({...competitorObservationDraft,price_minor:Number(competitorObservationDraft.price_minor),match_confidence:Number(competitorObservationDraft.match_confidence)})})
+      const refresh=await api<{sources:CompetitorSource[];observations:CompetitorObservation[]}>('/api/workspace-price-comparisons')
+      setCompetitorSources(refresh.sources); setCompetitorObservations(refresh.observations)
+      setCompetitorObservationDraft({catalog_item_id:'',source_id:'',external_product_name:'',external_product_url:'',variant_label:'',price_minor:'',currency:'IRR',match_confidence:'0.9'})
+      setNotice('قیمت مشاهده‌شده با منبع و زمان اعتبار ثبت شد.')
+    } catch(cause) { setError(cause instanceof Error?cause.message:'ثبت مشاهده قیمت ناموفق بود.') }
+    finally { setBusy(false) }
+  }
+  async function archiveCompetitorObservation(item: CompetitorObservation) {
+    setBusy(true); setError('')
+    try {
+      await api('/api/workspace-price-comparisons?resource=observation&id='+encodeURIComponent(item.id),{method:'PATCH',body:JSON.stringify({status:'archived'})})
+      setCompetitorObservations(current=>current.map(row=>row.id===item.id?{...row,status:'archived'}:row))
+    } catch(cause) { setError(cause instanceof Error?cause.message:'بایگانی قیمت ناموفق بود.') }
     finally { setBusy(false) }
   }
 
@@ -880,6 +921,28 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     <label>لینک اطلاعات محصول (اختیاری)<input type="url" value={catalogDraft.public_url} onChange={e=>setCatalogDraft(v=>({...v,public_url:e.target.value}))}/></label>
     <button className="primary-btn" disabled={busy || !catalogDraft.name.trim()}>ثبت در کاتالوگ</button>
   </form>
+  {aiPlan.priceComparisonEnabled && aiSettings.price_comparison_enabled && <><div className="settings-row"><div><b>منابع مقایسه قیمت</b><p>در این نسخه قیمت‌ها به‌صورت دستی و با ذکر منبع ثبت می‌شوند؛ خزیدن خودکار وب‌سایت‌ها فعال نیست. فقط منابعی را اضافه کن که اجازه استفاده از داده‌هایشان را داری.</p></div></div>
+  <form className="instagram-connect-form" onSubmit={addCompetitorSource}>
+    <label>نام منبع<input required maxLength={120} value={competitorSourceDraft.source_name} onChange={e=>setCompetitorSourceDraft(v=>({...v,source_name:e.target.value}))}/></label>
+    <label>دامنه منبع<input required placeholder="example.com" value={competitorSourceDraft.domain} onChange={e=>setCompetitorSourceDraft(v=>({...v,domain:e.target.value.toLowerCase()}))}/></label>
+    <label>نشانی HTTPS منبع<input required type="url" placeholder="https://example.com" value={competitorSourceDraft.base_url} onChange={e=>setCompetitorSourceDraft(v=>({...v,base_url:e.target.value}))}/></label>
+    <button className="primary-btn" disabled={busy || !competitorSourceDraft.source_name.trim()}>ثبت منبع مجاز</button>
+  </form>
+  {competitorSources.map(source=><div className="settings-row" key={source.id}><div><b>{source.source_name}</b><p>{source.domain} · {source.status==='active'?'فعال':'متوقف'}</p></div></div>)}
+  <div className="settings-row"><div><b>ثبت قیمت مشاهده‌شده</b><p>تطبیق باید مربوط به همان مدل/بسته/نسخه باشد؛ قیمت فروشگاه شما تغییر نمی‌کند.</p></div></div>
+  <form className="instagram-connect-form" onSubmit={addCompetitorObservation}>
+    <label>محصول کاتالوگ<select required value={competitorObservationDraft.catalog_item_id} onChange={e=>setCompetitorObservationDraft(v=>({...v,catalog_item_id:e.target.value}))}><option value="">انتخاب محصول</option>{catalogItems.filter(item=>item.is_active).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    <label>منبع<select required value={competitorObservationDraft.source_id} onChange={e=>setCompetitorObservationDraft(v=>({...v,source_id:e.target.value}))}><option value="">انتخاب منبع</option>{competitorSources.filter(source=>source.status==='active').map(source=><option key={source.id} value={source.id}>{source.source_name}</option>)}</select></label>
+    <label>نام محصول در منبع<input required maxLength={180} value={competitorObservationDraft.external_product_name} onChange={e=>setCompetitorObservationDraft(v=>({...v,external_product_name:e.target.value}))}/></label>
+    <label>لینک مستقیم محصول<input required type="url" value={competitorObservationDraft.external_product_url} onChange={e=>setCompetitorObservationDraft(v=>({...v,external_product_url:e.target.value}))}/></label>
+    <label>مدل / نسخه / مشخصات تطبیق<input maxLength={180} value={competitorObservationDraft.variant_label} onChange={e=>setCompetitorObservationDraft(v=>({...v,variant_label:e.target.value}))}/></label>
+    <label>قیمت مشاهده‌شده (واحد خرد)<input required type="number" min="0" step="1" value={competitorObservationDraft.price_minor} onChange={e=>setCompetitorObservationDraft(v=>({...v,price_minor:e.target.value}))}/></label>
+    <label>ارز سه‌حرفی<input required minLength={3} maxLength={3} value={competitorObservationDraft.currency} onChange={e=>setCompetitorObservationDraft(v=>({...v,currency:e.target.value.toUpperCase()}))}/></label>
+    <label>اطمینان تطبیق (۰ تا ۱)<input required type="number" min="0" max="1" step="0.05" value={competitorObservationDraft.match_confidence} onChange={e=>setCompetitorObservationDraft(v=>({...v,match_confidence:e.target.value}))}/></label>
+    <button className="primary-btn" disabled={busy || !competitorObservationDraft.catalog_item_id || !competitorObservationDraft.source_id}>ثبت قیمت بیرونی</button>
+  </form>
+  {competitorObservations.map(item=><div className="settings-row" key={item.id}><div><b>{item.catalog_item_name} ← {item.external_product_name}</b><p>{item.source_name} · {Number(item.price_minor).toLocaleString('fa-IR')} {item.currency} · مشاهده: {date(item.observed_at)} · اعتبار تا: {date(item.expires_at)} · تطبیق: {Math.round(Number(item.match_confidence)*100)}٪ · {item.status==='active'?'فعال':'بایگانی'}</p><a href={item.external_product_url} target="_blank" rel="noreferrer">مشاهده منبع</a></div>{item.status==='active'&&<button className="outline-btn" disabled={busy} onClick={()=>archiveCompetitorObservation(item)}>بایگانی</button>}</div>)}
+  </>}
   {catalogItems.map(item=><div className="settings-row" key={item.id}><div><b>{item.name}</b><p>{item.item_type==='product'?'محصول':'خدمت'} · {item.price_minor===null?'قیمت ثبت نشده':Number(item.price_minor).toLocaleString('fa-IR')+' '+item.currency} · {item.is_active?'فعال':'بایگانی'}</p></div>{item.is_active && <button className="outline-btn" disabled={busy} onClick={()=>archiveCatalogItem(item)}>بایگانی</button>}</div>)}
   <div className="settings-row"><div><b>اتصال اینستاگرام</b><p>حساب حرفه‌ای اینستاگرام متصل به Facebook Page را با Page Access Token و Meta App Secret وصل کن. دسترسی‌های پیام‌رسانی Meta باید فعال باشند؛ کلیدها در سرور رمزنگاری می‌شوند.</p></div><RadioTower className="muted-icon"/></div>
   <form className="instagram-connect-form" onSubmit={connectInstagram}>
