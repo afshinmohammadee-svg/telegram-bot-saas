@@ -1,9 +1,11 @@
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { db, decryptToken, json, sha256, subscriptionActive, telegram } from "../_lib/server.js";
-import { normalizeTelegramUpdate, verifyTelegramWebhookSecret } from "../_lib/channels/telegram.js";
+import { createTelegramAdapter, normalizeTelegramUpdate, verifyTelegramWebhookSecret } from "../_lib/channels/telegram.js";
 import { getImage } from "../_lib/object-storage.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { activeWorkspaceSubscription } from "../_lib/workspace-context.js";
+
+const telegramChannel = createTelegramAdapter(telegram);
 
 type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string; language_code?: string };
 type TgMessage = { message_id: number; date: number; chat: { id: number; type: string }; from?: TgUser; text?: string; caption?: string; photo?: unknown[]; document?: unknown; video?: unknown; voice?: unknown; audio?: unknown; sticker?: unknown };
@@ -263,10 +265,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return normalized.includes(trigger);
       });
       if (match) {
-        const sent = await telegram<{ message_id: number }>(decryptToken(bot.encrypted_token), "sendMessage", { chat_id: message.chat.id, text: match.reply_text });
+        const sent = await telegramChannel.sendMessage(
+          { botToken: decryptToken(bot.encrypted_token) },
+          { externalConversationId: String(message.chat.id), text: match.reply_text },
+        );
         await db.query(
           "INSERT INTO messages (conversation_id,telegram_message_id,direction,sender_type,text_body,delivery_status,sent_at) VALUES ($1,$2,'outbound','system',$3,'sent',now())",
-          [conversationId, sent.message_id, match.reply_text],
+          [conversationId, Number(sent.externalMessageId), match.reply_text],
         );
       }
     }
