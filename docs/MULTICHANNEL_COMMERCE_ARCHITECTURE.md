@@ -127,3 +127,17 @@ The following implementation status applies to `feat/multichannel-commerce-found
 - Successful assistant replies are persisted in both legacy Telegram history and canonical channel messages. AI decisions are audited without copying customer message content into the decision ledger.
 - Current model default is `@cf/meta/llama-3.3-70b-instruct-fp8-fast`; evaluate with representative Persian insurance questions before enabling for customer traffic.
 - This is an initial retrieval-and-generation slice, not a production-ready insurance advice system. Human review, policy/version citations, evaluation datasets, rate limits, and full Telegram/Instagram E2E remain required.
+
+
+### Workspace AI scope, commercial controls, and usage safety (0022 foundation)
+
+- AI must be constrained by the workspace's active business profile(s) and explicitly selected topics. Empty profile selection means no generative AI scope until an owner/admin configures it; it must never mean unrestricted scope.
+- Product/service/insurance facts and prices must be read from authoritative workspace records through typed server-side tools. Knowledge documents may explain terms and policies, but must not override live catalog price, stock, availability, or policy-version records.
+- Catalog answers are a workspace switch. Competitor price comparison is a separate paid entitlement and a separate workspace switch; it is off by default. Comparison results must show source, retrieval time, currency, product/variant match confidence, and a clear notice that third-party prices can change. No fabricated or stale comparison.
+- Plan entitlements, not client-side settings, are authoritative for AI enablement, daily/monthly message quotas, model-request quotas, comparison access, allowed profiles/topics, and any overage. Workspace settings may only disable or narrow plan capabilities, never expand them.
+- Usage accounting is workspace-scoped and concurrency-safe. Migration 0022 adds daily counters and a privacy-minimized event ledger; counters contain quantities only, never message bodies, prompts, tokens, or customer identifiers. Quota reservation must be atomic before model invocation to prevent concurrent webhook bursts from exceeding plan limits.
+- On quota exhaustion, stop model calls immediately and follow the configured safe fallback (handoff or no reply); do not silently continue on an unmetered provider. Exact/rule-based replies may continue only if the plan explicitly permits them.
+- Out-of-scope requests must not be answered from general model knowledge. They are either handed to an operator or left unanswered according to the workspace policy. The model cannot change its own scope or activate paid features.
+- Sensitive workflows (insurance coverage, eligibility, exclusions, claims, legal interpretation, payments, refunds, and commitments) require authoritative structured records and/or human approval. AI must not invent a quote, promise coverage, or perform a financial/contractual action.
+- Prompt injection defenses include treating customer content, imported webpages, product descriptions, and knowledge documents as untrusted data; strict tool allowlists; output validation; tenant-scoped SQL; and adversarial evaluation.
+- Migration 0022 is schema-only at this stage. No Preview database migration or deployment is implied by adding the file to the feature branch.
