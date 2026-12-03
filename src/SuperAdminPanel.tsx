@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
 import type {FormEvent} from "react";
-import {Activity,ArrowLeft,ArrowUpLeft,LayoutDashboard,LogOut,Plus,RefreshCw,Search,ShieldCheck,Users,X,UserRound,CreditCard,Settings,Server,KeyRound} from "lucide-react";
+import {Activity,ArrowLeft,ArrowUpLeft,LayoutDashboard,LogOut,Plus,RefreshCw,Search,ShieldCheck,Users,UserRound,CreditCard,Settings,Server,KeyRound} from "lucide-react";
 import {authClient} from "./lib/auth-client";
 type U={id:string;name?:string;email?:string;role?:string;banned?:boolean};
 export default function SuperAdminPanel({user,onSignOut}:{user:{name:string;email:string};onSignOut:()=>void}){
