@@ -389,7 +389,8 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
     ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
   if(!entitlement.rowCount)return json({error:"برای اتصال کانال ابتدا یک پلن فعال کن."},402);
   const planFeatures=entitlement.rows[0].features||{};
-  if(channel==="instagram"&&planFeatures.channels?.instagram!==true)return json({error:"اتصال اینستاگرام در پلن فعلی فعال نیست."},403);\n  if(channel==="telegram"&&planFeatures.channels?.telegram===false)return json({error:"اتصال تلگرام در پلن فعلی فعال نیست."},403);
+  if(channel==="instagram"&&planFeatures.channels?.instagram!==true)return json({error:"اتصال اینستاگرام در پلن فعلی فعال نیست."},403);
+  if(channel==="telegram"&&planFeatures.channels?.telegram===false)return json({error:"اتصال تلگرام در پلن فعلی فعال نیست."},403);
   if(channel==="telegram") {
     const token=typeof body.token==="string"?body.token.trim():"";
     if(!/^\d{5,15}:[A-Za-z0-9_-]{20,}$/.test(token)) return json({error:"توکن ربات تلگرام معتبر نیست."},400);
