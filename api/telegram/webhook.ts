@@ -5,7 +5,9 @@ import { getImage } from "../_lib/object-storage.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { activeWorkspaceSubscription } from "../_lib/workspace-context.js";
 
-const telegramChannel = createTelegramAdapter(telegram);
+const telegramChannel = createTelegramAdapter((token, method, payload) =>
+  telegram<{ message_id: number; date?: number }>(token, method, payload),
+);
 
 type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string; language_code?: string };
 type TgMessage = { message_id: number; date: number; chat: { id: number; type: string }; from?: TgUser; text?: string; caption?: string; photo?: unknown[]; document?: unknown; video?: unknown; voice?: unknown; audio?: unknown; sticker?: unknown };
