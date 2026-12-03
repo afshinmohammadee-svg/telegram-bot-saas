@@ -55,7 +55,7 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const result = await pool.query(
-    `SELECT w.id AS workspace_id, w.name AS workspace_name, s.status AS subscription_status,
+    `SELECT w.id AS workspace_id, w.name AS workspace_name, CASE WHEN s.current_period_ends_at <= now() THEN 'expired' ELSE s.status END AS subscription_status,
             s.current_period_starts_at AS starts_at, s.current_period_ends_at AS expires_at,
             p.code AS plan_code, p.name AS plan_name, p.max_bots, p.max_menus, p.max_visitors, p.features,
             GREATEST(0, CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at - now())) / 86400))::int AS days_remaining
@@ -90,7 +90,7 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
   const session = await auth.api.getSession({ headers: request.headers });
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
-  const workspaceResult = await pool.query("INSERT INTO public.workspaces (owner_user_id, name, slug) VALUES ($1, $2, 'ws-' || substr(md5($1), 1, 20)) ON CONFLICT (slug) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id RETURNING id", [userId, session.user.name || "فضای کاری"]);
+  const workspaceResult = await pool.query("INSERT INTO public.workspaces (owner_user_id, name, slug) VALUES ($1, $2, 'ws-' || substr(md5($1), 1, 20)) ON CONFLICT (slug) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id RETURNING id", [userId, session?.user?.name || "فضای کاری"]);
   const workspaceId = workspaceResult.rows[0].id as string;
 
   if (request.method === "GET") {
