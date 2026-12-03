@@ -81,6 +81,7 @@ async function resolveHandler(path: string, query: Record<string, string | strin
   if (path === "/api/auto-replies") return (await import("../auto-replies.js")).default;
   if (path === "/api/telegram/webhook") return (await import("../telegram/webhook.js")).default;
   if (path === "/api/instagram/webhook") return (await import("../instagram/webhook.js")).default;
+  if (path === "/api/channels/instagram") return (await import("../channels/instagram.js")).default;
   if (path === "/api/telegram/management-webhook") return (await import("../telegram/management-webhook.js")).default;
   if (path === "/api/telegram/management-webhook-setup") return (await import("../telegram/management-webhook-setup.js")).default;
   if (path === "/api/telegram/link-challenge") return (await import("../telegram/link-challenge.js")).default;
