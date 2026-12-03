@@ -26,9 +26,23 @@ Confirmed product decisions:
 - subscriptions remains as a compatibility layer for older expiry checks.
 - subscriptionActive(userId) checks license records and falls back to legacy subscriptions only when no license history exists.
 - Bot creation checks the active license and maxBots; limits are currently not a general entitlement service.
-- There is no confirmed generalized Instagram/channel adapter, unified commerce order model, or immutable trial-claim ledger in the inspected Production baseline.
+- The inspected Production baseline did not yet contain a generalized Instagram/channel adapter, unified commerce order model, or immutable trial-claim ledger; implementation progress is tracked separately below for the feature branch.
 - Existing API routing is explicit and centralized through server.ts / API dispatch; new routes must be wired for both supported runtimes.
 - Cloudflare preparation branch already contains request-scoped auth/database runtime changes and must remain the integration base for this feature branch.
+
+## Implemented on the feature branch (Preview scope)
+
+The following implementation status applies to `feat/multichannel-commerce-foundation`; it does not describe Production:
+
+- Workspace tenancy, workspace-scoped subscriptions/trial claims, explicit legacy-bot assignment, and workspace bot quotas are implemented additively.
+- Migration `0017_workspace_multi_bot_support.sql` enables multiple bots per owner across workspaces while preserving the single unassigned legacy-bot invariant.
+- Migration `0018_canonical_channel_storage.sql` adds `channel_accounts`, `channel_contacts`, `channel_conversations`, `channel_messages`, and `channel_webhook_events`. Existing Telegram tables remain intact.
+- Channel adapter contracts live in `api/_lib/channels/types.ts`. Telegram and Instagram adapters live beside it.
+- Workspace Telegram bot creation/import registers a canonical channel account. Telegram inbound messages are mirrored into canonical storage without removing the legacy conversation path.
+- Instagram connection is credential-based through `POST /api/channels/instagram`. The app secret and access token are encrypted with the existing application encryption facility; the Meta verify token is stored as a SHA-256 digest.
+- Instagram webhook callback: `/api/instagram/webhook`. The endpoint supports Meta's verification handshake, validates `X-Hub-Signature-256`, normalizes inbound direct messages, and persists them idempotently.
+- Canonical inbox APIs: `GET /api/channel-conversations`, `GET /api/channel-conversations/:id/messages`, and `POST /api/channel-conversations/:id/messages`. Reads are workspace-scoped; replies use the Telegram or Instagram adapter and require a client message UUID for idempotency.
+- Instagram comments, outbound media, OAuth/token refresh, shared inbox UI, and commerce/order workflows are not implemented yet. Meta webhook subscription and real account E2E testing still require external Meta configuration.
 
 ## Target architecture
 
