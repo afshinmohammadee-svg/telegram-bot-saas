@@ -204,6 +204,23 @@ async function adminAssignPlanApi(request: Request, auth: ReturnType<typeof crea
     return json({ error:error instanceof Error?error.message:"تغییر پلن انجام نشد." },400);
   } finally { client.release(); }
 }
+
+async function adminUserStatusApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool) {
+  const session=await auth.api.getSession({headers:request.headers});
+  if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
+  if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  let body:Record<string,unknown>;
+  try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const userId=typeof body.userId==="string"?body.userId:"",banned=body.banned===true;
+  if(!userId||userId===session.user.id) return json({error:"کاربر انتخاب‌شده معتبر نیست."},400);
+  const updated=await pool.query('UPDATE public."user" SET banned=$2,ban_reason=$3,updated_at=now() WHERE id=$1 AND role=\'user\' RETURNING id,banned',[userId,banned,banned?"مسدودسازی توسط مدیر سامانه":null]);
+  if(!updated.rowCount) return json({error:"کاربر پیدا نشد."},404);
+  if(banned) await pool.query("DELETE FROM public.session WHERE user_id=$1",[userId]);
+  await pool.query("INSERT INTO public.audit_logs(actor_user_id,target_user_id,action,metadata) VALUES($1,$2,$3,$4::jsonb)",[session.user.id,userId,banned?"admin.user.banned":"admin.user.unbanned",JSON.stringify({banned})]);
+  return json({success:true,banned});
+}
+
 async function adminPlanUpdateApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
@@ -500,6 +517,10 @@ export default {
       if (url.pathname === "/api/admin/subscriptions/assign" && request.method === "POST") {
         const { auth, pool } = getRuntime(env);
         return await adminAssignPlanApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/admin/users/status" && request.method === "POST") {
+        const { auth, pool } = getRuntime(env);
+        return await adminUserStatusApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/plans/toggle" && request.method === "POST") {
         const { auth, pool } = getRuntime(env);
