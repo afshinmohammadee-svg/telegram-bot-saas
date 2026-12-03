@@ -143,8 +143,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         [queuedId,receipt.externalMessageId,JSON.stringify(receipt.metadata),receipt.acceptedAt],
       );
       await client.query(
-        "UPDATE channel_conversations SET last_message_at=$2,updated_at=now() WHERE id=$1",
-        [conversationId,receipt.acceptedAt],
+        `UPDATE channel_conversations
+            SET last_message_at=$2,assigned_to_user_id=$3,ai_paused=true,
+                last_operator_activity_at=now(),status='open',updated_at=now()
+          WHERE id=$1 AND workspace_id=$4`,
+        [conversationId,receipt.acceptedAt,user.id,workspace.id],
       );
       await client.query("COMMIT");
       return json(res, 201, { success: true, message: inserted.rows[0] });
