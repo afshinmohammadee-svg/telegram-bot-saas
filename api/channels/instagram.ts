@@ -12,10 +12,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!user) return;
     const workspace = await requireWorkspace(req, res, user.id);
     if (!workspace) return;
-    if (workspace.role !== "owner" && workspace.role !== "admin") {
-      return json(res, 403, { error: "فقط مالک یا مدیر فضای کاری می‌تواند کانال اینستاگرام را متصل کند." });
-    }
-
     if (req.method === "GET") {
       const result = await db.query(
         `SELECT id,external_account_id,display_name,status,last_error,connected_at,created_at
@@ -25,6 +21,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         [workspace.id],
       );
       return json(res, 200, { accounts: result.rows });
+    }
+    if (workspace.role !== "owner" && workspace.role !== "admin") {
+      return json(res, 403, { error: "فقط مالک یا مدیر فضای کاری می‌تواند کانال اینستاگرام را متصل کند." });
     }
     if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
 
