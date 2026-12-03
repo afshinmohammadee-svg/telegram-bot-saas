@@ -158,3 +158,8 @@ test("preview webhook secret rotation is scoped to the active workspace, includi
   assert.equal((botRoutes.match(/UPDATE bots SET webhook_secret_hash=\$1 WHERE id=\$2 AND workspace_id=\$3/g) ?? []).length, 2);
   assert.doesNotMatch(botRoutes, /UPDATE bots SET webhook_secret_hash=\$1 WHERE id=\$2 AND owner_id=\$3/);
 });
+
+test("preview webhook secret updates bind the active workspace id", () => {
+  assert.ok(botRoutes.includes("[sha256(webhookSecret), botId, workspace.id]"));
+  assert.ok(botRoutes.includes("[previousSecretHash, botId, workspace.id]"));
+});
