@@ -3,32 +3,32 @@
   "name": "telegram-bot-saas-cloudflare-preview",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-29",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": [
+      "/api/*"
+    ],
     "not_found_handling": "single-page-application"
   },
   "hyperdrive": [
-    { "binding": "HYPERDRIVE", "id": "f2a567255fac4d77bd842ac369c0c642" }
+    {
+      "binding": "HYPERDRIVE",
+      "id": "f2a567255fac4d77bd842ac369c0c642"
+    }
   ],
   "vars": {
     "APP_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
     "BETTER_AUTH_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
-    "DEPLOY_ENV": "preview"
+    "DEPLOY_ENV": "preview",
+    "NEON_S3_BUCKET": "menu-assets",
+    "NEON_S3_ENDPOINT": "https://br-shy-snow-bhs31log.storage.c-10.eu-central-1.aws.neon.tech",
+    "NEON_S3_REGION": "eu-central-1"
   },
-  "env": {
-    "production": {
-      "name": "telegram-bot-saas",
-      "hyperdrive": [
-        { "binding": "HYPERDRIVE", "id": "6a34e75a2fc84c02ada2d3c2f767d927" }
-      ],
-      "vars": {
-        "APP_URL": "https://telegram-bot-saas.afshin-mohammadee.workers.dev",
-        "BETTER_AUTH_URL": "https://telegram-bot-saas.afshin-mohammadee.workers.dev",
-        "DEPLOY_ENV": "production"
-      }
-    }
+  "ai": {
+    "binding": "AI"
   }
 }
