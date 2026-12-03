@@ -78,8 +78,9 @@ async function adminStats(request: Request, auth: ReturnType<typeof createAuth>,
   const [users, bots, trials] = await Promise.all([
     pool.query("SELECT count(*)::int AS total FROM public.user"),
     pool.query("SELECT count(*)::int AS total FROM public.bots"),
+    pool.query("SELECT count(*)::int AS total FROM public.workspace_subscriptions WHERE status = 'trialing' AND current_period_ends_at > now()"),
   ]);
-  return json({ users: users.rows[0]?.total ?? 0, bots: bots.rows[0]?.total ?? 0 });
+  return json({ users: users.rows[0]?.total ?? 0, bots: bots.rows[0]?.total ?? 0, activeTrials: trials.rows[0]?.total ?? 0 });
 }
 
 async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
