@@ -980,7 +980,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   </form>
   {knowledgeDocs.map(doc=><div className="settings-row" key={doc.id}><div><b>{doc.title}</b><p>{doc.document_type} · {doc.status==='active'?'فعال':'پیش‌نویس'}</p></div><button className="outline-btn" disabled={busy} onClick={()=>toggleKnowledgeDocument(doc)}>{doc.status==='active'?'غیرفعال‌سازی':'فعال‌سازی'}</button></div>)}
   <section className="catalog-studio">
-    <div className="catalog-studio-head"><div><span className="catalog-kicker">شروع سریع · کاتالوگ هوشمند</span><h2>کاتالوگ کسب‌وکارت را در چند ثانیه بساز</h2><p>یک الگوی نزدیک به شغلت انتخاب کن؛ نمونه‌ها اضافه می‌شوند و فقط کافی است قیمت و جزئیات واقعی خودت را وارد کنی.</p></div><div className="catalog-studio-orb">✦</div></div>
+    <div className="catalog-studio-head"><div><span className="catalog-kicker">شروع سریع · کاتالوگ هوشمند</span><h2>کاتالوگ محصولات و خدمات کسب‌وکارت را در چند ثانیه بساز</h2><p>یک الگوی نزدیک به شغلت انتخاب کن؛ نمونه‌ها اضافه می‌شوند و فقط کافی است قیمت و جزئیات واقعی خودت را وارد کنی.</p></div><div className="catalog-studio-orb">✦</div></div>
     <div className="catalog-template-grid">
       {catalogTemplates.filter(template=>workspaces.find(item=>item.id===activeWorkspaceId)?.profile_types?.includes(template.profile)).map(template=><article className="catalog-template-card" key={template.id}>
         <div className="catalog-template-top"><span className="catalog-template-emoji">{template.emoji}</span><span className="catalog-template-count">{template.items.length.toLocaleString('fa-IR')} نمونه</span></div>
