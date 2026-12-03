@@ -1,5 +1,6 @@
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
-import { db, decryptToken, json, safeEqualHex, sha256, subscriptionActive, telegram } from "../_lib/server.js";
+import { db, decryptToken, json, sha256, subscriptionActive, telegram } from "../_lib/server.js";
+import { verifyTelegramWebhookSecret } from "../_lib/channels/telegram.js";
 import { getImage } from "../_lib/object-storage.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { activeWorkspaceSubscription } from "../_lib/workspace-context.js";
@@ -68,7 +69,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!bot || bot.status !== "active") return json(res, 200, { ok: true });
     const supplied = req.headers["x-telegram-bot-api-secret-token"];
     const secret = Array.isArray(supplied) ? supplied[0] : supplied;
-    if (!secret || !safeEqualHex(sha256(secret), bot.webhook_secret_hash)) return json(res, 403, { error: "Forbidden" });
+    if (!verifyTelegramWebhookSecret(secret, bot.webhook_secret_hash)) return json(res, 403, { error: "Forbidden" });
 
     // Workspace subscriptions govern newly scoped bots; null-workspace legacy bots
     // continue using the pre-existing owner-level license/subscription resolver.
