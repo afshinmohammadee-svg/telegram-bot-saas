@@ -1,8 +1,8 @@
-import type { ApiRequest, ApiResponse } from "../_lib/server.js";
-import { bodyOf, db, decryptToken, json, requireUser, telegram } from "../_lib/server.js";
-import { activeWorkspaceSubscription, requireWorkspace } from "../_lib/workspace-context.js";
-import { createTelegramAdapter } from "../_lib/channels/telegram.js";
-import { createInstagramAdapter, instagramFetchTransport, type InstagramCredentials } from "../_lib/channels/instagram.js";
+import type { ApiRequest, ApiResponse } from "../server.js";
+import { bodyOf, db, decryptToken, json, requireUser, telegram } from "../server.js";
+import { activeWorkspaceSubscription, requireWorkspace } from "../workspace-context.js";
+import { createTelegramAdapter } from "../channels/telegram.js";
+import { createInstagramAdapter, instagramFetchTransport, type InstagramCredentials } from "../channels/instagram.js";
 
 type ConversationAccount = {
   id: string;
