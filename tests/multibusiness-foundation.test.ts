@@ -118,3 +118,23 @@ test("workspace context requires active membership and rejects ambiguous or fore
   assert.match(workspaceContext, /x-workspace-id/);
   assert.match(workspaceContext, /WHERE b\.workspace_id=\$2/i);
 });
+
+
+const legacyBotRoute = await readFile(new URL("../api/_lib/routes/bots-legacy.ts", import.meta.url), "utf8");
+const botsRouter = await readFile(new URL("../api/bots/index.ts", import.meta.url), "utf8");
+const cloudflareAdapter = await readFile(new URL("../api/_lib/cloudflare-adapter.ts", import.meta.url), "utf8");
+
+test("legacy bot assignment is explicit, owner-scoped, transactional, and audited", () => {
+  assert.match(legacyBotRoute, /owner_id=\\$1 AND workspace_id IS NULL/i);
+  assert.match(legacyBotRoute, /FOR UPDATE/i);
+  assert.match(legacyBotRoute, /SET workspace_id=\\$1,updated_at=now\\(\\)/i);
+  assert.match(legacyBotRoute, /owner_id=\\$3 AND workspace_id IS NULL/i);
+  assert.match(legacyBotRoute, /BEGIN/);
+  assert.match(legacyBotRoute, /COMMIT/);
+  assert.match(legacyBotRoute, /ROLLBACK/);
+  assert.match(legacyBotRoute, /bot\\.legacy_assigned_to_workspace/);
+  assert.match(legacyBotRoute, /INSERT INTO audit_logs/);
+  assert.doesNotMatch(legacyBotRoute, /DELETE FROM bots|UPDATE bots SET owner_id/i);
+  assert.match(botsRouter, /resource === "legacy"/);
+  assert.match(cloudflareAdapter, /api\\/bots\\/legacy/);
+});
