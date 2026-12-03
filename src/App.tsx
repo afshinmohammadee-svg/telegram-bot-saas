@@ -6,6 +6,7 @@ import {
   Sun, Users, Zap, RefreshCw, Trash2, Power, X, LoaderCircle, UserCog, ListChecks, RadioTower
 } from 'lucide-react'
 
+type WorkspaceInfo = { id: string; name: string; status: string; profile_types: string[]; subscription_status: string | null; current_period_ends_at: string | null }
 type BotInfo = { id: string; username: string | null; display_name: string | null; status: string; last_error?: string | null; connected_at?: string | null }
 type WebhookStatus = { bot: { id: string; username: string | null; status: string }; webhook: { configured: boolean; host: string | null; path: string | null; pending_update_count: number; last_error_date: number | null; last_error_message: string | null; allowed_updates: string[] | null } }
 type Dashboard = { bot: BotInfo | null; visitors: number; openConversations: number; unreadMessages: number; activeAutoReplies: number; subscription: { active: boolean; expiresAt: string | null } }
@@ -64,6 +65,9 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [active, setActive] = useState<Page>(isSuperAdmin ? 'مدیریت کاربران' : 'نمای کلی')
   const [mobileNav, setMobileNav] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [needsWorkspace, setNeedsWorkspace] = useState(false)
+  const [workspaceName, setWorkspaceName] = useState('')
+  const [workspaceProfiles, setWorkspaceProfiles] = useState<string[]>(['insurance'])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -182,9 +186,38 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   useEffect(() => {
     let alive = true
     setLoading(true)
-    refreshPage().finally(() => { if (alive) setLoading(false) })
+    const initialize = async () => {
+      if (!isSuperAdmin) {
+        const data = await api<{ workspaces: WorkspaceInfo[] }>('/api/workspaces')
+        if (alive && data.workspaces.length === 0) {
+          setNeedsWorkspace(true)
+          setLoading(false)
+          return
+        }
+      }
+      await refreshPage()
+      if (alive) setLoading(false)
+    }
+    initialize().catch(cause => {
+      if (alive) setError(cause instanceof Error ? cause.message : 'آماده‌سازی پنل ناموفق بود.')
+      if (alive) setLoading(false)
+    })
     return () => { alive = false }
-  }, [refreshPage])
+  }, [refreshPage, isSuperAdmin])
+
+  async function createWorkspace(event: FormEvent) {
+    event.preventDefault()
+    if (!workspaceName.trim() || workspaceProfiles.length === 0) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      await api('/api/workspaces', { method: 'POST', body: JSON.stringify({ name: workspaceName.trim(), profileTypes: workspaceProfiles }) })
+      setNeedsWorkspace(false)
+      setNotice('فضای کاری ساخته شد و دوره آزمایشی سه‌روزه فعال شد.')
+      await refreshPage()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'ساخت فضای کاری ناموفق بود.')
+    } finally { setBusy(false) }
+  }
 
   useEffect(() => {
     if (!selectedConversation) { setMessages([]); return }
@@ -459,6 +492,19 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
 
   return (
     <div className={dark ? 'app dark' : 'app light'}>
+      {!isSuperAdmin && needsWorkspace && <div style={{position:'fixed',inset:0,zIndex:1000,display:'grid',placeItems:'center',padding:24,background:'rgba(5,10,20,.94)'}}>
+        <form onSubmit={createWorkspace} style={{width:'min(100%,520px)',padding:32,borderRadius:20,background:'var(--panel, #151d2d)',border:'1px solid rgba(255,255,255,.12)',display:'grid',gap:18}}>
+          <div className="brand-mark"><Bot size={22}/></div>
+          <h2 style={{margin:0}}>ساخت اولین فضای کاری</h2>
+          <p style={{margin:0,opacity:.75}}>نام کسب‌وکار و نوع پنل را انتخاب کن. دوره آزمایشی سه‌روزه از زمان فعال‌سازی شروع می‌شود.</p>
+          <label style={{display:'grid',gap:8}}>نام کسب‌وکار<input value={workspaceName} onChange={e=>setWorkspaceName(e.target.value)} maxLength={160} required placeholder="مثلاً آژانس بیمه من"/></label>
+          <div style={{display:'grid',gap:10}}><b>نوع پنل کسب‌وکار</b>
+            {([{id:'insurance',label:'فروش و خدمات بیمه'},{id:'services',label:'فروش خدمات'},{id:'products',label:'فروش محصولات'}]).map(item=><label key={item.id} style={{display:'flex',gap:10,alignItems:'center'}}><input type="checkbox" checked={workspaceProfiles.includes(item.id)} onChange={e=>setWorkspaceProfiles(v=>e.target.checked?[...v,item.id]:v.filter(x=>x!==item.id))}/>{item.label}</label>)}
+          </div>
+          {error && <p role="alert" style={{color:'#f87171'}}>{error}</p>}
+          <button className="primary-btn" type="submit" disabled={busy || !workspaceName.trim() || workspaceProfiles.length===0}>{busy?'در حال ساخت...':'ساخت فضا و فعال‌سازی آزمایش رایگان'}</button>
+        </form>
+      </div>}
       <aside className={mobileNav ? 'sidebar open' : 'sidebar'}>
         <div className="brand"><div className="brand-mark"><Bot size={22} /></div><div><b>تلگرام‌یار</b><small>پنل مدیریت ربات</small></div></div>
         <div className="workspace"><div className="workspace-avatar">{isSuperAdmin ? 'S' : 'T'}</div><div><b>{isSuperAdmin ? 'مدیریت کل سامانه' : 'فضای کاری من'}</b><small>{isSuperAdmin ? 'دسترسی مدیر کل' : 'حساب مشتری'}</small></div>{!isSuperAdmin && <ChevronDown size={16} />}</div>
