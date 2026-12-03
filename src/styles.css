@@ -318,3 +318,5 @@
 .portal-ai-playground>small{margin-top:auto}
 @media(max-width:850px){.portal-integration-grid,.portal-ai-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.portal-integration-intro{align-items:flex-start;padding:15px}.portal-integration-intro h2{font-size:16px}.portal-integration-intro p{font-size:11px}}
+
+.portal-plan-admin-note{display:block;text-align:center;padding:11px 8px;border-radius:11px;background:#f4f6f2;color:#718278;font-size:11px;font-weight:700;line-height:1.7}
