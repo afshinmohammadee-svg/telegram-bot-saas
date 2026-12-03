@@ -69,6 +69,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [needsWorkspace, setNeedsWorkspace] = useState(false)
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([])
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState('')
+  const [legacyBots, setLegacyBots] = useState<{id:string;username:string|null;display_name:string|null;status:string;created_at:string}[]>([])
   const [workspaceName, setWorkspaceName] = useState('')
   const [workspaceProfiles, setWorkspaceProfiles] = useState<string[]>(['insurance'])
   const [busy, setBusy] = useState(false)
@@ -102,6 +103,12 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [menus, setMenus] = useState<BotMenu[]>([])
   const [menuAppearance, setMenuAppearance] = useState<MenuAppearance>({ theme:'luxury_modern', button_columns:1, emoji_mode:'subtle', welcome_title:'به فضای اختصاصی ما خوش آمدید', welcome_text:'برای مشاهده خدمات و اطلاعات، یکی از گزینه‌های زیر را انتخاب کنید.', banner_file_id:'', visitor_messages_enabled:true })
   const [menuDraft, setMenuDraft] = useState({ id: '', title: '', description: '', parentId: '', responseType: 'text' as BotMenu['response_type'], responseContent: '', targetUrl: '' })
+
+  const refreshLegacyBots = useCallback(async () => {
+    if (isSuperAdmin || !activeWorkspaceId) { setLegacyBots([]); return }
+    const data = await api<{ bots: {id:string;username:string|null;display_name:string|null;status:string;created_at:string}[] }>('/api/bots/legacy')
+    setLegacyBots(data.bots)
+  }, [isSuperAdmin])
 
   const refreshDashboard = useCallback(async () => {
     const [dash, botData] = await Promise.all([api<Dashboard>('/api/dashboard'), api<{ bots: BotInfo[] }>('/api/bots')])
@@ -197,6 +204,10 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
           const initialWorkspace = data.workspaces.find(w => w.id === activeWorkspaceId)?.id ?? data.workspaces[0]?.id ?? ''
           activeWorkspaceId = initialWorkspace
           setSelectedWorkspaceId(initialWorkspace)
+          if (initialWorkspace) {
+            const legacy = await api<{ bots: {id:string;username:string|null;display_name:string|null;status:string;created_at:string}[] }>('/api/bots/legacy')
+            if (alive) setLegacyBots(legacy.bots)
+          }
         }
         if (alive && data.workspaces.length === 0) {
           setNeedsWorkspace(true)
@@ -225,6 +236,8 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
       const newWorkspaceId = workspaceData.workspaces[0]?.id ?? ''
       activeWorkspaceId = newWorkspaceId
       setSelectedWorkspaceId(newWorkspaceId)
+      const legacy = await api<{ bots: {id:string;username:string|null;display_name:string|null;status:string;created_at:string}[] }>('/api/bots/legacy')
+      setLegacyBots(legacy.bots)
       setNeedsWorkspace(false)
       setNotice('فضای کاری ساخته شد و دوره آزمایشی سه‌روزه فعال شد.')
       await refreshPage()
@@ -241,6 +254,18 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
       .catch(cause => { if (alive) setError(cause instanceof Error ? cause.message : 'خطا در دریافت پیام‌ها') })
     return () => { alive = false }
   }, [selectedConversation])
+
+  async function assignLegacyBot(botId: string) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      await api('/api/bots/legacy', { method: 'POST', body: JSON.stringify({ botId }) })
+      await refreshLegacyBots()
+      await refreshPage()
+      setNotice('ربات قدیمی با موفقیت به این فضای کاری متصل شد؛ داده‌های قبلی حفظ شدند.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'اتصال ربات قدیمی ناموفق بود.')
+    } finally { setBusy(false) }
+  }
 
   async function connectBot(event: FormEvent) {
     event.preventDefault()
@@ -522,7 +547,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
       <aside className={mobileNav ? 'sidebar open' : 'sidebar'}>
         <div className="brand"><div className="brand-mark"><Bot size={22} /></div><div><b>تلگرام‌یار</b><small>پنل مدیریت ربات</small></div></div>
         <div className="workspace"><div className="workspace-avatar">{isSuperAdmin ? 'S' : 'T'}</div><div><b>{isSuperAdmin ? 'مدیریت کل سامانه' : (workspaces.find(w=>w.id===selectedWorkspaceId)?.name || 'فضای کاری من')}</b><small>{isSuperAdmin ? 'دسترسی مدیر کل' : 'حساب مشتری'}</small></div>{!isSuperAdmin && <ChevronDown size={16} />}</div>
-        {!isSuperAdmin && workspaces.length > 1 && <div style={{padding:'8px 14px 12px'}}><label style={{display:'grid',gap:6,fontSize:11,color:'var(--muted)'}}>انتخاب فضای کاری<select aria-label="انتخاب فضای کاری" value={selectedWorkspaceId} onChange={e=>{const id=e.target.value;activeWorkspaceId=id;setSelectedWorkspaceId(id);setSelectedConversation(null);setLoading(true);refreshPage().finally(()=>setLoading(false))}} style={{width:'100%',minWidth:0}}>{workspaces.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label></div>}
+        {!isSuperAdmin && workspaces.length > 1 && <div style={{padding:'8px 14px 12px'}}><label style={{display:'grid',gap:6,fontSize:11,color:'var(--muted)'}}>انتخاب فضای کاری<select aria-label="انتخاب فضای کاری" value={selectedWorkspaceId} onChange={e=>{const id=e.target.value;activeWorkspaceId=id;setSelectedWorkspaceId(id);setSelectedConversation(null);setLoading(true);Promise.all([refreshPage(),refreshLegacyBots()]).finally(()=>setLoading(false))}} style={{width:'100%',minWidth:0}}>{workspaces.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label></div>}
         {isSuperAdmin ? <><div className="nav-label">مدیریت سامانه</div><nav>{([{label:'مدیریت کاربران',icon:UserCog},{label:'مدیریت پلن‌ها',icon:ListChecks},{label:'مدیریت لایسنس',icon:ShieldCheck},{label:'ربات مرکزی',icon:RadioTower},{label:'تنظیمات',icon:Settings}] as {label:Page;icon:typeof LayoutDashboard}[]).map(({label,icon:Icon}) => <button key={label} className={active === label ? 'nav-item active' : 'nav-item'} onClick={() => changePage(label)}><Icon size={18}/><span>{label}</span></button>)}</nav></> : <><div className="nav-label">منوی اصلی</div><nav>{nav.map(({label, icon: Icon}) => <button key={label} className={active === label ? 'nav-item active' : 'nav-item'} onClick={() => changePage(label)}><Icon size={18}/><span>{label}</span>{label === 'گفتگوها' && dashboard?.unreadMessages ? <i className="nav-count">{dashboard.unreadMessages}</i> : null}</button>)}</nav><div className="nav-label second">مدیریت</div><nav>{tools.filter(item => item.label !== 'مدیریت کاربران' && item.label !== 'مدیریت لایسنس').map(({label, icon: Icon}) => <button key={label} className={active === label ? 'nav-item active' : 'nav-item'} onClick={() => changePage(label)}><Icon size={18}/><span>{label}</span></button>)}</nav></>}
         <div className="sidebar-bottom">{!isSuperAdmin && <div className="help-card"><div className="help-icon"><CircleHelp size={18}/></div><b>راهنمای شروع</b><p>برای اتصال ربات، از BotFather توکن بگیر و در بخش مدیریت ربات وارد کن.</p><button onClick={() => changePage('مدیریت ربات')}>مدیریت ربات <span>←</span></button></div>}<div className="profile"><div className="profile-avatar">{isSuperAdmin ? 'S' : 'U'}</div><div><b>{isSuperAdmin ? 'مدیر کل سامانه' : 'حساب کاربری'}</b><small>{isSuperAdmin ? 'پنل مدیریت پلتفرم' : 'پنل اختصاصی مشتری'}</small></div><MoreHorizontal size={19}/></div></div>
       </aside>
@@ -535,6 +560,8 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
           {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')}><X size={15}/></button></div>}
           {error && <div className="notice error-notice" role="alert">{error}<button onClick={() => setError('')}><X size={15}/></button></div>}
           {loading ? <div className="loading-state"><LoaderCircle className="spin" size={25}/> در حال دریافت اطلاعات...</div> : null}
+
+          {!loading && !isSuperAdmin && legacyBots.length > 0 && <section className="panel page-panel" style={{marginBottom:20}}><div className="panel-heading"><div><h2>ربات‌های قدیمی بدون فضای کاری</h2><p>در صورت تمایل، هر ربات را جداگانه به فضای کاری فعلی متصل کن. این کار داده‌های قبلی را حذف یا جابه‌جا نمی‌کند.</p></div><Bot className="muted-icon"/></div><div style={{display:'grid',gap:10}}>{legacyBots.map(item=><div key={item.id} className="detail-card"><div className="detail-icon"><Bot size={22}/></div><div className="detail-main"><b>{item.display_name || 'ربات تلگرام'}</b><span dir="ltr">@{item.username || '—'}</span><small>{item.status === 'active' ? 'فعال' : item.status}</small></div><button className="outline-btn" disabled={busy} onClick={()=>assignLegacyBot(item.id)}>اتصال به این فضای کاری</button></div>)}</div></section>}
 
           {!loading && active === 'نمای کلی' && <>
             <section className="stats-grid">
