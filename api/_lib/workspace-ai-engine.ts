@@ -30,6 +30,26 @@ export async function generateWorkspaceAnswer(input:{
   const settings=settingsResult.rows[0];
   if(!settings?.enabled) return {status:"no_reply",reason:"ai_disabled"};
   const model=String(settings.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  const fallback=String(settings.fallback_behavior||"handoff");
+  const decideFallback=async(reason:string,status:"handoff"|"no_reply"="handoff"):Promise<AiResult>=>{
+    if(status==="handoff" && fallback==="handoff"){
+      await db.query(
+        "UPDATE channel_conversations SET status='pending',ai_paused=true,handoff_requested_at=now(),handoff_reason=$3,assigned_to_user_id=NULL,updated_at=now() WHERE id=$1 AND workspace_id=$2",
+        [input.conversationId,input.workspaceId,reason],
+      );
+      await db.query(
+        "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'handoff',$4,$5)",
+        [input.workspaceId,input.conversationId,input.channel,reason,model],
+      );
+      return {status:"handoff",reason,model};
+    }
+    await db.query(
+      "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'no_reply',$4,$5)",
+      [input.workspaceId,input.conversationId,input.channel,reason,model],
+    );
+    return {status:"no_reply",reason,model};
+  };
+
   const isCatalogQuestion = /قیمت|چنده|چند\s*(?:تومان|ریال|یورو)|هزینه|موجودی|موجود\s*دارید|قابل\s*سفارش|خرید|سفارش/i.test(input.userText);
   const selectedProfilesForCatalog = Array.isArray(settings.allowed_profile_types) ? settings.allowed_profile_types : [];
   if (isCatalogQuestion) {
@@ -75,26 +95,6 @@ export async function generateWorkspaceAnswer(input:{
     );
     return {status:"reply",text:answer,reason:"authoritative_catalog_match",model,confidence:item.score};
   }
-  const fallback=String(settings.fallback_behavior||"handoff");
-  const decideFallback=async(reason:string,status:"handoff"|"no_reply"="handoff"):Promise<AiResult>=>{
-    if(status==="handoff" && fallback==="handoff"){
-      await db.query(
-        "UPDATE channel_conversations SET status='pending',ai_paused=true,handoff_requested_at=now(),handoff_reason=$3,assigned_to_user_id=NULL,updated_at=now() WHERE id=$1 AND workspace_id=$2",
-        [input.conversationId,input.workspaceId,reason],
-      );
-      await db.query(
-        "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'handoff',$4,$5)",
-        [input.workspaceId,input.conversationId,input.channel,reason,model],
-      );
-      return {status:"handoff",reason,model};
-    }
-    await db.query(
-      "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'no_reply',$4,$5)",
-      [input.workspaceId,input.conversationId,input.channel,reason,model],
-    );
-    return {status:"no_reply",reason,model};
-  };
-
   if(settings.provider!=="workers_ai") return decideFallback("provider_not_configured");
   const ai=runtimeAI();
   if(!ai) return decideFallback("workers_ai_binding_missing");
