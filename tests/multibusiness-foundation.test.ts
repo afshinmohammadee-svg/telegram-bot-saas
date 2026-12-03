@@ -20,6 +20,7 @@ const catalogMigration = await readFile(
 );
 const catalogApi = await readFile(new URL("../api/workspace-catalog/index.ts", import.meta.url), "utf8");
 const aiEngineSource = await readFile(new URL("../api/_lib/workspace-ai-engine.ts", import.meta.url), "utf8");
+const cloudflareAdapterSource = await readFile(new URL("../api/_lib/cloudflare-adapter.ts", import.meta.url), "utf8");
 
 
 test("multi-business foundation is additive and preserves legacy license tables", () => {
@@ -476,4 +477,6 @@ test("workspace settings UI manages product and service catalog records", async 
   assert.match(app,/addCatalogItem/);
   assert.match(app,/archiveCatalogItem/);
   assert.match(app,/کاتالوگ محصولات و خدمات/);
+  assert.match(cloudflareAdapterSource,/path === "\/api\/workspace-catalog"/);
+  assert.match(cloudflareAdapterSource,/workspace-catalog\/index\.js/);
 });
