@@ -366,6 +366,8 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     try {
       const result = await api<{settings:AiSettings}>('/api/workspace-ai', {method:'PUT',body:JSON.stringify(aiSettings)})
       setAiSettings(result.settings)
+      if (result.settings.price_comparison_enabled && aiPlan.priceComparisonEnabled) { const comparisonData = await api<{sources:CompetitorSource[];observations:CompetitorObservation[]}>('/api/workspace-price-comparisons'); setCompetitorSources(comparisonData.sources); setCompetitorObservations(comparisonData.observations) }
+      else { setCompetitorSources([]); setCompetitorObservations([]) }
       setNotice('تنظیمات دستیار هوشمند ذخیره شد. پاسخ‌گویی فقط بر پایه اسناد فعال انجام می‌شود و موارد نامطمئن به اپراتور ارجاع می‌شوند.')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'ذخیره تنظیمات هوش مصنوعی ناموفق بود.') }
     finally { setBusy(false) }
@@ -941,7 +943,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     <label>اطمینان تطبیق (۰ تا ۱)<input required type="number" min="0" max="1" step="0.05" value={competitorObservationDraft.match_confidence} onChange={e=>setCompetitorObservationDraft(v=>({...v,match_confidence:e.target.value}))}/></label>
     <button className="primary-btn" disabled={busy || !competitorObservationDraft.catalog_item_id || !competitorObservationDraft.source_id}>ثبت قیمت بیرونی</button>
   </form>
-  {competitorObservations.map(item=><div className="settings-row" key={item.id}><div><b>{item.catalog_item_name} ← {item.external_product_name}</b><p>{item.source_name} · {Number(item.price_minor).toLocaleString('fa-IR')} {item.currency} · مشاهده: {date(item.observed_at)} · اعتبار تا: {date(item.expires_at)} · تطبیق: {Math.round(Number(item.match_confidence)*100)}٪ · {item.status==='active'?'فعال':'بایگانی'}</p><a href={item.external_product_url} target="_blank" rel="noreferrer">مشاهده منبع</a></div>{item.status==='active'&&<button className="outline-btn" disabled={busy} onClick={()=>archiveCompetitorObservation(item)}>بایگانی</button>}</div>)}
+  {competitorObservations.map(item=><div className="settings-row" key={item.id}><div><b>{item.catalog_item_name} ← {item.external_product_name}</b><p>{item.source_name} · {Number(item.price_minor).toLocaleString('fa-IR')} {item.currency} · مشاهده: {date(item.observed_at)} · اعتبار تا: {date(item.expires_at)} · تطبیق: {Math.round(Number(item.match_confidence)*100)}٪ · {item.status!=='active'?'بایگانی':new Date(item.expires_at).getTime()<=Date.now()?'منقضی':'فعال'}</p><a href={item.external_product_url} target="_blank" rel="noreferrer">مشاهده منبع</a></div>{item.status==='active'&&<button className="outline-btn" disabled={busy} onClick={()=>archiveCompetitorObservation(item)}>بایگانی</button>}</div>)}
   </>}
   {catalogItems.map(item=><div className="settings-row" key={item.id}><div><b>{item.name}</b><p>{item.item_type==='product'?'محصول':'خدمت'} · {item.price_minor===null?'قیمت ثبت نشده':Number(item.price_minor).toLocaleString('fa-IR')+' '+item.currency} · {item.is_active?'فعال':'بایگانی'}</p></div>{item.is_active && <button className="outline-btn" disabled={busy} onClick={()=>archiveCatalogItem(item)}>بایگانی</button>}</div>)}
   <div className="settings-row"><div><b>اتصال اینستاگرام</b><p>حساب حرفه‌ای اینستاگرام متصل به Facebook Page را با Page Access Token و Meta App Secret وصل کن. دسترسی‌های پیام‌رسانی Meta باید فعال باشند؛ کلیدها در سرور رمزنگاری می‌شوند.</p></div><RadioTower className="muted-icon"/></div>
