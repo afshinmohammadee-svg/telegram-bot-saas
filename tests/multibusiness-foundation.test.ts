@@ -153,3 +153,8 @@ test("workspace bot creation serializes quota checks with legacy imports", () =>
   assert.ok(botRoutes.includes("COMMIT"));
   assert.ok(botRoutes.includes("ROLLBACK"));
 });
+
+test("preview webhook secret rotation is scoped to the active workspace, including rollback", () => {
+  assert.equal((botRoutes.match(/UPDATE bots SET webhook_secret_hash=\$1 WHERE id=\$2 AND workspace_id=\$3/g) ?? []).length, 2);
+  assert.doesNotMatch(botRoutes, /UPDATE bots SET webhook_secret_hash=\$1 WHERE id=\$2 AND owner_id=\$3/);
+});
