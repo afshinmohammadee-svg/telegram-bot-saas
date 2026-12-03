@@ -91,3 +91,14 @@
 }
 
 .visitor-toggle{font-family:inherit;position:relative;display:inline-flex;align-items:center;justify-content:flex-start;gap:9px;min-width:104px;height:42px;padding:4px 10px 4px 5px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--muted);cursor:pointer;transition:background .2s,border-color .2s;direction:ltr;flex-shrink:0}.visitor-toggle .visitor-toggle-thumb{width:30px;height:30px;border-radius:50%;background:#8a8f9d;transition:transform .2s,background .2s;box-shadow:0 2px 7px #0002}.visitor-toggle .visitor-toggle-state{font-size:11px;font-weight:800;direction:rtl}.visitor-toggle.is-on{justify-content:flex-end;padding:4px 5px 4px 10px;background:#167b60;border-color:#28b98b;color:#fff}.visitor-toggle.is-on .visitor-toggle-thumb{background:#fff;order:2}.visitor-toggle:disabled{opacity:.55;cursor:not-allowed}.visitor-toggle:focus-visible{outline:3px solid #8173f5;outline-offset:3px}@media(max-width:760px){.settings-row:has(.visitor-toggle){align-items:center;gap:12px}.settings-row:has(.visitor-toggle)>div{flex:1;min-width:0}.settings-row:has(.visitor-toggle) .visitor-toggle{min-width:94px}}
+
+.instagram-settings{margin-top:22px;border-top:1px solid var(--line);padding-top:18px}
+.instagram-connect-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.instagram-connect-form label,.instagram-webhook-setup label{display:grid;gap:6px;font-size:11px;color:var(--muted)}
+.instagram-connect-form input,.instagram-webhook-setup input{width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);padding:10px;font:11px 'Vazirmatn';direction:ltr;text-align:left}
+.instagram-connect-form button{grid-column:1/-1;justify-self:start}
+.instagram-account-list,.instagram-webhook-setup{display:grid;gap:10px;margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);font-size:11px}
+.instagram-account-list>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.instagram-account-list small{color:var(--muted)}
+.instagram-webhook-setup p{font-size:10px;color:var(--muted);line-height:1.8;margin:0}
+@media(max-width:600px){.instagram-connect-form{grid-template-columns:1fr}}
