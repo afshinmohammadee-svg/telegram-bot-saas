@@ -141,3 +141,14 @@ The following implementation status applies to `feat/multichannel-commerce-found
 - Sensitive workflows (insurance coverage, eligibility, exclusions, claims, legal interpretation, payments, refunds, and commitments) require authoritative structured records and/or human approval. AI must not invent a quote, promise coverage, or perform a financial/contractual action.
 - Prompt injection defenses include treating customer content, imported webpages, product descriptions, and knowledge documents as untrusted data; strict tool allowlists; output validation; tenant-scoped SQL; and adversarial evaluation.
 - Migration 0022 is schema-only at this stage. No Preview database migration or deployment is implied by adding the file to the feature branch.
+
+
+### Workspace product/service catalog and grounded price answers (0023)
+
+- The workspace catalog is the source of truth for sellable products and services: item name, SKU, description, price in integer minor units with ISO currency, stock quantity, availability state, and optional public product URL.
+- Catalog rows are workspace-owned and queried only by the authenticated active workspace. SKU uniqueness is enforced within a workspace. Archiving is a soft state change; catalog records are not hard-deleted by the panel.
+- Catalog price/stock questions bypass generative inference and use deterministic server-side matching against active catalog records. The answer is generated from the stored price/currency/stock only; missing price, ambiguous match, or no match routes to the configured safe fallback.
+- Catalog answers count against the workspace AI plan quota before any response is returned. A model cannot override or synthesize the catalog price.
+- The initial catalog implementation supports products and services; variants, tax/shipping calculations, promotions, negotiated pricing, inventory reservation, and checkout are intentionally out of scope until separate authoritative workflows exist.
+- Insurance quote, eligibility, premium, coverage, exclusions, and claim questions are not treated as ordinary product prices. They require approved insurance-specific structured rating/quote workflows or a human operator; catalog text alone cannot issue an insurance quote.
+- Competitor price comparison remains a separate plan-gated feature and is not implemented by this catalog slice.
