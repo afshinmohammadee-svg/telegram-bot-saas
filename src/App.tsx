@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {Activity,ArrowLeft,ArrowUpLeft,Bell,Bot,Check,CheckCircle2,ChevronLeft,CreditCard,FileText,Headphones,LayoutDashboard,LogOut,MessageCircle,Plus,Search,Settings,ShieldCheck,Sparkles,Users,Wallet,X,Zap,Menu,Save,House,Scissors,ShoppingBag,Stethoscope,GraduationCap,Utensils,BriefcaseBusiness,Star} from "lucide-react";
+import {Activity,ArrowLeft,ArrowUpLeft,Bell,Bot,Check,CheckCircle2,ChevronLeft,CreditCard,FileText,Headphones,LayoutDashboard,LogOut,MessageCircle,Plus,Search,Settings,ShieldCheck,Sparkles,Users,Wallet,X,Zap,Menu,Save,House,Scissors,ShoppingBag,Stethoscope,GraduationCap,Utensils,BriefcaseBusiness,Star,Clock3} from "lucide-react";
 import {authClient} from "./lib/auth-client";
 const templates=[
 {id:"insurance",name:"نمایندگی بیمه",desc:"استعلام، تمدید و پیگیری",icon:ShieldCheck,greeting:"سلام! برای انتخاب یا پیگیری بیمه در خدمتم.",features:["معرفی انواع بیمه","یادآوری تمدید","ثبت درخواست مشاوره"],faqs:["چه مدارکی لازم است؟","چطور بیمه‌نامه را تمدید کنم؟"]},
