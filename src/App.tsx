@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Plus, ArrowUpLeft, MessageCircle, Settings2, LogOut, Search, Sparkles, Check, X, ShieldCheck, ChevronDown } from "lucide-react";
+import { Bot, Plus, ArrowUpLeft, MessageCircle, Settings2, Search, Sparkles, Check, X, ShieldCheck } from "lucide-react";
 
 type Template = { id:string; title:string; subtitle:string; emoji:string; greeting:string; capabilities:string[]; faqs:string[] };
 const templates:Template[] = [
