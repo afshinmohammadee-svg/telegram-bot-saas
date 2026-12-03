@@ -1,6 +1,7 @@
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { db, decryptToken, json, sha256, subscriptionActive, telegram } from "../_lib/server.js";
 import { createTelegramAdapter, normalizeTelegramUpdate, verifyTelegramWebhookSecret } from "../_lib/channels/telegram.js";
+import type { TelegramMessage, TelegramUpdate, TelegramUser } from "../_lib/channels/telegram.js";
 import { getImage } from "../_lib/object-storage.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { activeWorkspaceSubscription } from "../_lib/workspace-context.js";
@@ -9,10 +10,10 @@ const telegramChannel = createTelegramAdapter((token, method, payload) =>
   telegram<{ message_id: number; date?: number }>(token, method, payload),
 );
 
-type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string; language_code?: string };
-type TgMessage = { message_id: number; date: number; chat: { id: number; type: string }; from?: TgUser; text?: string; caption?: string; photo?: unknown[]; document?: unknown; video?: unknown; voice?: unknown; audio?: unknown; sticker?: unknown };
-type TgCallback = { id: string; data?: string; from: TgUser; message?: TgMessage };
-type TgUpdate = { update_id: number; message?: TgMessage; edited_message?: TgMessage; callback_query?: TgCallback };
+type TgUser = TelegramUser;
+type TgMessage = TelegramMessage;
+type TgCallback = NonNullable<TelegramUpdate["callback_query"]>;
+type TgUpdate = TelegramUpdate;
 
 function escapeHtml(value: string) {
   return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
