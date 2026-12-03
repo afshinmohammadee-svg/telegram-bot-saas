@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 
 type WorkspaceInfo = { id: string; name: string; status: string; profile_types: string[]; subscription_status: string | null; current_period_ends_at: string | null }
+let activeWorkspaceId = ''
 type BotInfo = { id: string; username: string | null; display_name: string | null; status: string; last_error?: string | null; connected_at?: string | null }
 type WebhookStatus = { bot: { id: string; username: string | null; status: string }; webhook: { configured: boolean; host: string | null; path: string | null; pending_update_count: number; last_error_date: number | null; last_error_message: string | null; allowed_updates: string[] | null } }
 type Dashboard = { bot: BotInfo | null; visitors: number; openConversations: number; unreadMessages: number; activeAutoReplies: number; subscription: { active: boolean; expiresAt: string | null } }
@@ -30,7 +31,7 @@ const tools: NavItem[] = [
   { label: 'تنظیمات', icon: Settings },
 ]
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers || {}) } })
+  const response = await fetch(path, { ...init, headers: { 'content-type': 'application/json', ...(activeWorkspaceId ? { 'x-workspace-id': activeWorkspaceId } : {}), ...(init?.headers || {}) } })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(data.error || 'درخواست انجام نشد.')
   return data as T
@@ -66,6 +67,8 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [mobileNav, setMobileNav] = useState(false)
   const [loading, setLoading] = useState(true)
   const [needsWorkspace, setNeedsWorkspace] = useState(false)
+  const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([])
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState('')
   const [workspaceName, setWorkspaceName] = useState('')
   const [workspaceProfiles, setWorkspaceProfiles] = useState<string[]>(['insurance'])
   const [busy, setBusy] = useState(false)
@@ -189,6 +192,12 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     const initialize = async () => {
       if (!isSuperAdmin) {
         const data = await api<{ workspaces: WorkspaceInfo[] }>('/api/workspaces')
+        if (alive) {
+          setWorkspaces(data.workspaces)
+          const initialWorkspace = data.workspaces[0]?.id ?? ''
+          activeWorkspaceId = initialWorkspace
+          setSelectedWorkspaceId(initialWorkspace)
+        }
         if (alive && data.workspaces.length === 0) {
           setNeedsWorkspace(true)
           setLoading(false)
@@ -211,6 +220,11 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     setBusy(true); setError(''); setNotice('')
     try {
       await api('/api/workspaces', { method: 'POST', body: JSON.stringify({ name: workspaceName.trim(), profileTypes: workspaceProfiles }) })
+      const workspaceData = await api<{ workspaces: WorkspaceInfo[] }>('/api/workspaces')
+      setWorkspaces(workspaceData.workspaces)
+      const newWorkspaceId = workspaceData.workspaces[0]?.id ?? ''
+      activeWorkspaceId = newWorkspaceId
+      setSelectedWorkspaceId(newWorkspaceId)
       setNeedsWorkspace(false)
       setNotice('فضای کاری ساخته شد و دوره آزمایشی سه‌روزه فعال شد.')
       await refreshPage()
@@ -507,7 +521,8 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
       </div>}
       <aside className={mobileNav ? 'sidebar open' : 'sidebar'}>
         <div className="brand"><div className="brand-mark"><Bot size={22} /></div><div><b>تلگرام‌یار</b><small>پنل مدیریت ربات</small></div></div>
-        <div className="workspace"><div className="workspace-avatar">{isSuperAdmin ? 'S' : 'T'}</div><div><b>{isSuperAdmin ? 'مدیریت کل سامانه' : 'فضای کاری من'}</b><small>{isSuperAdmin ? 'دسترسی مدیر کل' : 'حساب مشتری'}</small></div>{!isSuperAdmin && <ChevronDown size={16} />}</div>
+        <div className="workspace"><div className="workspace-avatar">{isSuperAdmin ? 'S' : 'T'}</div><div><b>{isSuperAdmin ? 'مدیریت کل سامانه' : (workspaces.find(w=>w.id===selectedWorkspaceId)?.name || 'فضای کاری من')}</b><small>{isSuperAdmin ? 'دسترسی مدیر کل' : 'حساب مشتری'}</small></div>{!isSuperAdmin && <ChevronDown size={16} />}</div>
+        {!isSuperAdmin && workspaces.length > 1 && <div style={{padding:'8px 14px 12px'}}><label style={{display:'grid',gap:6,fontSize:11,color:'var(--muted)'}}>انتخاب فضای کاری<select aria-label="انتخاب فضای کاری" value={selectedWorkspaceId} onChange={e=>{const id=e.target.value;activeWorkspaceId=id;setSelectedWorkspaceId(id);setSelectedConversation(null);setLoading(true);refreshPage().finally(()=>setLoading(false))}} style={{width:'100%',minWidth:0}}>{workspaces.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label></div>}
         {isSuperAdmin ? <><div className="nav-label">مدیریت سامانه</div><nav>{([{label:'مدیریت کاربران',icon:UserCog},{label:'مدیریت پلن‌ها',icon:ListChecks},{label:'مدیریت لایسنس',icon:ShieldCheck},{label:'ربات مرکزی',icon:RadioTower},{label:'تنظیمات',icon:Settings}] as {label:Page;icon:typeof LayoutDashboard}[]).map(({label,icon:Icon}) => <button key={label} className={active === label ? 'nav-item active' : 'nav-item'} onClick={() => changePage(label)}><Icon size={18}/><span>{label}</span></button>)}</nav></> : <><div className="nav-label">منوی اصلی</div><nav>{nav.map(({label, icon: Icon}) => <button key={label} className={active === label ? 'nav-item active' : 'nav-item'} onClick={() => changePage(label)}><Icon size={18}/><span>{label}</span>{label === 'گفتگوها' && dashboard?.unreadMessages ? <i className="nav-count">{dashboard.unreadMessages}</i> : null}</button>)}</nav><div className="nav-label second">مدیریت</div><nav>{tools.filter(item => item.label !== 'مدیریت کاربران' && item.label !== 'مدیریت لایسنس').map(({label, icon: Icon}) => <button key={label} className={active === label ? 'nav-item active' : 'nav-item'} onClick={() => changePage(label)}><Icon size={18}/><span>{label}</span></button>)}</nav></>}
         <div className="sidebar-bottom">{!isSuperAdmin && <div className="help-card"><div className="help-icon"><CircleHelp size={18}/></div><b>راهنمای شروع</b><p>برای اتصال ربات، از BotFather توکن بگیر و در بخش مدیریت ربات وارد کن.</p><button onClick={() => changePage('مدیریت ربات')}>مدیریت ربات <span>←</span></button></div>}<div className="profile"><div className="profile-avatar">{isSuperAdmin ? 'S' : 'U'}</div><div><b>{isSuperAdmin ? 'مدیر کل سامانه' : 'حساب کاربری'}</b><small>{isSuperAdmin ? 'پنل مدیریت پلتفرم' : 'پنل اختصاصی مشتری'}</small></div><MoreHorizontal size={19}/></div></div>
       </aside>
