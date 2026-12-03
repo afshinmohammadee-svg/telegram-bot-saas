@@ -32,7 +32,7 @@ function getRuntime(env: Env) {
       pool: runtime.__telegramPool,
       secret: env.BETTER_AUTH_SECRET,
       baseURL,
-      trustedOrigins: [env.APP_URL, baseURL, "http://localhost:5173"].filter(Boolean),
+      trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
     });
   }
   return { pool: runtime.__telegramPool, auth: runtime.__telegramAuth };
