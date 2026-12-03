@@ -349,3 +349,19 @@ test("Instagram webhook and connection routes verify signatures and encrypt cred
   assert.match(adapter, /\/api\/instagram\/webhook/);
   assert.match(adapter, /\/api\/channels\/instagram/);
 });
+
+
+test("canonical channel inbox scopes reads and queues idempotent operator replies", async () => {
+  const inbox = await readFile(new URL("../api/channel-conversations/index.ts", import.meta.url), "utf8");
+  const messages = await readFile(new URL("../api/_lib/routes/channel-conversation-messages.ts", import.meta.url), "utf8");
+  const adapter = await readFile(new URL("../api/_lib/cloudflare-adapter.ts", import.meta.url), "utf8");
+  assert.match(inbox, /WHERE c\.workspace_id=\$1/);
+  assert.match(messages, /WHERE c\.id=\$1 AND c\.workspace_id=\$2/);
+  assert.match(messages, /FOR UPDATE OF c/);
+  assert.match(messages, /metadata->>'clientMessageId'/);
+  assert.match(messages, /'queued'/);
+  assert.match(messages, /delivery_status='failed'/);
+  assert.match(messages, /createTelegramAdapter/);
+  assert.match(messages, /createInstagramAdapter/);
+  assert.match(adapter, /channel-conversations/);
+});
