@@ -122,6 +122,113 @@ async function adminStats(request: Request, auth: ReturnType<typeof createAuth>,
   return json({ users: users.rows[0]?.total ?? 0, bots: bots.rows[0]?.total ?? 0, activeTrials: trials.rows[0]?.total ?? 0 });
 }
 
+
+async function requireSuperAdmin(request: Request, pool: Pool) {
+  const session = await getRuntimeSession(request);
+  if (!session?.user?.id) return { response: json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401) };
+  const result = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
+  if (result.rows[0]?.role !== "super_admin") return { response: json({ error: "دسترسی به این بخش مجاز نیست." }, 403) };
+  return { userId: session.user.id };
+}
+async function getRuntimeSession(request: Request) {
+  const url = new URL(request.url);
+  const marker = (globalThis as Runtime).__telegramAuth;
+  if (!marker) return null;
+  return marker.api.getSession({ headers: request.headers });
+}
+async function adminUsersApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
+  if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
+  const result = await pool.query(`
+    SELECT u.id,u.name,u.email,u.role,u.banned,u.created_at,
+      ws.id AS workspace_id, COALESCE(b.bot_count,0)::int AS bot_count,
+      sub.plan_id,sub.plan_code,sub.plan_name,sub.subscription_status,
+      sub.expires_at,sub.days_remaining
+    FROM public."user" u
+    LEFT JOIN LATERAL (SELECT id FROM public.workspaces WHERE owner_user_id=u.id ORDER BY created_at LIMIT 1) ws ON true
+    LEFT JOIN LATERAL (SELECT count(*)::int AS bot_count FROM public.bots WHERE owner_id=u.id) b ON true
+    LEFT JOIN LATERAL (
+      SELECT s.plan_id,p.code AS plan_code,p.name AS plan_name,
+        CASE WHEN s.current_period_ends_at <= now() THEN 'expired' ELSE s.status END AS subscription_status,
+        s.current_period_ends_at AS expires_at,
+        GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int AS days_remaining
+      FROM public.workspace_subscriptions s JOIN public.workspaces w ON w.id=s.workspace_id
+      JOIN public.license_plans p ON p.id=s.plan_id
+      WHERE w.owner_user_id=u.id
+      ORDER BY s.created_at DESC LIMIT 1
+    ) sub ON true
+    ORDER BY u.created_at DESC LIMIT 500
+  `);
+  return json({ users: result.rows, total: result.rowCount });
+}
+async function adminPlansApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
+  if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
+  const plans = await pool.query(`
+    SELECT p.id,p.code,p.name,p.description,p.duration_days,p.max_bots,p.max_menus,p.max_visitors,p.features,p.is_active,
+      (SELECT json_agg(json_build_object('interval',pp.billing_interval,'currency',pp.currency_code,'amount',pp.amount_minor)
+        ORDER BY pp.billing_interval) FROM public.plan_prices pp WHERE pp.plan_id=p.id AND pp.is_active=true
+          AND pp.effective_from<=now() AND (pp.effective_until IS NULL OR pp.effective_until>now())) AS prices,
+      (SELECT count(*)::int FROM public.workspace_subscriptions s WHERE s.plan_id=p.id AND s.status IN ('active','trialing','pending','past_due','suspended') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())) AS subscribers
+    FROM public.license_plans p ORDER BY p.duration_days,p.name
+  `);
+  return json({ plans: plans.rows });
+}
+async function adminAssignPlanApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
+  if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; } catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
+  const userId = typeof body.userId === "string" ? body.userId : "";
+  const planId = typeof body.planId === "string" ? body.planId : "";
+  if (!userId || !planId || userId === session.user.id) return json({ error: "کاربر یا پلن انتخاب‌شده معتبر نیست." }, 400);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const target = await client.query('SELECT id,name FROM public."user" WHERE id=$1 AND role=$2 FOR UPDATE', [userId,"user"]);
+    if (!target.rowCount) throw new Error("کاربر پیدا نشد.");
+    const plan = await client.query("SELECT id,code,name,duration_days,max_bots,max_menus,max_visitors,features FROM public.license_plans WHERE id=$1 AND is_active=true", [planId]);
+    if (!plan.rowCount) throw new Error("پلن فعال پیدا نشد.");
+    let ws = await client.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1 FOR UPDATE", [userId]);
+    if (!ws.rowCount) ws = await client.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) RETURNING id", [userId,(target.rows[0].name||"فضای کاری").slice(0,160)]);
+    const workspaceId = ws.rows[0].id;
+    await client.query("UPDATE public.workspace_subscriptions SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND status IN ('trialing','active','pending','past_due','suspended')", [workspaceId]);
+    const p=plan.rows[0];
+    const endDays = Math.max(1,Math.min(3650,Number(p.duration_days)||30));
+    const entitlement=JSON.stringify({planCode:p.code,planName:p.name,...(p.features||{}),limits:{maxBots:p.max_bots,maxMenus:p.max_menus,maxVisitors:p.max_visitors}});
+    await client.query(`INSERT INTO public.workspace_subscriptions(workspace_id,plan_id,status,billing_interval,currency_code,amount_minor,entitlement_snapshot,starts_at,current_period_starts_at,current_period_ends_at,created_by)
+      VALUES($1,$2,'active','one_time','IRR',0,$3::jsonb,now(),now(),now()+($4::text||' days')::interval,$5)`,
+      [workspaceId,planId,entitlement,endDays,session.user.id]);
+    await client.query("INSERT INTO public.audit_logs(actor_user_id,target_user_id,action,metadata) VALUES($1,$2,'admin.subscription.assigned',$3::jsonb)", [session.user.id,userId,JSON.stringify({planCode:p.code,planName:p.name,durationDays:endDays})]);
+    await client.query("COMMIT");
+    return json({ success:true,message:"پلن کاربر با موفقیت به‌روزرسانی شد." });
+  } catch(error) {
+    await client.query("ROLLBACK");
+    return json({ error:error instanceof Error?error.message:"تغییر پلن انجام نشد." },400);
+  } finally { client.release(); }
+}
+async function adminPlanUpdateApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
+  if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; } catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
+  const id=typeof body.id==="string"?body.id:"";
+  const active=body.isActive;
+  if(!id||typeof active!=="boolean") return json({error:"اطلاعات پلن معتبر نیست."},400);
+  const result=await pool.query("UPDATE public.license_plans SET is_active=$2,updated_at=now() WHERE id=$1 RETURNING id,is_active",[id,active]);
+  if(!result.rowCount) return json({error:"پلن پیدا نشد."},404);
+  await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'admin.plan.toggled',$2::jsonb)",[session.user.id,JSON.stringify({planId:id,isActive:active})]);
+  return json({success:true,isActive:result.rows[0].is_active});
+}
+
 async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   if (!["GET", "POST", "PUT"].includes(request.method)) {
     return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
@@ -223,6 +330,24 @@ export default {
         const { auth, pool } = getRuntime(env);
         return await subscriptionInfo(request, auth, pool);
       }
+
+      if (url.pathname === "/api/admin/users" && request.method === "GET") {
+        const { auth, pool } = getRuntime(env);
+        return await adminUsersApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/admin/plans" && request.method === "GET") {
+        const { auth, pool } = getRuntime(env);
+        return await adminPlansApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/admin/subscriptions/assign" && request.method === "POST") {
+        const { auth, pool } = getRuntime(env);
+        return await adminAssignPlanApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/admin/plans/toggle" && request.method === "POST") {
+        const { auth, pool } = getRuntime(env);
+        return await adminPlanUpdateApi(request, auth, pool);
+      }
+
       if (url.pathname === "/api/admin/stats" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
         return await adminStats(request, auth, pool);
