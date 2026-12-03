@@ -113,7 +113,8 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
 async function adminStats(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
-  if ((session.user as { role?: string }).role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
+  const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
+  if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
   const [users, bots, trials] = await Promise.all([
     pool.query("SELECT count(*)::int AS total FROM public.user"),
     pool.query("SELECT count(*)::int AS total FROM public.bots"),
@@ -123,19 +124,6 @@ async function adminStats(request: Request, auth: ReturnType<typeof createAuth>,
 }
 
 
-async function requireSuperAdmin(request: Request, pool: Pool) {
-  const session = await getRuntimeSession(request);
-  if (!session?.user?.id) return { response: json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401) };
-  const result = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
-  if (result.rows[0]?.role !== "super_admin") return { response: json({ error: "دسترسی به این بخش مجاز نیست." }, 403) };
-  return { userId: session.user.id };
-}
-async function getRuntimeSession(request: Request) {
-  const url = new URL(request.url);
-  const marker = (globalThis as Runtime).__telegramAuth;
-  if (!marker) return null;
-  return marker.api.getSession({ headers: request.headers });
-}
 async function adminUsersApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
