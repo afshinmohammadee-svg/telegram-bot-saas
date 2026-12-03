@@ -1,19 +1,45 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { authClient } from "./lib/auth-client";
-import { Bot, LogIn, ShieldCheck } from "lucide-react";
+import { Bot, LogIn, ShieldCheck, UserPlus, Sparkles, Eye, EyeOff } from "lucide-react";
 import App from "./App";
 import SuperAdminPanel from "./SuperAdminPanel";
-
 type AuthUser={id:string;name:string;email:string;role?:string};
 export default function AuthGate(){
  const {data:session,isPending,refetch}=authClient.useSession();
- const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [error,setError]=useState("");const [busy,setBusy]=useState(false);
+ const [mode,setMode]=useState<"login"|"signup">("login");
+ const [name,setName]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");
+ const [error,setError]=useState("");const [success,setSuccess]=useState("");const [busy,setBusy]=useState(false);const [showPassword,setShowPassword]=useState(false);
  const user=session?.user as AuthUser|undefined;
- async function signIn(e:FormEvent){e.preventDefault();setBusy(true);setError("");try{const result=await authClient.signIn.email({email:email.trim(),password});if(result.error)throw new Error("ایمیل یا رمز عبور درست نیست. دوباره بررسی کن.");await refetch()}catch(cause){setError("ورود انجام نشد. اتصال اینترنت و اطلاعات حساب را بررسی کن.")}finally{setBusy(false)}}
+ async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError("");setSuccess("");
+  try{
+   if(mode==="signup"){
+    const result=await authClient.signUp.email({name:name.trim(),email:email.trim(),password});
+    if(result.error)throw new Error(result.error.message||"ثبت‌نام انجام نشد.");
+    setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه برایت فعال شد.");
+   }else{
+    const result=await authClient.signIn.email({email:email.trim(),password});
+    if(result.error)throw new Error("ایمیل یا رمز عبور درست نیست. دوباره بررسی کن.");
+   }
+   await refetch();
+  }catch(cause){const message=cause instanceof Error?cause.message:"";setError(message.includes("already")||message.includes("unique")?"این ایمیل قبلاً ثبت شده است.":message.includes("password")?"رمز عبور باید حداقل ۸ نویسه باشد.":message||"ارتباط با سامانه برقرار نشد؛ دوباره تلاش کن.");}
+  finally{setBusy(false)}
+ }
  async function signOut(){await authClient.signOut();await refetch()}
  if(isPending)return <div className="auth-screen" dir="rtl"><div className="auth-card"><Bot/><p>در حال بررسی نشست امن…</p></div></div>;
- if(!user)return <div className="auth-screen" dir="rtl"><form className="auth-card" onSubmit={signIn}><div className="auth-brand"><span><Bot size={25}/></span><div><b>تلگرام‌یار</b><small>ورود به فضای کاری</small></div></div><h1>خوش برگشتی</h1><p className="auth-subtitle">برای ورود، اطلاعات حساب خودت رو وارد کن.</p><label htmlFor="login-email">ایمیل</label><input id="login-email" type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/><label htmlFor="login-password">رمز عبور</label><input id="login-password" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/>{error&&<div className="auth-error" role="alert">{error}</div>}<button className="auth-submit" disabled={busy}><LogIn size={17}/>{busy?"در حال ورود…":"ورود امن"}</button><div className="auth-secure"><ShieldCheck size={16}/> ثبت‌نام عمومی غیرفعال است.</div></form></div>;
+ if(!user)return <div className="auth-screen" dir="rtl"><form className="auth-card auth-card-vivid" onSubmit={submit}>
+  <div className="auth-brand"><span><Bot size={25}/></span><div><b>تلگرام‌یار</b><small>دستیار هوشمند کسب‌وکار</small></div></div>
+  <div className="auth-welcome-icon">{mode==="signup"?<UserPlus size={24}/>:<Sparkles size={24}/>}</div>
+  <h1>{mode==="signup"?"شروع رایگان سه‌روزه":"خوش برگشتی"}</h1>
+  <p className="auth-subtitle">{mode==="signup"?"حساب بساز و بدون پرداخت، سه روز امکانات آزمایشی را امتحان کن.":"برای ورود، اطلاعات حساب خودت را وارد کن."}</p>
+  {mode==="signup"&&<><label htmlFor="signup-name">نام و نام خانوادگی</label><input id="signup-name" autoComplete="name" value={name} onChange={e=>setName(e.target.value)} placeholder="مثلاً علی رضایی" required maxLength={80}/></>}
+  <label htmlFor="login-email">ایمیل</label><input id="login-email" type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required/>
+  <label htmlFor="login-password">رمز عبور</label><div className="auth-password-wrap"><input id="login-password" type={showPassword?"text":"password"} autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} minLength={8} maxLength={72} placeholder={mode==="signup"?"حداقل ۸ نویسه":"رمز عبور"} required/><button type="button" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?"پنهان کردن رمز":"نمایش رمز"}>{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button></div>
+  {error&&<div className="auth-error" role="alert">{error}</div>}{success&&<div className="auth-success" role="status">{success}</div>}
+  <button className="auth-submit" disabled={busy}>{mode==="signup"?<UserPlus size={17}/>:<LogIn size={17}/ >}{busy?"لطفاً صبر کن…":mode==="signup"?"ساخت حساب رایگان":"ورود به پنل"}</button>
+  <div className="auth-secure"><ShieldCheck size={16}/>{mode==="signup"?"سه روز رایگان · بدون نیاز به کارت بانکی":"ورود امن به فضای کاری"}</div>
+  <button type="button" className="auth-mode-toggle" onClick={()=>{setMode(mode==="signup"?"login":"signup");setError("");setSuccess("")}}>{mode==="signup"?"قبلاً حساب ساختی؟ ورود":"حساب نداری؟ ثبت‌نام رایگان"}</button>
+ </form></div>;
  if(user.role==="super_admin")return <SuperAdminPanel user={user} onSignOut={signOut}/>;
  return <App user={user} onSignOut={signOut}/>;
 }

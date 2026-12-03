@@ -38,11 +38,32 @@ function getRuntime(env: Env) {
   return { pool: runtime.__telegramPool, auth: runtime.__telegramAuth };
 }
 
+async function subscriptionInfo(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  const userId = session?.user?.id;
+  if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const result = await pool.query(
+    `SELECT w.id AS workspace_id, w.name AS workspace_name, s.status AS subscription_status,
+            s.current_period_starts_at AS starts_at, s.current_period_ends_at AS expires_at,
+            p.code AS plan_code, p.name AS plan_name, p.max_bots, p.max_menus, p.max_visitors, p.features,
+            GREATEST(0, CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at - now())) / 86400))::int AS days_remaining
+       FROM public.workspaces w JOIN public.workspace_subscriptions s ON s.workspace_id = w.id
+       JOIN public.license_plans p ON p.id = s.plan_id
+      WHERE w.owner_user_id = $1 AND s.status IN ('trialing','active','past_due','suspended')
+      ORDER BY s.created_at DESC LIMIT 1`, [userId]);
+  if (result.rowCount) return json({ subscription: result.rows[0] });
+  const legacy = await pool.query(
+    `SELECT starts_at, expires_at, GREATEST(0, CEIL(EXTRACT(EPOCH FROM (expires_at - now())) / 86400))::int AS days_remaining
+       FROM public.subscriptions WHERE user_id = $1`, [userId]);
+  return json({ subscription: legacy.rowCount ? { ...legacy.rows[0], plan_code: "trial-3d", plan_name: "آزمایشی سه‌روزه",
+    subscription_status: new Date(legacy.rows[0].expires_at).getTime() > Date.now() ? "trialing" : "expired" } : null });
+}
+
 async function adminStats(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   if ((session.user as { role?: string }).role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
-  const [users, bots] = await Promise.all([
+  const [users, bots, trials] = await Promise.all([
     pool.query("SELECT count(*)::int AS total FROM public.user"),
     pool.query("SELECT count(*)::int AS total FROM public.bots"),
   ]);
@@ -126,6 +147,10 @@ export default {
       if (url.pathname.startsWith("/api/auth/")) {
         const { auth } = getRuntime(env);
         return auth.handler(request);
+      }
+      if (url.pathname === "/api/subscription" && request.method === "GET") {
+        const { auth, pool } = getRuntime(env);
+        return await subscriptionInfo(request, auth, pool);
       }
       if (url.pathname === "/api/admin/stats" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
