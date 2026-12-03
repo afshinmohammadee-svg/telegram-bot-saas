@@ -5,6 +5,7 @@ export interface CloudflareRuntimeContext {
   databaseUrl: string;
   variables: Record<string, string | undefined>;
   databaseClient?: Client;
+  ai?: { run(model:string,input:Record<string,unknown>):Promise<unknown> };
 }
 
 const runtime = new AsyncLocalStorage<CloudflareRuntimeContext>();
@@ -25,6 +26,8 @@ export function runtimeVariables(): Record<string, string | undefined> {
 export function hasCloudflareRuntime(): boolean { return runtime.getStore() !== undefined; }
 
 export function runtimeClient(): Client | undefined { return runtime.getStore()?.databaseClient; }
+
+export function runtimeAI(): CloudflareRuntimeContext['ai'] { return runtime.getStore()?.ai; }
 
 export function runtimeDatabaseUrl(): string | undefined {
   return runtime.getStore()?.databaseUrl ?? process.env.DATABASE_URL;
