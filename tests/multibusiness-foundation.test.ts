@@ -125,16 +125,16 @@ const botsRouter = await readFile(new URL("../api/bots/index.ts", import.meta.ur
 const cloudflareAdapter = await readFile(new URL("../api/_lib/cloudflare-adapter.ts", import.meta.url), "utf8");
 
 test("legacy bot assignment is explicit, owner-scoped, transactional, and audited", () => {
-  assert.match(legacyBotRoute, /owner_id=\\$1 AND workspace_id IS NULL/i);
-  assert.match(legacyBotRoute, /FOR UPDATE/i);
-  assert.match(legacyBotRoute, /SET workspace_id=\\$1,updated_at=now\\(\\)/i);
-  assert.match(legacyBotRoute, /owner_id=\\$3 AND workspace_id IS NULL/i);
-  assert.match(legacyBotRoute, /BEGIN/);
-  assert.match(legacyBotRoute, /COMMIT/);
-  assert.match(legacyBotRoute, /ROLLBACK/);
-  assert.match(legacyBotRoute, /bot\\.legacy_assigned_to_workspace/);
-  assert.match(legacyBotRoute, /INSERT INTO audit_logs/);
+  assert.ok(legacyBotRoute.includes("owner_id=$1 AND workspace_id IS NULL"));
+  assert.ok(legacyBotRoute.includes("FOR UPDATE"));
+  assert.ok(legacyBotRoute.includes("SET workspace_id=$1,updated_at=now()"));
+  assert.ok(legacyBotRoute.includes("owner_id=$3 AND workspace_id IS NULL"));
+  assert.ok(legacyBotRoute.includes("BEGIN"));
+  assert.ok(legacyBotRoute.includes("COMMIT"));
+  assert.ok(legacyBotRoute.includes("ROLLBACK"));
+  assert.ok(legacyBotRoute.includes("bot.legacy_assigned_to_workspace"));
+  assert.ok(legacyBotRoute.includes("INSERT INTO audit_logs"));
   assert.doesNotMatch(legacyBotRoute, /DELETE FROM bots|UPDATE bots SET owner_id/i);
-  assert.match(botsRouter, /resource === "legacy"/);
-  assert.match(cloudflareAdapter, /api\\/bots\\/legacy/);
+  assert.ok(botsRouter.includes('resource === "legacy"'));
+  assert.ok(cloudflareAdapter.includes('path === "/api/bots/legacy"'));
 });
