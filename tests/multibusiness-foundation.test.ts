@@ -378,3 +378,25 @@ test("workspace panel exposes secure Instagram setup and channel-aware inbox", a
   assert.match(app, /clientMessageId: crypto\.randomUUID\(\)/);
   assert.match(adapter, /v27\.0/);
 });
+
+
+test("canonical conversation handoff is additive, workspace-scoped, and fail-closed for automation", async () => {
+  const migration = await readFile(new URL("../db/migrations/0019_channel_handoff_controls.sql", import.meta.url), "utf8");
+  const control = await readFile(new URL("../api/_lib/routes/channel-conversation-control.ts", import.meta.url), "utf8");
+  const inbox = await readFile(new URL("../api/channel-conversations/index.ts", import.meta.url), "utf8");
+  const webhook = await readFile(new URL("../api/telegram/webhook.ts", import.meta.url), "utf8");
+  const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(migration, /assigned_to_user_id text REFERENCES "user"\(id\)/);
+  assert.match(migration, /ai_paused boolean NOT NULL DEFAULT false/);
+  assert.match(migration, /handoff_requested_at timestamptz/);
+  assert.doesNotMatch(migration, /DROP TABLE|TRUNCATE|DELETE FROM/i);
+  assert.match(control, /WHERE id=\$1 AND workspace_id=\$2/);
+  assert.match(control, /"owner", "admin", "operator"/);
+  assert.match(control, /resume_ai/);
+  assert.match(inbox, /resource === "control"/);
+  assert.match(webhook, /allowAutomatedReply = conversationState\.rows\[0\]\?\.ai_paused === false/);
+  assert.match(webhook, /!awaitingManagerMessage && allowAutomatedReply/);
+  assert.match(app, /updateConversationState/);
+  assert.match(app, /فعال‌سازی پاسخ خودکار/);
+  assert.match(app, /دست گرفتن گفتگو/);
+});
