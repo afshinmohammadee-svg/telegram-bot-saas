@@ -15,5 +15,5 @@ export default function AuthGate(){
  if(isPending)return <div className="auth-screen" dir="rtl"><div className="auth-card"><Bot/><p>در حال بررسی نشست امن…</p></div></div>;
  if(!user)return <div className="auth-screen" dir="rtl"><form className="auth-card" onSubmit={signIn}><div className="auth-brand"><span><Bot size={25}/></span><div><b>تلگرام‌یار</b><small>ورود به فضای کاری</small></div></div><h1>خوش برگشتی</h1><p className="auth-subtitle">برای ورود، اطلاعات حساب خودت رو وارد کن.</p><label htmlFor="login-email">ایمیل</label><input id="login-email" type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/><label htmlFor="login-password">رمز عبور</label><input id="login-password" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/>{error&&<div className="auth-error" role="alert">{error}</div>}<button className="auth-submit" disabled={busy}><LogIn size={17}/>{busy?"در حال ورود…":"ورود امن"}</button><div className="auth-secure"><ShieldCheck size={16}/> ثبت‌نام عمومی غیرفعال است.</div></form></div>;
  if(user.role==="super_admin")return <SuperAdminPanel user={user} onSignOut={signOut}/>;
- return <App onSignOut={signOut}/>;
+ return <App user={user} onSignOut={signOut}/>;
 }
