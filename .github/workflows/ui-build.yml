@@ -30,6 +30,12 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-preview-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
       - run: npx wrangler deploy --dry-run
       - name: Deploy preview to Cloudflare
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
