@@ -142,3 +142,14 @@ test("legacy bot assignment is explicit, owner-scoped, transactional, and audite
   assert.ok(botsRouter.includes('resource === "legacy"'));
   assert.ok(cloudflareAdapter.includes('path === "/api/bots/legacy"'));
 });
+
+test("workspace bot creation serializes quota checks with legacy imports", () => {
+  assert.ok(botRoutes.includes("FOR UPDATE"));
+  assert.ok(botRoutes.includes("workspace_subscriptions"));
+  assert.ok(botRoutes.includes("entitlement_snapshot?.limits?.maxBots ?? 1"));
+  assert.ok(botRoutes.includes("count(*)::int AS total"));
+  assert.ok(botRoutes.includes("workspace_bot_limit_reached"));
+  assert.ok(botRoutes.includes("BEGIN"));
+  assert.ok(botRoutes.includes("COMMIT"));
+  assert.ok(botRoutes.includes("ROLLBACK"));
+});
