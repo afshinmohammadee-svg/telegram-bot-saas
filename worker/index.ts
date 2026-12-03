@@ -153,7 +153,7 @@ async function adminUsersApi(request: Request, auth: ReturnType<typeof createAut
   `);
   return json({ users: result.rows, total: result.rowCount });
 }
-async function adminPlansApi(auth: ReturnType<typeof createAuth>, pool: Pool) {
+async function adminPlansApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
@@ -188,6 +188,7 @@ async function adminAssignPlanApi(request: Request, auth: ReturnType<typeof crea
     let ws = await client.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1 FOR UPDATE", [userId]);
     if (!ws.rowCount) ws = await client.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) RETURNING id", [userId,(target.rows[0].name||"فضای کاری").slice(0,160)]);
     const workspaceId = ws.rows[0].id;
+    await client.query("UPDATE public.bots SET workspace_id=$1 WHERE owner_id=$2 AND workspace_id IS NULL", [workspaceId,userId]);
     await client.query("UPDATE public.workspace_subscriptions SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND status IN ('trialing','active','pending','past_due','suspended')", [workspaceId]);
     const p=plan.rows[0];
     const endDays = Math.max(1,Math.min(3650,Number(p.duration_days)||30));
@@ -494,7 +495,7 @@ export default {
       }
       if (url.pathname === "/api/admin/plans" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
-        return await adminPlansApi(auth, pool);
+        return await adminPlansApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/subscriptions/assign" && request.method === "POST") {
         const { auth, pool } = getRuntime(env);
