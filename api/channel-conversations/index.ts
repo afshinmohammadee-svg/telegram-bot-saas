@@ -13,7 +13,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!workspace) return;
     const result = await db.query(
       `SELECT
-         c.id,c.channel,c.external_conversation_id,c.status,c.unread_count,
+         c.id,a.channel,c.external_conversation_id,c.status,c.unread_count,
          c.last_message_at,c.created_at,c.updated_at,
          a.id AS channel_account_id,a.display_name AS account_name,a.status AS account_status,
          p.id AS contact_id,p.external_customer_id,p.username,p.display_name AS contact_name,
