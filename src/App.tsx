@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Bot, Building2, CalendarDays, Check, ChevronLeft, ChevronRight,
   CircleHelp, ClipboardList, GraduationCap, HeartPulse, Home, MessageCircle,
@@ -30,7 +30,7 @@ export default function App() {
   const [botName, setBotName] = useState('')
   const [businessName, setBusinessName] = useState('')
   const [website, setWebsite] = useState('')
-  const [created, setCreated] = useState<{name:string; template:Template; business:string}[]>([])
+  const [created, setCreated] = useState<{id:string; name:string; template:Template; business:string}[]>([])\n  const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [showConnect, setShowConnect] = useState(false)
   const [token, setToken] = useState('')
@@ -38,11 +38,57 @@ export default function App() {
   const current = templates.find(t=>t.id===selected) || templates[0]
   const filtered = useMemo(()=>templates.filter(t=>(t.title+' '+t.category+' '+t.description).includes(query.trim())),[query])
 
+  useEffect(()=>{
+    let alive = true
+    fetch('/api/bots')
+      .then(async response => {
+        if (!response.ok) throw new Error('دریافت اطلاعات ربات انجام نشد.')
+        return response.json()
+      })
+      .then(data => {
+        if (!alive) return
+        const rows = Array.isArray(data.bots) ? data.bots : []
+        setCreated(rows.map((row:any)=>({
+          id: row.id,
+          name: row.display_name,
+          template: templates.find(t=>t.id===row.template_key) || templates[7],
+          business: row.business_name || 'کسب‌وکار من',
+        })))
+      })
+      .catch(()=>{ if(alive) setNotice('ارتباط با سرویس ذخیره‌سازی برقرار نشد. بعداً دوباره تلاش کن.') })
+    return ()=>{alive=false}
+  },[])
+
   function startWizard(){ setWizard(true); setStep(1);  setNotice('') }
-  function finishWizard(){
-    setCreated(prev=>[...prev,{name:botName.trim()||current.title,template:current,business:businessName.trim()||'کسب‌وکار من'}])
-    setWizard(false); setStep(1); setNotice('پیکربندی اولیه ربات آماده شد. برای اتصال واقعی تلگرام، توکن ربات را از بخش اتصال وارد کنید.')
-    setActive('ربات‌های من')
+  async function finishWizard(){
+    setSaving(true)
+    setNotice('')
+    try {
+      const response = await fetch('/api/bots', {
+        method: created.length ? 'PUT' : 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          displayName: botName.trim() || current.title,
+          businessName: businessName.trim() || 'کسب‌وکار من',
+          templateKey: current.id,
+          website,
+          greeting: current.greeting,
+          capabilities: current.capabilities,
+          faqs: current.faqs,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات انجام نشد.')
+      const row = data.bot
+      setCreated([{id:row.id,name:row.display_name,template:current,business:row.business_name||'کسب‌وکار من'}])
+      setWizard(false); setStep(1)
+      setNotice('تنظیمات دستیار با موفقیت در حساب تو ذخیره شد.')
+      setActive('ربات‌های من')
+    } catch(error) {
+      setNotice(error instanceof Error ? error.message : 'ذخیره تنظیمات انجام نشد.')
+    } finally {
+      setSaving(false)
+    }
   }
   function submitConnect(e:React.FormEvent){e.preventDefault();setShowConnect(false);setToken('');setNotice('برای حفظ امنیت، اتصال توکن در این نسخه نمایشی انجام نمی‌شود.');}
 
@@ -88,7 +134,7 @@ export default function App() {
         {step===2&&<><div className="wizard-heading"><span className="mini-kicker">شخصی‌سازی</span><h2>دستیار خودت رو معرفی کن</h2><p>چند اطلاعات ساده وارد کن. بعداً هم می‌تونی همه چیز رو تغییر بدی.</p></div><div className="selected-template-banner"><div className={'template-icon '+current.color}><current.icon size={22}/></div><div><b>قالب {current.title}</b><span>{current.capabilities.length} قابلیت آماده برای شروع</span></div><button onClick={()=>setStep(1)}>تغییر قالب</button></div><label className="field-label">اسم دستیار <span>نمایش داده‌شده در پنل</span></label><input className="wizard-input" value={botName} onChange={e=>setBotName(e.target.value)} placeholder={'مثلاً دستیار '+current.title}/><label className="field-label">نام کسب‌وکار</label><input className="wizard-input" value={businessName} onChange={e=>setBusinessName(e.target.value)} placeholder="مثلاً بیمه آرامش"/><label className="field-label">وب‌سایت یا صفحه اجتماعی <span>اختیاری</span></label><input className="wizard-input" value={website} onChange={e=>setWebsite(e.target.value)} placeholder="https://example.com"/><div className="included-box"><Sparkles size={17}/><div><b>چه چیزهایی برات آماده کردیم؟</b><span>{current.capabilities.join(' · ')}</span></div></div></>}
         {step===3&&<><div className="wizard-heading"><span className="mini-kicker">همه‌چیز آماده است</span><h2>این دستیار قراره چطور جواب بده؟</h2><p>یک پیش‌نمایش از تنظیمات و پیام شروع دستیار.</p></div><div className="preview-layout"><div className="preview-summary"><div className="preview-summary-head"><div className={'template-icon '+current.color}><current.icon size={22}/></div><div><b>{botName||current.title}</b><span>{businessName||'کسب‌وکار من'}</span></div></div><div className="preview-detail-label">قابلیت‌های فعال</div>{current.capabilities.map(x=><div className="capability-row" key={x}><Check size={15}/>{x}</div>)}<div className="preview-detail-label">سوالات متداول پیشنهادی</div>{current.faqs.map(x=><div className="faq-row" key={x}>{x}</div>)}</div><div className="chat-preview"><div className="chat-head"><div className="chat-avatar"><Bot size={18}/></div><div><b>{botName||current.title}</b><span><i/> آنلاین در پیش‌نمایش</span></div></div><div className="chat-body"><div className="chat-date">امروز</div><div className="chat-bubble">{current.greeting}</div><div className="chat-options">{current.capabilities.slice(0,3).map(x=><span key={x}>{x}</span>)}</div></div><div className="chat-compose">پیامت رو بنویس... <Send size={15}/></div></div></div><div className="preview-disclaimer">این پیش‌نمایش نمونه است؛ اتصال به تلگرام در مرحله اتصال ربات انجام می‌شود.</div></>}
       </div>
-      <div className="wizard-footer"><button className="wizard-back" onClick={()=>step===1?setWizard(false):setStep(step-1)}>{step===1?'انصراف':<><ChevronRight size={16}/> مرحله قبل</>}</button>{step<3?<button className="primary-btn" onClick={()=>setStep(step+1)} disabled={step===1&&!selected}>ادامه <ChevronLeft size={16}/></button>:<button className="primary-btn" onClick={finishWizard}><Check size={17}/> ساخت دستیار من</button>}</div>
+      <div className="wizard-footer"><button className="wizard-back" onClick={()=>step===1?setWizard(false):setStep(step-1)}>{step===1?'انصراف':<><ChevronRight size={16}/> مرحله قبل</>}</button>{step<3?<button className="primary-btn" onClick={()=>setStep(step+1)} disabled={step===1&&!selected}>ادامه <ChevronLeft size={16}/></button>:<button className="primary-btn" onClick={finishWizard} disabled={saving}>{saving?"در حال ذخیره...":<><Check size={17}/> ذخیره دستیار من</>}</button>}</div>
     </div></div>}
     {showConnect&&<div className="modal-backdrop" onClick={()=>setShowConnect(false)}><div className="modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowConnect(false)}>×</button><div className="modal-icon"><Bot size={24}/></div><h2>اتصال ربات تلگرام</h2><p>توکن دریافتی از BotFather را وارد کن. در این نسخه نمایشی توکن ذخیره یا ارسال نمی‌شود.</p><form onSubmit={submitConnect}><label htmlFor="bot-token">توکن ربات</label><input id="bot-token" type="password" value={token} onChange={e=>setToken(e.target.value)} placeholder="توکن ربات تلگرام" autoComplete="off" required/><div className="security-hint"><ShieldCheck size={16}/> اطلاعات حساس در این پیش‌نمایش ارسال نمی‌شود.</div><button className="primary-btn full" type="submit"><Send size={16}/> ادامه</button></form></div></div>}
   </div>
