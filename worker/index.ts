@@ -38,6 +38,17 @@ function getRuntime(env: Env) {
   return { pool: runtime.__telegramPool, auth: runtime.__telegramAuth };
 }
 
+async function adminStats(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  if ((session.user as { role?: string }).role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
+  const [users, bots] = await Promise.all([
+    pool.query("SELECT count(*)::int AS total FROM public.user"),
+    pool.query("SELECT count(*)::int AS total FROM public.bots"),
+  ]);
+  return json({ users: users.rows[0]?.total ?? 0, bots: bots.rows[0]?.total ?? 0 });
+}
+
 async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   if (!["GET", "POST", "PUT"].includes(request.method)) {
     return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
@@ -116,7 +127,7 @@ export default {
         const { auth } = getRuntime(env);
         return auth.handler(request);
       }
-      if (url.pathname === "/api/bots") {
+      if (url.pathname === "/api/admin/stats" && request.method === "GET") {\n        const { auth, pool } = getRuntime(env);\n        return await adminStats(request, auth, pool);\n      }\n      if (url.pathname === "/api/bots") {
         const { auth, pool } = getRuntime(env);
         return await botsApi(request, auth, pool);
       }
