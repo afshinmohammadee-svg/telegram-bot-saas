@@ -109,6 +109,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const maxBots = subscription.entitlement_snapshot?.limits?.maxBots ?? 1;
     if (botCount.rows[0].total >= maxBots) return json(res, 403, { error: "سقف تعداد ربات در اشتراک این فضای کاری تکمیل شده است." });
     const existing = await ownedWorkspaceBot(user.id, workspace.id);
+    if (existing) return json(res, 409, { error: "برای این فضای کاری قبلاً یک ربات ثبت شده است." });
 
     const me = await telegram<TelegramMe>(token, "getMe");
     const botId = crypto.randomUUID();
