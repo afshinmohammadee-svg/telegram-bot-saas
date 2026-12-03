@@ -42,11 +42,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       webhookUrl.searchParams.set("botId", botId);
       const webhookSecret = randomBytes(32).toString("hex");
       const previousSecretHash = bot.webhook_secret_hash;
-      await db.query("UPDATE bots SET webhook_secret_hash=$1 WHERE id=$2 AND workspace_id=$3", [sha256(webhookSecret), botId, user.id]);
+      await db.query("UPDATE bots SET webhook_secret_hash=$1 WHERE id=$2 AND workspace_id=$3", [sha256(webhookSecret), botId, workspace.id]);
       try {
         await telegram(token, "setWebhook", { url: webhookUrl.toString(), secret_token: webhookSecret, allowed_updates: ["message", "edited_message", "callback_query"], drop_pending_updates: false });
       } catch (error) {
-        await db.query("UPDATE bots SET webhook_secret_hash=$1 WHERE id=$2 AND workspace_id=$3", [previousSecretHash, botId, user.id]);
+        await db.query("UPDATE bots SET webhook_secret_hash=$1 WHERE id=$2 AND workspace_id=$3", [previousSecretHash, botId, workspace.id]);
         throw error;
       }
       return json(res, 200, { success: true, message: "وبهوک ربات در نسخه آزمایشی دوباره ثبت شد." });
