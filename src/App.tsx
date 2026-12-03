@@ -30,7 +30,7 @@ export default function App() {
   const [botName, setBotName] = useState('')
   const [businessName, setBusinessName] = useState('')
   const [website, setWebsite] = useState('')
-  const [created, setCreated] = useState<{id:string; name:string; template:Template; business:string}[]>([])
+  const [created, setCreated] = useState<{id:string; name:string; template:Template; business:string; website:string}[]>([])
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [showConnect, setShowConnect] = useState(false)
@@ -54,6 +54,7 @@ export default function App() {
           name: row.display_name,
           template: templates.find(t=>t.id===row.template_key) || templates[7],
           business: row.business_name || 'کسب‌وکار من',
+          website: row.config?.website || '',
         })))
       })
       .catch(()=>{ if(alive) setNotice('ارتباط با سرویس ذخیره‌سازی برقرار نشد. بعداً دوباره تلاش کن.') })
@@ -81,7 +82,7 @@ export default function App() {
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات انجام نشد.')
       const row = data.bot
-      setCreated([{id:row.id,name:row.display_name,template:current,business:row.business_name||'کسب‌وکار من'}])
+      setCreated([{id:row.id,name:row.display_name,template:current,business:row.business_name||'کسب‌وکار من',website:row.config?.website||website}])
       setWizard(false); setStep(1)
       setNotice('تنظیمات دستیار با موفقیت در حساب تو ذخیره شد.')
       setActive('ربات‌های من')
@@ -122,7 +123,7 @@ export default function App() {
           {templates.slice(0,4).map(t=>{const Icon=t.icon;return <button className="template-card" key={t.id} onClick={()=>{setSelected(t.id);setWizard(true);setStep(2)}}><div className={'template-icon '+t.color}><Icon size={22}/></div><div className="template-card-copy"><b>{t.title}</b><span>{t.description}</span></div><ChevronLeft className="template-arrow" size={17}/></button>})}
         </section>
         <section className="section-title-row recent-title"><div><h2>ربات‌های من</h2><p>دستیارهایی که برای کسب‌وکارت ساختی</p></div><button className="outline-btn" onClick={startWizard}><Plus size={16}/> ساخت ربات</button></section>
-        {created.length===0?<div className="empty-bots"><div className="empty-bot-icon"><Bot size={28}/></div><div><b>هنوز رباتی نساختی</b><p>از یک قالب آماده شروع کن؛ بقیه مسیر رو قدم‌به‌قدم با هم می‌ریم.</p></div><button className="outline-btn" onClick={startWizard}>انتخاب قالب <ChevronLeft size={15}/></button></div>:<div className="created-list">{created.map((item,i)=>{const Icon=item.template.icon;return <div className="created-item" key={i}><div className={'template-icon '+item.template.color}><Icon size={21}/></div><div className="created-copy"><b>{item.name}</b><span>{item.business} · قالب {item.template.title}</span></div><span className="draft-pill">پیکربندی‌شده</span><button className="outline-btn" onClick={()=>{setSelected(item.template.id);setBotName(item.name);setBusinessName(item.business);setWizard(true);setStep(2)}}>ویرایش</button></div>})}</div>}
+        {created.length===0?<div className="empty-bots"><div className="empty-bot-icon"><Bot size={28}/></div><div><b>هنوز رباتی نساختی</b><p>از یک قالب آماده شروع کن؛ بقیه مسیر رو قدم‌به‌قدم با هم می‌ریم.</p></div><button className="outline-btn" onClick={startWizard}>انتخاب قالب <ChevronLeft size={15}/></button></div>:<div className="created-list">{created.map((item,i)=>{const Icon=item.template.icon;return <div className="created-item" key={item.id}><div className={'template-icon '+item.template.color}><Icon size={21}/></div><div className="created-copy"><b>{item.name}</b><span>{item.business} · قالب {item.template.title}</span></div><span className="draft-pill">پیکربندی‌شده</span><button className="outline-btn" onClick={()=>{setSelected(item.template.id);setBotName(item.name);setBusinessName(item.business);setWebsite(item.website||'');setWizard(true);setStep(2)}}>ویرایش</button></div>})}</div>}
         <div className="bottom-note"><ShieldCheck size={17}/><span>اطلاعات حساب و تنظیمات ربات‌ها با رعایت اصول امنیتی مدیریت می‌شوند.</span><span className="note-link">حریم خصوصی</span></div>
       </div>
     </main>
