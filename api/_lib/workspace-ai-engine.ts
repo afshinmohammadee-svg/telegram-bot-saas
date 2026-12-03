@@ -1,6 +1,6 @@
 import { db } from "./server.js";
 import { runtimeAI } from "./cloudflare-context.js";
-import { reserveWorkspaceAiReply } from "./workspace-ai-usage.js";
+import { reserveWorkspaceAiReply, recordWorkspaceAiOutput } from "./workspace-ai-usage.js";
 import { activeWorkspaceSubscription } from "./workspace-context.js";
 
 type AiResult = { status:"reply"|"handoff"|"no_reply"|"error"; text?:string; reason:string; model?:string; confidence?:number };
@@ -103,6 +103,7 @@ export async function generateWorkspaceAnswer(input:{
       const lines=observations.rows.map((row:any)=>`• ${row.external_product_name}: ${formatter.format(Number(row.price_minor)/divisor)} (منبع: ${row.source_name}، مشاهده: ${new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short"}).format(new Date(row.observed_at))}) — ${String(row.external_product_url)}`);
       const answer=`قیمت ثبت‌شدهٔ فروشگاه برای «${item.name}»: ${formatter.format(ownPrice/divisor)}.\nقیمت‌های بیرونیِ مشاهده‌شده برای تطبیق‌های با اطمینان بالا:\n${lines.join("\n")}\nاین قیمت‌ها فقط مشاهدات ثبت‌شده در زمان ذکرشده‌اند و تضمین قیمت فعلی یا یکسان بودن همه مشخصات نیستند.`;
       if(answer.length>catalogReservation.maxOutputCharacters) return decideFallback("output_too_large");
+      await recordWorkspaceAiOutput(input.workspaceId,answer.length);
       await db.query(
         "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'reply','competitor_price_comparison',$4)",
         [input.workspaceId,input.conversationId,input.channel,model],
@@ -112,7 +113,7 @@ export async function generateWorkspaceAnswer(input:{
     const price=item.price_minor===null?null:Number(item.price_minor);
     const stock=item.stock_quantity===null?null:Number(item.stock_quantity);
     if ((price!==null && !Number.isSafeInteger(price)) || (stock!==null && !Number.isSafeInteger(stock))) return decideFallback("catalog_numeric_value_out_of_range");
-    if (availability==="unavailable") { const answer=`«${item.name}» در حال حاضر در فروشگاه ناموجود است.`; if(answer.length>catalogReservation.maxOutputCharacters) return decideFallback("output_too_large"); return {status:"reply",text:answer,reason:"catalog_unavailable",model,confidence:item.score}; }
+    if (availability==="unavailable") { const answer=`«${item.name}» در حال حاضر در فروشگاه ناموجود است.`; if(answer.length>catalogReservation.maxOutputCharacters) return decideFallback("output_too_large"); await recordWorkspaceAiOutput(input.workspaceId,answer.length); return {status:"reply",text:answer,reason:"catalog_unavailable",model,confidence:item.score}; }
     if (price===null) return decideFallback("catalog_price_not_set");
     const currency=String(item.currency).trim().toUpperCase();
     let formattedPrice: string;
@@ -126,6 +127,7 @@ export async function generateWorkspaceAnswer(input:{
     if (availability==="on_request") answer+=" تأیید نهایی قیمت و زمان تحویل نیازمند بررسی اپراتور است.";
     if (item.public_url) answer+="\nاطلاعات بیشتر: "+String(item.public_url);
     if(answer.length>catalogReservation.maxOutputCharacters) return decideFallback("output_too_large");
+    await recordWorkspaceAiOutput(input.workspaceId,answer.length);
     await db.query(
       "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'reply','authoritative_catalog_match',$4)",
       [input.workspaceId,input.conversationId,input.channel,model],
@@ -201,7 +203,10 @@ export async function generateWorkspaceAnswer(input:{
       [input.workspaceId,input.conversationId,input.channel,model],
     );
     const citedTitles=evidence.filter(doc=>usedIds.includes(String(doc.id))).map(doc=>doc.title).slice(0,3);
-    return {status:"reply",text:cleaned+"\n\nمنبع: "+citedTitles.join("، "),reason:"grounded_knowledge_match",model,confidence};
+    const finalText=cleaned+"\n\nمنبع: "+citedTitles.join("، ");
+    if(finalText.length>reservation.maxOutputCharacters) return decideFallback("output_too_large");
+    await recordWorkspaceAiOutput(input.workspaceId,finalText.length);
+    return {status:"reply",text:finalText,reason:"grounded_knowledge_match",model,confidence};
   }catch(error){
     console.error("workspace_ai_inference_failed",error instanceof Error?error.message:"unknown");
     await db.query(
