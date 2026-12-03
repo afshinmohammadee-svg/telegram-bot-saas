@@ -806,10 +806,22 @@ export default {
         const { auth, pool } = getRuntime(env);
         return await adminAssignPlanApi(request, auth, pool);
       }
-      if (url.pathname === "/api/admin/subscriptions" && request.method === "GET") return await adminSubscriptionsApi(request,auth,pool);
-      if (url.pathname === "/api/admin/subscriptions/action" && request.method === "POST") return await adminSubscriptionActionApi(request,auth,pool);
-      if (url.pathname === "/api/admin/audit" && request.method === "GET") return await adminAuditApi(request,auth,pool);
-      if (url.pathname === "/api/admin/reports" && request.method === "GET") return await adminReportsApi(request,auth,pool);
+      if (url.pathname === "/api/admin/subscriptions" && request.method === "GET") {
+        const { auth, pool } = getRuntime(env);
+        return await adminSubscriptionsApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/admin/subscriptions/action" && request.method === "POST") {
+        const { auth, pool } = getRuntime(env);
+        return await adminSubscriptionActionApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/admin/audit" && request.method === "GET") {
+        const { auth, pool } = getRuntime(env);
+        return await adminAuditApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/admin/reports" && request.method === "GET") {
+        const { auth, pool } = getRuntime(env);
+        return await adminReportsApi(request, auth, pool);
+      }
       if (url.pathname === "/api/admin/users/status" && request.method === "POST") {
         const { auth, pool } = getRuntime(env);
         return await adminUserStatusApi(request, auth, pool);
