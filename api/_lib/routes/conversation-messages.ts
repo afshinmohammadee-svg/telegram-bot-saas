@@ -1,10 +1,13 @@
 import type { ApiRequest, ApiResponse } from "../server.js";
-import { bodyOf, db, decryptToken, json, requireUser, subscriptionActive, telegram } from "../server.js";
+import { bodyOf, db, decryptToken, json, requireUser, telegram } from "../server.js";
+import { activeWorkspaceSubscription, requireWorkspace } from "../workspace-context.js";
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const user = await requireUser(req, res);
     if (!user) return;
+    const workspace = await requireWorkspace(req, res, user.id);
+    if (!workspace) return;
     const rawId = req.query.conversationId;
     const conversationId = Array.isArray(rawId) ? rawId[0] : rawId;
     if (!conversationId) return json(res, 400, { error: "شناسه گفتگو نامعتبر است." });
@@ -12,8 +15,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       `SELECT c.id,c.bot_id,v.chat_id,b.owner_id,s.encrypted_token
          FROM conversations c JOIN bots b ON b.id=c.bot_id
          JOIN bot_visitors v ON v.id=c.visitor_id JOIN bot_secrets s ON s.bot_id=b.id
-        WHERE c.id=$1 AND b.owner_id=$2 LIMIT 1`,
-      [conversationId, user.id],
+        WHERE c.id=$1 AND b.workspace_id=$2 LIMIT 1`,
+      [conversationId, workspace.id],
     );
     const row = owned.rows[0];
     if (!row) return json(res, 404, { error: "گفتگو پیدا نشد." });
@@ -27,7 +30,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return json(res, 200, { messages: messages.rows });
     }
     if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
-    if (!await subscriptionActive(user.id)) return json(res, 403, { error: "اشتراک شما فعال نیست." });
+    if (!await activeWorkspaceSubscription(workspace.id)) return json(res, 403, { error: "اشتراک این فضای کاری فعال نیست." });
     const text = String(bodyOf(req).text ?? "").trim();
     if (!text || text.length > 4096) return json(res, 400, { error: "متن پیام باید بین ۱ تا ۴۰۹۶ نویسه باشد." });
     const sent = await telegram<{ message_id: number }>(decryptToken(row.encrypted_token), "sendMessage", { chat_id: row.chat_id, text });
