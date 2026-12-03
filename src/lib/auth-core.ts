@@ -59,8 +59,8 @@ export function createAuth(options: {
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
-      minPasswordLength: 12,
-      maxPasswordLength: 128,
+      minPasswordLength: 8,
+      maxPasswordLength: 72,
     },
     advanced: { useSecureCookies: true },
     plugins: [
