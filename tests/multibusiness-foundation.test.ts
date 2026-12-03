@@ -512,3 +512,28 @@ test("competitor price observations are plan-gated, workspace-scoped, source-att
   assert.match(app,/ثبت قیمت بیرونی/);
   assert.match(app,/api\/workspace-price-comparisons/);
 });
+
+
+test("AI usage reservations enforce monthly daily rolling-minute input and output limits", async () => {
+  const migration = await readFile(new URL("../db/migrations/0025_workspace_ai_rate_and_payload_limits.sql", import.meta.url), "utf8");
+  const usage = await readFile(new URL("../api/_lib/workspace-ai-usage.ts", import.meta.url), "utf8");
+  const engine = await readFile(new URL("../api/_lib/workspace-ai-engine.ts", import.meta.url), "utf8");
+  const api = await readFile(new URL("../api/workspace-ai/index.ts", import.meta.url), "utf8");
+  const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(migration,/ai_replies_daily/);
+  assert.match(migration,/ai_requests_per_minute/);
+  assert.match(migration,/ai_input_characters_max/);
+  assert.match(migration,/ai_output_characters_max/);
+  assert.match(usage,/FOR UPDATE/);
+  assert.match(usage,/daily_quota_exhausted/);
+  assert.match(usage,/rate_limit_exceeded/);
+  assert.match(usage,/input_too_large/);
+  assert.match(usage,/created_at>now\(\)-interval '1 minute'/);
+  assert.match(usage,/recordWorkspaceAiOutput/);
+  assert.match(engine,/reservation\.maxOutputCharacters/);
+  assert.match(engine,/recordWorkspaceAiOutput/);
+  assert.match(api,/dailyAiLimit/);
+  assert.match(api,/maxInputCharacters/);
+  assert.match(app,/حداکثر ورودی/);
+  assert.match(app,/حداکثر پاسخ/);
+});
