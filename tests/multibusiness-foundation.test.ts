@@ -399,4 +399,5 @@ test("canonical conversation handoff is additive, workspace-scoped, and fail-clo
   assert.match(app, /updateConversationState/);
   assert.match(app, /فعال‌سازی پاسخ خودکار/);
   assert.match(app, /دست گرفتن گفتگو/);
+  assert.match(app, /دست گرفتن از صف/);
 });
