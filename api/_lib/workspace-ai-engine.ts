@@ -85,7 +85,8 @@ export async function generateWorkspaceAnswer(input:{
       max_tokens:500,
       temperature:0.1,
     });
-    const raw=typeof response==="string"?response:String((response as any)?.response??"");
+    const rawValue=typeof response==="object" && response!==null ? (response as any).response : response;
+    const raw=typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??{});
     let parsed:{answer?:unknown;used_document_ids?:unknown;needs_human?:unknown};
     try { parsed=JSON.parse(raw); } catch { return decideFallback("model_invalid_json"); }
     const usedIds=Array.isArray(parsed.used_document_ids)?parsed.used_document_ids.filter((id):id is string=>typeof id==="string"):[];
