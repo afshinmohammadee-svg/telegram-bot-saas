@@ -342,3 +342,6 @@
 .root-plan-impact-note{padding:10px 12px;border-radius:10px;background:#fff7e8;color:#8b6a2d;font-size:11px;line-height:1.9;margin:16px 0}
 .root-plan-editor .root-submit{width:100%;margin-top:5px}
 @media(max-width:620px){.root-plan-toolbar{align-items:flex-start;flex-direction:column}.root-plan-toolbar>button{width:100%;justify-content:center}.root-plan-form-grid{grid-template-columns:1fr}.root-plan-form-grid .full{grid-column:auto}.root-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.portal-plan-feature-tags{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 16px}
+.portal-plan-feature-tags span{font-size:10px;font-weight:800;color:#28784e;background:#e8f6ec;border-radius:8px;padding:5px 8px}
