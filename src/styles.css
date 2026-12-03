@@ -198,3 +198,22 @@
 .portal-plan-tier-icon{display:inline-grid;place-items:center;width:39px;height:39px;border-radius:12px;vertical-align:middle;margin-left:8px}
 .portal-plan-tier-icon.tier-0{background:#e8f7ed;color:#2c9b65}.portal-plan-tier-icon.tier-1{background:#e9f1ff;color:#557ed1}.portal-plan-tier-icon.tier-2{background:#fff1dc;color:#c98b2f}
 .portal-plan-card h3{display:flex;align-items:center;gap:7px}.portal-pill{display:inline-flex;align-items:center;gap:7px}
+
+/* صفحه ورود و ثبت‌نام: بازطراحی روشن و رنگی */
+.auth-screen{background:radial-gradient(ellipse at 12% 18%,#d9f4e9 0,transparent 36%),radial-gradient(ellipse at 90% 82%,#e5e3ff 0,transparent 38%),linear-gradient(135deg,#f6faf8,#f4f3fc)!important;color:#233c40!important;padding:28px}
+.auth-card-vivid{width:min(100%,470px);padding:36px 38px 30px;background:rgba(255,255,255,.96)!important;border:1px solid #e3ece8!important;border-radius:26px!important;box-shadow:0 28px 90px #355c511c,0 5px 18px #3b50600c!important;color:#263f43!important}
+.auth-card-vivid:before{height:7px!important;background:linear-gradient(90deg,#f0b34e,#46b99a,#7884df,#d77fac)!important}
+.auth-card-vivid .auth-brand{margin-bottom:20px;gap:13px}.auth-card-vivid .auth-brand>span{width:54px;height:54px;border-radius:17px;background:linear-gradient(145deg,#45b99b,#387e87)!important;box-shadow:0 9px 22px #43a98b35}
+.auth-card-vivid .auth-brand b{font-size:19px;color:#23484b}.auth-card-vivid .auth-brand small{font-size:12px;color:#819594}
+.auth-card-vivid .auth-welcome-icon{width:58px;height:58px;border-radius:19px;background:linear-gradient(135deg,#e4f7ef,#e9eaff)!important;color:#4e8d92!important;margin:21px 0 12px}
+.auth-card-vivid h1{font-size:25px!important;color:#243f43;margin:0 0 7px!important}.auth-card-vivid .auth-subtitle{font-size:13px!important;color:#829394;line-height:2;margin:0 0 18px!important}
+.auth-card-vivid label{font-size:12px!important;font-weight:700;color:#476367!important;margin:14px 0 7px!important}
+.auth-card-vivid input{height:48px;padding:0 14px!important;border-radius:12px!important;border:1px solid #dfe9e5!important;background:#f8fbf9!important;color:#2d4548!important;font:13px 'Vazirmatn'!important;outline:none}
+.auth-card-vivid input::placeholder{color:#a7b5b3}.auth-card-vivid input:focus{border-color:#65b69b!important;box-shadow:0 0 0 4px #65b69b20!important}
+.auth-card-vivid .auth-password-wrap button{left:8px;background:#eaf3ef!important;color:#63837c!important}
+.auth-card-vivid .auth-submit{min-height:50px;margin-top:20px;border-radius:13px;background:linear-gradient(105deg,#319b85,#537bc1)!important;box-shadow:0 10px 22px #478e9a30;font-size:14px!important;font-weight:700}
+.auth-card-vivid .auth-submit:hover{filter:brightness(1.04);transform:translateY(-1px)}
+.auth-card-vivid .auth-secure{font-size:11px;color:#829794;margin-top:16px}.auth-card-vivid .auth-secure svg{color:#38a77f}
+.auth-card-vivid .auth-mode-toggle{margin-top:19px;min-height:46px;border-radius:12px;border-color:#dcebe5;background:#f1f8f4;color:#347e70;font-size:13px}
+.auth-card-vivid .auth-error{color:#ad4545;background:#fff0ee;border-color:#f3d4d0;font-size:12px}.auth-card-vivid .auth-success{color:#27734a;background:#eaf8ef;border-color:#d0edda;font-size:12px}
+@media(max-width:520px){.auth-screen{padding:14px}.auth-card-vivid{padding:28px 22px 23px;border-radius:21px!important}.auth-card-vivid h1{font-size:22px!important}}

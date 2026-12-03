@@ -38,6 +38,45 @@ function getRuntime(env: Env) {
   return { pool: runtime.__telegramPool, auth: runtime.__telegramAuth };
 }
 
+async function accountApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const userId = session.user.id;
+  if (request.method === "POST") {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const user = await client.query('SELECT id,name,email,role FROM public."user" WHERE id=$1', [userId]);
+      if (!user.rowCount) throw new Error("Account not found");
+      let workspace = await client.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1 FOR UPDATE", [userId]);
+      if (!workspace.rowCount) workspace = await client.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) RETURNING id", [userId, (user.rows[0].name || "فضای کاری").slice(0,160)]);
+      const workspaceId = workspace.rows[0].id as string;
+      let subscription = await client.query("SELECT status,current_period_ends_at FROM public.workspace_subscriptions WHERE workspace_id=$1 AND status IN ('trialing','active','pending','past_due','suspended') ORDER BY created_at DESC LIMIT 1", [workspaceId]);
+      if (!subscription.rowCount) {
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId));
+        const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
+        const plan = await client.query("SELECT id,features,max_bots,max_menus,max_visitors FROM public.license_plans WHERE code='trial-3d' AND is_active=true LIMIT 1");
+        if (!plan.rowCount) throw new Error("پلن آزمایشی فعال نیست.");
+        const entitlement = JSON.stringify({planCode:"trial-3d",planName:"آزمایشی سه‌روزه",...plan.rows[0].features,limits:{maxBots:plan.rows[0].max_bots,maxMenus:plan.rows[0].max_menus,maxVisitors:plan.rows[0].max_visitors}});
+        let claim = await client.query("INSERT INTO public.trial_claims(owner_eligibility_hash,workspace_id,owner_user_id,profile_types,status,ends_at,entitlement_snapshot) VALUES($1,$2,$3,ARRAY['insurance','services','products']::text[],'active',now()+interval '3 days',$4::jsonb) ON CONFLICT(owner_eligibility_hash) DO NOTHING RETURNING id,ends_at", [hash,workspaceId,userId,entitlement]);
+        const isNewClaim = Boolean(claim.rowCount);
+        if (!claim.rowCount) claim = await client.query("SELECT id,ends_at FROM public.trial_claims WHERE owner_eligibility_hash=$1", [hash]);
+        const claimId = claim.rows[0].id as string;
+        const endsAt = claim.rows[0].ends_at;
+        const status = new Date(endsAt).getTime() > Date.now() ? "trialing" : "expired";
+        await client.query("INSERT INTO public.workspace_subscriptions(workspace_id,plan_id,status,billing_interval,currency_code,amount_minor,entitlement_snapshot,starts_at,current_period_starts_at,current_period_ends_at,trial_claim_id,created_by) VALUES($1,$2,$3,'trial','IRR',0,$4::jsonb,now(),now(),$5,$6,$7)", [workspaceId,plan.rows[0].id,status,entitlement,endsAt,claimId,userId]);
+        if (isNewClaim) await client.query("INSERT INTO public.trial_events(trial_claim_id,event_type,actor_user_id,metadata) VALUES($1,'started',$2,$3::jsonb)", [claimId,userId,JSON.stringify({source:"public_signup",planCode:"trial-3d"})]);
+        await client.query("INSERT INTO public.subscriptions(user_id,starts_at,expires_at,created_by,workspace_id) VALUES($1,now(),$2,$1,$3) ON CONFLICT(user_id) DO NOTHING", [userId,endsAt,workspaceId]);
+      }
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); console.error("Account bootstrap failed",error); return json({error:"ساخت حساب انجام شد، اما فعال‌سازی پلن کامل نشد. دوباره تلاش کن."},500); }
+    finally { client.release(); }
+  }
+  const result = await pool.query('SELECT id,name,email,role FROM public."user" WHERE id=$1', [userId]);
+  if (!result.rowCount) return json({error:"حساب پیدا نشد."},404);
+  const sub = await pool.query("SELECT s.status,s.current_period_ends_at,p.name AS plan_name,GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int AS days_remaining FROM public.workspace_subscriptions s JOIN public.workspaces w ON w.id=s.workspace_id JOIN public.license_plans p ON p.id=s.plan_id WHERE w.owner_user_id=$1 ORDER BY s.created_at DESC LIMIT 1", [userId]);
+  return json({user:result.rows[0],role:result.rows[0].role,subscription:sub.rows[0]||null});
+}
 async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await auth.api.getSession({ headers: request.headers });
   const userId = session?.user?.id;
@@ -168,7 +207,7 @@ export default {
         const { auth } = getRuntime(env);
         return auth.handler(request);
       }
-      if (url.pathname === "/api/overview" && request.method === "GET") {
+      if (url.pathname === "/api/account" && request.method === "GET") {\n        const { auth, pool } = getRuntime(env);\n        return await accountApi(request, auth, pool);\n      }\n      if (url.pathname === "/api/account/bootstrap" && request.method === "POST") {\n        const { auth, pool } = getRuntime(env);\n        return await accountApi(request, auth, pool);\n      }\n      if (url.pathname === "/api/overview" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
         return await overviewApi(request, auth, pool);
       }

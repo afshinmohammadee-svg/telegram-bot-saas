@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { authClient } from "./lib/auth-client";
 import { Bot, LogIn, ShieldCheck, UserPlus, Sparkles, Eye, EyeOff } from "lucide-react";
@@ -10,13 +10,13 @@ export default function AuthGate(){
  const [mode,setMode]=useState<"login"|"signup">("login");
  const [name,setName]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");
  const [error,setError]=useState("");const [success,setSuccess]=useState("");const [busy,setBusy]=useState(false);const [showPassword,setShowPassword]=useState(false);
- const user=session?.user as AuthUser|undefined;
+ const user=session?.user as AuthUser|undefined;\n const [databaseRole,setDatabaseRole]=useState<string|undefined>(undefined);\n useEffect(()=>{let alive=true;if(!user){setDatabaseRole(undefined);return()=>{alive=false}}fetch("/api/account",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).then(d=>{if(alive&&d?.role)setDatabaseRole(d.role)}).catch(()=>{});return()=>{alive=false}},[user?.id]);
  async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError("");setSuccess("");
   try{
    if(mode==="signup"){
     const result=await authClient.signUp.email({name:name.trim(),email:email.trim(),password});
     if(result.error)throw new Error(result.error.message||"ثبت‌نام انجام نشد.");
-    setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه برایت فعال شد.");
+    const bootstrap=await fetch("/api/account/bootstrap",{method:"POST",credentials:"same-origin"});\n    if(bootstrap.ok)setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه فعال است.");\n    else {const info=await bootstrap.json().catch(()=>({}));setSuccess(info.error||"حساب ساخته شد؛ فعال‌سازی پلن در حال بررسی است.");}
    }else{
     const result=await authClient.signIn.email({email:email.trim(),password});
     if(result.error)throw new Error("ایمیل یا رمز عبور درست نیست. دوباره بررسی کن.");
@@ -40,6 +40,6 @@ export default function AuthGate(){
   <div className="auth-secure"><ShieldCheck size={16}/>{mode==="signup"?"سه روز رایگان · بدون نیاز به کارت بانکی":"ورود امن به فضای کاری"}</div>
   <button type="button" className="auth-mode-toggle" onClick={()=>{setMode(mode==="signup"?"login":"signup");setError("");setSuccess("")}}>{mode==="signup"?"قبلاً حساب ساختی؟ ورود":"حساب نداری؟ ثبت‌نام رایگان"}</button>
  </form></div>;
- if(user.role==="super_admin")return <SuperAdminPanel user={user} onSignOut={signOut}/>;
+ if((databaseRole??user.role)==="super_admin")return <SuperAdminPanel user={{...user,role:"super_admin"}} onSignOut={signOut}/>;
  return <App user={user} onSignOut={signOut}/>;
 }
