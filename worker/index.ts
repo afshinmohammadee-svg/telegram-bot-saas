@@ -9,6 +9,8 @@ interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   AI: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
   CREDENTIALS_ENCRYPTION_KEY: string;
+  META_APP_SECRET?: string;
+  META_WEBHOOK_VERIFY_TOKEN?: string;
 }
 type Runtime = typeof globalThis & { __telegramPool?: Pool; __telegramAuth?: ReturnType<typeof createAuth> };
 
@@ -342,7 +344,14 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
       VALUES($1,'instagram',$2,$3,$4,'pending')
       ON CONFLICT(workspace_id,channel,external_account_id) DO UPDATE SET display_name=EXCLUDED.display_name,credentials_ciphertext=EXCLUDED.credentials_ciphertext,status='pending',last_error=NULL,updated_at=now()
       RETURNING id`,[workspaceId,profile.id,profile.username?"@"+profile.username:"حساب اینستاگرام",encrypted]);
-    return json({success:true,message:"اعتبار حساب بررسی و ذخیره شد؛ برای دریافت پیام‌ها باید وب‌هوک Meta روی اپلیکیشن متصل شود.",integration:{id:saved.rows[0].id,channel:"instagram",display_name:profile.username?"@"+profile.username:"Instagram",status:"pending"}},201);
+    const subscribe=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(profile.id)+"/subscribed_apps?subscribed_fields=messages,messaging_postbacks&access_token="+encodeURIComponent(accessToken),{method:"POST"});
+    const subscribeData=await subscribe.json() as {success?:boolean;error?:{message?:string}};
+    if(subscribe.ok&&subscribeData.success){
+      await pool.query("UPDATE public.channel_accounts SET status='active',connected_at=now(),last_error=NULL WHERE id=$1",[saved.rows[0].id]);
+      return json({success:true,message:"حساب اینستاگرام بررسی و برای دریافت پیام‌ها ثبت شد.",integration:{id:saved.rows[0].id,channel:"instagram",display_name:profile.username?"@"+profile.username:"Instagram",status:"active"}},201);
+    }
+    await pool.query("UPDATE public.channel_accounts SET status='pending',last_error=$2 WHERE id=$1",[saved.rows[0].id,subscribeData.error?.message||"وب‌هوک Meta هنوز ثبت نشده است."]);
+    return json({success:true,message:"توکن حساب معتبر است؛ اما ثبت وب‌هوک Meta کامل نشد. تنظیمات اپلیکیشن Meta را بررسی کن.",integration:{id:saved.rows[0].id,channel:"instagram",display_name:profile.username?"@"+profile.username:"Instagram",status:"pending"}},201);
   }
   return json({error:"این شبکه اجتماعی پشتیبانی نمی‌شود."},400);
 }
@@ -387,6 +396,59 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     return json({success:true,answer,model});
   }catch(error){console.error("Workers AI test failed",error);return json({error:"مدل هوش مصنوعی در دسترس نیست؛ کمی بعد دوباره تلاش کن."},502)}
 }
+
+function constantTimeEqual(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
+async function instagramWebhook(request:Request,pool:Pool,env:Env){
+  const url=new URL(request.url);
+  if(request.method==="GET"){
+    const mode=url.searchParams.get("hub.mode"),token=url.searchParams.get("hub.verify_token"),challenge=url.searchParams.get("hub.challenge");
+    if(mode==="subscribe"&&env.META_WEBHOOK_VERIFY_TOKEN&&token&&constantTimeEqual(token,env.META_WEBHOOK_VERIFY_TOKEN)&&challenge)return new Response(challenge,{status:200,headers:{"Content-Type":"text/plain"}});
+    return new Response("Forbidden",{status:403});
+  }
+  if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+  if(!env.META_APP_SECRET)return json({error:"کلید اپلیکیشن Meta تنظیم نشده است."},503);
+  const raw=await request.text(),signature=(request.headers.get("X-Hub-Signature-256")||"").replace(/^sha256=/,"");
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.META_APP_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const expected=Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,"0")).join("");
+  if(!signature||!constantTimeEqual(signature,expected))return json({error:"امضای وب‌هوک معتبر نیست."},401);
+  const payload=JSON.parse(raw) as any;
+  for(const entry of payload.entry||[]){
+    const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext FROM public.channel_accounts WHERE channel='instagram' AND external_account_id=$1 AND status='active'",[String(entry.id)]);
+    if(!account.rowCount)continue;
+    const channelAccount=account.rows[0],workspaceId=channelAccount.workspace_id as string;
+    for(const event of entry.messaging||[]){
+      const senderId=String(event.sender?.id||""),textBody=event.message?.text;
+      if(!senderId||typeof textBody!=="string"||!event.message?.mid)continue;
+      const eventId=String(event.message.mid),payloadHash=await sha256(JSON.stringify(event));
+      const inserted=await pool.query("INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash) VALUES($1,$2,$3) ON CONFLICT(channel_account_id,external_event_id) DO NOTHING RETURNING id",[channelAccount.id,eventId,payloadHash]);
+      if(!inserted.rowCount)continue;
+      const contact=await pool.query(`INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,display_name,metadata)
+        VALUES($1,'instagram',$2,$2,'{}'::jsonb) ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET last_seen_at=now() RETURNING id`,[workspaceId,senderId]);
+      const conv=await pool.query(`INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
+        VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status='open',updated_at=now() RETURNING id`,[workspaceId,channelAccount.id,contact.rows[0].id,senderId]);
+      const conversationId=conv.rows[0].id;
+      await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status) VALUES($1,$2,'inbound','customer',$3,to_timestamp($4/1000.0),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
+      await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
+      const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+      if(ai.rows[0]?.enabled){
+        try{
+          const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
+          const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+          const generated=await env.AI.run(model,{messages:[{role:"system",content:ai.rows[0].system_prompt||"به زبان فارسی و کوتاه پاسخ بده."},{role:"user",content:textBody}],max_tokens:350});
+          const answer=(generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content;
+          if(answer){
+            const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:answer.slice(0,1000)}})});
+            const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
+            if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,answer]);
+          }
+        }catch(error){console.error("Instagram AI reply failed",error)}
+      }
+      await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
+    }
+  }
+  return json({ok:true});
+}
+
 async function telegramWebhook(request: Request,accountId: string,pool: Pool,env: Env) {
   const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash FROM public.channel_accounts WHERE id=$1 AND channel='telegram' AND status='active'",[accountId]);
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
@@ -575,6 +637,10 @@ export default {
       if (url.pathname === "/api/ai/test" && request.method === "POST") {
         const { auth, pool } = getRuntime(env);
         return await aiTestApi(request, auth, pool, env);
+      }
+      if (url.pathname === "/api/webhooks/instagram" && (request.method === "GET" || request.method === "POST")) {
+        const { pool } = getRuntime(env);
+        return await instagramWebhook(request, pool, env);
       }
       const telegramWebhookMatch = url.pathname.match(/^\/api\/webhooks\/telegram\/([0-9a-f-]{36})$/i);
       if (telegramWebhookMatch && request.method === "POST") {
