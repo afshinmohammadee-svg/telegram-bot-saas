@@ -32,7 +32,9 @@ export async function generateWorkspaceAnswer(input:{
   const model=String(settings.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   const fallback=String(settings.fallback_behavior||"handoff");
   const decideFallback=async(reason:string,status:"handoff"|"no_reply"="handoff"):Promise<AiResult>=>{
-    if(status==="handoff" && fallback==="handoff"){
+    const scopeFallback = reason.startsWith("ai_scope") || reason.startsWith("catalog_") || reason === "insufficient_knowledge_match";
+    const shouldHandoff = status === "handoff" && (scopeFallback ? settings.out_of_scope_behavior !== "no_reply" : fallback === "handoff");
+    if(shouldHandoff){
       await db.query(
         "UPDATE channel_conversations SET status='pending',ai_paused=true,handoff_requested_at=now(),handoff_reason=$3,assigned_to_user_id=NULL,updated_at=now() WHERE id=$1 AND workspace_id=$2",
         [input.conversationId,input.workspaceId,reason],
