@@ -96,6 +96,17 @@ CREATE TABLE IF NOT EXISTS channel_webhook_events (
 CREATE INDEX IF NOT EXISTS idx_channel_webhook_events_pending
   ON channel_webhook_events(received_at) WHERE processed_at IS NULL;
 
+-- Register existing workspace-owned Telegram bots without changing their legacy records.
+INSERT INTO channel_accounts
+  (workspace_id,channel,external_account_id,display_name,credentials_ciphertext,webhook_secret_hash,status,connected_at)
+SELECT b.workspace_id,'telegram',b.telegram_bot_id::text,b.display_name,s.encrypted_token,b.webhook_secret_hash,'active',b.connected_at
+FROM bots b
+JOIN bot_secrets s ON s.bot_id=b.id
+WHERE b.workspace_id IS NOT NULL
+  AND b.telegram_bot_id IS NOT NULL
+  AND b.status::text='active'
+ON CONFLICT (workspace_id,channel,external_account_id) DO NOTHING;
+
 COMMENT ON TABLE channel_accounts IS 'Workspace-scoped external channel accounts; credentials_ciphertext must contain application-encrypted JSON.';
 COMMENT ON TABLE channel_contacts IS 'Channel-scoped customer identities. Cross-channel identity linking is explicit via identity_key only.';
 COMMENT ON TABLE channel_conversations IS 'Canonical conversations independent of legacy Telegram conversation storage.';
