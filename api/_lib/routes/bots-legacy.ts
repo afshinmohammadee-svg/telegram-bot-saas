@@ -57,10 +57,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return json(res, 403, { code: "workspace_bot_limit_reached", error: "سقف تعداد ربات در اشتراک این فضای کاری تکمیل شده است." });
       }
       const legacy = await client.query(
-        `SELECT id,username,display_name,status
-           FROM bots
-          WHERE id=$1 AND owner_id=$2 AND workspace_id IS NULL
-          FOR UPDATE`,
+        `SELECT b.id,b.telegram_bot_id,b.username,b.display_name,b.status,b.webhook_secret_hash,b.connected_at,s.encrypted_token
+           FROM bots b
+           JOIN bot_secrets s ON s.bot_id=b.id
+          WHERE b.id=$1 AND b.owner_id=$2 AND b.workspace_id IS NULL
+          FOR UPDATE OF b`,
         [botId, user.id],
       );
       if (!legacy.rowCount) {
@@ -81,6 +82,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         await client.query("ROLLBACK");
         return json(res, 409, { error: "ربات هم‌زمان به فضای کاری دیگری متصل شده است." });
       }
+      const legacyBot = legacy.rows[0];
+      if (!legacyBot.encrypted_token || !legacyBot.telegram_bot_id) {
+        await client.query("ROLLBACK");
+        return json(res, 409, { error: "اطلاعات اتصال تلگرام این ربات کامل نیست؛ انتقال انجام نشد." });
+      }
+      await client.query(
+        `INSERT INTO channel_accounts
+          (workspace_id,channel,external_account_id,display_name,credentials_ciphertext,webhook_secret_hash,status,connected_at)
+         VALUES ($1,'telegram',$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (workspace_id,channel,external_account_id) DO NOTHING`,
+        [workspace.id,String(legacyBot.telegram_bot_id),legacyBot.display_name,legacyBot.encrypted_token,legacyBot.webhook_secret_hash,legacyBot.status === "active" ? "active" : "paused",legacyBot.connected_at],
+      );
       await client.query(
         `INSERT INTO audit_logs(actor_user_id,target_user_id,action,metadata)
          VALUES($1,$1,'bot.legacy_assigned_to_workspace',$2::jsonb)`,
