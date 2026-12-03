@@ -90,6 +90,8 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
   const session = await auth.api.getSession({ headers: request.headers });
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const workspaceResult = await pool.query("INSERT INTO public.workspaces (owner_user_id, name, slug) VALUES ($1, $2, 'ws-' || substr(md5($1), 1, 20)) ON CONFLICT (slug) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id RETURNING id", [userId, session.user.name || "فضای کاری"]);
+  const workspaceId = workspaceResult.rows[0].id as string;
 
   if (request.method === "GET") {
     const result = await pool.query(
@@ -123,12 +125,12 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
     ? body.faqs.filter((value): value is string => typeof value === "string").slice(0, 30)
     : [];
   const greeting = typeof body.greeting === "string" ? body.greeting.slice(0, 1000) : "";
-  const values = [displayName, templateKey, businessName || null, JSON.stringify({ website, capabilities, faqs, greeting }), userId];
+  const values = [displayName, templateKey, businessName || null, JSON.stringify({ website, capabilities, faqs, greeting }), userId, workspaceId];
 
   if (request.method === "PUT") {
     const updated = await pool.query(
       `UPDATE public.bots
-       SET display_name = $1, template_key = $2, business_name = $3, config = $4::jsonb, updated_at = now()
+       SET display_name = $1, template_key = $2, business_name = $3, config = $4::jsonb, workspace_id = $6, updated_at = now()
        WHERE owner_id = $5
        RETURNING id, display_name, template_key, business_name, config, status, created_at, updated_at`,
       values,
@@ -137,10 +139,15 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
     return json({ bot: updated.rows[0] });
   }
 
+  const plan = await pool.query("SELECT p.max_bots FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND s.current_period_ends_at > now() ORDER BY s.created_at DESC LIMIT 1", [workspaceId]);
+  if (!plan.rowCount) return json({ error: "اشتراک فعالی نداری؛ برای ساخت دستیار ابتدا پلن را فعال کن." }, 402);
+  const botCount = await pool.query("SELECT count(*)::int AS total FROM public.bots WHERE workspace_id=$1", [workspaceId]);
+  if (Number(botCount.rows[0]?.total || 0) >= Number(plan.rows[0].max_bots)) return json({ error: "سهمیه ساخت دستیار در پلن فعلی تکمیل شده است." }, 403);
+
   try {
     const result = await pool.query(
-      `INSERT INTO public.bots (owner_id, display_name, template_key, business_name, config, status)
-       VALUES ($5, $1, $2, $3, $4::jsonb, 'pending')
+      `INSERT INTO public.bots (owner_id, workspace_id, display_name, template_key, business_name, config, status)
+       VALUES ($5, $6, $1, $2, $3, $4::jsonb, 'pending')
        RETURNING id, display_name, template_key, business_name, config, status, created_at, updated_at`,
       values,
     );
