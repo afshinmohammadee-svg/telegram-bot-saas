@@ -371,6 +371,10 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const allowed=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct","@cf/qwen/qwen1.5-14b-chat-awq"];
+  const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+    WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
+  if(!entitlement.rowCount)return json({error:"برای استفاده از هوش مصنوعی ابتدا پلن فعال کن."},402);
+  if(entitlement.rows[0].features?.aiReplies===false)return json({error:"پاسخ هوشمند در پلن فعلی فعال نیست."},403);
   const model=typeof body.model==="string"&&allowed.includes(body.model)?body.model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
   const prompt=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):"";
   const enabled=body.enabled===true;
@@ -388,6 +392,10 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const prompt=typeof body.prompt==="string"?body.prompt.trim():"";
   if(!prompt||prompt.length>2000) return json({error:"متن آزمایش باید بین ۱ تا ۲۰۰۰ نویسه باشد."},400);
   const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+    WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
+  if(!entitlement.rowCount)return json({error:"برای آزمایش هوش مصنوعی ابتدا پلن فعال کن."},402);
+  if(entitlement.rows[0].features?.aiReplies===false)return json({error:"هوش مصنوعی در پلن فعلی فعال نیست."},403);
   const config=await pool.query("SELECT model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const model=(config.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast") as string;
   const system=(config.rows[0]?.system_prompt||"تو دستیار پاسخ‌گوی مشتریان هستی. پاسخ‌ها را کوتاه، دقیق و به زبان فارسی بده.") as string;
