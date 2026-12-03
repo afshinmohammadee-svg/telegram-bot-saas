@@ -81,7 +81,7 @@ export async function generateWorkspaceAnswer(input:{
     const currency=String(item.currency).trim().toUpperCase();
     let formattedPrice: string;
     try {
-      const digits=new Intl.NumberFormat("en",{style:"currency",currency}).resolvedOptions().maximumFractionDigits;
+      const digits=new Intl.NumberFormat("en",{style:"currency",currency}).resolvedOptions().maximumFractionDigits ?? 2;
       formattedPrice=new Intl.NumberFormat("fa-IR",{style:"currency",currency}).format(price/Math.pow(10,digits));
     } catch { formattedPrice=price.toLocaleString("fa-IR")+" "+currency; }
     let answer=`قیمت ثبت‌شدهٔ «${item.name}» در فروشگاه: ${formattedPrice}.`;
