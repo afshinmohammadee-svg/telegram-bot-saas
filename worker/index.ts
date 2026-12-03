@@ -151,7 +151,7 @@ async function adminUsersApi(request: Request, auth: ReturnType<typeof createAut
   `);
   return json({ users: result.rows, total: result.rowCount });
 }
-async function adminPlansApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+async function adminPlansApi(auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
@@ -325,7 +325,7 @@ export default {
       }
       if (url.pathname === "/api/admin/plans" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
-        return await adminPlansApi(request, auth, pool);
+        return await adminPlansApi(auth, pool);
       }
       if (url.pathname === "/api/admin/subscriptions/assign" && request.method === "POST") {
         const { auth, pool } = getRuntime(env);
