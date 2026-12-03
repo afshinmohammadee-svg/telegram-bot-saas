@@ -114,7 +114,7 @@ export function createInstagramAdapter(send: InstagramSendTransport): ChannelAda
       }
       if (input.attachments?.length) throw new Error("Instagram media delivery is not implemented by this adapter yet");
       if (!input.text?.trim()) throw new Error("Message text is required");
-      const version = credentials.graphApiVersion ?? "v25.0";
+      const version = credentials.graphApiVersion ?? "v27.0";
       const result = await send(credentials.instagramAccountId, credentials.pageAccessToken, version, {
         recipient: { id: input.externalConversationId },
         message: { text: input.text },
