@@ -365,3 +365,16 @@ test("canonical channel inbox scopes reads and queues idempotent operator replie
   assert.match(messages, /createInstagramAdapter/);
   assert.match(adapter, /channel-conversations/);
 });
+
+
+test("workspace panel exposes secure Instagram setup and channel-aware inbox", async () => {
+  const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const adapter = await readFile(new URL("../api/_lib/channels/instagram.ts", import.meta.url), "utf8");
+  assert.match(app, /connectInstagram/);
+  assert.match(app, /instagramAccountId/);
+  assert.match(app, /Page Access Token/);
+  assert.match(app, /Meta App Secret/);
+  assert.match(app, /api\/channel-conversations/);
+  assert.match(app, /clientMessageId: crypto\.randomUUID\(\)/);
+  assert.match(adapter, /v27\.0/);
+});
