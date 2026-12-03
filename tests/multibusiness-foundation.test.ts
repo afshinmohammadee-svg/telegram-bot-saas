@@ -195,5 +195,5 @@ test("customer panel selects a bot and bot-bound APIs enforce that selection wit
   assert.match(dashboardRoute, /requestedBotId\(req\)/);
   assert.match(appSource, /x-bot-id/);
   assert.match(appSource, /انتخاب ربات/);
-  assert.match(appSource, /activeBotId = id/);
+  assert.match(appSource, /activeBotId=id/);
 });
