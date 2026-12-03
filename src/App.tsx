@@ -21,6 +21,7 @@ type LicensePlan = { id: string; code: string; name: string; description: string
 type LicenseItem = { id: string; user_id: string; plan_id: string; status: string; starts_at: string; expires_at: string; user_name: string | null; user_email: string | null; plan_name: string; plan_code: string }
 type AiSettings = { enabled:boolean; provider:string; model:string; system_prompt:string; fallback_behavior:string; confidence_threshold:number; allowed_profile_types:string[]; allowed_topics:string[]; catalog_answers_enabled:boolean; price_comparison_enabled:boolean; out_of_scope_behavior:string }
 type KnowledgeDocument = { id:string; document_type:string; title:string; content:string; status:string; updated_at:string }
+type CatalogItem = { id:string; item_type:'product'|'service'; sku:string|null; name:string; description:string; price_minor:number|string|null; currency:string; stock_quantity:number|string|null; availability_status:string; public_url:string|null; is_active:boolean }
 type MenuAppearance = { theme: 'luxury_modern' | 'minimal' | 'vibrant'; button_columns: number; emoji_mode: 'off' | 'subtle' | 'expressive'; welcome_title: string; welcome_text: string; banner_file_id: string; visitor_messages_enabled: boolean }
 type BotMenu = { id: string; title: string; description: string | null; parent_id: string | null; response_type: 'text' | 'photo' | 'document' | 'url' | 'submenu'; response_content: string | null; target_url: string | null; sort_order: number; is_active: boolean }
 type Page = 'نمای کلی' | 'گفتگوها' | 'بازدیدکنندگان' | 'پاسخ‌های خودکار' | 'مدیریت ربات' | 'مدیریت کاربران' | 'مدیریت پلن‌ها' | 'مدیریت لایسنس' | 'ربات مرکزی' | 'منوساز' | 'اشتراک و اعتبار' | 'تنظیمات'
@@ -97,6 +98,8 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [aiPlan, setAiPlan] = useState<{aiEnabled:boolean;priceComparisonEnabled:boolean;allowedProfiles:string[];monthlyAiLimit:number|null}>({aiEnabled:false,priceComparisonEnabled:false,allowedProfiles:[],monthlyAiLimit:0})
   const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocument[]>([])
   const [knowledgeDraft, setKnowledgeDraft] = useState({title:'',document_type:'insurance_product',content:''})
+  const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([])
+  const [catalogDraft, setCatalogDraft] = useState({item_type:'product' as 'product'|'service',sku:'',name:'',description:'',price_minor:'',currency:'IRR',stock_quantity:'',availability_status:'available',public_url:''})
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -143,12 +146,14 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
           api<{ accounts: typeof instagramAccounts }>('/api/channels/instagram'),
           api<{ settings: AiSettings; plan: {aiEnabled:boolean;priceComparisonEnabled:boolean;allowedProfiles:string[];monthlyAiLimit:number|null} }>('/api/workspace-ai'),
           api<{ documents: KnowledgeDocument[] }>('/api/workspace-ai/knowledge'),
+          api<{ items: CatalogItem[] }>('/api/workspace-catalog'),
         ])
         setMenuAppearance(appearanceData.appearance)
         setInstagramAccounts(instagramData.accounts)
         setAiSettings(aiData.settings)
         setAiPlan(aiData.plan)
         setKnowledgeDocs(knowledgeData.documents)
+        setCatalogItems(catalogData.items)
       }
       if (active === 'ربات مرکزی' && isSuperAdmin) { const status = await api<typeof centralBot>('/api/admin/management-bot'); setCentralBot(status) }
       if (active === 'مدیریت پلن‌ها' && isSuperAdmin) { const data = await api<{plans:LicensePlan[]}>('/api/admin/license-plans'); setLicensePlans(data.plans) }
@@ -371,6 +376,27 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
       const result = await api<{document:KnowledgeDocument}>(`/api/workspace-ai/knowledge?id=${encodeURIComponent(doc.id)}`, {method:'PATCH',body:JSON.stringify({status:doc.status==='active'?'draft':'active'})})
       setKnowledgeDocs(current => current.map(item => item.id===doc.id ? result.document : item))
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'تغییر وضعیت سند ناموفق بود.') }
+    finally { setBusy(false) }
+  }
+
+  async function addCatalogItem(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const payload = {...catalogDraft,price_minor:catalogDraft.price_minor===''?null:Number(catalogDraft.price_minor),stock_quantity:catalogDraft.stock_quantity===''?null:Number(catalogDraft.stock_quantity)}
+      const result = await api<{item:CatalogItem}>('/api/workspace-catalog',{method:'POST',body:JSON.stringify(payload)})
+      setCatalogItems(current=>[result.item,...current])
+      setCatalogDraft({item_type:'product',sku:'',name:'',description:'',price_minor:'',currency:'IRR',stock_quantity:'',availability_status:'available',public_url:''})
+      setNotice('محصول یا خدمت به کاتالوگ فضای کاری اضافه شد.')
+    } catch (cause) { setError(cause instanceof Error?cause.message:'ثبت کاتالوگ ناموفق بود.') }
+    finally { setBusy(false) }
+  }
+  async function archiveCatalogItem(item: CatalogItem) {
+    setBusy(true); setError('')
+    try {
+      await api('/api/workspace-catalog?id='+encodeURIComponent(item.id),{method:'DELETE'})
+      setCatalogItems(current=>current.map(row=>row.id===item.id?{...row,is_active:false}:row))
+    } catch (cause) { setError(cause instanceof Error?cause.message:'غیرفعال‌سازی ناموفق بود.') }
     finally { setBusy(false) }
   }
 
@@ -841,6 +867,20 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     <button className="primary-btn" disabled={busy || !knowledgeDraft.title.trim() || !knowledgeDraft.content.trim()}>ثبت سند دانش</button>
   </form>
   {knowledgeDocs.map(doc=><div className="settings-row" key={doc.id}><div><b>{doc.title}</b><p>{doc.document_type} · {doc.status==='active'?'فعال':'پیش‌نویس'}</p></div><button className="outline-btn" disabled={busy} onClick={()=>toggleKnowledgeDocument(doc)}>{doc.status==='active'?'غیرفعال‌سازی':'فعال‌سازی'}</button></div>)}
+  <div className="settings-row"><div><b>کاتالوگ محصولات و خدمات</b><p>قیمت و موجودی پاسخ‌های هوشمند مستقیماً از این اطلاعات خوانده می‌شود. مبلغ را در کوچک‌ترین واحد پول انتخاب‌شده وارد کن؛ مثلاً برای ریال، مبلغ ریالی.</p></div></div>
+  <form className="instagram-connect-form" onSubmit={addCatalogItem}>
+    <label>نوع رکورد<select value={catalogDraft.item_type} onChange={e=>setCatalogDraft(v=>({...v,item_type:e.target.value as 'product'|'service'}))}><option value="product">محصول</option><option value="service">خدمت</option></select></label>
+    <label>نام محصول/خدمت<input required maxLength={180} value={catalogDraft.name} onChange={e=>setCatalogDraft(v=>({...v,name:e.target.value}))}/></label>
+    <label>کد کالا / SKU<input maxLength={80} value={catalogDraft.sku} onChange={e=>setCatalogDraft(v=>({...v,sku:e.target.value}))}/></label>
+    <label>توضیحات<textarea rows={3} maxLength={8000} value={catalogDraft.description} onChange={e=>setCatalogDraft(v=>({...v,description:e.target.value}))}/></label>
+    <label>قیمت (واحد خرد پول)<input type="number" min="0" step="1" value={catalogDraft.price_minor} onChange={e=>setCatalogDraft(v=>({...v,price_minor:e.target.value}))}/></label>
+    <label>کد ارز سه‌حرفی<input required maxLength={3} minLength={3} value={catalogDraft.currency} onChange={e=>setCatalogDraft(v=>({...v,currency:e.target.value.toUpperCase()}))}/></label>
+    {catalogDraft.item_type==='product' && <label>تعداد موجودی<input type="number" min="0" step="1" value={catalogDraft.stock_quantity} onChange={e=>setCatalogDraft(v=>({...v,stock_quantity:e.target.value}))}/></label>}
+    <label>وضعیت عرضه<select value={catalogDraft.availability_status} onChange={e=>setCatalogDraft(v=>({...v,availability_status:e.target.value}))}><option value="available">موجود / قابل ارائه</option><option value="unavailable">ناموجود</option><option value="preorder">پیش‌سفارش</option><option value="on_request">نیازمند استعلام</option></select></label>
+    <label>لینک اطلاعات محصول (اختیاری)<input type="url" value={catalogDraft.public_url} onChange={e=>setCatalogDraft(v=>({...v,public_url:e.target.value}))}/></label>
+    <button className="primary-btn" disabled={busy || !catalogDraft.name.trim()}>ثبت در کاتالوگ</button>
+  </form>
+  {catalogItems.map(item=><div className="settings-row" key={item.id}><div><b>{item.name}</b><p>{item.item_type==='product'?'محصول':'خدمت'} · {item.price_minor===null?'قیمت ثبت نشده':Number(item.price_minor).toLocaleString('fa-IR')+' '+item.currency} · {item.is_active?'فعال':'بایگانی'}</p></div>{item.is_active && <button className="outline-btn" disabled={busy} onClick={()=>archiveCatalogItem(item)}>بایگانی</button>}</div>)}
   <div className="settings-row"><div><b>اتصال اینستاگرام</b><p>حساب حرفه‌ای اینستاگرام متصل به Facebook Page را با Page Access Token و Meta App Secret وصل کن. دسترسی‌های پیام‌رسانی Meta باید فعال باشند؛ کلیدها در سرور رمزنگاری می‌شوند.</p></div><RadioTower className="muted-icon"/></div>
   <form className="instagram-connect-form" onSubmit={connectInstagram}>
     <label>شناسه حساب Instagram<input value={instagramDraft.instagramAccountId} onChange={e=>setInstagramDraft(v=>({...v,instagramAccountId:e.target.value}))} inputMode="numeric" required placeholder="Instagram account ID"/></label>
