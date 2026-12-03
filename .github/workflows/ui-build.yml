@@ -14,7 +14,7 @@ on:
       - ".github/workflows/ui-build.yml"
 
 concurrency:
-  group: cloudflare-preview-redesign
+  group: cloudflare-preview-redesign-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
