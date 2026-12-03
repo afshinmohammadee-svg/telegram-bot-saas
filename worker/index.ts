@@ -283,10 +283,9 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
     return json({error:"نام، شناسه و محدودیت‌های پلن را بررسی کن."},400);
   const raw=body.features&&typeof body.features==="object"?body.features as Record<string,unknown>:{};
   const allowed=["aiReplies","autoReplies","menuBuilder","conversations","orders","humanHandoff","analytics","customBranding","exportData"];
-  const features:Record<string,boolean>={};
+  const features:Record<string,unknown>={};
   for(const key of allowed) features[key]=raw[key]===true;
   const channels=raw.channels&&typeof raw.channels==="object"?raw.channels as Record<string,unknown>:{};
-  features.channels=undefined as never;
   const safeFeatures={...features,channels:{telegram:channels.telegram!==false,instagram:channels.instagram===true}};
   const price=body.priceAmount===null||body.priceAmount===""?null:Math.trunc(Number(body.priceAmount));
   const interval=typeof body.billingInterval==="string"?body.billingInterval:"one_time";
