@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { createTelegramAdapter } from "../api/_lib/channels/telegram.js";
+import { createInstagramAdapter } from "../api/_lib/channels/instagram.js";
 
 
 const migration = await readFile(
@@ -247,4 +248,57 @@ test("channel adapter contract normalizes Telegram messages and verifies webhook
   assert.equal(calls[0].token, "test-token");
   assert.equal(calls[0].payload.chat_id, 9001);
   assert.equal(calls[0].payload.reply_to_message_id, 12);
+});
+
+
+test("Instagram adapter verifies Meta signatures, normalizes inbound DMs, and sends text", async () => {
+  const appSecret = "instagram-app-secret";
+  const rawBody = JSON.stringify({ object: "instagram" });
+  const signature = "sha256=" + createHmac("sha256", appSecret).update(rawBody).digest("hex");
+  const calls: Array<{ accountId: string; version: string; payload: Record<string, unknown> }> = [];
+  const adapter = createInstagramAdapter(async (accountId, _token, version, payload) => {
+    calls.push({ accountId, version, payload });
+    return { message_id: "ig-out-88" };
+  });
+  const credentials = { appSecret, pageAccessToken: "test-access-token", instagramAccountId: "ig-account-1" };
+
+  assert.equal(adapter.channel, "instagram");
+  assert.equal(await adapter.verifyWebhook({
+    headers: new Headers({ "x-hub-signature-256": signature }),
+    rawBody,
+  }, credentials), true);
+  assert.equal(await adapter.verifyWebhook({
+    headers: new Headers({ "x-hub-signature-256": "sha256=" + "0".repeat(64) }),
+    rawBody,
+  }, credentials), false);
+
+  const events = adapter.normalizeWebhook({
+    object: "instagram",
+    entry: [{
+      id: "ig-account-1",
+      time: 1_700_000_000_000,
+      messaging: [{
+        sender: { id: "customer-77" },
+        recipient: { id: "ig-account-1" },
+        timestamp: 1_700_000_000_000,
+        message: { mid: "ig-in-55", text: "سلام", attachments: [{ type: "image", payload: { url: "https://example.test/image.jpg" } }] },
+      }],
+    }],
+  }, { id: "channel-account-1", externalAccountId: "ig-account-1" });
+
+  assert.equal(events.length, 1);
+  assert.equal(events[0].channel, "instagram");
+  assert.equal(events[0].externalConversationId, "customer-77");
+  assert.equal(events[0].externalMessageId, "ig-in-55");
+  assert.equal(events[0].customer.externalId, "customer-77");
+  assert.equal(events[0].text, "سلام");
+  assert.equal(events[0].attachments[0].kind, "image");
+
+  const receipt = await adapter.sendMessage(credentials, {
+    externalConversationId: "customer-77",
+    text: "پاسخ",
+  });
+  assert.equal(receipt.externalMessageId, "ig-out-88");
+  assert.equal(calls[0].accountId, "ig-account-1");
+  assert.equal((calls[0].payload.recipient as { id: string }).id, "customer-77");
 });
