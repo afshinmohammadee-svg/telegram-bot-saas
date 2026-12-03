@@ -52,7 +52,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
       const limit = limits.maxMenus;
       const count = await db.query("SELECT count(*)::int AS total FROM bot_menus WHERE bot_id=$1", [bot.id]);
-      if (Number.isInteger(limit) && count.rows[0].total >= limit) return json(res, 403, { error: "سقف تعداد منو در اشتراک این فضای کاری تکمیل شده است." });
+      if (typeof limit === "number" && Number.isInteger(limit) && count.rows[0].total >= limit) return json(res, 403, { error: "سقف تعداد منو در اشتراک این فضای کاری تکمیل شده است." });
       const sortOrder = Number.isInteger(body.sortOrder) ? Number(body.sortOrder) : 0;
       const result = await db.query(
         `INSERT INTO bot_menus
