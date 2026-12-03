@@ -59,7 +59,8 @@ async function resolveHandler(path: string, query: Record<string, string | strin
     if (path.endsWith("/trials")) query.resource = "trials";
     return (await import("../admin/index.js")).default;
   }
-  if (path === "/api/bots" || path === "/api/bots/start-link" || /^\/api\/bots\/[^/]+$/.test(path)) {
+  if (path === "/api/bots" || path === "/api/bots/start-link" || path === "/api/bots/legacy" || /^\/api\/bots\/[^/]+$/.test(path)) {
+    if (path === "/api/bots/legacy") query.resource = "legacy";
     if (path === "/api/bots/start-link") query.resource = "start-link";
     const detail = path.match(/^\/api\/bots\/([^/]+)$/);
     if (detail) { query.resource = "detail"; query.botId = decodeURIComponent(detail[1]); }
