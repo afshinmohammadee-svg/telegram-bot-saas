@@ -80,7 +80,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const update = (req.body && typeof req.body === "object" ? req.body : {}) as TgUpdate;
     if (!Number.isSafeInteger(update.update_id)) return json(res, 400, { error: "Invalid update" });
     const normalizedEvents = normalizeTelegramUpdate(update, {
-      id: bot.workspace_id ?? bot.id,
+      id: bot.id,
       externalAccountId: String(bot.telegram_bot_id ?? bot.id),
     });
     const normalizedMessage = normalizedEvents.find((event) => event.kind === "message");
