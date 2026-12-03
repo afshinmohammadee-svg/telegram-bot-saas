@@ -2,7 +2,7 @@ import menuHandler from "../bot-menus.js";
 import menuAppearanceHandler from "../bot-menu-appearance.js";
 import { randomBytes } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../server.js";
-import { db, bodyOf, decryptToken, encryptToken, json, ownedBot, requireUser, sha256, telegram } from "../server.js";
+import { db, bodyOf, decryptToken, encryptToken, json, requireUser, sha256, telegram } from "../server.js";
 import { runtimeEnv } from "../cloudflare-context.js";
 import { activeWorkspaceSubscription, ownedWorkspaceBot, requireWorkspace } from "../workspace-context.js";
 
