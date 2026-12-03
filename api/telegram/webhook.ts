@@ -1,7 +1,7 @@
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { db, decryptToken, json, sha256, subscriptionActive, telegram } from "../_lib/server.js";
 import { createTelegramAdapter, normalizeTelegramUpdate, verifyTelegramWebhookSecret } from "../_lib/channels/telegram.js";
-import type { TelegramMessage, TelegramUpdate, TelegramUser } from "../_lib/channels/telegram.js";
+import type { TelegramUpdate } from "../_lib/channels/telegram.js";
 import { getImage } from "../_lib/object-storage.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { activeWorkspaceSubscription } from "../_lib/workspace-context.js";
@@ -10,9 +10,6 @@ const telegramChannel = createTelegramAdapter((token, method, payload) =>
   telegram<{ message_id: number; date?: number }>(token, method, payload),
 );
 
-type TgUser = TelegramUser;
-type TgMessage = TelegramMessage;
-type TgCallback = NonNullable<TelegramUpdate["callback_query"]>;
 type TgUpdate = TelegramUpdate;
 
 function escapeHtml(value: string) {
