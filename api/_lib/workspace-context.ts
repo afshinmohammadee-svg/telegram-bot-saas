@@ -63,3 +63,29 @@ export async function ownedWorkspaceBot(userId: string, workspaceId: string, bot
   );
   return result.rows[0] ?? null;
 }
+
+export type WorkspaceSubscription = {
+  id: string;
+  status: string;
+  current_period_ends_at: string;
+  entitlement_snapshot: {
+    planCode?: string;
+    features?: Record<string, boolean>;
+    limits?: { maxBots?: number; maxMenus?: number; maxVisitors?: number | null };
+    entitlements?: Array<{ entitlement_key: string; quantity_limit: number | null; enabled: boolean; configuration?: Record<string, unknown> }>;
+  };
+};
+
+export async function activeWorkspaceSubscription(workspaceId: string): Promise<WorkspaceSubscription | null> {
+  const result = await db.query(
+    `SELECT id,status,current_period_ends_at,entitlement_snapshot
+       FROM workspace_subscriptions
+      WHERE workspace_id=$1
+        AND status IN ('trialing','active')
+        AND starts_at<=now()
+        AND current_period_ends_at>now()
+      ORDER BY created_at DESC LIMIT 1`,
+    [workspaceId],
+  );
+  return (result.rows[0] as WorkspaceSubscription | undefined) ?? null;
+}
