@@ -78,6 +78,7 @@ export async function generateWorkspaceAnswer(input:{
     const availability=String(item.availability_status);
     const price=item.price_minor===null?null:Number(item.price_minor);
     const stock=item.stock_quantity===null?null:Number(item.stock_quantity);
+    if ((price!==null && !Number.isSafeInteger(price)) || (stock!==null && !Number.isSafeInteger(stock))) return decideFallback("catalog_numeric_value_out_of_range");
     if (availability==="unavailable") return {status:"reply",text:`«${item.name}» در حال حاضر در فروشگاه ناموجود است.`,reason:"catalog_unavailable",model,confidence:item.score};
     if (price===null) return decideFallback("catalog_price_not_set");
     const currency=String(item.currency).trim().toUpperCase();
