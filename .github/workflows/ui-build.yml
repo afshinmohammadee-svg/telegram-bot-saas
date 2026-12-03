@@ -39,10 +39,10 @@ jobs:
           retention-days: 3
       - run: npx wrangler deploy --dry-run
       - name: Deploy preview to Cloudflare
-        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ github.event_name == 'push' && env.CLOUDFLARE_API_TOKEN != '' }}
         run: npx wrangler deploy
       - name: Smoke test preview
-        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ github.event_name == 'push' && env.CLOUDFLARE_API_TOKEN != '' }}
         env:
           PREVIEW_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
         run: |
