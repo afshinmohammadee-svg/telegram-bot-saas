@@ -30,14 +30,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (!appUrl.startsWith("https://")) return json(res, 500, { error: "نشانی امن برنامه روی سرور تنظیم نشده است." });
       const token = decryptToken(bot.encrypted_token);
       const current = await telegram<{ url?: string }>(token, "getWebhookInfo");
-      if (current.url) {
-        let currentUrl: URL;
-        try { currentUrl = new URL(current.url); } catch { return json(res, 409, { error: "نشانی وبهوک فعلی معتبر نیست؛ تغییری انجام نشد." }); }
-        const configured = new URL(appUrl);
-        const alreadyOnPreview = currentUrl.host === configured.host && currentUrl.pathname === "/api/telegram/webhook";
-        // Preview may only reconnect a webhook already pointing to this exact Cloudflare Worker.
-        if (!alreadyOnPreview) return json(res, 409, { error: "این ربات به نشانی دیگری متصل است؛ وبهوک تغییر داده نشد." });
-      }
+      if (!current.url) return json(res, 409, { error: "وبهوک فعلی این ربات روی نسخه آزمایشی ثبت نشده است؛ برای جلوگیری از تغییر اتصال اصلی، اقدامی انجام نشد." });
+      let currentUrl: URL;
+      try { currentUrl = new URL(current.url); } catch { return json(res, 409, { error: "نشانی وبهوک فعلی معتبر نیست؛ تغییری انجام نشد." }); }
+      const configured = new URL(appUrl);
+      const alreadyOnPreview = currentUrl.host === configured.host &&
+        currentUrl.pathname === "/api/telegram/webhook" &&
+        currentUrl.searchParams.get("botId") === botId;
+      // Preview may only reconnect this bot when its webhook already targets this exact Worker route and bot id.
+      if (!alreadyOnPreview) return json(res, 409, { error: "این ربات به نشانی دیگری متصل است؛ وبهوک تغییر داده نشد." });
       const webhookUrl = new URL(appUrl + "/api/telegram/webhook");
       webhookUrl.searchParams.set("botId", botId);
       const webhookSecret = randomBytes(32).toString("hex");
@@ -119,11 +120,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const configuredHost = new URL(appUrl).host;
       const webhookInfo = await telegram<{ url?: string }>(token, "getWebhookInfo");
       if (webhookInfo.url) {
-        let currentHost = "";
-        try { currentHost = new URL(webhookInfo.url).host; } catch { /* malformed webhook URL is treated as unsafe */ }
-        if (!currentHost || currentHost !== configuredHost) {
-          return json(res, 409, { error: "این ربات از قبل به نشانی دیگری متصل است. برای جلوگیری از قطع ربات اصلی، وبهوک تغییر داده نشد؛ از یک ربات آزمایشی تازه استفاده کن." });
-        }
+        // A newly connected bot must never take over an existing Telegram webhook,
+        // even when that webhook happens to use this same Preview hostname.
+        return json(res, 409, { error: "این ربات از قبل وبهوک دارد. برای جلوگیری از قطع اتصال قبلی، وبهوک تغییر داده نشد؛ از یک ربات آزمایشی تازه استفاده کن." });
       }
     }
 
