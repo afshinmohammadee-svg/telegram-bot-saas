@@ -315,6 +315,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
     }
     await client.query(`UPDATE public.workspace_subscriptions s SET entitlement_snapshot=
       jsonb_build_object('planCode',p.code,'planName',p.name,'limits',jsonb_build_object('maxBots',p.max_bots,'maxMenus',p.max_menus,'maxVisitors',p.max_visitors)) || p.features,
+      current_period_ends_at=COALESCE(s.current_period_starts_at,s.starts_at,now()) + (p.duration_days::text || ' days')::interval,
       updated_at=now() FROM public.license_plans p WHERE s.plan_id=p.id AND p.id=$1
       AND s.status IN ('trialing','active','pending','past_due','suspended')`,[planId]);
     await client.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,$2,$3::jsonb)",
