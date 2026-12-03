@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createTelegramAdapter } from "../api/_lib/channels/telegram.js";
+
 
 const migration = await readFile(
   new URL("../db/migrations/0013_multibusiness_billing_trial_foundation.sql", import.meta.url),
@@ -196,4 +199,52 @@ test("customer panel selects a bot and bot-bound APIs enforce that selection wit
   assert.match(appSource, /x-bot-id/);
   assert.match(appSource, /انتخاب ربات/);
   assert.match(appSource, /activeBotId=id/);
+});
+
+test("channel adapter contract normalizes Telegram messages and verifies webhook secrets", async () => {
+  const secret = "preview-webhook-secret";
+  const secretHash = createHash("sha256").update(secret).digest("hex");
+  const headers = new Headers({ "x-telegram-bot-api-secret-token": secret });
+  const calls: Array<{ token: string; method: string; payload: Record<string, unknown> }> = [];
+  const adapter = createTelegramAdapter(async (token, method, payload) => {
+    calls.push({ token, method, payload });
+    return { message_id: 501, date: 1_700_000_000 };
+  });
+
+  assert.equal(adapter.channel, "telegram");
+  assert.equal(await adapter.verifyWebhook({ headers, rawBody: "" }, { webhookSecretHash: secretHash }), true);
+  assert.equal(await adapter.verifyWebhook({ headers: new Headers(), rawBody: "" }, { webhookSecretHash: secretHash }), false);
+
+  const events = adapter.normalizeWebhook({
+    update_id: 77,
+    message: {
+      message_id: 12,
+      date: 1_700_000_000,
+      chat: { id: 9001, type: "private" },
+      from: { id: 7001, first_name: "Test", username: "test_user" },
+      text: "سلام",
+      photo: [{ file_id: "small" }, { file_id: "large", width: 800, height: 600 }],
+    },
+  }, { id: "workspace-account-1", externalAccountId: "telegram-bot-1" });
+
+  assert.equal(events.length, 1);
+  assert.equal(events[0].kind, "message");
+  if (events[0].kind !== "message") throw new Error("Expected a canonical message event");
+  assert.equal(events[0].channel, "telegram");
+  assert.equal(events[0].externalConversationId, "9001");
+  assert.equal(events[0].externalMessageId, "12");
+  assert.equal(events[0].customer.externalId, "7001");
+  assert.equal(events[0].text, "سلام");
+  assert.equal(events[0].attachments[0].providerFileId, "large");
+
+  const receipt = await adapter.sendMessage({ botToken: "test-token" }, {
+    externalConversationId: "9001",
+    text: "پاسخ",
+    replyToExternalMessageId: "12",
+  });
+  assert.equal(receipt.externalMessageId, "501");
+  assert.equal(calls[0].method, "sendMessage");
+  assert.equal(calls[0].token, "test-token");
+  assert.equal(calls[0].payload.chat_id, 9001);
+  assert.equal(calls[0].payload.reply_to_message_id, 12);
 });
