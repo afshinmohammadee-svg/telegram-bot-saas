@@ -2,6 +2,7 @@ import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { db, decryptToken, json, safeEqualHex, sha256, subscriptionActive, telegram } from "../_lib/server.js";
 import { getImage } from "../_lib/object-storage.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
+import { activeWorkspaceSubscription } from "../_lib/workspace-context.js";
 
 type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string; language_code?: string };
 type TgMessage = { message_id: number; date: number; chat: { id: number; type: string }; from?: TgUser; text?: string; caption?: string; photo?: unknown[]; document?: unknown; video?: unknown; voice?: unknown; audio?: unknown; sticker?: unknown };
@@ -60,7 +61,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   let retryableUpdateId: number | null = null;
   try {
     const botResult = await db.query(
-      "SELECT b.id,b.owner_id,b.status,b.display_name,b.webhook_secret_hash,s.encrypted_token FROM bots b JOIN bot_secrets s ON s.bot_id=b.id WHERE b.id=$1 LIMIT 1",
+      "SELECT b.id,b.owner_id,b.workspace_id,b.status,b.display_name,b.webhook_secret_hash,s.encrypted_token FROM bots b JOIN bot_secrets s ON s.bot_id=b.id WHERE b.id=$1 LIMIT 1",
       [botId],
     );
     const bot = botResult.rows[0];
@@ -68,6 +69,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const supplied = req.headers["x-telegram-bot-api-secret-token"];
     const secret = Array.isArray(supplied) ? supplied[0] : supplied;
     if (!secret || !safeEqualHex(sha256(secret), bot.webhook_secret_hash)) return json(res, 403, { error: "Forbidden" });
+
+    // Workspace subscriptions govern newly scoped bots; null-workspace legacy bots
+    // continue using the pre-existing owner-level license/subscription resolver.
+    const subscription = bot.workspace_id
+      ? await activeWorkspaceSubscription(bot.workspace_id)
+      : await subscriptionActive(bot.owner_id);
 
     const update = (req.body && typeof req.body === "object" ? req.body : {}) as TgUpdate;
     if (!Number.isSafeInteger(update.update_id)) return json(res, 400, { error: "Invalid update" });
@@ -84,7 +91,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (callback) {
       const callbackChatId = callback.message?.chat.id;
       const callbackData = callback.data ?? "";
-      const subscription = await subscriptionActive(bot.owner_id);
       if (callbackChatId && subscription) {
         const token = decryptToken(bot.encrypted_token);
         if (callbackData.startsWith("menu:")) {
@@ -136,16 +142,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const text = (message.text ?? "").slice(0, 4096);
     // Block expired/suspended customers before persisting visitor or conversation activity.
-    const subscription = await subscriptionActive(bot.owner_id);
     if (!subscription) return json(res, 200, { ok: true, subscriptionInactive: true });
-    const accessResult = await db.query(
-      `SELECT limits_snapshot FROM licenses
-        WHERE user_id=$1 AND status='active' AND starts_at<=now() AND expires_at>now()
-        ORDER BY expires_at DESC LIMIT 1`,
-      [bot.owner_id],
-    );
-    const visitorLimit = accessResult.rows[0]?.limits_snapshot?.maxVisitors;
-    if (Number.isInteger(visitorLimit) && visitorLimit >= 0) {
+    let visitorLimit: number | null | undefined;
+    if (bot.workspace_id) {
+      visitorLimit = subscription.entitlement_snapshot?.limits?.maxVisitors;
+    } else {
+      const accessResult = await db.query(
+        `SELECT limits_snapshot FROM licenses
+          WHERE user_id=$1 AND status='active' AND starts_at<=now() AND expires_at>now()
+          ORDER BY expires_at DESC LIMIT 1`,
+        [bot.owner_id],
+      );
+      visitorLimit = accessResult.rows[0]?.limits_snapshot?.maxVisitors;
+    }
+    if (typeof visitorLimit === "number" && Number.isInteger(visitorLimit) && visitorLimit >= 0) {
       const knownVisitor = await db.query(
         "SELECT 1 FROM bot_visitors WHERE bot_id=$1 AND telegram_user_id=$2 LIMIT 1",
         [bot.id,sender.id],
