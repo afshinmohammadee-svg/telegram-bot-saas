@@ -70,13 +70,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         "SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,updated_at FROM workspace_ai_settings WHERE workspace_id=$1",
         [workspace.id],
       );
-      return json(res, 200, { settings: result.rows[0] ?? { enabled:false,provider:"workers_ai",model:"@cf/meta/llama-3.1-8b-instruct",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75 } });
+      return json(res, 200, { settings: result.rows[0] ?? { enabled:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75 } });
     }
     if (req.method === "PUT" || req.method === "POST") {
       const body = bodyOf(req);
       const enabled = typeof body.enabled === "boolean" ? body.enabled : false;
       const provider = String(body.provider ?? "workers_ai");
-      const model = String(body.model ?? "@cf/meta/llama-3.1-8b-instruct").trim();
+      const model = String(body.model ?? "@cf/meta/llama-3.3-70b-instruct-fp8-fast").trim();
       const prompt = String(body.system_prompt ?? "").trim();
       const fallback = String(body.fallback_behavior ?? "handoff");
       const threshold = Number(body.confidence_threshold ?? 0.75);
