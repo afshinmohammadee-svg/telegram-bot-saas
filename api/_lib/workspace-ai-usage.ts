@@ -134,3 +134,12 @@ export async function reserveWorkspaceAiReply(input: {
     client.release();
   }
 }
+
+
+export async function recordWorkspaceAiOutput(workspaceId:string, outputCharacters:number):Promise<void> {
+  if (!Number.isSafeInteger(outputCharacters) || outputCharacters < 0) return;
+  await db.query(
+    "UPDATE workspace_ai_usage_daily SET output_characters=output_characters+$2,updated_at=now() WHERE workspace_id=$1 AND usage_date=(now() AT TIME ZONE 'UTC')::date",
+    [workspaceId,outputCharacters],
+  );
+}
