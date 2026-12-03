@@ -25,8 +25,8 @@ function send(res: any, status: number, body: unknown) {
 
 export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
-  if (req.method !== "GET" && req.method !== "POST") {
-    res.setHeader("Allow", "GET, POST");
+  if (req.method !== "GET" && req.method !== "POST" && req.method !== "PUT") {
+    res.setHeader("Allow", "GET, POST, PUT");
     return send(res, 405, { error: "روش درخواست پشتیبانی نمی‌شود." });
   }
 
