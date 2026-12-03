@@ -159,9 +159,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,'active',now())`,
         [botId, user.id, workspace.id, me.id, me.username ?? null, me.first_name ?? null, sha256(webhookSecret)],
       );
+      const encryptedToken = encryptToken(token);
       await client.query(
         "INSERT INTO bot_secrets (bot_id, encrypted_token) VALUES ($1,$2)",
-        [botId, encryptToken(token)],
+        [botId, encryptedToken],
+      );
+      await client.query(
+        `INSERT INTO channel_accounts
+          (workspace_id,channel,external_account_id,display_name,credentials_ciphertext,webhook_secret_hash,status,connected_at)
+         VALUES ($1,'telegram',$2,$3,$4,$5,'active',now())
+         ON CONFLICT (workspace_id,channel,external_account_id) DO UPDATE SET
+           display_name=EXCLUDED.display_name,
+           credentials_ciphertext=EXCLUDED.credentials_ciphertext,
+           webhook_secret_hash=EXCLUDED.webhook_secret_hash,
+           status='active',
+           updated_at=now()`,
+        [workspace.id,String(me.id),me.first_name ?? null,encryptedToken,sha256(webhookSecret)],
       );
       await client.query("COMMIT");
     } catch (error) {
