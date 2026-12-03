@@ -286,10 +286,11 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
   const features:Record<string,unknown>={};
   for(const key of allowed) features[key]=raw[key]===true;
   const channels=raw.channels&&typeof raw.channels==="object"?raw.channels as Record<string,unknown>:{};
-  const safeFeatures={...features,channels:{telegram:channels.telegram!==false,instagram:channels.instagram===true}};\n  const isActive=body.isActive!==false;
+  const safeFeatures={...features,channels:{telegram:channels.telegram!==false,instagram:channels.instagram===true}};
+  const isActive=body.isActive!==false;
   const price=body.priceAmount===null||body.priceAmount===""?null:Math.trunc(Number(body.priceAmount));
   const interval=typeof body.billingInterval==="string"?body.billingInterval:"one_time";
-  const currency=typeof body.currency==="string"?body.currency:"IRR";\n  const isActive=body.isActive!==false;
+  const currency=typeof body.currency==="string"?body.currency:"IRR";
   if(price!==null&&(!Number.isSafeInteger(price)||price<0||price>9000000000000000))return json({error:"مبلغ پلن معتبر نیست."},400);
   if(!["monthly","quarterly","yearly","one_time"].includes(interval)||!["IRR","USD","EUR"].includes(currency))return json({error:"دوره یا واحد قیمت معتبر نیست."},400);
   const client=await pool.connect();
@@ -302,7 +303,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
       if(!saved.rowCount)throw new Error("پلن پیدا نشد.");
     }else{
       saved=await client.query(`INSERT INTO public.license_plans(code,name,description,duration_days,max_bots,max_menus,max_visitors,features,is_active,created_by)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,true,$9) RETURNING id,code,name`,
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10) RETURNING id,code,name`,
         [code,name,description||null,duration,maxBots,maxMenus,maxVisitors,JSON.stringify(safeFeatures),isActive,session.user.id]);
     }
     const planId=saved.rows[0].id;
@@ -317,7 +318,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
       updated_at=now() FROM public.license_plans p WHERE s.plan_id=p.id AND p.id=$1
       AND s.status IN ('trialing','active','pending','past_due','suspended')`,[planId]);
     await client.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,$2,$3::jsonb)",
-      [session.user.id,id?"admin.plan.updated":"admin.plan.created",JSON.stringify({planId,code,name,isActive,features:safeFeatures,limits:{duration,maxBots,maxMenus,maxVisitors},price,interval,currency,isActive})]);
+      [session.user.id,id?"admin.plan.updated":"admin.plan.created",JSON.stringify({planId,code,name,isActive,features:safeFeatures,limits:{duration,maxBots,maxMenus,maxVisitors},price,interval,currency})]);
     await client.query("COMMIT");
     return json({success:true,planId,isActive,message:id?"پلن و دسترسی مشترکان آن به‌روزرسانی شد.":"پلن جدید ساخته شد."});
   }catch(error){
