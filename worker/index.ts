@@ -276,7 +276,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
   const description=typeof body.description==="string"?body.description.trim():"";
   const duration=Math.trunc(Number(body.durationDays)),maxBots=Math.trunc(Number(body.maxBots)),maxMenus=Math.trunc(Number(body.maxMenus));
   const maxVisitors=body.maxVisitors===null||body.maxVisitors===""?null:Math.trunc(Number(body.maxVisitors));
-  if(!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(code)||!name||name.length>80||description.length>500||
+  if(!(/^[a-z0-9][a-z0-9_-]{1,39}$/.test(code)||(Boolean(id)&&code==="-----"))||!name||name.length>80||description.length>500||
      !Number.isInteger(duration)||duration<1||duration>3650||!Number.isInteger(maxBots)||maxBots<1||maxBots>10000||
      !Number.isInteger(maxMenus)||maxMenus<0||maxMenus>100000||
      (maxVisitors!==null&&(!Number.isInteger(maxVisitors)||maxVisitors<0||maxVisitors>100000000)))
