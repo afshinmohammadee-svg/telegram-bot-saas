@@ -194,7 +194,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
         const data = await api<{ workspaces: WorkspaceInfo[] }>('/api/workspaces')
         if (alive) {
           setWorkspaces(data.workspaces)
-          const initialWorkspace = data.workspaces[0]?.id ?? ''
+          const initialWorkspace = data.workspaces.find(w => w.id === activeWorkspaceId)?.id ?? data.workspaces[0]?.id ?? ''
           activeWorkspaceId = initialWorkspace
           setSelectedWorkspaceId(initialWorkspace)
         }
