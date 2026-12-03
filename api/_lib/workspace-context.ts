@@ -51,6 +51,12 @@ export async function requireWorkspace(
   return workspace as WorkspaceContext;
 }
 
+export function requestedBotId(req: ApiRequest): string | undefined {
+  const rawHeader = req.headers["x-bot-id"];
+  const botId = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  return typeof botId === "string" && botId.trim() ? botId.trim() : undefined;
+}
+
 export async function ownedWorkspaceBot(userId: string, workspaceId: string, botId?: string) {
   const result = await db.query(
     `SELECT b.*,s.encrypted_token
