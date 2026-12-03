@@ -30,7 +30,8 @@ export default function App() {
   const [botName, setBotName] = useState('')
   const [businessName, setBusinessName] = useState('')
   const [website, setWebsite] = useState('')
-  const [created, setCreated] = useState<{id:string; name:string; template:Template; business:string}[]>([])\n  const [saving, setSaving] = useState(false)
+  const [created, setCreated] = useState<{id:string; name:string; template:Template; business:string}[]>([])
+  const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [showConnect, setShowConnect] = useState(false)
 
