@@ -48,6 +48,8 @@ jobs:
         run: |
           curl --fail --silent --show-error --retry 10 --retry-delay 2 "$PREVIEW_URL/" -o /tmp/preview.html
           grep -q 'assets/index-' /tmp/preview.html
+          curl --fail --silent --show-error "$PREVIEW_URL/api/plans" -o /tmp/plans.json
+          grep -q 'trial-3d' /tmp/plans.json
           curl --fail --silent --show-error "$PREVIEW_URL/api/auth/get-session" -o /tmp/session.json
           status=$(curl --silent --show-error -o /tmp/bots.json -w '%{http_code}' "$PREVIEW_URL/api/bots")
           test "$status" = "401"
