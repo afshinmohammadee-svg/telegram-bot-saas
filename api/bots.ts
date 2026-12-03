@@ -65,11 +65,24 @@ export default async function handler(req: any, res: any) {
       : [];
     const greeting = typeof body.greeting === "string" ? body.greeting.slice(0, 1000) : "";
 
+    const values = [displayName, templateKey, businessName || null, JSON.stringify({ website, capabilities, faqs, greeting }), userId];
+    if (req.method === "PUT") {
+      const updated = await pool.query(
+        `UPDATE public.bots
+         SET display_name = $1, template_key = $2, business_name = $3, config = $4::jsonb, updated_at = now()
+         WHERE owner_id = $5
+         RETURNING id, display_name, template_key, business_name, config, status, created_at, updated_at`,
+        values,
+      );
+      if (!updated.rowCount) return send(res, 404, { error: "هنوز رباتی برای ویرایش وجود ندارد." });
+      return send(res, 200, { bot: updated.rows[0] });
+    }
+
     const result = await pool.query(
       `INSERT INTO public.bots (owner_id, display_name, template_key, business_name, config, status)
-       VALUES ($1, $2, $3, $4, $5::jsonb, 'pending')
+       VALUES ($5, $1, $2, $3, $4::jsonb, 'pending')
        RETURNING id, display_name, template_key, business_name, config, status, created_at, updated_at`,
-      [userId, displayName, templateKey, businessName || null, JSON.stringify({ website, capabilities, faqs, greeting })],
+      values,
     );
     return send(res, 201, { bot: result.rows[0] });
   } catch (error: any) {
