@@ -286,7 +286,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
   const features:Record<string,unknown>={};
   for(const key of allowed) features[key]=raw[key]===true;
   const channels=raw.channels&&typeof raw.channels==="object"?raw.channels as Record<string,unknown>:{};
-  const safeFeatures={...features,channels:{telegram:channels.telegram!==false,instagram:channels.instagram===true}};
+  const safeFeatures={...features,channels:{telegram:channels.telegram!==false,instagram:channels.instagram===true}};\n  const isActive=body.isActive!==false;
   const price=body.priceAmount===null||body.priceAmount===""?null:Math.trunc(Number(body.priceAmount));
   const interval=typeof body.billingInterval==="string"?body.billingInterval:"one_time";
   const currency=typeof body.currency==="string"?body.currency:"IRR";\n  const isActive=body.isActive!==false;
@@ -317,9 +317,9 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
       updated_at=now() FROM public.license_plans p WHERE s.plan_id=p.id AND p.id=$1
       AND s.status IN ('trialing','active','pending','past_due','suspended')`,[planId]);
     await client.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,$2,$3::jsonb)",
-      [session.user.id,id?"admin.plan.updated":"admin.plan.created",JSON.stringify({planId,code,name,isActive,features:safeFeatures,limits:{duration,maxBots,maxMenus,maxVisitors},price,interval,currency})]);
+      [session.user.id,id?"admin.plan.updated":"admin.plan.created",JSON.stringify({planId,code,name,isActive,features:safeFeatures,limits:{duration,maxBots,maxMenus,maxVisitors},price,interval,currency,isActive})]);
     await client.query("COMMIT");
-    return json({success:true,planId,message:id?"پلن و دسترسی مشترکان آن به‌روزرسانی شد.":"پلن جدید ساخته شد."});
+    return json({success:true,planId,isActive,message:id?"پلن و دسترسی مشترکان آن به‌روزرسانی شد.":"پلن جدید ساخته شد."});
   }catch(error){
     await client.query("ROLLBACK");
     const message=error&&typeof error==="object"&&"code" in error&&error.code==="23505"?"این شناسه پلن قبلاً استفاده شده است.":error instanceof Error?error.message:"ذخیره پلن انجام نشد.";
