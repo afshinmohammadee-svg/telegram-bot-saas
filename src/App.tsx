@@ -88,6 +88,9 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [qrBusy, setQrBusy] = useState(false)
   const [webhookStatus, setWebhookStatus] = useState<WebhookStatus | null>(null)
   const [webhookStatusBusy, setWebhookStatusBusy] = useState(false)
+  const [instagramAccounts, setInstagramAccounts] = useState<{id:string;external_account_id:string;display_name:string|null;status:string;connected_at:string|null}[]>([])
+  const [instagramDraft, setInstagramDraft] = useState({ instagramAccountId:'', displayName:'', pageAccessToken:'', appSecret:'' })
+  const [instagramWebhookSetup, setInstagramWebhookSetup] = useState<{url:string;verifyToken:string;note:string}|null>(null)
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -129,8 +132,12 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     try {
       if (active === 'نمای کلی' || active === 'مدیریت ربات' || active === 'اشتراک و اعتبار' || active === 'تنظیمات') await refreshDashboard()
       if (active === 'تنظیمات' && !isSuperAdmin) {
-        const appearanceData = await api<{ appearance: MenuAppearance }>('/api/bots?resource=menu-appearance')
+        const [appearanceData, instagramData] = await Promise.all([
+          api<{ appearance: MenuAppearance }>('/api/bots?resource=menu-appearance'),
+          api<{ accounts: typeof instagramAccounts }>('/api/channels/instagram'),
+        ])
         setMenuAppearance(appearanceData.appearance)
+        setInstagramAccounts(instagramData.accounts)
       }
       if (active === 'ربات مرکزی' && isSuperAdmin) { const status = await api<typeof centralBot>('/api/admin/management-bot'); setCentralBot(status) }
       if (active === 'مدیریت پلن‌ها' && isSuperAdmin) { const data = await api<{plans:LicensePlan[]}>('/api/admin/license-plans'); setLicensePlans(data.plans) }
@@ -324,6 +331,26 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
       setNotice('لینک و QR اختصاصی ربات ساخته شد.')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'ساخت QR ناموفق بود.') }
     finally { setQrBusy(false) }
+  }
+
+  async function connectInstagram(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true); setError(''); setNotice(''); setInstagramWebhookSetup(null)
+    try {
+      const result = await api<{
+        account: {id:string;external_account_id:string;display_name:string|null;status:string;connected_at:string|null}
+        webhook: {url:string;verifyToken:string;note:string}
+      }>('/api/channels/instagram', {
+        method: 'POST',
+        body: JSON.stringify(instagramDraft),
+      })
+      setInstagramAccounts(current => [result.account, ...current.filter(item => item.id !== result.account.id)])
+      setInstagramWebhookSetup(result.webhook)
+      setInstagramDraft({ instagramAccountId:'', displayName:'', pageAccessToken:'', appSecret:'' })
+      setNotice('حساب اینستاگرام متصل شد. اطلاعات Webhook را در پنل Meta ثبت کن.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'اتصال اینستاگرام ناموفق بود.')
+    } finally { setBusy(false) }
   }
 
   async function reconnectBot() {
@@ -728,7 +755,18 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
 
           {!loading && active === 'اشتراک و اعتبار' && <section className="panel page-panel"><div className="panel-heading"><div><h2>اشتراک حساب</h2><p>وضعیت فعلی دسترسی به امکانات ربات</p></div><CalendarClock className="muted-icon"/></div><div className="subscription-card"><div className={dashboard?.subscription.active ? 'subscription-status active' : 'subscription-status'}><ShieldCheck size={26}/><b>{dashboard?.subscription.active ? 'اشتراک فعال است' : 'اشتراک فعال ندارید'}</b></div><p>{dashboard?.subscription.expiresAt ? `تاریخ انقضا: ${date(dashboard.subscription.expiresAt)}` : 'برای فعال‌سازی یا تمدید اشتراک با مدیر سامانه تماس بگیر.'}</p><small>پس از انقضای اشتراک، ربات به پیام‌ها پاسخ نمی‌دهد؛ اطلاعات و گفتگوهای ذخیره‌شده حذف نخواهند شد.</small></div></section>}
 
-          {!loading && active === 'تنظیمات' && <section className="panel page-panel"><div className="panel-heading"><div><h2>تنظیمات پنل و ربات</h2><p>ترجیحات پنل و نحوه دریافت پیام‌های بازدیدکنندگان</p></div><Settings className="muted-icon"/></div><div className="settings-row"><div><b>دریافت پیام بازدیدکنندگان</b><p>با روشن بودن این گزینه، پیام‌های بازدیدکنندگان رباتت به ربات مرکزی ارسال می‌شود و می‌توانی با Reply به آن‌ها پاسخ بدهی.</p></div><button type="button" role="switch" aria-checked={menuAppearance.visitor_messages_enabled} aria-label="دریافت پیام بازدیدکنندگان" className={'visitor-toggle' + (menuAppearance.visitor_messages_enabled ? ' is-on' : '')} disabled={busy || !bot} onClick={() => toggleVisitorMessages(!menuAppearance.visitor_messages_enabled)}><span className="visitor-toggle-thumb"/><span className="visitor-toggle-state">{menuAppearance.visitor_messages_enabled ? 'روشن' : 'خاموش'}</span></button></div><div className="settings-row"><div><b>پوسته پنل</b><p>حالت روشن یا تاریک رابط کاربری</p></div><button className="outline-btn" onClick={() => setDark(!dark)}>{dark ? <Sun size={16}/> : <Moon size={16}/>} تغییر به حالت {dark ? 'روشن' : 'تاریک'}</button></div><div className="settings-row"><div><b>امنیت توکن</b><p>توکن ربات در سمت سرور با AES-256-GCM رمزنگاری می‌شود.</p></div><ShieldCheck color="#43c99a"/></div>{!bot && <div className="empty-inline">برای تنظیم دریافت پیام، ابتدا ربات تلگرامت را متصل کن.</div>}</section>}
+          {!loading && active === 'تنظیمات' && <section className="panel page-panel"><div className="panel-heading"><div><h2>تنظیمات پنل و ربات</h2><p>ترجیحات پنل و نحوه دریافت پیام‌های بازدیدکنندگان</p></div><Settings className="muted-icon"/></div><div className="settings-row"><div><b>دریافت پیام بازدیدکنندگان</b><p>با روشن بودن این گزینه، پیام‌های بازدیدکنندگان رباتت به ربات مرکزی ارسال می‌شود و می‌توانی با Reply به آن‌ها پاسخ بدهی.</p></div><button type="button" role="switch" aria-checked={menuAppearance.visitor_messages_enabled} aria-label="دریافت پیام بازدیدکنندگان" className={'visitor-toggle' + (menuAppearance.visitor_messages_enabled ? ' is-on' : '')} disabled={busy || !bot} onClick={() => toggleVisitorMessages(!menuAppearance.visitor_messages_enabled)}><span className="visitor-toggle-thumb"/><span className="visitor-toggle-state">{menuAppearance.visitor_messages_enabled ? 'روشن' : 'خاموش'}</span></button></div><div className="settings-row"><div><b>پوسته پنل</b><p>حالت روشن یا تاریک رابط کاربری</p></div><button className="outline-btn" onClick={() => setDark(!dark)}>{dark ? <Sun size={16}/> : <Moon size={16}/>} تغییر به حالت {dark ? 'روشن' : 'تاریک'}</button></div><div className="settings-row"><div><b>امنیت توکن</b><p>توکن ربات در سمت سرور با AES-256-GCM رمزنگاری می‌شود.</p></div><ShieldCheck color="#43c99a"/></div><div className="instagram-settings">
+  <div className="settings-row"><div><b>اتصال اینستاگرام</b><p>حساب حرفه‌ای اینستاگرام را با اطلاعات اپ Meta متصل کن. کلیدها فقط برای ارسال و اعتبارسنجی وبهوک استفاده و در سرور رمزنگاری می‌شوند.</p></div><RadioTower className="muted-icon"/></div>
+  <form className="instagram-connect-form" onSubmit={connectInstagram}>
+    <label>شناسه حساب Instagram<input value={instagramDraft.instagramAccountId} onChange={e=>setInstagramDraft(v=>({...v,instagramAccountId:e.target.value}))} inputMode="numeric" required placeholder="Instagram account ID"/></label>
+    <label>نام نمایشی (اختیاری)<input value={instagramDraft.displayName} onChange={e=>setInstagramDraft(v=>({...v,displayName:e.target.value}))} maxLength={120} placeholder="نام حساب"/></label>
+    <label>Page Access Token<input type="password" autoComplete="new-password" value={instagramDraft.pageAccessToken} onChange={e=>setInstagramDraft(v=>({...v,pageAccessToken:e.target.value}))} required placeholder="Meta access token"/></label>
+    <label>Meta App Secret<input type="password" autoComplete="new-password" value={instagramDraft.appSecret} onChange={e=>setInstagramDraft(v=>({...v,appSecret:e.target.value}))} required placeholder="Meta app secret"/></label>
+    <button className="primary-btn" disabled={busy || !instagramDraft.instagramAccountId.trim() || !instagramDraft.pageAccessToken.trim() || !instagramDraft.appSecret.trim()}><RadioTower size={16}/> اتصال حساب</button>
+  </form>
+  {instagramAccounts.length > 0 && <div className="instagram-account-list"><b>حساب‌های متصل</b>{instagramAccounts.map(account=><div key={account.id}><span>{account.display_name || account.external_account_id}</span><small dir="ltr">{account.external_account_id} · {account.status}</small></div>)}</div>}
+  {instagramWebhookSetup && <div className="instagram-webhook-setup"><b>تنظیم Webhook در Meta Developer Dashboard</b><label>Callback URL<input readOnly value={instagramWebhookSetup.url}/></label><label>Verify Token<input readOnly value={instagramWebhookSetup.verifyToken}/></label><p>{instagramWebhookSetup.note}</p></div>}
+</div>{!bot && <div className="empty-inline">برای تنظیم دریافت پیام، ابتدا ربات تلگرامت را متصل کن.</div>}</section>}
 
           <div className="bottom-note"><ShieldCheck size={17}/><span>اطلاعات ربات‌ها به‌صورت رمزنگاری‌شده نگهداری می‌شوند.</span><span className="note-link">امنیت و حریم خصوصی</span></div>
         </div>
