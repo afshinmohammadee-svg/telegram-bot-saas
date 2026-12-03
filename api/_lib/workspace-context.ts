@@ -54,7 +54,7 @@ export async function requireWorkspace(
 export function requestedBotId(req: ApiRequest): string | undefined {
   const rawHeader = req.headers["x-bot-id"];
   const botId = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
-  return typeof botId === "string" && botId.trim() ? botId.trim() : undefined;
+  return typeof botId === "string" && /^[0-9a-f-]{36}$/i.test(botId.trim()) ? botId.trim() : undefined;
 }
 
 export async function ownedWorkspaceBot(userId: string, workspaceId: string, botId?: string) {
