@@ -48,13 +48,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       },
       handoff: {
         sql: `UPDATE channel_conversations
-                 SET assigned_to_user_id=$3,status='pending',ai_paused=true,
-                     handoff_requested_at=COALESCE(handoff_requested_at,now()),
-                     handoff_reason=NULLIF($4,''),
+                 SET assigned_to_user_id=NULL,status='pending',ai_paused=true,
+                     handoff_requested_at=now(),
+                     handoff_reason=NULLIF($3,''),
                      last_operator_activity_at=now(),updated_at=now()
                WHERE id=$1 AND workspace_id=$2
                RETURNING id,status,assigned_to_user_id,ai_paused,handoff_requested_at,handoff_reason`,
-        values: [conversationId, workspace.id, user.id, reason],
+        values: [conversationId, workspace.id, reason],
       },
       resume_ai: {
         sql: `UPDATE channel_conversations
