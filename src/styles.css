@@ -163,3 +163,14 @@
 .root-security-form input:focus{border-color:#8bb9a7}
 .root-security-form .root-submit{width:100%;margin-top:3px}
 @media(max-width:720px){.root-security-form label{font-size:13px}.root-security-form input{height:48px}}
+
+/* رنگ و آیکون‌های کاربردی */
+.auth-card-vivid{position:relative;overflow:hidden}.auth-card-vivid:before{content:"";position:absolute;inset:0 0 auto;height:6px;background:linear-gradient(90deg,#f3b544,#43b9a2,#7586ed,#e77f9c)}
+.auth-welcome-icon{width:54px;height:54px;border-radius:17px;background:linear-gradient(135deg,#e7f7f2,#e9eaff);color:#477c9d;display:grid;place-items:center;margin:18px 0 8px;box-shadow:0 8px 20px #587c8a18}
+.auth-password-wrap{display:flex;align-items:center;position:relative}.auth-password-wrap input{width:100%;padding-left:45px}.auth-password-wrap button{position:absolute;left:8px;width:32px;height:32px;border:0;border-radius:8px;background:#f1f5f5;color:#587078;display:grid;place-items:center}
+.auth-mode-toggle{width:100%;margin-top:14px;min-height:42px;border:1px solid #dfe9e6;border-radius:10px;background:#f7faf8;color:#315d57;font:700 13px 'Vazirmatn';cursor:pointer}.auth-success{background:#e8f7ed;color:#27734a;border:1px solid #ccebd7;border-radius:10px;padding:11px 13px;font-size:13px;margin:12px 0}
+.portal-template-icon{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;flex:none}
+.tone-insurance{background:#e3f3ff;color:#2678bd}.tone-realestate{background:#e7f6ec;color:#32945d}.tone-beauty{background:#ffedf4;color:#d65b91}.tone-shop{background:#fff1df;color:#d78a28}.tone-clinic{background:#e5f7f6;color:#229c96}.tone-education{background:#f0eaff;color:#8059c9}.tone-restaurant{background:#fff0e8;color:#d87543}.tone-general{background:#e9efff;color:#5a78c8}
+.portal-template{gap:12px}.portal-stat-icon{box-shadow:0 7px 17px #213c4310}.portal-current-plan{display:inline-flex;align-items:center;gap:7px;color:#31876a!important;background:#e8f7ee;padding:9px 13px;border-radius:99px;font-size:13px}
+.portal-plan-icon{background:linear-gradient(135deg,#e7eaff,#e0f6ee)!important;color:#5c77bb!important}
+@media(max-width:720px){.portal-current-plan{font-size:11px}}
