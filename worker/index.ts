@@ -98,13 +98,13 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
         +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE b.owner_id=$1 AND c.status='open'))::int AS open_conversations
     `, [userId]),
     pool.query(`
-      (SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status,cc.last_message_at,m.text_body AS last_message
+      (SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at,m.text_body AS last_message
        FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id
        LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
        LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 1)m ON true
        WHERE w.owner_user_id=$1)
       UNION ALL
-      (SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status,c.last_message_at,m.text_body AS last_message
+      (SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at,m.text_body AS last_message
        FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
        LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)m ON true
        WHERE b.owner_id=$1)
