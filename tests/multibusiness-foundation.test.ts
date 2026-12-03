@@ -480,3 +480,23 @@ test("workspace settings UI manages product and service catalog records", async 
   assert.match(cloudflareAdapterSource,/path === "\/api\/workspace-catalog"/);
   assert.match(cloudflareAdapterSource,/workspace-catalog\/index\.js/);
 });
+
+
+test("competitor price observations are plan-gated, workspace-scoped, source-attributed, and never overwrite catalog prices", async () => {
+  const migration = await readFile(new URL("../db/migrations/0024_competitor_price_observations.sql", import.meta.url), "utf8");
+  const api = await readFile(new URL("../api/workspace-price-comparisons/index.ts", import.meta.url), "utf8");
+  const adapter = await readFile(new URL("../api/_lib/cloudflare-adapter.ts", import.meta.url), "utf8");
+  assert.match(migration,/workspace_competitor_sources/);
+  assert.match(migration,/workspace_competitor_price_observations/);
+  assert.match(migration,/workspace_id uuid NOT NULL REFERENCES workspaces\(id\)/);
+  assert.match(migration,/expires_at <= observed_at \+ interval '30 days'/);
+  assert.doesNotMatch(migration,/DROP TABLE|TRUNCATE|DELETE FROM/i);
+  assert.match(api,/ai_price_comparison/);
+  assert.match(api,/price_comparison_enabled/);
+  assert.match(api,/workspace_id=\$1/);
+  assert.match(api,/terms_confirmed!==true/);
+  assert.match(api,/hostMatches\(productUrl\.hostname/);
+  assert.match(api,/expiresAt\.getTime\(\)>observedAt\.getTime\(\)\+30\*86400000/);
+  assert.match(adapter,/workspace-price-comparisons\/index\.js/);
+  assert.doesNotMatch(api,/UPDATE workspace_catalog_items SET price_minor/);
+});
