@@ -30,17 +30,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const mode = queryValue(req.query["hub.mode"]);
       const verifyToken = queryValue(req.query["hub.verify_token"]);
       const challenge = queryValue(req.query["hub.challenge"]);
-      const accountId = queryValue(req.query["hub.account_id"]);
-      if (mode !== "subscribe" || !verifyToken || !challenge || !accountId) {
+      if (mode !== "subscribe" || !verifyToken || !challenge) {
         return json(res, 400, { error: "Invalid Instagram webhook verification request" });
       }
       const account = await db.query(
         `SELECT webhook_secret_hash FROM channel_accounts
-          WHERE channel='instagram' AND external_account_id=$1 AND status='active'
+          WHERE channel='instagram' AND webhook_secret_hash=$1 AND status='active'
           LIMIT 1`,
-        [accountId],
+        [sha256(verifyToken)],
       );
-      if (!account.rows[0]?.webhook_secret_hash || account.rows[0].webhook_secret_hash !== sha256(verifyToken)) {
+      if (!account.rows[0]?.webhook_secret_hash) {
         return json(res, 403, { error: "Instagram webhook verification failed" });
       }
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
