@@ -36,11 +36,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const result = await db.query(
         `SELECT m.id,m.external_message_id,m.direction,m.sender_type,m.text_body,m.attachments,
                 m.metadata,m.delivery_status,m.error_message,m.occurred_at,m.sent_at,m.created_at
-           FROM channel_messages m
-           JOIN channel_conversations c ON c.id=m.conversation_id
-          WHERE c.id=$1 AND c.workspace_id=$2
-          ORDER BY m.created_at DESC
-          LIMIT 100`,
+           FROM (
+             SELECT m.*
+               FROM channel_messages m
+               JOIN channel_conversations c ON c.id=m.conversation_id
+              WHERE c.id=$1 AND c.workspace_id=$2
+              ORDER BY m.created_at DESC
+              LIMIT 100
+           ) m
+          ORDER BY m.created_at ASC`,
+        [conversationId,workspace.id],
+      );
+      await db.query(
+        "UPDATE channel_conversations SET unread_count=0,updated_at=now() WHERE id=$1 AND workspace_id=$2",
         [conversationId,workspace.id],
       );
       return json(res, 200, { messages: result.rows });
