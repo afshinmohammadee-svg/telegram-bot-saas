@@ -282,14 +282,14 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
      (maxVisitors!==null&&(!Number.isInteger(maxVisitors)||maxVisitors<0||maxVisitors>100000000)))
     return json({error:"نام، شناسه و محدودیت‌های پلن را بررسی کن."},400);
   const raw=body.features&&typeof body.features==="object"?body.features as Record<string,unknown>:{};
-  const allowed=["aiReplies","autoReplies","menuBuilder","conversations","orders","humanHandoff","analytics","customBranding","exportData"];
+  const allowed=["trial","aiReplies","autoReplies","menuBuilder","conversations","orders","humanHandoff","analytics","customBranding","exportData"];
   const features:Record<string,unknown>={};
   for(const key of allowed) features[key]=raw[key]===true;
   const channels=raw.channels&&typeof raw.channels==="object"?raw.channels as Record<string,unknown>:{};
   const safeFeatures={...features,channels:{telegram:channels.telegram!==false,instagram:channels.instagram===true}};
   const price=body.priceAmount===null||body.priceAmount===""?null:Math.trunc(Number(body.priceAmount));
   const interval=typeof body.billingInterval==="string"?body.billingInterval:"one_time";
-  const currency=typeof body.currency==="string"?body.currency:"IRR";
+  const currency=typeof body.currency==="string"?body.currency:"IRR";\n  const isActive=body.isActive!==false;
   if(price!==null&&(!Number.isSafeInteger(price)||price<0||price>9000000000000000))return json({error:"مبلغ پلن معتبر نیست."},400);
   if(!["monthly","quarterly","yearly","one_time"].includes(interval)||!["IRR","USD","EUR"].includes(currency))return json({error:"دوره یا واحد قیمت معتبر نیست."},400);
   const client=await pool.connect();
@@ -297,13 +297,13 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
     await client.query("BEGIN");
     let saved;
     if(id){
-      saved=await client.query(`UPDATE public.license_plans SET code=$2,name=$3,description=$4,duration_days=$5,max_bots=$6,max_menus=$7,max_visitors=$8,features=$9::jsonb,updated_at=now() WHERE id=$1 RETURNING id,code,name`,
-        [id,code,name,description||null,duration,maxBots,maxMenus,maxVisitors,JSON.stringify(safeFeatures)]);
+      saved=await client.query(`UPDATE public.license_plans SET code=$2,name=$3,description=$4,duration_days=$5,max_bots=$6,max_menus=$7,max_visitors=$8,features=$9::jsonb,is_active=$10,updated_at=now() WHERE id=$1 RETURNING id,code,name`,
+        [id,code,name,description||null,duration,maxBots,maxMenus,maxVisitors,JSON.stringify(safeFeatures),isActive]);
       if(!saved.rowCount)throw new Error("پلن پیدا نشد.");
     }else{
       saved=await client.query(`INSERT INTO public.license_plans(code,name,description,duration_days,max_bots,max_menus,max_visitors,features,is_active,created_by)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,true,$9) RETURNING id,code,name`,
-        [code,name,description||null,duration,maxBots,maxMenus,maxVisitors,JSON.stringify(safeFeatures),session.user.id]);
+        [code,name,description||null,duration,maxBots,maxMenus,maxVisitors,JSON.stringify(safeFeatures),isActive,session.user.id]);
     }
     const planId=saved.rows[0].id;
     if(price===null){
@@ -317,7 +317,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
       updated_at=now() FROM public.license_plans p WHERE s.plan_id=p.id AND p.id=$1
       AND s.status IN ('trialing','active','pending','past_due','suspended')`,[planId]);
     await client.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,$2,$3::jsonb)",
-      [session.user.id,id?"admin.plan.updated":"admin.plan.created",JSON.stringify({planId,code,name,features:safeFeatures,limits:{duration,maxBots,maxMenus,maxVisitors},price,interval,currency})]);
+      [session.user.id,id?"admin.plan.updated":"admin.plan.created",JSON.stringify({planId,code,name,isActive,features:safeFeatures,limits:{duration,maxBots,maxMenus,maxVisitors},price,interval,currency})]);
     await client.query("COMMIT");
     return json({success:true,planId,message:id?"پلن و دسترسی مشترکان آن به‌روزرسانی شد.":"پلن جدید ساخته شد."});
   }catch(error){
