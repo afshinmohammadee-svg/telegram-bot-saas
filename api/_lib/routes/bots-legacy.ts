@@ -31,6 +31,31 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const client = await db.connect();
     try {
       await client.query("BEGIN");
+      const subscription = await client.query(
+        `SELECT entitlement_snapshot
+           FROM workspace_subscriptions
+          WHERE workspace_id=$1
+            AND status IN ('trialing','active')
+            AND starts_at<=now()
+            AND current_period_ends_at>now()
+          ORDER BY created_at DESC
+          LIMIT 1
+          FOR UPDATE`,
+        [workspace.id],
+      );
+      if (!subscription.rowCount) {
+        await client.query("ROLLBACK");
+        return json(res, 403, { code: "workspace_subscription_inactive", error: "اشتراک یا دوره آزمایشی این فضای کاری فعال نیست." });
+      }
+      const botCount = await client.query(
+        "SELECT count(*)::int AS total FROM bots WHERE workspace_id=$1",
+        [workspace.id],
+      );
+      const maxBots = subscription.rows[0].entitlement_snapshot?.limits?.maxBots ?? 1;
+      if (botCount.rows[0].total >= maxBots) {
+        await client.query("ROLLBACK");
+        return json(res, 403, { code: "workspace_bot_limit_reached", error: "سقف تعداد ربات در اشتراک این فضای کاری تکمیل شده است." });
+      }
       const legacy = await client.query(
         `SELECT id,username,display_name,status
            FROM bots
