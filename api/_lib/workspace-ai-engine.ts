@@ -34,11 +34,13 @@ export async function generateWorkspaceAnswer(input:{
   const selectedProfilesForCatalog = Array.isArray(settings.allowed_profile_types) ? settings.allowed_profile_types : [];
   if (isCatalogQuestion) {
     if (settings.catalog_answers_enabled !== true || !selectedProfilesForCatalog.includes("products")) {
-      return {status:"handoff",reason:"catalog_answers_disabled_or_profile_not_selected",model};
+      return decideFallback("catalog_answers_disabled_or_profile_not_selected");
     }
+    const catalogReservation = await reserveWorkspaceAiReply({workspaceId:input.workspaceId,conversationId:input.conversationId,channel:input.channel,inputCharacters:input.userText.length});
+    if (!catalogReservation.allowed) return decideFallback(catalogReservation.reason);
     const catalogResult = await db.query(
       "SELECT id,item_type,sku,name,description,price_minor,currency,stock_quantity,availability_status,public_url FROM workspace_catalog_items WHERE workspace_id=$1 AND is_active=true AND item_type=ANY($2::text[]) ORDER BY updated_at DESC LIMIT 300",
-      [input.workspaceId,selectedProfilesForCatalog.includes("services")?["product","service"]:["product"]],
+      [input.workspaceId,[...(selectedProfilesForCatalog.includes("products")?["product"]:[]),...(selectedProfilesForCatalog.includes("services")?["service"]:[])]],
     );
     const queryTokens = tokens(input.userText);
     const rankedCatalog = catalogResult.rows.map((item:any) => {
