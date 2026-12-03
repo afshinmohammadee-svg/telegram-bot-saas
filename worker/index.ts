@@ -1,0 +1,125 @@
+import { Pool } from "pg";
+import { createAuth } from "../src/lib/auth-core";
+
+interface Env {
+  HYPERDRIVE: { connectionString: string };
+  BETTER_AUTH_SECRET: string;
+  BETTER_AUTH_URL: string;
+  APP_URL: string;
+  ASSETS: { fetch(request: Request): Promise<Response> };
+}
+type Runtime = typeof globalThis & { __telegramPool?: Pool; __telegramAuth?: ReturnType<typeof createAuth> };
+
+const templates = new Set(["insurance", "realestate", "beauty", "shop", "clinic", "education", "restaurant", "general"]);
+
+function json(body: unknown, status = 200) {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+function getRuntime(env: Env) {
+  const runtime = globalThis as Runtime;
+  if (!runtime.__telegramPool) {
+    runtime.__telegramPool = new Pool({
+      connectionString: env.HYPERDRIVE.connectionString,
+      max: 5,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
+    });
+  }
+  if (!runtime.__telegramAuth) {
+    const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
+    runtime.__telegramAuth = createAuth({
+      pool: runtime.__telegramPool,
+      secret: env.BETTER_AUTH_SECRET,
+      baseURL,
+      trustedOrigins: [env.APP_URL, baseURL, "http://localhost:5173"].filter(Boolean),
+    });
+  }
+  return { pool: runtime.__telegramPool, auth: runtime.__telegramAuth };
+}
+
+async function botsApi(request: Request, env: Env, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  if (!["GET", "POST", "PUT"].includes(request.method)) {
+    return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
+  }
+  const session = await auth.api.getSession({ headers: request.headers });
+  const userId = session?.user?.id;
+  if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+
+  if (request.method === "GET") {
+    const result = await pool.query(
+      `SELECT id, display_name, template_key, business_name, config, status, created_at, updated_at
+       FROM public.bots WHERE owner_id = $1 ORDER BY created_at DESC`,
+      [userId],
+    );
+    return json({ bots: result.rows });
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json() as Record<string, unknown>;
+  } catch {
+    return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400);
+  }
+  const templateKey = typeof body.templateKey === "string" ? body.templateKey : "";
+  const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+  const businessName = typeof body.businessName === "string" ? body.businessName.trim() : "";
+  const website = typeof body.website === "string" ? body.website.trim() : "";
+  if (!templates.has(templateKey)) return json({ error: "قالب انتخاب‌شده معتبر نیست." }, 400);
+  if (!displayName || displayName.length > 80) return json({ error: "نام دستیار باید بین ۱ تا ۸۰ نویسه باشد." }, 400);
+  if (businessName.length > 120) return json({ error: "نام کسب‌وکار بیش از حد طولانی است." }, 400);
+  if (website.length > 300 || (website && !/^https?:\/\//i.test(website))) {
+    return json({ error: "آدرس وب‌سایت باید با https:// یا http:// شروع شود." }, 400);
+  }
+  const capabilities = Array.isArray(body.capabilities)
+    ? body.capabilities.filter((value): value is string => typeof value === "string").slice(0, 20)
+    : [];
+  const faqs = Array.isArray(body.faqs)
+    ? body.faqs.filter((value): value is string => typeof value === "string").slice(0, 30)
+    : [];
+  const greeting = typeof body.greeting === "string" ? body.greeting.slice(0, 1000) : "";
+  const values = [displayName, templateKey, businessName || null, JSON.stringify({ website, capabilities, faqs, greeting }), userId];
+
+  if (request.method === "PUT") {
+    const updated = await pool.query(
+      `UPDATE public.bots
+       SET display_name = $1, template_key = $2, business_name = $3, config = $4::jsonb, updated_at = now()
+       WHERE owner_id = $5
+       RETURNING id, display_name, template_key, business_name, config, status, created_at, updated_at`,
+      values,
+    );
+    if (!updated.rowCount) return json({ error: "هنوز رباتی برای ویرایش وجود ندارد." }, 404);
+    return json({ bot: updated.rows[0] });
+  }
+
+  const result = await pool.query(
+    `INSERT INTO public.bots (owner_id, display_name, template_key, business_name, config, status)
+     VALUES ($5, $1, $2, $3, $4::jsonb, 'pending')
+     RETURNING id, display_name, template_key, business_name, config, status, created_at, updated_at`,
+    values,
+  );
+  return json({ bot: result.rows[0] }, 201);
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    try {
+      if (url.pathname.startsWith("/api/auth/")) {
+        const { auth } = getRuntime(env);
+        return auth.handler(request);
+      }
+      if (url.pathname === "/api/bots") {
+        const { auth, pool } = getRuntime(env);
+        return await botsApi(request, env, auth, pool);
+      }
+      return env.ASSETS.fetch(request);
+    } catch (error) {
+      console.error("worker request failed", error);
+      if (url.pathname.startsWith("/api/")) {
+        return json({ error: "سرویس موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن." }, 500);
+      }
+      return new Response("Internal Server Error", { status: 500 });
+    }
+  },
+};
