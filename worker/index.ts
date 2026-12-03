@@ -7,6 +7,8 @@ interface Env {
   BETTER_AUTH_URL: string;
   APP_URL: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
+  AI: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
+  CREDENTIALS_ENCRYPTION_KEY: string;
 }
 type Runtime = typeof globalThis & { __telegramPool?: Pool; __telegramAuth?: ReturnType<typeof createAuth> };
 
@@ -217,6 +219,173 @@ async function adminPlanUpdateApi(request: Request, auth: ReturnType<typeof crea
   return json({success:true,isActive:result.rows[0].is_active});
 }
 
+
+function bytesToBase64(bytes: Uint8Array) { let binary=""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary); }
+function base64ToBytes(value: string) { const binary=atob(value); return Uint8Array.from(binary, c=>c.charCodeAt(0)); }
+async function credentialKey(env: Env) {
+  const hex=env.CREDENTIALS_ENCRYPTION_KEY||"";
+  if(!/^[a-f0-9]{64}$/i.test(hex)) throw new Error("کلید رمزنگاری اطلاعات اتصال تنظیم نشده است.");
+  const raw=Uint8Array.from(hex.match(/.{2}/g)!,x=>parseInt(x,16));
+  return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
+}
+async function encryptCredential(env: Env, value: unknown) {
+  const key=await credentialKey(env),iv=crypto.getRandomValues(new Uint8Array(12));
+  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(JSON.stringify(value)));
+  return bytesToBase64(new Uint8Array([...iv,...new Uint8Array(cipher)]));
+}
+async function decryptCredential(env: Env, value: string) {
+  const bytes=base64ToBytes(value),iv=bytes.slice(0,12),cipher=bytes.slice(12),key=await credentialKey(env);
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv},key,cipher);
+  return JSON.parse(new TextDecoder().decode(plain)) as Record<string,string>;
+}
+async function sha256(value: string) {
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function ownedWorkspace(pool: Pool,userId: string,name="فضای کاری") {
+  const result=await pool.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) ON CONFLICT(slug) DO UPDATE SET owner_user_id=EXCLUDED.owner_user_id RETURNING id",[userId,name.slice(0,160)]);
+  return result.rows[0].id as string;
+}
+async function integrationsApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool,env: Env) {
+  const session=await auth.api.getSession({headers:request.headers});
+  if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  if(request.method==="GET") {
+    const ws=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[session.user.id]);
+    if(!ws.rowCount) return json({integrations:[]});
+    const result=await pool.query("SELECT id,channel,external_account_id,display_name,status,last_error,connected_at,created_at FROM public.channel_accounts WHERE workspace_id=$1 ORDER BY created_at DESC",[ws.rows[0].id]);
+    return json({integrations:result.rows});
+  }
+  let body:Record<string,unknown>;
+  try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const channel=typeof body.channel==="string"?body.channel:"";
+  if(channel==="telegram") {
+    const token=typeof body.token==="string"?body.token.trim():"";
+    if(!/^\d{5,15}:[A-Za-z0-9_-]{20,}$/.test(token)) return json({error:"توکن ربات تلگرام معتبر نیست."},400);
+    const check=await fetch("https://api.telegram.org/bot"+token+"/getMe");
+    const info=await check.json() as {ok?:boolean;result?:{id:number;username?:string;first_name?:string};description?:string};
+    if(!check.ok||!info.ok||!info.result) return json({error:info.description||"توکن از طرف تلگرام تأیید نشد."},400);
+    const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+    const webhookSecret=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");
+    const encrypted=await encryptCredential(env,{token});
+    const saved=await pool.query(`INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,webhook_secret_hash,status)
+      VALUES($1,'telegram',$2,$3,$4,$5,'pending')
+      ON CONFLICT(workspace_id,channel,external_account_id) DO UPDATE SET display_name=EXCLUDED.display_name,credentials_ciphertext=EXCLUDED.credentials_ciphertext,webhook_secret_hash=EXCLUDED.webhook_secret_hash,status='pending',last_error=NULL,updated_at=now()
+      RETURNING id`,[workspaceId,String(info.result.id),info.result.username?"@"+info.result.username:info.result.first_name||"ربات تلگرام",encrypted,await sha256(webhookSecret)]);
+    const accountId=saved.rows[0].id as string;
+    const webhookUrl=env.APP_URL.replace(/\/$/,"")+"/api/webhooks/telegram/"+accountId;
+    const set=await fetch("https://api.telegram.org/bot"+token+"/setWebhook",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:webhookUrl,secret_token:webhookSecret,allowed_updates:["message"]})});
+    const webhookResult=await set.json() as {ok?:boolean;description?:string};
+    if(!set.ok||!webhookResult.ok){await pool.query("UPDATE public.channel_accounts SET status='error',last_error=$2 WHERE id=$1",[accountId,webhookResult.description||"تنظیم وب‌هوک ناموفق بود"]);return json({error:webhookResult.description||"اتصال انجام شد اما تنظیم وب‌هوک تلگرام ناموفق بود."},502)}
+    await pool.query("UPDATE public.channel_accounts SET status='active',connected_at=now(),last_error=NULL WHERE id=$1",[accountId]);
+    return json({success:true,message:"ربات تلگرام با موفقیت متصل شد.",integration:{id:accountId,channel:"telegram",display_name:info.result.username?"@"+info.result.username:info.result.first_name,status:"active"}},201);
+  }
+  if(channel==="instagram") {
+    const accessToken=typeof body.accessToken==="string"?body.accessToken.trim():"";
+    const accountId=typeof body.accountId==="string"?body.accountId.trim():"";
+    if(!accessToken||!accountId||accessToken.length>4096||accountId.length>100) return json({error:"شناسه حساب حرفه‌ای و توکن دسترسی اینستاگرام را وارد کن."},400);
+    const verify=await fetch("https://graph.facebook.com/v21.0/"+encodeURIComponent(accountId)+"?fields=id,username&access_token="+encodeURIComponent(accessToken));
+    const profile=await verify.json() as {id?:string;username?:string;error?:{message?:string}};
+    if(!verify.ok||!profile.id) return json({error:profile.error?.message||"توکن یا شناسه حساب اینستاگرام معتبر نیست."},400);
+    const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+    const encrypted=await encryptCredential(env,{accessToken,accountId:profile.id});
+    const saved=await pool.query(`INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,status)
+      VALUES($1,'instagram',$2,$3,$4,'pending')
+      ON CONFLICT(workspace_id,channel,external_account_id) DO UPDATE SET display_name=EXCLUDED.display_name,credentials_ciphertext=EXCLUDED.credentials_ciphertext,status='pending',last_error=NULL,updated_at=now()
+      RETURNING id`,[workspaceId,profile.id,profile.username?"@"+profile.username:"حساب اینستاگرام",encrypted]);
+    return json({success:true,message:"اعتبار حساب بررسی و ذخیره شد؛ برای دریافت پیام‌ها باید وب‌هوک Meta روی اپلیکیشن متصل شود.",integration:{id:saved.rows[0].id,channel:"instagram",display_name:profile.username?"@"+profile.username:"Instagram",status:"pending"}},201);
+  }
+  return json({error:"این شبکه اجتماعی پشتیبانی نمی‌شود."},400);
+}
+async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool) {
+  const session=await auth.api.getSession({headers:request.headers});
+  if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  if(request.method==="GET"){
+    const result=await pool.query("SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+    return json({settings:result.rows[0]||{enabled:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"تو دستیار پاسخ‌گوی مشتریان هستی. پاسخ‌ها را کوتاه، دقیق و به زبان فارسی بده.",fallback_behavior:"handoff",confidence_threshold:0.75}});
+  }
+  let body:Record<string,unknown>;
+  try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const allowed=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct","@cf/qwen/qwen1.5-14b-chat-awq"];
+  const model=typeof body.model==="string"&&allowed.includes(body.model)?body.model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const prompt=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):"";
+  const enabled=body.enabled===true;
+  await pool.query(`INSERT INTO public.workspace_ai_settings(workspace_id,enabled,provider,model,system_prompt,updated_by,updated_at)
+    VALUES($1,$2,'workers_ai',$3,$4,$5,now())
+    ON CONFLICT(workspace_id) DO UPDATE SET enabled=EXCLUDED.enabled,provider='workers_ai',model=EXCLUDED.model,system_prompt=EXCLUDED.system_prompt,updated_by=EXCLUDED.updated_by,updated_at=now()`,
+    [workspaceId,enabled,model,prompt,session.user.id]);
+  return json({success:true,message:"تنظیمات هوش مصنوعی ذخیره شد."});
+}
+async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool,env: Env) {
+  const session=await auth.api.getSession({headers:request.headers});
+  if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  let body:Record<string,unknown>;
+  try{body=await request.json() as Record<string,unknown>}catch{return json({error:"متن آزمایش معتبر نیست."},400)}
+  const prompt=typeof body.prompt==="string"?body.prompt.trim():"";
+  if(!prompt||prompt.length>2000) return json({error:"متن آزمایش باید بین ۱ تا ۲۰۰۰ نویسه باشد."},400);
+  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const config=await pool.query("SELECT model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  const model=(config.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast") as string;
+  const system=(config.rows[0]?.system_prompt||"تو دستیار پاسخ‌گوی مشتریان هستی. پاسخ‌ها را کوتاه، دقیق و به زبان فارسی بده.") as string;
+  try{
+    const result=await env.AI.run(model,{messages:[{role:"system",content:system},{role:"user",content:prompt}],max_tokens:450});
+    const raw=result as {response?:string;choices?:{message?:{content?:string}}[]};
+    const answer=raw.response||raw.choices?.[0]?.message?.content||"پاسخی از مدل دریافت نشد.";
+    await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters,output_characters)
+      VALUES($1,current_date,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,
+      [workspaceId,prompt.length,answer.length]);
+    return json({success:true,answer,model});
+  }catch(error){console.error("Workers AI test failed",error);return json({error:"مدل هوش مصنوعی در دسترس نیست؛ کمی بعد دوباره تلاش کن."},502)}
+}
+async function telegramWebhook(request: Request,accountId: string,pool: Pool,env: Env) {
+  const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash FROM public.channel_accounts WHERE id=$1 AND channel='telegram' AND status='active'",[accountId]);
+  if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
+  const supplied=request.headers.get("X-Telegram-Bot-Api-Secret-Token")||"";
+  if(!supplied||await sha256(supplied)!==account.rows[0].webhook_secret_hash) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
+  const update=await request.json() as any;
+  const message=update.message;
+  if(!message?.chat?.id||!message?.from?.id||typeof message?.text!=="string") return json({ok:true});
+  const eventId=String(update.update_id??message.message_id);
+  const payloadHash=await sha256(JSON.stringify(update));
+  const inserted=await pool.query("INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash) VALUES($1,$2,$3) ON CONFLICT(channel_account_id,external_event_id) DO NOTHING RETURNING id",[accountId,eventId,payloadHash]);
+  if(!inserted.rowCount) return json({ok:true});
+  const workspaceId=account.rows[0].workspace_id as string;
+  const from=message.from;
+  const contact=await pool.query(`INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,username,display_name,first_name,last_name,language_code)
+    VALUES($1,'telegram',$2,$3,$4,$5,$6,$7)
+    ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET username=EXCLUDED.username,display_name=EXCLUDED.display_name,last_seen_at=now()
+    RETURNING id`,[workspaceId,String(from.id),from.username||null,[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"کاربر تلگرام",from.first_name||null,from.last_name||null,from.language_code||null]);
+  const conversation=await pool.query(`INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
+    VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status='open',updated_at=now() RETURNING id`,
+    [workspaceId,accountId,contact.rows[0].id,String(message.chat.id)]);
+  const conversationId=conversation.rows[0].id;
+  await pool.query(`INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
+    VALUES($1,$2,'inbound','customer',$3,to_timestamp($4),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING`,
+    [conversationId,String(message.message_id),message.text,Number(message.date||Date.now()/1000)]);
+  await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
+  const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  if(ai.rows[0]?.enabled){
+    try{
+      const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
+      const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+      const result=await env.AI.run(model,{messages:[{role:"system",content:ai.rows[0].system_prompt||"تو دستیار پشتیبان کسب‌وکار هستی. کوتاه و دقیق به فارسی پاسخ بده."},{role:"user",content:message.text}],max_tokens:350});
+      const answer=(result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content;
+      if(answer){
+        const sent=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:answer.slice(0,4000)})});
+        const sentData=await sent.json() as {ok?:boolean;result?:{message_id:number;date:number}};
+        if(sentData.ok&&sentData.result){
+          await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,String(sentData.result.message_id),answer,Number(sentData.result.date)]);
+          await pool.query("UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1",[conversationId]);
+          await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
+            VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
+        }
+      }
+    }catch(error){console.error("Telegram AI reply failed",error)}
+  }
+  await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
+  return json({ok:true});
+}
+
 async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   if (!["GET", "POST", "PUT"].includes(request.method)) {
     return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
@@ -340,6 +509,25 @@ export default {
         const { auth, pool } = getRuntime(env);
         return await adminStats(request, auth, pool);
       }
+
+      if (url.pathname === "/api/integrations" && (request.method === "GET" || request.method === "POST")) {
+        const { auth, pool } = getRuntime(env);
+        return await integrationsApi(request, auth, pool, env);
+      }
+      if (url.pathname === "/api/ai/settings" && (request.method === "GET" || request.method === "POST")) {
+        const { auth, pool } = getRuntime(env);
+        return await aiSettingsApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/ai/test" && request.method === "POST") {
+        const { auth, pool } = getRuntime(env);
+        return await aiTestApi(request, auth, pool, env);
+      }
+      const telegramWebhookMatch = url.pathname.match(/^\/api\/webhooks\/telegram\/([0-9a-f-]{36})$/i);
+      if (telegramWebhookMatch && request.method === "POST") {
+        const { pool } = getRuntime(env);
+        return await telegramWebhook(request, telegramWebhookMatch[1], pool, env);
+      }
+
       if (url.pathname === "/api/bots") {
         const { auth, pool } = getRuntime(env);
         return await botsApi(request, auth, pool);
