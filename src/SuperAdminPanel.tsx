@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
 import type {FormEvent} from "react";
-import {Activity,ArrowLeft,ArrowUpLeft,LayoutDashboard,LogOut,Plus,RefreshCw,Search,ShieldCheck,Users,UserRound,CreditCard,Settings,Server,KeyRound,Menu,X,Bot,Crown,Clock3,Sparkles,TrendingUp,CheckCircle2,Ban,CalendarClock} from "lucide-react";
+import {Activity,ArrowLeft,ArrowUpLeft,LayoutDashboard,LogOut,Plus,RefreshCw,Search,ShieldCheck,Users,UserRound,CreditCard,Settings,Server,KeyRound,Menu,X,Bot,Crown,Clock3,Sparkles,TrendingUp} from "lucide-react";
 import {authClient} from "./lib/auth-client";
 
 type U={id:string;name?:string;email?:string;role?:string;banned?:boolean;created_at?:string;plan_id?:string;plan_code?:string;plan_name?:string;subscription_status?:string;expires_at?:string;days_remaining?:number;bot_count?:number};
