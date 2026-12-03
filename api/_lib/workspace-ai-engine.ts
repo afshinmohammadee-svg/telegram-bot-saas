@@ -1,6 +1,7 @@
 import { db } from "./server.js";
 import { runtimeAI } from "./cloudflare-context.js";
 import { reserveWorkspaceAiReply } from "./workspace-ai-usage.js";
+import { activeWorkspaceSubscription } from "./workspace-context.js";
 
 type AiResult = { status:"reply"|"handoff"|"no_reply"|"error"; text?:string; reason:string; model?:string; confidence?:number };
 
@@ -64,7 +65,7 @@ export async function generateWorkspaceAnswer(input:{
       "SELECT id,item_type,sku,name,description,price_minor,currency,stock_quantity,availability_status,public_url FROM workspace_catalog_items WHERE workspace_id=$1 AND is_active=true AND item_type=ANY($2::text[]) ORDER BY updated_at DESC LIMIT 300",
       [input.workspaceId,[...(selectedProfilesForCatalog.includes("products")?["product"]:[]),...(selectedProfilesForCatalog.includes("services")?["service"]:[])]],
     );
-    const queryTokens = tokens(input.userText.replace(/قیمت|چنده|هزینه|موجودی|موجود|دارید|قابل|سفارش|خرید|محصول|کالا|خدمت|چقدر|چند|price|cost|stock|available|buy|product|service/gi," "));
+    const queryTokens = tokens(input.userText.replace(/قیمت|چنده|هزینه|موجودی|موجود|دارید|قابل|سفارش|خرید|محصول|کالا|خدمت|چقدر|چند|مقایسه|کن|ارزان.?تر|ارزون.?تر|گران.?تر|گرون.?تر|رقبا|رقیب|سایت.?های|سایت|دیگر|price|cost|stock|available|buy|product|service|compare|competitor|website/gi," "));
     const rankedCatalog = catalogResult.rows.map((item:any) => {
       const itemTokens = new Set(tokens(String(item.name)+" "+String(item.sku||"")+" "+String(item.description||"")));
       const score = queryTokens.length ? queryTokens.filter(token=>itemTokens.has(token)).length/queryTokens.length : 0;
@@ -76,6 +77,36 @@ export async function generateWorkspaceAnswer(input:{
     }
     const item=rankedCatalog[0];
     const availability=String(item.availability_status);
+    if (isComparisonQuestion) {
+      if (settings.price_comparison_enabled !== true) return decideFallback("competitor_comparison_disabled");
+      const subscription = await activeWorkspaceSubscription(input.workspaceId);
+      const comparisonEntitlement = subscription?.entitlement_snapshot.entitlements?.find((entry:any)=>entry.entitlement_key==="ai_price_comparison");
+      if (comparisonEntitlement?.enabled !== true) return decideFallback("competitor_comparison_not_entitled");
+      if (item.price_minor === null) return decideFallback("catalog_price_not_set");
+      const observations = await db.query(
+        `SELECT o.external_product_name,o.external_product_url,o.price_minor,o.currency,o.match_confidence,o.observed_at,o.expires_at,s.source_name
+         FROM workspace_competitor_price_observations o
+         JOIN workspace_competitor_sources s ON s.id=o.source_id AND s.workspace_id=o.workspace_id
+         WHERE o.workspace_id=$1 AND o.catalog_item_id=$2 AND o.status='active' AND s.status='active'
+           AND o.expires_at>now() AND o.match_confidence>=0.8 AND o.currency=$3
+         ORDER BY o.observed_at DESC LIMIT 5`,
+        [input.workspaceId,item.id,String(item.currency).toUpperCase()],
+      );
+      if (!observations.rowCount) return decideFallback("competitor_comparison_no_fresh_match");
+      const currency=String(item.currency).trim().toUpperCase();
+      const digits=new Intl.NumberFormat("en",{style:"currency",currency}).resolvedOptions().maximumFractionDigits ?? 2;
+      const divisor=Math.pow(10,digits);
+      const formatter=new Intl.NumberFormat("fa-IR",{style:"currency",currency});
+      const ownPrice=Number(item.price_minor);
+      if (!Number.isSafeInteger(ownPrice) || observations.rows.some((row:any)=>!Number.isSafeInteger(Number(row.price_minor)))) return decideFallback("competitor_comparison_numeric_out_of_range");
+      const lines=observations.rows.map((row:any)=>`• ${row.external_product_name}: ${formatter.format(Number(row.price_minor)/divisor)} (منبع: ${row.source_name}، مشاهده: ${new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short"}).format(new Date(row.observed_at))}) — ${String(row.external_product_url)}`);
+      const answer=`قیمت ثبت‌شدهٔ فروشگاه برای «${item.name}»: ${formatter.format(ownPrice/divisor)}.\nقیمت‌های بیرونیِ مشاهده‌شده برای تطبیق‌های با اطمینان بالا:\n${lines.join("\\n")}\nاین قیمت‌ها فقط مشاهدات ثبت‌شده در زمان ذکرشده‌اند و تضمین قیمت فعلی یا یکسان بودن همه مشخصات نیستند.`;
+      await db.query(
+        "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'reply','competitor_price_comparison',$4)",
+        [input.workspaceId,input.conversationId,input.channel,model],
+      );
+      return {status:"reply",text:answer,reason:"competitor_price_comparison",model,confidence:item.score};
+    }
     const price=item.price_minor===null?null:Number(item.price_minor);
     const stock=item.stock_quantity===null?null:Number(item.stock_quantity);
     if ((price!==null && !Number.isSafeInteger(price)) || (stock!==null && !Number.isSafeInteger(stock))) return decideFallback("catalog_numeric_value_out_of_range");
