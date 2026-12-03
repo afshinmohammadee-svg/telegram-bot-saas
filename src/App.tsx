@@ -12,7 +12,7 @@ let activeBotId = ''
 type BotInfo = { id: string; username: string | null; display_name: string | null; status: string; last_error?: string | null; connected_at?: string | null }
 type WebhookStatus = { bot: { id: string; username: string | null; status: string }; webhook: { configured: boolean; host: string | null; path: string | null; pending_update_count: number; last_error_date: number | null; last_error_message: string | null; allowed_updates: string[] | null } }
 type Dashboard = { bot: BotInfo | null; visitors: number; openConversations: number; unreadMessages: number; activeAutoReplies: number; subscription: { active: boolean; expiresAt: string | null } }
-type Conversation = { id: string; status: string; unread_count: number; last_message_at: string | null; username: string | null; first_name: string | null; last_name: string | null; telegram_user_id: string; last_message: string | null }
+type Conversation = { id: string; status: string; unread_count: number; last_message_at: string | null; username: string | null; first_name: string | null; last_name: string | null; telegram_user_id?: string; last_message: string | null; channel?: 'telegram' | 'instagram' | 'bale'; source?: 'legacy' | 'canonical'; external_conversation_id?: string; contact_name?: string | null; avatar_url?: string | null }
 type Message = { id: string; direction: string; sender_type: string; text_body: string | null; delivery_status: string; created_at: string }
 type Visitor = { id: string; telegram_user_id: string; username: string | null; first_name: string | null; last_name: string | null; language_code: string | null; first_seen_at: string; last_seen_at: string; conversations: number }
 type Rule = { id: string; trigger_text: string; reply_text: string; match_type: string; is_enabled: boolean; created_at: string }
@@ -60,7 +60,7 @@ function jalaliToGregorian(input: string): string | null {
   return parts && parts[0]===jy && parts[1]===jm && parts[2]===jd ? out : null
 }
 const gregorianToJalali = (value?: string | null) => value ? new Intl.DateTimeFormat('en-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'UTC'}).format(new Date(value)).replace(/\u200e/g,'') : ''
-const fullName = (item: { first_name?: string | null; last_name?: string | null; username?: string | null }) => [item.first_name, item.last_name].filter(Boolean).join(' ') || (item.username ? '@' + item.username : 'کاربر تلگرام')
+const fullName = (item: { first_name?: string | null; last_name?: string | null; username?: string | null; contact_name?: string | null; channel?: string }) => item.contact_name || [item.first_name, item.last_name].filter(Boolean).join(' ') || (item.username ? '@' + item.username : item.channel === 'instagram' ? 'کاربر اینستاگرام' : 'کاربر تلگرام')
 
 export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdmin?: boolean; onCreateUser?: () => void }) {
   const [dark, setDark] = useState(true)
@@ -135,8 +135,23 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
       if (active === 'ربات مرکزی' && isSuperAdmin) { const status = await api<typeof centralBot>('/api/admin/management-bot'); setCentralBot(status) }
       if (active === 'مدیریت پلن‌ها' && isSuperAdmin) { const data = await api<{plans:LicensePlan[]}>('/api/admin/license-plans'); setLicensePlans(data.plans) }
       if (active === 'گفتگوها') {
-        const data = await api<{ conversations: Conversation[] }>('/api/conversations')
-        setConversations(data.conversations)
+        const [canonicalResult, legacyResult] = await Promise.allSettled([
+          api<{ conversations: Omit<Conversation, 'source'>[] }>('/api/channel-conversations'),
+          api<{ conversations: Conversation[] }>('/api/conversations'),
+        ])
+        const canonical = canonicalResult.status === 'fulfilled'
+          ? canonicalResult.value.conversations.map(item => ({ ...item, source: 'canonical' as const }))
+          : []
+        const canonicalTelegramIds = new Set(canonical.filter(item => item.channel === 'telegram').map(item => item.external_conversation_id))
+        const legacy = legacyResult.status === 'fulfilled'
+          ? legacyResult.value.conversations
+              .filter(item => !canonicalTelegramIds.has(item.telegram_user_id))
+              .map(item => ({ ...item, channel: 'telegram' as const, source: 'legacy' as const }))
+          : []
+        if (canonicalResult.status === 'rejected' && legacyResult.status === 'rejected') {
+          throw canonicalResult.reason
+        }
+        setConversations([...canonical, ...legacy])
       }
       if (active === 'بازدیدکنندگان') {
         const data = await api<{ visitors: Visitor[] }>('/api/visitors')
@@ -260,12 +275,17 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
 
   useEffect(() => {
     if (!selectedConversation) { setMessages([]); return }
+    const selected = conversations.find(item => item.id === selectedConversation)
+    if (!selected) return
     let alive = true
-    api<{ messages: Message[] }>(`/api/conversations/${selectedConversation}/messages`)
+    const path = selected.source === 'canonical'
+      ? `/api/channel-conversations/${selectedConversation}/messages`
+      : `/api/conversations/${selectedConversation}/messages`
+    api<{ messages: Message[] }>(path)
       .then(data => { if (alive) setMessages(data.messages) })
       .catch(cause => { if (alive) setError(cause instanceof Error ? cause.message : 'خطا در دریافت پیام‌ها') })
     return () => { alive = false }
-  }, [selectedConversation])
+  }, [selectedConversation, conversations])
 
   async function assignLegacyBot(botId: string) {
     setBusy(true); setError(''); setNotice('')
@@ -339,14 +359,22 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   async function sendReply(event: FormEvent) {
     event.preventDefault()
     if (!selectedConversation || !reply.trim()) return
+    const selected = conversations.find(item => item.id === selectedConversation)
+    if (!selected) return
+    const canonical = selected.source === 'canonical'
+    const path = canonical
+      ? `/api/channel-conversations/${selectedConversation}/messages`
+      : `/api/conversations/${selectedConversation}/messages`
     setBusy(true); setError('')
     try {
-      await api(`/api/conversations/${selectedConversation}/messages`, { method: 'POST', body: JSON.stringify({ text: reply.trim() }) })
+      await api(path, { method: 'POST', body: JSON.stringify({
+        text: reply.trim(),
+        ...(canonical ? { clientMessageId: crypto.randomUUID() } : {}),
+      }) })
       setReply('')
-      const data = await api<{ messages: Message[] }>(`/api/conversations/${selectedConversation}/messages`)
+      const data = await api<{ messages: Message[] }>(path)
       setMessages(data.messages)
-      const list = await api<{ conversations: Conversation[] }>('/api/conversations')
-      setConversations(list.conversations)
+      await refreshPage()
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'ارسال پیام ناموفق بود.') }
     finally { setBusy(false) }
   }
@@ -593,7 +621,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
 
           {!loading && active === 'مدیریت ربات' && <section className="panel page-panel"><div className="panel-heading"><div><h2>مدیریت اتصال ربات</h2><p>توکن ربات به‌صورت رمزنگاری‌شده نگهداری می‌شود.</p></div><Bot className="muted-icon"/></div>{bot ? <><div className="detail-card"><div className="detail-icon"><Bot size={27}/></div><div className="detail-main"><b>{bot.display_name || 'ربات تلگرام'}</b><span dir="ltr">@{bot.username || '—'}</span><small>شناسه: {bot.id}</small></div><span className={bot.status === 'active' ? 'status-pill good' : 'status-pill'}>{bot.status === 'active' ? 'فعال' : bot.status}</span><button className="outline-btn" disabled={busy || bot.status !== 'active'} onClick={reconnectBot}><RefreshCw size={15}/> ثبت دوباره وبهوک در Cloudflare Preview</button><button className="danger-btn" disabled={busy || bot.status === 'disabled'} onClick={disableBot}><Power size={15}/> غیرفعال‌سازی</button></div><div className="qr-panel"><div><b>وضعیت اتصال وبهوک تلگرام</b><p>برای تشخیص اینکه پیام‌های /start به کدام نسخه از برنامه می‌رسند، نشانی امن وبهوک را بدون نمایش توکن بررسی کن.</p><button className="outline-btn" disabled={webhookStatusBusy} onClick={loadWebhookStatus}>{webhookStatusBusy ? <LoaderCircle size={15} className="spin"/> : <RadioTower size={15}/>} بررسی وضعیت وبهوک</button></div>{webhookStatus && <div className="qr-result"><b>{webhookStatus.webhook.configured ? 'وبهوک ثبت شده' : 'وبهوک ثبت نشده'}</b><span dir="ltr">{webhookStatus.webhook.host || '—'}</span><span dir="ltr">{webhookStatus.webhook.path || '—'}</span><span>پیام‌های در انتظار: {webhookStatus.webhook.pending_update_count}</span>{webhookStatus.webhook.last_error_message && <small>آخرین خطا: {webhookStatus.webhook.last_error_message}</small>}</div>}</div><div className="qr-panel"><div><b>QR اختصاصی ورود به ربات</b><p>کاربر QR را اسکن می‌کند و پس از باز شدن چت، باید دکمه Start را بزند.</p><button className="outline-btn" disabled={qrBusy || bot.status !== 'active'} onClick={createBotQr}>{qrBusy ? <LoaderCircle size={15} className="spin"/> : <Bot size={15}/>} ساخت QR و لینک دعوت</button></div>{qrImageUrl && <div className="qr-result"><img src={qrImageUrl} alt="QR اختصاصی ربات تلگرام"/><a href={qrDeepLink} target="_blank" rel="noreferrer">باز کردن لینک دعوت</a></div>}</div></> : <div className="empty-inline"><Bot size={30}/><b>هنوز رباتی متصل نیست</b><p>توکن ربات را از BotFather دریافت کن و اتصال را انجام بده.</p><button className="primary-btn" onClick={() => setShowConnect(true)}><Plus size={17}/> اتصال ربات</button></div>}</section>}
 
-          {!loading && active === 'گفتگوها' && <section className="panel page-panel"><div className="panel-heading"><div><h2>صندوق گفتگوها</h2><p>{conversations.length.toLocaleString('fa-IR')} گفتگو</p></div><MessageCircle className="muted-icon"/></div>{!bot ? <div className="empty-inline"><Bot size={30}/><b>ابتدا رباتت را متصل کن</b></div> : <div className="conversation-layout"><div className="conversation-list">{conversations.length ? conversations.map(item => <button key={item.id} className={selectedConversation === item.id ? 'conversation-item selected' : 'conversation-item'} onClick={() => setSelectedConversation(item.id)}><span className="visitor-avatar">{(item.first_name || item.username || '؟').slice(0,1)}</span><span className="conversation-meta"><b>{fullName(item)}</b><small>{item.last_message || 'بدون متن'}</small><time>{date(item.last_message_at)}</time></span>{item.unread_count > 0 && <i className="unread-pill">{item.unread_count}</i>}</button>) : <div className="empty-inline">هنوز گفتگویی ثبت نشده است.</div>}</div><div className="message-pane">{selectedConversation ? <><div className="message-list">{messages.map(message => <div key={message.id} className={message.direction === 'outbound' ? 'message-bubble outgoing' : 'message-bubble'}><p>{message.text_body || 'پیام غیرمتنی'}</p><time>{date(message.created_at)}</time></div>)}</div><form className="reply-form" onSubmit={sendReply}><input value={reply} onChange={e => setReply(e.target.value)} placeholder="پیامت را بنویس..." maxLength={4096}/><button className="primary-btn" disabled={busy || !reply.trim()}><Send size={16}/> ارسال</button></form></> : <div className="empty-inline"><MessageCircle size={30}/><span>برای مشاهده پیام‌ها یک گفتگو را انتخاب کن.</span></div>}</div></div>}</section>}
+          {!loading && active === 'گفتگوها' && <section className="panel page-panel"><div className="panel-heading"><div><h2>صندوق گفتگوها</h2><p>{conversations.length.toLocaleString('fa-IR')} گفتگو</p></div><MessageCircle className="muted-icon"/></div>{<div className="conversation-layout"><div className="conversation-list">{conversations.length ? conversations.map(item => <button key={item.id} className={selectedConversation === item.id ? 'conversation-item selected' : 'conversation-item'} onClick={() => setSelectedConversation(item.id)}><span className="visitor-avatar">{(item.first_name || item.username || '؟').slice(0,1)}</span><span className="conversation-meta"><b>{fullName(item)}</b><small><span className="channel-tag">{item.channel === 'instagram' ? 'Instagram' : item.channel === 'bale' ? 'Bale' : 'Telegram'}</span> · {item.last_message || 'بدون متن'}</small><time>{date(item.last_message_at)}</time></span>{item.unread_count > 0 && <i className="unread-pill">{item.unread_count}</i>}</button>) : <div className="empty-inline">هنوز گفتگویی ثبت نشده است.</div>}</div><div className="message-pane">{selectedConversation ? <><div className="message-list">{messages.map(message => <div key={message.id} className={message.direction === 'outbound' ? 'message-bubble outgoing' : 'message-bubble'}><p>{message.text_body || 'پیام غیرمتنی'}</p><time>{date(message.created_at)}</time></div>)}</div><form className="reply-form" onSubmit={sendReply}><input value={reply} onChange={e => setReply(e.target.value)} placeholder="پیامت را بنویس..." maxLength={4096}/><button className="primary-btn" disabled={busy || !reply.trim()}><Send size={16}/> ارسال</button></form></> : <div className="empty-inline"><MessageCircle size={30}/><span>برای مشاهده پیام‌ها یک گفتگو را انتخاب کن.</span></div>}</div></div></section>}
 
           {!loading && active === 'بازدیدکنندگان' && <section className="panel page-panel"><div className="panel-heading"><div><h2>بازدیدکنندگان</h2><p>{visitors.length.toLocaleString('fa-IR')} نفر اخیر</p></div><Users className="muted-icon"/></div><div className="table-wrap"><table className="data-table"><thead><tr><th>کاربر</th><th>شناسه تلگرام</th><th>زبان</th><th>گفتگوها</th><th>آخرین بازدید</th></tr></thead><tbody>{visitors.map(v => <tr key={v.id}><td>{fullName(v)}</td><td dir="ltr">{v.telegram_user_id}</td><td>{v.language_code || '—'}</td><td>{v.conversations.toLocaleString('fa-IR')}</td><td>{date(v.last_seen_at)}</td></tr>)}</tbody></table>{!visitors.length && <div className="empty-inline">هنوز بازدیدکننده‌ای ثبت نشده است. با ارسال /start به ربات، کاربران اینجا نمایش داده می‌شوند.</div>}</div></section>}
 
