@@ -1,6 +1,7 @@
 import type { ApiRequest, ApiResponse } from "./server.js";
 import { bodyOf, db, json, ownedBot, requireUser } from "./server.js";
 import { deleteImage } from "./object-storage.js";
+import { activeWorkspaceSubscription, ownedWorkspaceBot, requireWorkspace } from "./workspace-context.js";
 
 const responseTypes = new Set(["text", "photo", "document", "url", "submenu"]);
 
@@ -20,13 +21,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const user = await requireUser(req, res);
     if (!user) return;
-    const bot = await ownedBot(user.id);
+    const workspace = await requireWorkspace(req, res, user.id);
+    if (!workspace) return;
+    const bot = await ownedWorkspaceBot(user.id, workspace.id);
     if (!bot) return json(res, 409, { error: "ابتدا ربات تلگرام خود را متصل کن." });
 
-    const license = await activeMenuLicense(user.id);
-    if (!license) return json(res, 403, { error: "لایسنس فعال ندارید یا اعتبار آن تمام شده است." });
-    const features = license.features_snapshot ?? {};
-    if (features.menuBuilder !== true) return json(res, 403, { error: "امکان منوساز در لایسنس شما فعال نیست." });
+    const subscription = await activeWorkspaceSubscription(workspace.id);
+    if (!subscription) return json(res, 403, { error: "اشتراک این فضای کاری فعال نیست." });
+    const features = subscription.entitlement_snapshot?.features ?? {};
+    if (features.menuBuilder !== true) return json(res, 403, { error: "امکان منوساز در اشتراک این فضای کاری فعال نیست." });
+    const limits = subscription.entitlement_snapshot?.limits ?? {};
 
     if (req.method === "GET") {
       const result = await db.query(
@@ -35,7 +39,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
            FROM bot_menus WHERE bot_id=$1 ORDER BY sort_order,title`,
         [bot.id],
       );
-      return json(res, 200, { menus: result.rows, limit: license.limits_snapshot?.maxMenus ?? null });
+      return json(res, 200, { menus: result.rows, limit: limits.maxMenus ?? null });
     }
 
     if (req.method === "POST") {
