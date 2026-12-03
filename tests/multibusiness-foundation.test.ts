@@ -170,3 +170,30 @@ test("preview webhook reconnect requires the exact worker route and bot id", () 
   assert.ok(botRoutes.includes("if (webhookInfo.url) {"));
   assert.ok(botRoutes.includes("A newly connected bot must never take over an existing Telegram webhook"));
 });
+
+const multiBotMigration = await readFile(
+  new URL("../db/migrations/0017_workspace_multi_bot_support.sql", import.meta.url),
+  "utf8",
+);
+const imageUploadRoute = await readFile(new URL("../api/_lib/image-upload.ts", import.meta.url), "utf8");
+const dashboardRoute = await readFile(new URL("../api/dashboard.ts", import.meta.url), "utf8");
+const appSource = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+
+test("workspace bot migration removes the account-wide single-bot constraint without deleting legacy rows", () => {
+  assert.match(multiBotMigration, /DROP CONSTRAINT IF EXISTS bots_owner_id_key/i);
+  assert.match(multiBotMigration, /CREATE UNIQUE INDEX IF NOT EXISTS idx_bots_one_unassigned_per_owner/i);
+  assert.match(multiBotMigration, /WHERE workspace_id IS NULL/i);
+  assert.doesNotMatch(multiBotMigration, /DELETE FROM bots|TRUNCATE|DROP TABLE/i);
+});
+
+test("customer panel selects a bot and bot-bound APIs enforce that selection within the workspace", () => {
+  assert.match(workspaceContext, /x-bot-id/);
+  assert.match(workspaceContext, /requestedBotId/);
+  assert.match(workspaceContext, /ownedWorkspaceBot\(userId, workspaceId, botId\?\)/);
+  assert.match(imageUploadRoute, /ownedWorkspaceBot\(user\.id, workspace\.id, requestedBotId\(req\)\)/);
+  assert.match(imageUploadRoute, /workspace_id=\$2 FOR UPDATE/);
+  assert.match(dashboardRoute, /requestedBotId\(req\)/);
+  assert.match(appSource, /x-bot-id/);
+  assert.match(appSource, /انتخاب ربات/);
+  assert.match(appSource, /activeBotId = id/);
+});
