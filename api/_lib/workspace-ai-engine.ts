@@ -53,7 +53,7 @@ export async function generateWorkspaceAnswer(input:{
   const isCatalogQuestion = /قیمت|چنده|چند\s*(?:تومان|ریال|یورو)|هزینه|موجودی|موجود\s*دارید|قابل\s*سفارش|خرید|سفارش/i.test(input.userText);
   const selectedProfilesForCatalog = Array.isArray(settings.allowed_profile_types) ? settings.allowed_profile_types : [];
   if (isCatalogQuestion) {
-    if (settings.catalog_answers_enabled !== true || !selectedProfilesForCatalog.includes("products")) {
+    if (settings.catalog_answers_enabled !== true || !selectedProfilesForCatalog.some((profile:string)=>profile==="products"||profile==="services")) {
       return decideFallback("catalog_answers_disabled_or_profile_not_selected");
     }
     const catalogReservation = await reserveWorkspaceAiReply({workspaceId:input.workspaceId,conversationId:input.conversationId,channel:input.channel,inputCharacters:input.userText.length});
