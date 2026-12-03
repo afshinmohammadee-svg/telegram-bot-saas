@@ -90,3 +90,16 @@ test("runtime routing contains no Vercel or Railway dependencies", () => {
   assert.doesNotMatch(authSource, /VERCEL|RAILWAY/i);
   assert.doesNotMatch(botRoutes, /VERCEL|RAILWAY/i);
 });
+
+const workspaceBotScopeMigration = await readFile(
+  new URL("../db/migrations/0016_workspace_bot_scope.sql", import.meta.url),
+  "utf8",
+);
+
+test("workspace bot scope is additive and leaves legacy bots unassigned", () => {
+  assert.match(workspaceBotScopeMigration, /ALTER TABLE bots\s+ADD COLUMN IF NOT EXISTS workspace_id uuid/i);
+  assert.match(workspaceBotScopeMigration, /REFERENCES workspaces\(id\) ON DELETE SET NULL/i);
+  assert.match(workspaceBotScopeMigration, /WHERE workspace_id IS NOT NULL/i);
+  assert.doesNotMatch(workspaceBotScopeMigration, /UPDATE bots\s+SET workspace_id/i);
+  assert.doesNotMatch(workspaceBotScopeMigration, /DROP COLUMN|DELETE FROM bots/i);
+});
