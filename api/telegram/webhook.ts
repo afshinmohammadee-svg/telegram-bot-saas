@@ -210,8 +210,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       client.release();
     }
 
-    // Mirror workspace-owned Telegram traffic into the channel-neutral conversation store.
-    // The existing Telegram tables remain the compatibility source for the current UI.
+    // Workspace-owned automation is fail-closed: a handoff or a canonical
+    // persistence failure must never trigger an automated reply.
+    let allowAutomatedReply = !bot.workspace_id;
     if (bot.workspace_id && normalizedMessage?.kind === "message") {
       const channelAccount = await db.query(
         `SELECT id FROM channel_accounts
@@ -221,10 +222,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       );
       if (channelAccount.rows[0]?.id) {
         try {
-          await persistCanonicalInboundMessage(db.connect, {
+          const persisted = await persistCanonicalInboundMessage(db.connect, {
             ...normalizedMessage,
             accountId: channelAccount.rows[0].id,
           });
+          const conversationState = await db.query<{ ai_paused: boolean }>(
+            "SELECT ai_paused FROM channel_conversations WHERE id=$1 AND workspace_id=$2 LIMIT 1",
+            [persisted.conversationId,bot.workspace_id],
+          );
+          allowAutomatedReply = conversationState.rows[0]?.ai_paused === false;
         } catch (error) {
           console.error("canonical_channel_message_persist_failed", error instanceof Error ? error.message : "unknown error");
         }
@@ -274,7 +280,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const selected=rows.find((item,index)=>menuLabel(item,index,appearance)===text);
       if(selected){if(selected.response_type==="submenu"||selected.has_children===true)await showMenu(decryptToken(bot.encrypted_token),bot.id,message.chat.id,selected.id,visitorId);else{const content=String(selected.response_type==="url"?selected.target_url??"":selected.response_content??selected.description??selected.title);const nav=await menuKeyboard(bot.id,currentParent,appearance);if(selected.response_type==="photo")await sendMenuPhotoSafely(decryptToken(bot.encrypted_token),bot.id,message.chat.id,content,selected.description?String(selected.description).slice(0,1000):undefined,nav.keyboard);else if(selected.response_type==="document")await telegram(decryptToken(bot.encrypted_token),"sendDocument",{chat_id:message.chat.id,document:content,reply_markup:nav.keyboard});else await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:selected.response_type==="url"?"🔗 لینک موردنظر:\n"+content:content,reply_markup:nav.keyboard,disable_web_page_preview:true});}return json(res,200,{ok:true,stored:true,menuSelection:true});}
     }
-    if (text && !awaitingManagerMessage) {
+    if (text && !awaitingManagerMessage && allowAutomatedReply) {
       const rules = await db.query(
         "SELECT trigger_text,reply_text,match_type FROM auto_replies WHERE bot_id=$1 AND is_enabled=true ORDER BY created_at ASC",
         [bot.id],
