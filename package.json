@@ -9,8 +9,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc -b",
     "auth:create-admin": "auth create-admin --config ./src/lib/auth.ts",
-    "deploy:preview": "npm run build && wrangler deploy",
-    "deploy:production": "npm run build && wrangler deploy --env production"
+    "deploy:preview": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "better-auth": "^1.6.0",
