@@ -1,5 +1,5 @@
 import type { ApiRequest, ApiResponse } from "./server.js";
-import { bodyOf, db, json, ownedBot, requireUser } from "./server.js";
+import { bodyOf, db, json, requireUser } from "./server.js";
 import { isLegacyTelegramPhoto } from "./image-assets.js";
 import { activeWorkspaceSubscription, ownedWorkspaceBot, requireWorkspace } from "./workspace-context.js";
 
