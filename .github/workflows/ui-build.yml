@@ -1,6 +1,8 @@
 name: UI build check
 
 on:
+  push:
+    branches: [redesign/role-separated-panels]
   pull_request:
     branches: [main]
     paths:
