@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {Instagram,Send,PlugZap,RefreshCw,CheckCircle2,AlertCircle} from "lucide-react";
+import {Instagram,Send,PlugZap,RefreshCw,CheckCircle2} from "lucide-react";
 export function IntegrationsPanel(){
  const [items,setItems]=useState<any[]>([]),[telegram,setTelegram]=useState(""),[igToken,setIgToken]=useState(""),[igId,setIgId]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
  async function refresh(){try{const r=await fetch("/api/integrations",{credentials:"same-origin"});const d=await r.json();if(r.ok)setItems(d.integrations||[])}catch{}}
