@@ -829,7 +829,6 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     <button className="primary-btn" disabled={busy || !knowledgeDraft.title.trim() || !knowledgeDraft.content.trim()}>ثبت سند دانش</button>
   </form>
   {knowledgeDocs.map(doc=><div className="settings-row" key={doc.id}><div><b>{doc.title}</b><p>{doc.document_type} · {doc.status==='active'?'فعال':'پیش‌نویس'}</p></div><button className="outline-btn" disabled={busy} onClick={()=>toggleKnowledgeDocument(doc)}>{doc.status==='active'?'غیرفعال‌سازی':'فعال‌سازی'}</button></div>)}
-</div>
   <div className="settings-row"><div><b>اتصال اینستاگرام</b><p>حساب حرفه‌ای اینستاگرام متصل به Facebook Page را با Page Access Token و Meta App Secret وصل کن. دسترسی‌های پیام‌رسانی Meta باید فعال باشند؛ کلیدها در سرور رمزنگاری می‌شوند.</p></div><RadioTower className="muted-icon"/></div>
   <form className="instagram-connect-form" onSubmit={connectInstagram}>
     <label>شناسه حساب Instagram<input value={instagramDraft.instagramAccountId} onChange={e=>setInstagramDraft(v=>({...v,instagramAccountId:e.target.value}))} inputMode="numeric" required placeholder="Instagram account ID"/></label>
