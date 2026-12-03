@@ -100,7 +100,7 @@ export async function generateWorkspaceAnswer(input:{
       const ownPrice=Number(item.price_minor);
       if (!Number.isSafeInteger(ownPrice) || observations.rows.some((row:any)=>!Number.isSafeInteger(Number(row.price_minor)))) return decideFallback("competitor_comparison_numeric_out_of_range");
       const lines=observations.rows.map((row:any)=>`• ${row.external_product_name}: ${formatter.format(Number(row.price_minor)/divisor)} (منبع: ${row.source_name}، مشاهده: ${new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short"}).format(new Date(row.observed_at))}) — ${String(row.external_product_url)}`);
-      const answer=`قیمت ثبت‌شدهٔ فروشگاه برای «${item.name}»: ${formatter.format(ownPrice/divisor)}.\nقیمت‌های بیرونیِ مشاهده‌شده برای تطبیق‌های با اطمینان بالا:\n${lines.join("\\n")}\nاین قیمت‌ها فقط مشاهدات ثبت‌شده در زمان ذکرشده‌اند و تضمین قیمت فعلی یا یکسان بودن همه مشخصات نیستند.`;
+      const answer=`قیمت ثبت‌شدهٔ فروشگاه برای «${item.name}»: ${formatter.format(ownPrice/divisor)}.\nقیمت‌های بیرونیِ مشاهده‌شده برای تطبیق‌های با اطمینان بالا:\n${lines.join("\n")}\nاین قیمت‌ها فقط مشاهدات ثبت‌شده در زمان ذکرشده‌اند و تضمین قیمت فعلی یا یکسان بودن همه مشخصات نیستند.`;
       await db.query(
         "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'reply','competitor_price_comparison',$4)",
         [input.workspaceId,input.conversationId,input.channel,model],
