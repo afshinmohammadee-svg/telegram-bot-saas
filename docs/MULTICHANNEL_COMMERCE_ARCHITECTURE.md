@@ -161,3 +161,12 @@ The following implementation status applies to `feat/multichannel-commerce-found
 - Price observations are recorded separately from the authoritative workspace catalog and include the linked catalog item, external listing URL/name, variant, ISO currency, minor-unit price, match confidence, observed time, and expiry (maximum 30 days).
 - Observation URLs must use HTTPS and match the registered source domain. Observations cannot update or overwrite the store's catalog price.
 - This slice supports manual, source-attributed observations only. It does not crawl sites, bypass access controls, or imply live/current prices. Automated collection requires an approved API/feed, source-specific permission review, freshness policy, and separate cost/rate controls.
+
+
+### AI quota and payload controls (0025)
+
+- AI reservations are serialized on the active workspace subscription row, then checked against the plan's monthly and daily reply entitlements and a rolling one-minute request window before any model call.
+- The plan also caps input characters and output characters. Over-limit input is rejected before inference; output is bounded through model token limits and checked again before sending.
+- Trial plan defaults: 100 AI replies/month, 10/day, 3 requests/minute, 2,000 input characters, and 1,200 output characters. Other plan snapshots can provide their own entitlement values; safe defaults apply when a cap is absent.
+- Daily usage counters record input and output character totals. The event ledger stores only request/block metadata and no message content, prompt, credentials, or customer PII.
+- The settings panel displays the active plan's caps. The current superadmin plan entitlement editor is still a follow-up; additional paid plans must be provisioned with the corresponding `plan_entitlements` rows before activation.
