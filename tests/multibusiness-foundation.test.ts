@@ -499,4 +499,16 @@ test("competitor price observations are plan-gated, workspace-scoped, source-att
   assert.match(api,/expiresAt\.getTime\(\)>observedAt\.getTime\(\)\+30\*86400000/);
   assert.match(adapter,/workspace-price-comparisons\/index\.js/);
   assert.doesNotMatch(api,/UPDATE workspace_catalog_items SET price_minor/);
+  const engine = await readFile(new URL("../api/_lib/workspace-ai-engine.ts", import.meta.url), "utf8");
+  const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(engine,/isComparisonQuestion/);
+  assert.match(engine,/ai_price_comparison/);
+  assert.match(engine,/competitor_price_comparison/);
+  assert.match(engine,/o\.expires_at>now\(\)/);
+  assert.match(engine,/o\.match_confidence>=0\.8/);
+  assert.match(engine,/قیمت‌های بیرونیِ مشاهده‌شده/);
+  assert.match(app,/addCompetitorSource/);
+  assert.match(app,/addCompetitorObservation/);
+  assert.match(app,/ثبت قیمت بیرونی/);
+  assert.match(app,/api\/workspace-price-comparisons/);
 });
