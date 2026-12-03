@@ -256,7 +256,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   }
 
   async function reconnectBot() {
-    if (!bot || !window.confirm('وبهوک ربات از آدرس قدیمی Vercel به Railway Preview منتقل شود؟ این کار فقط وبهوک همین ربات را تغییر می‌دهد؛ اطلاعات و گفتگوها حفظ می‌شوند.')) return
+    if (!bot || !window.confirm('وبهوک همین ربات در محیط آزمایشی دوباره ثبت شود؟ این کار فقط وبهوک همین ربات را تغییر می‌دهد؛ اطلاعات و گفتگوها حفظ می‌شوند.')) return
     setBusy(true); setError(''); setNotice('')
     try {
       await api('/api/bots?resource=webhook-reconnect', { method: 'POST', body: JSON.stringify({ botId: bot.id }) })
