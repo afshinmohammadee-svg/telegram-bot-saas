@@ -19,6 +19,8 @@ type Rule = { id: string; trigger_text: string; reply_text: string; match_type: 
 type AdminUser = { id: string; name: string; email: string; role: string; expires_at: string | null; subscription_active: boolean }
 type LicensePlan = { id: string; code: string; name: string; description: string | null; duration_days: number; max_bots: number; max_menus: number; max_visitors: number | null; features: Record<string, boolean>; is_active: boolean; issued_count: number }
 type LicenseItem = { id: string; user_id: string; plan_id: string; status: string; starts_at: string; expires_at: string; user_name: string | null; user_email: string | null; plan_name: string; plan_code: string }
+type AiSettings = { enabled:boolean; provider:string; model:string; system_prompt:string; fallback_behavior:string; confidence_threshold:number }
+type KnowledgeDocument = { id:string; document_type:string; title:string; content:string; status:string; updated_at:string }
 type MenuAppearance = { theme: 'luxury_modern' | 'minimal' | 'vibrant'; button_columns: number; emoji_mode: 'off' | 'subtle' | 'expressive'; welcome_title: string; welcome_text: string; banner_file_id: string; visitor_messages_enabled: boolean }
 type BotMenu = { id: string; title: string; description: string | null; parent_id: string | null; response_type: 'text' | 'photo' | 'document' | 'url' | 'submenu'; response_content: string | null; target_url: string | null; sort_order: number; is_active: boolean }
 type Page = 'نمای کلی' | 'گفتگوها' | 'بازدیدکنندگان' | 'پاسخ‌های خودکار' | 'مدیریت ربات' | 'مدیریت کاربران' | 'مدیریت پلن‌ها' | 'مدیریت لایسنس' | 'ربات مرکزی' | 'منوساز' | 'اشتراک و اعتبار' | 'تنظیمات'
@@ -91,6 +93,9 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [instagramAccounts, setInstagramAccounts] = useState<{id:string;external_account_id:string;display_name:string|null;status:string;connected_at:string|null}[]>([])
   const [instagramDraft, setInstagramDraft] = useState({ instagramAccountId:'', displayName:'', pageAccessToken:'', appSecret:'' })
   const [instagramWebhookSetup, setInstagramWebhookSetup] = useState<{url:string;verifyToken:string;note:string}|null>(null)
+  const [aiSettings, setAiSettings] = useState<AiSettings>({enabled:false,provider:'workers_ai',model:'@cf/meta/llama-3.1-8b-instruct',system_prompt:'',fallback_behavior:'handoff',confidence_threshold:0.75})
+  const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocument[]>([])
+  const [knowledgeDraft, setKnowledgeDraft] = useState({title:'',document_type:'insurance_product',content:''})
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -132,12 +137,16 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     try {
       if (active === 'نمای کلی' || active === 'مدیریت ربات' || active === 'اشتراک و اعتبار' || active === 'تنظیمات') await refreshDashboard()
       if (active === 'تنظیمات' && !isSuperAdmin) {
-        const [appearanceData, instagramData] = await Promise.all([
+        const [appearanceData, instagramData, aiData, knowledgeData] = await Promise.all([
           api<{ appearance: MenuAppearance }>('/api/bots?resource=menu-appearance'),
           api<{ accounts: typeof instagramAccounts }>('/api/channels/instagram'),
+          api<{ settings: AiSettings }>('/api/workspace-ai'),
+          api<{ documents: KnowledgeDocument[] }>('/api/workspace-ai/knowledge'),
         ])
         setMenuAppearance(appearanceData.appearance)
         setInstagramAccounts(instagramData.accounts)
+        setAiSettings(aiData.settings)
+        setKnowledgeDocs(knowledgeData.documents)
       }
       if (active === 'ربات مرکزی' && isSuperAdmin) { const status = await api<typeof centralBot>('/api/admin/management-bot'); setCentralBot(status) }
       if (active === 'مدیریت پلن‌ها' && isSuperAdmin) { const data = await api<{plans:LicensePlan[]}>('/api/admin/license-plans'); setLicensePlans(data.plans) }
@@ -331,6 +340,36 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
       setNotice('لینک و QR اختصاصی ربات ساخته شد.')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'ساخت QR ناموفق بود.') }
     finally { setQrBusy(false) }
+  }
+
+  async function saveAiSettings(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await api<{settings:AiSettings}>('/api/workspace-ai', {method:'PUT',body:JSON.stringify(aiSettings)})
+      setAiSettings(result.settings)
+      setNotice('تنظیمات دستیار هوشمند ذخیره شد. اجرای زنده تا اتصال سرویس مدل غیرفعال می‌ماند.')
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'ذخیره تنظیمات هوش مصنوعی ناموفق بود.') }
+    finally { setBusy(false) }
+  }
+  async function addKnowledgeDocument(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await api<{document:KnowledgeDocument}>('/api/workspace-ai/knowledge', {method:'POST',body:JSON.stringify(knowledgeDraft)})
+      setKnowledgeDocs(current => [result.document, ...current])
+      setKnowledgeDraft({title:'',document_type:'insurance_product',content:''})
+      setNotice('سند دانش ذخیره شد؛ برای استفاده در پاسخ‌ها ابتدا آن را فعال کن.')
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'ثبت سند دانش ناموفق بود.') }
+    finally { setBusy(false) }
+  }
+  async function toggleKnowledgeDocument(doc: KnowledgeDocument) {
+    setBusy(true); setError('')
+    try {
+      const result = await api<{document:KnowledgeDocument}>(`/api/workspace-ai/knowledge?id=${encodeURIComponent(doc.id)}`, {method:'PATCH',body:JSON.stringify({status:doc.status==='active'?'draft':'active'})})
+      setKnowledgeDocs(current => current.map(item => item.id===doc.id ? result.document : item))
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'تغییر وضعیت سند ناموفق بود.') }
+    finally { setBusy(false) }
   }
 
   async function connectInstagram(event: FormEvent) {
@@ -772,6 +811,25 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
           {!loading && active === 'اشتراک و اعتبار' && <section className="panel page-panel"><div className="panel-heading"><div><h2>اشتراک حساب</h2><p>وضعیت فعلی دسترسی به امکانات ربات</p></div><CalendarClock className="muted-icon"/></div><div className="subscription-card"><div className={dashboard?.subscription.active ? 'subscription-status active' : 'subscription-status'}><ShieldCheck size={26}/><b>{dashboard?.subscription.active ? 'اشتراک فعال است' : 'اشتراک فعال ندارید'}</b></div><p>{dashboard?.subscription.expiresAt ? `تاریخ انقضا: ${date(dashboard.subscription.expiresAt)}` : 'برای فعال‌سازی یا تمدید اشتراک با مدیر سامانه تماس بگیر.'}</p><small>پس از انقضای اشتراک، ربات به پیام‌ها پاسخ نمی‌دهد؛ اطلاعات و گفتگوهای ذخیره‌شده حذف نخواهند شد.</small></div></section>}
 
           {!loading && active === 'تنظیمات' && <section className="panel page-panel"><div className="panel-heading"><div><h2>تنظیمات پنل و ربات</h2><p>ترجیحات پنل و نحوه دریافت پیام‌های بازدیدکنندگان</p></div><Settings className="muted-icon"/></div><div className="settings-row"><div><b>دریافت پیام بازدیدکنندگان</b><p>با روشن بودن این گزینه، پیام‌های بازدیدکنندگان رباتت به ربات مرکزی ارسال می‌شود و می‌توانی با Reply به آن‌ها پاسخ بدهی.</p></div><button type="button" role="switch" aria-checked={menuAppearance.visitor_messages_enabled} aria-label="دریافت پیام بازدیدکنندگان" className={'visitor-toggle' + (menuAppearance.visitor_messages_enabled ? ' is-on' : '')} disabled={busy || !bot} onClick={() => toggleVisitorMessages(!menuAppearance.visitor_messages_enabled)}><span className="visitor-toggle-thumb"/><span className="visitor-toggle-state">{menuAppearance.visitor_messages_enabled ? 'روشن' : 'خاموش'}</span></button></div><div className="settings-row"><div><b>پوسته پنل</b><p>حالت روشن یا تاریک رابط کاربری</p></div><button className="outline-btn" onClick={() => setDark(!dark)}>{dark ? <Sun size={16}/> : <Moon size={16}/>} تغییر به حالت {dark ? 'روشن' : 'تاریک'}</button></div><div className="settings-row"><div><b>امنیت توکن</b><p>توکن ربات در سمت سرور با AES-256-GCM رمزنگاری می‌شود.</p></div><ShieldCheck color="#43c99a"/></div><div className="instagram-settings">
+  <div className="settings-row"><div><b>دستیار هوشمند پاسخ‌گو</b><p>شخصیت و سیاست پاسخ‌گویی را تنظیم کن. تا اتصال و آزمون سرویس مدل، فعال‌سازی واقعی پاسخ هوشمند انجام نمی‌شود.</p></div><ShieldCheck className="muted-icon"/></div>
+  <form className="instagram-connect-form" onSubmit={saveAiSettings}>
+    <label className="settings-row">فعال‌سازی دستیار <input type="checkbox" checked={aiSettings.enabled} onChange={e=>setAiSettings(v=>({...v,enabled:e.target.checked}))}/></label>
+    <label>سرویس مدل<select value={aiSettings.provider} onChange={e=>setAiSettings(v=>({...v,provider:e.target.value}))}><option value="workers_ai">Cloudflare Workers AI</option><option value="openai_compatible">سرویس سازگار با OpenAI (بعداً)</option></select></label>
+    <label>شناسه مدل<input value={aiSettings.model} maxLength={160} onChange={e=>setAiSettings(v=>({...v,model:e.target.value}))}/></label>
+    <label>دستورالعمل و شخصیت دستیار<textarea rows={5} maxLength={12000} value={aiSettings.system_prompt} onChange={e=>setAiSettings(v=>({...v,system_prompt:e.target.value}))} placeholder="مثلاً: فارسی، محترمانه و شفاف پاسخ بده؛ درباره پوشش بیمه فقط بر اساس اسناد تأییدشده توضیح بده."/></label>
+    <label>رفتار در نبود پاسخ مطمئن<select value={aiSettings.fallback_behavior} onChange={e=>setAiSettings(v=>({...v,fallback_behavior:e.target.value}))}><option value="handoff">ارجاع به اپراتور</option><option value="rules_only">فقط پاسخ‌های قانون‌محور</option><option value="no_reply">عدم پاسخ خودکار</option></select></label>
+    <label>حداقل اطمینان <input type="number" min="0" max="1" step="0.05" value={aiSettings.confidence_threshold} onChange={e=>setAiSettings(v=>({...v,confidence_threshold:Number(e.target.value)}))}/></label>
+    <button className="primary-btn" disabled={busy}>ذخیره تنظیمات دستیار</button>
+  </form>
+  <div className="settings-row"><div><b>پایگاه دانش فضای کاری</b><p>شرایط بیمه‌نامه، خدمات، محصولات و پرسش‌های پرتکرار را ثبت کن. اسناد جدید ابتدا پیش‌نویس هستند.</p></div></div>
+  <form className="instagram-connect-form" onSubmit={addKnowledgeDocument}>
+    <label>عنوان سند<input required maxLength={180} value={knowledgeDraft.title} onChange={e=>setKnowledgeDraft(v=>({...v,title:e.target.value}))}/></label>
+    <label>نوع سند<select value={knowledgeDraft.document_type} onChange={e=>setKnowledgeDraft(v=>({...v,document_type:e.target.value}))}><option value="insurance_product">محصول/پوشش بیمه‌ای</option><option value="faq">پرسش پرتکرار</option><option value="policy">شرایط و ضوابط</option><option value="service">خدمات</option><option value="general">عمومی</option></select></label>
+    <label>متن سند<textarea required rows={6} maxLength={30000} value={knowledgeDraft.content} onChange={e=>setKnowledgeDraft(v=>({...v,content:e.target.value}))}/></label>
+    <button className="primary-btn" disabled={busy || !knowledgeDraft.title.trim() || !knowledgeDraft.content.trim()}>ثبت سند دانش</button>
+  </form>
+  {knowledgeDocs.map(doc=><div className="settings-row" key={doc.id}><div><b>{doc.title}</b><p>{doc.document_type} · {doc.status==='active'?'فعال':'پیش‌نویس'}</p></div><button className="outline-btn" disabled={busy} onClick={()=>toggleKnowledgeDocument(doc)}>{doc.status==='active'?'غیرفعال‌سازی':'فعال‌سازی'}</button></div>)}
+</div>
   <div className="settings-row"><div><b>اتصال اینستاگرام</b><p>حساب حرفه‌ای اینستاگرام متصل به Facebook Page را با Page Access Token و Meta App Secret وصل کن. دسترسی‌های پیام‌رسانی Meta باید فعال باشند؛ کلیدها در سرور رمزنگاری می‌شوند.</p></div><RadioTower className="muted-icon"/></div>
   <form className="instagram-connect-form" onSubmit={connectInstagram}>
     <label>شناسه حساب Instagram<input value={instagramDraft.instagramAccountId} onChange={e=>setInstagramDraft(v=>({...v,instagramAccountId:e.target.value}))} inputMode="numeric" required placeholder="Instagram account ID"/></label>
