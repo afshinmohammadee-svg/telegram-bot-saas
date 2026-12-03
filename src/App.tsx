@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Bot, Plus, ArrowUpLeft, MessageCircle, Settings2, Search, Sparkles, Check, X, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bot, Plus, ArrowUpLeft, MessageCircle, Settings2, Sparkles, Check, X, ShieldCheck } from "lucide-react";
 
 type Template = { id:string; title:string; subtitle:string; emoji:string; greeting:string; capabilities:string[]; faqs:string[] };
 const templates:Template[] = [
@@ -19,16 +19,14 @@ export default function App({onSignOut}:{onSignOut?:()=>void}) {
  const [notice,setNotice]=useState("");
  const [modal,setModal]=useState(false);
  const [saving,setSaving]=useState(false);
- const [search,setSearch]=useState("");
  const [template,setTemplate]=useState("insurance");
  const [botName,setBotName]=useState("");
  const [businessName,setBusinessName]=useState("");
  const [website,setWebsite]=useState("");
  const selected=templates.find(t=>t.id===template)||templates[0];
  const bot=bots[0];
- const visibleTemplates=useMemo(()=>templates.filter(t=>(t.title+" "+t.subtitle).includes(search.trim())),[search]);
  useEffect(()=>{let live=true;fetch("/api/bots").then(async r=>{if(!r.ok)throw new Error("دریافت اطلاعات انجام نشد");return r.json()}).then(d=>{if(live)setBots(Array.isArray(d.bots)?d.bots:[])}).catch(()=>{if(live)setNotice("فعلاً دریافت اطلاعات ربات ممکن نیست. دوباره تلاش کن.")}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[]);
- function openEditor(){setTemplate(bot?.template_key||"insurance");setBotName(bot?.display_name||"");setBusinessName(bot?.business_name||"");setWebsite(bot?.config?.website||"");setSearch("");setModal(true)}
+ function openEditor(){setTemplate(bot?.template_key||"insurance");setBotName(bot?.display_name||"");setBusinessName(bot?.business_name||"");setWebsite(bot?.config?.website||"");setModal(true)}
  async function save(){setSaving(true);setNotice("");try{const r=await fetch("/api/bots",{method:bot?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({displayName:botName.trim()||selected.title,businessName:businessName.trim()||"کسب‌وکار من",templateKey:template,website,greeting:selected.greeting,capabilities:selected.capabilities,faqs:selected.faqs})});const d=await r.json();if(!r.ok)throw new Error(d.error||"ذخیره انجام نشد");setBots([d.bot]);setModal(false);setNotice("تغییرات ذخیره شد.")}catch(e){setNotice(e instanceof Error?e.message:"خطا در ذخیره‌سازی")}finally{setSaving(false)}}
  return <div className="customer-app" dir="rtl">
   <header className="customer-top"><a className="customer-brand" href="#"><span className="brand-symbol"><Bot size={21}/></span><span><b>تلگرام‌یار</b><small>دستیار کسب‌وکار</small></span></a><div className="customer-top-right"><span className="role-chip"><i/> فضای کاری شخصی</span><button className="customer-icon-btn" title="تنظیمات"><Settings2 size={18}/></button><button className="customer-avatar" title="خروج" onClick={onSignOut}>خروج</button></div></header>
