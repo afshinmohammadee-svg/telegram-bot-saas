@@ -20,7 +20,7 @@ export default function AuthGate(){
     if(result.error)throw new Error(result.error.message||"ثبت‌نام انجام نشد.");
     const bootstrap=await fetch("/api/account/bootstrap",{method:"POST",credentials:"same-origin"});
     if(bootstrap.ok)setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه فعال است.");
-    else {const info=await bootstrap.json().catch(()=>({}));setSuccess("حساب ساخته شد و ورود آزاد است؛ فقط فعال‌سازی پلن کامل نشد. دوباره وارد شو یا با پشتیبانی تماس بگیر.");}
+    else {setSuccess("حساب ساخته شد و ورود آزاد است؛ فقط فعال‌سازی پلن کامل نشد. دوباره وارد شو یا با پشتیبانی تماس بگیر.");}
    }else{
     const result=await authClient.signIn.email({email:email.trim(),password});
     if(result.error)throw new Error("ایمیل یا رمز عبور درست نیست. دوباره بررسی کن.");
