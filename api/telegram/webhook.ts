@@ -1,6 +1,6 @@
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { db, decryptToken, json, sha256, subscriptionActive, telegram } from "../_lib/server.js";
-import { verifyTelegramWebhookSecret } from "../_lib/channels/telegram.js";
+import { normalizeTelegramUpdate, verifyTelegramWebhookSecret } from "../_lib/channels/telegram.js";
 import { getImage } from "../_lib/object-storage.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { activeWorkspaceSubscription } from "../_lib/workspace-context.js";
@@ -62,7 +62,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   let retryableUpdateId: number | null = null;
   try {
     const botResult = await db.query(
-      "SELECT b.id,b.owner_id,b.workspace_id,b.status,b.display_name,b.webhook_secret_hash,s.encrypted_token FROM bots b JOIN bot_secrets s ON s.bot_id=b.id WHERE b.id=$1 LIMIT 1",
+      "SELECT b.id,b.owner_id,b.workspace_id,b.telegram_bot_id,b.status,b.display_name,b.webhook_secret_hash,s.encrypted_token FROM bots b JOIN bot_secrets s ON s.bot_id=b.id WHERE b.id=$1 LIMIT 1",
       [botId],
     );
     const bot = botResult.rows[0];
@@ -79,6 +79,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const update = (req.body && typeof req.body === "object" ? req.body : {}) as TgUpdate;
     if (!Number.isSafeInteger(update.update_id)) return json(res, 400, { error: "Invalid update" });
+    const normalizedEvents = normalizeTelegramUpdate(update, {
+      id: bot.workspace_id ?? bot.id,
+      externalAccountId: String(bot.telegram_bot_id ?? bot.id),
+    });
+    const normalizedMessage = normalizedEvents.find((event) => event.kind === "message");
     const inserted = await db.query(
       "INSERT INTO telegram_updates (bot_id,update_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
       [bot.id, update.update_id],
@@ -137,11 +142,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return json(res,200,{ok:true});
     }
 
-    const message = update.message;
+    const message = update.message ?? update.edited_message;
     const sender = message?.from;
     if (!message || !sender || message.chat.type !== "private" || sender.is_bot) return json(res, 200, { ok: true });
 
-    const text = (message.text ?? "").slice(0, 4096);
+    const text = (normalizedMessage?.kind === "message" ? normalizedMessage.text : message.text ?? "").slice(0, 4096);
     // Block expired/suspended customers before persisting visitor or conversation activity.
     if (!subscription) return json(res, 200, { ok: true, subscriptionInactive: true });
     let visitorLimit: number | null | undefined;
@@ -202,7 +207,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       client.release();
     }
 
-    if (text.startsWith("/start")) {
+    if (!update.edited_message && text.startsWith("/start")) {
       const token = decryptToken(bot.encrypted_token);
       const startPayload = text.match(/^\/start(?:@[A-Za-z0-9_]+)?(?:\s+([A-Za-z0-9_-]{1,64}))?/i)?.[1];
       let targetMenuId: string | null = null;
