@@ -103,3 +103,18 @@ test("workspace bot scope is additive and leaves legacy bots unassigned", () => 
   assert.doesNotMatch(workspaceBotScopeMigration, /UPDATE bots\s+SET workspace_id/i);
   assert.doesNotMatch(workspaceBotScopeMigration, /DROP COLUMN|DELETE FROM bots/i);
 });
+
+
+const workspaceContext = await readFile(
+  new URL("../api/_lib/workspace-context.ts", import.meta.url),
+  "utf8",
+);
+
+test("workspace context requires active membership and rejects ambiguous or foreign workspaces", () => {
+  assert.match(workspaceContext, /JOIN workspaces w ON w\.id=wm\.workspace_id/i);
+  assert.match(workspaceContext, /wm\.user_id=\$1 AND w\.status='active'/i);
+  assert.match(workspaceContext, /workspace_selection_required/);
+  assert.match(workspaceContext, /workspace_access_denied/);
+  assert.match(workspaceContext, /x-workspace-id/);
+  assert.match(workspaceContext, /WHERE b\.workspace_id=\$2/i);
+});
