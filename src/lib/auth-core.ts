@@ -59,6 +59,8 @@ export function createAuth(options: {
     emailAndPassword: {
       enabled: true,
       disableSignUp: false,
+      autoSignIn: true,
+      requireEmailVerification: false,
       minPasswordLength: 8,
       maxPasswordLength: 72,
     },
@@ -124,6 +126,7 @@ export function createAuth(options: {
         ac: authAccess,
         roles: authRoles,
         defaultRole: "user",
+        adminRoles: ["super_admin"],
         schema: {
           user: {
             fields: {
