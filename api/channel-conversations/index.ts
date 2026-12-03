@@ -1,8 +1,10 @@
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
 import { db, json, requireUser } from "../_lib/server.js";
 import { requireWorkspace } from "../_lib/workspace-context.js";
+import messagesHandler from "../_lib/routes/channel-conversation-messages.js";
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
+  if (req.query.resource === "messages") return messagesHandler(req,res);
   try {
     if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" });
     const user = await requireUser(req, res);
