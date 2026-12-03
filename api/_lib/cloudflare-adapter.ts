@@ -80,6 +80,7 @@ async function resolveHandler(path: string, query: Record<string, string | strin
   }
   if (path === "/api/auto-replies") return (await import("../auto-replies.js")).default;
   if (path === "/api/telegram/webhook") return (await import("../telegram/webhook.js")).default;
+  if (path === "/api/instagram/webhook") return (await import("../instagram/webhook.js")).default;
   if (path === "/api/telegram/management-webhook") return (await import("../telegram/management-webhook.js")).default;
   if (path === "/api/telegram/management-webhook-setup") return (await import("../telegram/management-webhook-setup.js")).default;
   if (path === "/api/telegram/link-challenge") return (await import("../telegram/link-challenge.js")).default;
@@ -109,6 +110,7 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
       return await withCloudflareRuntime({ databaseUrl, variables, databaseClient: client }, async () => {
         const headers = Object.fromEntries(request.headers.entries());
         let body: unknown;
+        let rawBody: string | undefined;
         if (request.method !== "GET" && request.method !== "HEAD") {
           const bytes = await request.arrayBuffer();
           if (bytes.byteLength > 2 * 1024 * 1024) {
@@ -116,6 +118,7 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
           }
           if (bytes.byteLength > 0) {
             const raw = new TextDecoder().decode(bytes);
+            rawBody = raw;
             const contentType = request.headers.get("content-type") || "";
             if (contentType.includes("application/json")) {
               try { body = JSON.parse(raw); }
@@ -125,7 +128,7 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
             }
           }
         }
-        const req = { method: request.method, url: request.url, headers, query, body };
+        const req = { method: request.method, url: request.url, headers, query, body, rawBody };
         const res = legacyResponse();
         try {
           await handler(req, res);
