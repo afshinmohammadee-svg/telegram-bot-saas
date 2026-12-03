@@ -168,7 +168,11 @@ export default {
         const { auth } = getRuntime(env);
         return auth.handler(request);
       }
-      if (url.pathname === "/api/overview" && request.method === "GET") {\n        const { auth, pool } = getRuntime(env);\n        return await overviewApi(request, auth, pool);\n      }\n      if (url.pathname === "/api/subscription" && request.method === "GET") {
+      if (url.pathname === "/api/overview" && request.method === "GET") {
+        const { auth, pool } = getRuntime(env);
+        return await overviewApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/subscription" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
         return await subscriptionInfo(request, auth, pool);
       }
