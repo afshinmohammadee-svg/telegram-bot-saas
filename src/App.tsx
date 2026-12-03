@@ -33,7 +33,7 @@ export default function App() {
   const [created, setCreated] = useState<{id:string; name:string; template:Template; business:string}[]>([])\n  const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [showConnect, setShowConnect] = useState(false)
-  const [token, setToken] = useState('')
+
   const [mobileNav, setMobileNav] = useState(false)
   const current = templates.find(t=>t.id===selected) || templates[0]
   const filtered = useMemo(()=>templates.filter(t=>(t.title+' '+t.category+' '+t.description).includes(query.trim())),[query])
@@ -90,7 +90,7 @@ export default function App() {
       setSaving(false)
     }
   }
-  function submitConnect(e:React.FormEvent){e.preventDefault();setShowConnect(false);setToken('');setNotice('برای حفظ امنیت، اتصال توکن در این نسخه نمایشی انجام نمی‌شود.');}
+
 
   const nav = [{label:'نمای کلی',icon:Home},{label:'ربات‌های من',icon:Bot},{label:'گفتگوها',icon:MessageCircle},{label:'مشتریان',icon:Users},{label:'پاسخ‌های خودکار',icon:Zap}]
   const manage = [{label:'قالب‌های آماده',icon:ClipboardList},{label:'اشتراک و اعتبار',icon:CalendarDays},{label:'راهنما',icon:CircleHelp}]
@@ -121,7 +121,7 @@ export default function App() {
           {templates.slice(0,4).map(t=>{const Icon=t.icon;return <button className="template-card" key={t.id} onClick={()=>{setSelected(t.id);setWizard(true);setStep(2)}}><div className={'template-icon '+t.color}><Icon size={22}/></div><div className="template-card-copy"><b>{t.title}</b><span>{t.description}</span></div><ChevronLeft className="template-arrow" size={17}/></button>})}
         </section>
         <section className="section-title-row recent-title"><div><h2>ربات‌های من</h2><p>دستیارهایی که برای کسب‌وکارت ساختی</p></div><button className="outline-btn" onClick={startWizard}><Plus size={16}/> ساخت ربات</button></section>
-        {created.length===0?<div className="empty-bots"><div className="empty-bot-icon"><Bot size={28}/></div><div><b>هنوز رباتی نساختی</b><p>از یک قالب آماده شروع کن؛ بقیه مسیر رو قدم‌به‌قدم با هم می‌ریم.</p></div><button className="outline-btn" onClick={startWizard}>انتخاب قالب <ChevronLeft size={15}/></button></div>:<div className="created-list">{created.map((item,i)=>{const Icon=item.template.icon;return <div className="created-item" key={i}><div className={'template-icon '+item.template.color}><Icon size={21}/></div><div className="created-copy"><b>{item.name}</b><span>{item.business} · قالب {item.template.title}</span></div><span className="draft-pill">پیکربندی‌شده</span><button className="outline-btn" onClick={()=>{setSelected(item.template.id);setBotName(item.name);setBusinessName(item.business);setWizard(true);setStep(3)}}>مشاهده</button></div>})}</div>}
+        {created.length===0?<div className="empty-bots"><div className="empty-bot-icon"><Bot size={28}/></div><div><b>هنوز رباتی نساختی</b><p>از یک قالب آماده شروع کن؛ بقیه مسیر رو قدم‌به‌قدم با هم می‌ریم.</p></div><button className="outline-btn" onClick={startWizard}>انتخاب قالب <ChevronLeft size={15}/></button></div>:<div className="created-list">{created.map((item,i)=>{const Icon=item.template.icon;return <div className="created-item" key={i}><div className={'template-icon '+item.template.color}><Icon size={21}/></div><div className="created-copy"><b>{item.name}</b><span>{item.business} · قالب {item.template.title}</span></div><span className="draft-pill">پیکربندی‌شده</span><button className="outline-btn" onClick={()=>{setSelected(item.template.id);setBotName(item.name);setBusinessName(item.business);setWizard(true);setStep(2)}}>ویرایش</button></div>})}</div>}
         <div className="bottom-note"><ShieldCheck size={17}/><span>اطلاعات حساب و تنظیمات ربات‌ها با رعایت اصول امنیتی مدیریت می‌شوند.</span><span className="note-link">حریم خصوصی</span></div>
       </div>
     </main>
@@ -136,6 +136,6 @@ export default function App() {
       </div>
       <div className="wizard-footer"><button className="wizard-back" onClick={()=>step===1?setWizard(false):setStep(step-1)}>{step===1?'انصراف':<><ChevronRight size={16}/> مرحله قبل</>}</button>{step<3?<button className="primary-btn" onClick={()=>setStep(step+1)} disabled={step===1&&!selected}>ادامه <ChevronLeft size={16}/></button>:<button className="primary-btn" onClick={finishWizard} disabled={saving}>{saving?"در حال ذخیره...":<><Check size={17}/> ذخیره دستیار من</>}</button>}</div>
     </div></div>}
-    {showConnect&&<div className="modal-backdrop" onClick={()=>setShowConnect(false)}><div className="modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowConnect(false)}>×</button><div className="modal-icon"><Bot size={24}/></div><h2>اتصال ربات تلگرام</h2><p>توکن دریافتی از BotFather را وارد کن. در این نسخه نمایشی توکن ذخیره یا ارسال نمی‌شود.</p><form onSubmit={submitConnect}><label htmlFor="bot-token">توکن ربات</label><input id="bot-token" type="password" value={token} onChange={e=>setToken(e.target.value)} placeholder="توکن ربات تلگرام" autoComplete="off" required/><div className="security-hint"><ShieldCheck size={16}/> اطلاعات حساس در این پیش‌نمایش ارسال نمی‌شود.</div><button className="primary-btn full" type="submit"><Send size={16}/> ادامه</button></form></div></div>}
+    {showConnect&&<div className="modal-backdrop" onClick={()=>setShowConnect(false)}><div className="modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowConnect(false)}>×</button><div className="modal-icon"><Bot size={24}/></div><h2>اتصال ربات تلگرام</h2><p>ذخیره تنظیمات دستیار آماده است؛ اتصال واقعی تلگرام بعد از راه‌اندازی امن webhook فعال می‌شود.</p><div className="security-hint"><ShieldCheck size={16}/> فعلاً توکن ربات را در این صفحه وارد نکن. هیچ اطلاعات حساسی درخواست یا ارسال نمی‌شود.</div><button className="primary-btn full" onClick={()=>setShowConnect(false)}>متوجه شدم</button></div></div>}
   </div>
 }
