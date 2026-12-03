@@ -51,4 +51,12 @@ jobs:
           curl --fail --silent --show-error "$PREVIEW_URL/api/auth/get-session" -o /tmp/session.json
           status=$(curl --silent --show-error -o /tmp/bots.json -w '%{http_code}' "$PREVIEW_URL/api/bots")
           test "$status" = "401"
-          echo "Preview smoke tests passed: SPA, auth endpoint, and protected bots API."
+          for endpoint in /api/admin/users /api/admin/plans /api/integrations /api/ai/settings; do
+            status=$(curl --silent --show-error -o /tmp/protected.json -w '%{http_code}' "$PREVIEW_URL$endpoint")
+            test "$status" = "401"
+          done
+          status=$(curl --silent --show-error -o /tmp/ai-test.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{"prompt":"smoke"}' "$PREVIEW_URL/api/ai/test")
+          test "$status" = "401"
+          status=$(curl --silent --show-error -o /tmp/telegram-hook.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$PREVIEW_URL/api/webhooks/telegram/00000000-0000-0000-0000-000000000000")
+          test "$status" = "404"
+          echo "Preview smoke tests passed: SPA, auth, protected admin, integration and AI APIs, and webhook routing."
