@@ -128,7 +128,8 @@ export default {
         return auth.handler(request);
       }
       if (url.pathname === "/api/admin/stats" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env);\n        return await adminStats(request, auth, pool);\n      }\n      if (url.pathname === "/api/bots") {
+        const { auth, pool } = getRuntime(env);
+        return await adminStats(request, auth, pool);\n      }\n      if (url.pathname === "/api/bots") {
         const { auth, pool } = getRuntime(env);
         return await botsApi(request, auth, pool);
       }
