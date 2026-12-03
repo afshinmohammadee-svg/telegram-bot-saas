@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../server.js";
 import { db, bodyOf, decryptToken, encryptToken, json, requireUser, sha256, telegram } from "../server.js";
 import { runtimeEnv } from "../cloudflare-context.js";
-import { activeWorkspaceSubscription, ownedWorkspaceBot, requireWorkspace } from "../workspace-context.js";
+import { ownedWorkspaceBot, requireWorkspace } from "../workspace-context.js";
 
 type TelegramMe = { id: number; username?: string; first_name?: string };
 
