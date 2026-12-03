@@ -4,6 +4,7 @@ import { withCloudflareRuntime } from "./cloudflare-context.js";
 
 type Bindings = Record<string, unknown> & {
   HYPERDRIVE?: { connectionString: string };
+  AI?: { run(model:string,input:Record<string,unknown>):Promise<unknown> };
 };
 type LegacyHandler = (req: any, res: any) => unknown;
 
@@ -104,7 +105,7 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
   if (!variables.DATABASE_URL) return Response.json({ error: "Hyperdrive binding is not configured" }, { status: 503 });
   const databaseUrl = variables.DATABASE_URL;
 
-  return withCloudflareRuntime({ databaseUrl, variables }, async () => {
+  return withCloudflareRuntime({ databaseUrl, variables, ai: bindings.AI }, async () => {
     if (url.pathname === "/api/auth" || url.pathname.startsWith("/api/auth/")) {
       const { auth, pool } = createAuth(variables);
       try { return await auth.handler(request); }
@@ -117,7 +118,7 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
     const client = new Client({ connectionString: databaseUrl });
     try {
       await client.connect();
-      return await withCloudflareRuntime({ databaseUrl, variables, databaseClient: client }, async () => {
+      return await withCloudflareRuntime({ databaseUrl, variables, databaseClient: client, ai: bindings.AI }, async () => {
         const headers = Object.fromEntries(request.headers.entries());
         let body: unknown;
         let rawBody: string | undefined;
