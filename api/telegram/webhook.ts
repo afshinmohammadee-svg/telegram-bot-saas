@@ -6,6 +6,7 @@ import { getImage } from "../_lib/object-storage.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { activeWorkspaceSubscription } from "../_lib/workspace-context.js";
 import { persistCanonicalInboundMessage } from "../_lib/channels/persist.js";
+import { generateWorkspaceAnswer } from "../_lib/workspace-ai-engine.js";
 
 const telegramChannel = createTelegramAdapter((token, method, payload) =>
   telegram<{ message_id: number; date?: number }>(token, method, payload),
@@ -213,6 +214,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     // Workspace-owned automation is fail-closed: a handoff or a canonical
     // persistence failure must never trigger an automated reply.
     let allowAutomatedReply = !bot.workspace_id;
+    let canonicalConversationId: string | null = null;
     if (bot.workspace_id && normalizedMessage?.kind === "message") {
       const channelAccount = await db.query(
         `SELECT id FROM channel_accounts
@@ -226,6 +228,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ...normalizedMessage,
             accountId: channelAccount.rows[0].id,
           });
+          canonicalConversationId = persisted.conversationId;
           const conversationState = await db.query(
             "SELECT ai_paused FROM channel_conversations WHERE id=$1 AND workspace_id=$2 LIMIT 1",
             [persisted.conversationId,bot.workspace_id],
@@ -301,6 +304,38 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           "INSERT INTO messages (conversation_id,telegram_message_id,direction,sender_type,text_body,delivery_status,sent_at) VALUES ($1,$2,'outbound','system',$3,'sent',now())",
           [conversationId, Number(sent.externalMessageId), match.reply_text],
         );
+      } else if (bot.workspace_id && canonicalConversationId) {
+        const historyResult = await db.query(
+          "SELECT direction,text_body FROM channel_messages WHERE conversation_id=$1 AND text_body IS NOT NULL ORDER BY created_at DESC LIMIT 4",
+          [canonicalConversationId],
+        );
+        const history = historyResult.rows.reverse().map((row:any)=>({
+          role:row.direction==="inbound"?"user" as const:"assistant" as const,
+          content:String(row.text_body).slice(0,1500),
+        }));
+        const aiResult = await generateWorkspaceAnswer({
+          workspaceId:bot.workspace_id,
+          conversationId:canonicalConversationId,
+          userText:text,
+          channel:"telegram",
+          chatHistory:history,
+        });
+        if (aiResult.status==="reply" && aiResult.text) {
+          const sent = await telegramChannel.sendMessage(
+            { botToken: decryptToken(bot.encrypted_token) },
+            { externalConversationId:String(message.chat.id), text:aiResult.text },
+          );
+          const externalId=String(sent.externalMessageId);
+          await db.query(
+            "INSERT INTO messages (conversation_id,telegram_message_id,direction,sender_type,text_body,delivery_status,sent_at) VALUES ($1,$2,'outbound','system',$3,'sent',now()) ON CONFLICT DO NOTHING",
+            [conversationId,Number(externalId),aiResult.text],
+          );
+          await db.query(
+            "INSERT INTO channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,delivery_status,occurred_at,sent_at) VALUES($1,$2,'outbound','assistant',$3,'sent',now(),now()) ON CONFLICT(conversation_id,external_message_id) DO NOTHING",
+            [canonicalConversationId,externalId,aiResult.text],
+          );
+          await db.query("UPDATE channel_conversations SET last_message_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2",[canonicalConversationId,bot.workspace_id]);
+        }
       }
     }
     const visitorContent = (message.text ?? message.caption ?? "").trim().slice(0, 3500);
