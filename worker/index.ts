@@ -92,13 +92,20 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
     return json({ bot: updated.rows[0] });
   }
 
-  const result = await pool.query(
-    `INSERT INTO public.bots (owner_id, display_name, template_key, business_name, config, status)
-     VALUES ($5, $1, $2, $3, $4::jsonb, 'pending')
-     RETURNING id, display_name, template_key, business_name, config, status, created_at, updated_at`,
-    values,
-  );
-  return json({ bot: result.rows[0] }, 201);
+  try {
+    const result = await pool.query(
+      `INSERT INTO public.bots (owner_id, display_name, template_key, business_name, config, status)
+       VALUES ($5, $1, $2, $3, $4::jsonb, 'pending')
+       RETURNING id, display_name, template_key, business_name, config, status, created_at, updated_at`,
+      values,
+    );
+    return json({ bot: result.rows[0] }, 201);
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
+      return json({ error: "برای این حساب قبلاً یک ربات ساخته شده است." }, 409);
+    }
+    throw error;
+  }
 }
 
 export default {
