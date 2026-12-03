@@ -1,7 +1,7 @@
 import type { ApiRequest, ApiResponse } from "./server.js";
 import { bodyOf, db, json, requireUser } from "./server.js";
 import { isLegacyTelegramPhoto } from "./image-assets.js";
-import { activeWorkspaceSubscription, ownedWorkspaceBot, requireWorkspace } from "./workspace-context.js";
+import { activeWorkspaceSubscription, ownedWorkspaceBot, requestedBotId, requireWorkspace } from "./workspace-context.js";
 
 const defaults = {
   theme: "luxury_modern",
@@ -19,7 +19,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!user) return;
     const workspace = await requireWorkspace(req, res, user.id);
     if (!workspace) return;
-    const bot = await ownedWorkspaceBot(user.id, workspace.id);
+    const bot = await ownedWorkspaceBot(user.id, workspace.id, requestedBotId(req));
     if (!bot) return json(res, 409, { error: "ابتدا ربات تلگرام خود را متصل کن." });
     const subscription = await activeWorkspaceSubscription(workspace.id);
     if (subscription?.entitlement_snapshot?.features?.menuBuilder !== true) return json(res,403,{error:"امکان شخصی‌سازی منو در اشتراک این فضای کاری فعال نیست."});
