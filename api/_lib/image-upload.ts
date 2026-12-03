@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import type { ApiRequest, ApiResponse } from "./server.js";
-import { bodyOf, db, json, ownedBot, requireUser } from "./server.js";
+import { bodyOf, db, json, requireUser } from "./server.js";
+import { activeWorkspaceSubscription, ownedWorkspaceBot, requestedBotId, requireWorkspace } from "./workspace-context.js";
 import { deleteImage, putImage } from "./object-storage.js";
 import { exceedsImageQuota, imageSha256, isLegacyTelegramPhoto, newImageKey, validateImage } from "./image-assets.js";
 
@@ -12,14 +13,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const user = await requireUser(req, res);
     if (!user) return;
-    const bot = await ownedBot(user.id);
-    if (!bot) return json(res, 409, { error: "ابتدا ربات تلگرام خود را متصل کن." });
-    const license = await db.query(
-      "SELECT features_snapshot FROM licenses WHERE user_id=$1 AND status='active' AND starts_at<=now() AND expires_at>now() ORDER BY expires_at DESC LIMIT 1",
-      [user.id],
-    );
-    if (license.rows[0]?.features_snapshot?.menuBuilder !== true)
-      return json(res, 403, { error: "امکان مدیریت تصویر در لایسنس شما فعال نیست." });
+    const workspace = await requireWorkspace(req, res, user.id);
+    if (!workspace) return;
+    const bot = await ownedWorkspaceBot(user.id, workspace.id, requestedBotId(req));
+    if (!bot) return json(res, 409, { error: "ابتدا ربات موردنظر را در این فضای کاری انتخاب و متصل کن." });
+    const subscription = await activeWorkspaceSubscription(workspace.id);
+    if (subscription?.entitlement_snapshot?.features?.menuBuilder !== true)
+      return json(res, 403, { error: "امکان مدیریت تصویر در اشتراک این فضای کاری فعال نیست." });
     if (req.method !== "POST" && req.method !== "DELETE") return json(res, 405, { error: "Method not allowed" });
 
     const body = bodyOf(req);
@@ -35,7 +35,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       let oldKey: string | null = null;
       try {
         await client.query("BEGIN");
-        await client.query("SELECT id FROM bots WHERE id=$1 AND owner_id=$2 FOR UPDATE", [bot.id, user.id]);
+        await client.query("SELECT id FROM bots WHERE id=$1 AND workspace_id=$2 FOR UPDATE", [bot.id, workspace.id]);
         const oldRef = kind === "banner"
           ? await client.query("SELECT banner_file_id AS ref FROM bot_menu_appearance WHERE bot_id=$1 FOR UPDATE", [bot.id])
           : await client.query("SELECT response_content AS ref FROM bot_menus WHERE id=$1 AND bot_id=$2 FOR UPDATE", [menuId, bot.id]);
@@ -73,7 +73,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     try { client = await db.connect(); } catch (error) { await deleteImage(key).catch(() => undefined); throw error; }
     try {
       await client.query("BEGIN");
-      await client.query("SELECT id FROM bots WHERE id=$1 AND owner_id=$2 FOR UPDATE", [bot.id, user.id]);
+      await client.query("SELECT id FROM bots WHERE id=$1 AND workspace_id=$2 FOR UPDATE", [bot.id, workspace.id]);
       const oldRef = kind === "banner"
         ? await client.query("SELECT banner_file_id AS ref FROM bot_menu_appearance WHERE bot_id=$1 FOR UPDATE", [bot.id])
         : await client.query("SELECT response_content AS ref FROM bot_menus WHERE id=$1 AND bot_id=$2 FOR UPDATE", [menuId, bot.id]);
