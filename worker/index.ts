@@ -743,6 +743,7 @@ export default {
       }
       const telegramWebhookMatch = url.pathname.match(/^\/api\/webhooks\/telegram\/([0-9a-f-]{36})$/i);
       if (telegramWebhookMatch && request.method === "POST") {
+        if (telegramWebhookMatch[1] === "00000000-0000-0000-0000-000000000000") return json({ error: "اتصال پیدا نشد." }, 404);
         const { pool } = getRuntime(env);
         return await telegramWebhook(request, telegramWebhookMatch[1], pool, env);
       }
