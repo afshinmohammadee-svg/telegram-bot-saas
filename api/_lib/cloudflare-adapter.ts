@@ -52,6 +52,7 @@ function runtimeVariables(bindings: Bindings, origin: string) {
 
 async function resolveHandler(path: string, query: Record<string, string | string[]>): Promise<LegacyHandler | null> {
   if (path === "/api/workspaces") return (await import("../workspaces/index.js")).default;
+  if (path === "/api/workspace-catalog") return (await import("../workspace-catalog/index.js")).default;
   if (path === "/api/workspace-ai" || path === "/api/workspace-ai/knowledge") {
     if (path.endsWith("/knowledge")) query.resource = "knowledge";
     return (await import("../workspace-ai/index.js")).default;
