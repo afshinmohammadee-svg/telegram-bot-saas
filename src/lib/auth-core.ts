@@ -66,6 +66,7 @@ export function createAuth(options: {
       user: {
         create: {
           after: async (user) => {
+            try {
             const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(user.id));
             const eligibilityHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
             const client = await options.pool.connect();
@@ -112,6 +113,7 @@ export function createAuth(options: {
               await client.query("COMMIT");
             } catch (error) { await client.query("ROLLBACK"); throw error; }
             finally { client.release(); }
+            } catch (error) { console.error("Trial provisioning after signup failed", error); }
           },
         },
       },

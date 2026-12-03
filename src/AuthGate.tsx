@@ -10,13 +10,17 @@ export default function AuthGate(){
  const [mode,setMode]=useState<"login"|"signup">("login");
  const [name,setName]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");
  const [error,setError]=useState("");const [success,setSuccess]=useState("");const [busy,setBusy]=useState(false);const [showPassword,setShowPassword]=useState(false);
- const user=session?.user as AuthUser|undefined;\n const [databaseRole,setDatabaseRole]=useState<string|undefined>(undefined);\n useEffect(()=>{let alive=true;if(!user){setDatabaseRole(undefined);return()=>{alive=false}}fetch("/api/account",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).then(d=>{if(alive&&d?.role)setDatabaseRole(d.role)}).catch(()=>{});return()=>{alive=false}},[user?.id]);
+ const user=session?.user as AuthUser|undefined;
+ const [databaseRole,setDatabaseRole]=useState<string|undefined>(undefined);
+ useEffect(()=>{let alive=true;if(!user){setDatabaseRole(undefined);return()=>{alive=false}}fetch("/api/account",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).then(d=>{if(alive&&d?.role)setDatabaseRole(d.role)}).catch(()=>{});return()=>{alive=false}},[user?.id]);
  async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError("");setSuccess("");
   try{
    if(mode==="signup"){
     const result=await authClient.signUp.email({name:name.trim(),email:email.trim(),password});
     if(result.error)throw new Error(result.error.message||"ثبت‌نام انجام نشد.");
-    const bootstrap=await fetch("/api/account/bootstrap",{method:"POST",credentials:"same-origin"});\n    if(bootstrap.ok)setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه فعال است.");\n    else {const info=await bootstrap.json().catch(()=>({}));setSuccess(info.error||"حساب ساخته شد؛ فعال‌سازی پلن در حال بررسی است.");}
+    const bootstrap=await fetch("/api/account/bootstrap",{method:"POST",credentials:"same-origin"});
+    if(bootstrap.ok)setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه فعال است.");
+    else {const info=await bootstrap.json().catch(()=>({}));setSuccess(info.error||"حساب ساخته شد؛ فعال‌سازی پلن در حال بررسی است.");}
    }else{
     const result=await authClient.signIn.email({email:email.trim(),password});
     if(result.error)throw new Error("ایمیل یا رمز عبور درست نیست. دوباره بررسی کن.");

@@ -207,7 +207,15 @@ export default {
         const { auth } = getRuntime(env);
         return auth.handler(request);
       }
-      if (url.pathname === "/api/account" && request.method === "GET") {\n        const { auth, pool } = getRuntime(env);\n        return await accountApi(request, auth, pool);\n      }\n      if (url.pathname === "/api/account/bootstrap" && request.method === "POST") {\n        const { auth, pool } = getRuntime(env);\n        return await accountApi(request, auth, pool);\n      }\n      if (url.pathname === "/api/overview" && request.method === "GET") {
+      if (url.pathname === "/api/account" && request.method === "GET") {
+        const { auth, pool } = getRuntime(env);
+        return await accountApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/account/bootstrap" && request.method === "POST") {
+        const { auth, pool } = getRuntime(env);
+        return await accountApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/overview" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
         return await overviewApi(request, auth, pool);
       }
