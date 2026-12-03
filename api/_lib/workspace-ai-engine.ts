@@ -68,8 +68,7 @@ export async function generateWorkspaceAnswer(input:{
     if (stock!==null) answer+=stock>0?` موجودی ثبت‌شده: ${stock.toLocaleString("fa-IR")} عدد.`:" در حال حاضر موجودی ثبت‌شده صفر است.";
     if (availability==="preorder") answer+=" این کالا پیش‌سفارش است.";
     if (availability==="on_request") answer+=" تأیید نهایی قیمت و زمان تحویل نیازمند بررسی اپراتور است.";
-    if (item.public_url) answer+="
-اطلاعات بیشتر: "+String(item.public_url);
+    if (item.public_url) answer+="\nاطلاعات بیشتر: "+String(item.public_url);
     await db.query(
       "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'reply','authoritative_catalog_match',$4)",
       [input.workspaceId,input.conversationId,input.channel,model],
