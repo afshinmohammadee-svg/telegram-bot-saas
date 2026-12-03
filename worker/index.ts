@@ -38,7 +38,7 @@ function getRuntime(env: Env) {
   return { pool: runtime.__telegramPool, auth: runtime.__telegramAuth };
 }
 
-async function botsApi(request: Request, env: Env, auth: ReturnType<typeof createAuth>, pool: Pool) {
+async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   if (!["GET", "POST", "PUT"].includes(request.method)) {
     return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
   }
@@ -111,7 +111,7 @@ export default {
       }
       if (url.pathname === "/api/bots") {
         const { auth, pool } = getRuntime(env);
-        return await botsApi(request, env, auth, pool);
+        return await botsApi(request, auth, pool);
       }
       return env.ASSETS.fetch(request);
     } catch (error) {
