@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../server.js";
 import { db, bodyOf, decryptToken, encryptToken, json, ownedBot, requireUser, sha256, telegram } from "../server.js";
 import { runtimeEnv } from "../cloudflare-context.js";
+import { activeWorkspaceSubscription, ownedWorkspaceBot, requireWorkspace } from "../workspace-context.js";
 
 type TelegramMe = { id: number; username?: string; first_name?: string };
 
@@ -13,13 +14,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (req.query.resource === "menu-appearance") return menuAppearanceHandler(req,res);
     const user = await requireUser(req, res);
     if (!user) return;
+    const workspace = await requireWorkspace(req, res, user.id);
+    if (!workspace) return;
     if (req.method === "POST" && req.query.resource === "webhook-reconnect") {
       const isPreview = runtimeEnv("DEPLOY_ENV") === "cloudflare-preview";
       if (!isPreview) return json(res, 403, { error: "ثبت دوباره وبهوک فقط از نسخه آزمایشی مجاز است." });
       const rawBotId = bodyOf(req).botId;
       const botId = typeof rawBotId === "string" ? rawBotId : "";
       if (!botId) return json(res, 400, { error: "شناسه ربات الزامی است." });
-      const bot = await ownedBot(user.id, botId);
+      const bot = await ownedWorkspaceBot(user.id, workspace.id, botId);
       if (!bot || !bot.encrypted_token) return json(res, 404, { error: "ربات موردنظر پیدا نشد." });
       if (bot.status !== "active") return json(res, 409, { error: "ربات غیرفعال است." });
       if (runtimeEnv("ALLOW_PREVIEW_TELEGRAM_WEBHOOK") !== "true") return json(res, 403, { error: "اتصال وبهوک در پیش‌نمایش فعال نشده است." });
@@ -51,7 +54,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (req.method === "GET" && req.query.resource === "webhook-status") {
       const rawBotId = req.query.botId;
       const botId = Array.isArray(rawBotId) ? rawBotId[0] : rawBotId;
-      const bot = await ownedBot(user.id, botId);
+      const bot = await ownedWorkspaceBot(user.id, workspace.id, botId);
       if (!bot || !bot.encrypted_token) return json(res, 404, { error: "ربات موردنظر پیدا نشد." });
       const info = await telegram<{
         url?: string;
@@ -90,8 +93,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
     if (req.method === "GET") {
       const result = await db.query(
-        "SELECT id, username, display_name, status, last_error, connected_at, created_at FROM bots WHERE owner_id=$1 ORDER BY created_at DESC",
-        [user.id],
+        "SELECT id, username, display_name, status, last_error, connected_at, created_at FROM bots WHERE workspace_id=$1 ORDER BY created_at DESC",
+        [workspace.id],
       );
       return json(res, 200, { bots: result.rows });
     }
@@ -100,19 +103,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const token = String(bodyOf(req).token ?? "").trim();
     if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(token)) return json(res, 400, { error: "ساختار توکن ربات معتبر نیست." });
 
-    const licenseResult = await db.query(
-      `SELECT limits_snapshot FROM licenses
-        WHERE user_id=$1 AND status='active' AND starts_at<=now() AND expires_at>now()
-        ORDER BY expires_at DESC LIMIT 1`,
-      [user.id],
-    );
-    if (!licenseResult.rowCount) return json(res, 403, { error: "برای اتصال ربات به لایسنس فعال نیاز دارید." });
-    const botCount = await db.query("SELECT count(*)::int AS total FROM bots WHERE owner_id=$1", [user.id]);
-    const maxBots = licenseResult.rows[0].limits_snapshot?.maxBots ?? 1;
-    if (botCount.rows[0].total >= maxBots) return json(res, 403, { error: "سقف تعداد ربات در لایسنس شما تکمیل شده است." });
-
-    const existing = await ownedBot(user.id);
-    if (existing) return json(res, 409, { error: "برای این حساب قبلاً یک ربات ثبت شده است." });
+    const subscription = await activeWorkspaceSubscription(workspace.id);
+    if (!subscription) return json(res, 403, { code: "workspace_subscription_inactive", error: "اشتراک یا دوره آزمایشی این فضای کاری فعال نیست." });
+    const botCount = await db.query("SELECT count(*)::int AS total FROM bots WHERE workspace_id=$1", [workspace.id]);
+    const maxBots = subscription.entitlement_snapshot?.limits?.maxBots ?? 1;
+    if (botCount.rows[0].total >= maxBots) return json(res, 403, { error: "سقف تعداد ربات در اشتراک این فضای کاری تکمیل شده است." });
+    const existing = await ownedWorkspaceBot(user.id, workspace.id);
 
     const me = await telegram<TelegramMe>(token, "getMe");
     const botId = crypto.randomUUID();
@@ -142,9 +138,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     try {
       await client.query("BEGIN");
       await client.query(
-        `INSERT INTO bots (id, owner_id, telegram_bot_id, username, display_name, webhook_secret_hash, status, connected_at)
-         VALUES ($1,$2,$3,$4,$5,$6,'active',now())`,
-        [botId, user.id, me.id, me.username ?? null, me.first_name ?? null, sha256(webhookSecret)],
+        `INSERT INTO bots (id, owner_id, workspace_id, telegram_bot_id, username, display_name, webhook_secret_hash, status, connected_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'active',now())`,
+        [botId, user.id, workspace.id, me.id, me.username ?? null, me.first_name ?? null, sha256(webhookSecret)],
       );
       await client.query(
         "INSERT INTO bot_secrets (bot_id, encrypted_token) VALUES ($1,$2)",
@@ -166,7 +162,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         drop_pending_updates: false,
       });
     } catch (error) {
-      await db.query("DELETE FROM bots WHERE id=$1 AND owner_id=$2", [botId, user.id]);
+      await db.query("DELETE FROM bots WHERE id=$1 AND workspace_id=$2", [botId, workspace.id]);
       return json(res, 502, { error: "ربات اعتبارسنجی شد اما ثبت webhook ناموفق بود. می‌توانی دوباره تلاش کنی یا با پشتیبانی تماس بگیری." });
     }
     return json(res, 201, { bot: { id: botId, username: me.username ?? null, display_name: me.first_name ?? null, status: "active" } });
