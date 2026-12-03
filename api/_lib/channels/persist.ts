@@ -48,7 +48,9 @@ export async function persistCanonicalInboundMessage(
         (workspace_id,channel_account_id,contact_id,external_conversation_id,last_message_at)
        VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (channel_account_id,external_conversation_id) DO UPDATE SET
-         contact_id=EXCLUDED.contact_id,updated_at=now()
+         contact_id=EXCLUDED.contact_id,
+         status=CASE WHEN channel_conversations.status='closed' THEN 'open' ELSE channel_conversations.status END,
+         updated_at=now()
        RETURNING id`,
       [workspaceId,event.accountId,contactId,event.externalConversationId,event.occurredAt],
     );
