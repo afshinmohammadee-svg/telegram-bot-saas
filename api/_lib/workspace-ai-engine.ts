@@ -42,7 +42,7 @@ export async function generateWorkspaceAnswer(input:{
       "SELECT id,item_type,sku,name,description,price_minor,currency,stock_quantity,availability_status,public_url FROM workspace_catalog_items WHERE workspace_id=$1 AND is_active=true AND item_type=ANY($2::text[]) ORDER BY updated_at DESC LIMIT 300",
       [input.workspaceId,[...(selectedProfilesForCatalog.includes("products")?["product"]:[]),...(selectedProfilesForCatalog.includes("services")?["service"]:[])]],
     );
-    const queryTokens = tokens(input.userText);
+    const queryTokens = tokens(input.userText.replace(/قیمت|چنده|هزینه|موجودی|موجود|دارید|قابل|سفارش|خرید|محصول|کالا|خدمت|چقدر|چند|price|cost|stock|available|buy|product|service/gi," "));
     const rankedCatalog = catalogResult.rows.map((item:any) => {
       const itemTokens = new Set(tokens(String(item.name)+" "+String(item.sku||"")+" "+String(item.description||"")));
       const score = queryTokens.length ? queryTokens.filter(token=>itemTokens.has(token)).length/queryTokens.length : 0;
@@ -58,7 +58,7 @@ export async function generateWorkspaceAnswer(input:{
     const stock=item.stock_quantity===null?null:Number(item.stock_quantity);
     if (availability==="unavailable") return {status:"reply",text:`«${item.name}» در حال حاضر در فروشگاه ناموجود است.`,reason:"catalog_unavailable",model,confidence:item.score};
     if (price===null) return decideFallback("catalog_price_not_set");
-    const formattedPrice=price.toLocaleString("fa-IR")+" "+String(item.currency).trim();
+    const currency=String(item.currency).trim().toUpperCase();\n    let formattedPrice: string;\n    try {\n      const digits=new Intl.NumberFormat("en",{style:"currency",currency}).resolvedOptions().maximumFractionDigits;\n      formattedPrice=new Intl.NumberFormat("fa-IR",{style:"currency",currency}).format(price/Math.pow(10,digits));\n    } catch { formattedPrice=price.toLocaleString("fa-IR")+" "+currency; }
     let answer=`قیمت ثبت‌شدهٔ «${item.name}» در فروشگاه: ${formattedPrice}.`;
     if (stock!==null) answer+=stock>0?` موجودی ثبت‌شده: ${stock.toLocaleString("fa-IR")} عدد.`:" در حال حاضر موجودی ثبت‌شده صفر است.";
     if (availability==="preorder") answer+=" این کالا پیش‌سفارش است.";
