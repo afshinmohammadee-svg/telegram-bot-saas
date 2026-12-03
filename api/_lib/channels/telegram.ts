@@ -8,7 +8,7 @@ import type {
   ChannelSendInput,
 } from "./types.js";
 
-type TelegramUser = {
+export type TelegramUser = {
   id: number;
   is_bot?: boolean;
   first_name?: string;
@@ -17,7 +17,7 @@ type TelegramUser = {
   language_code?: string;
 };
 
-type TelegramFile = {
+export type TelegramFile = {
   file_id: string;
   file_size?: number;
   file_name?: string;
@@ -27,7 +27,7 @@ type TelegramFile = {
   duration?: number;
 };
 
-type TelegramMessage = {
+export type TelegramMessage = {
   message_id: number;
   date: number;
   chat: { id: number; type: string };
