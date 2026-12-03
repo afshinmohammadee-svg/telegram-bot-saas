@@ -103,14 +103,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const token = String(bodyOf(req).token ?? "").trim();
     if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(token)) return json(res, 400, { error: "ساختار توکن ربات معتبر نیست." });
 
-    const subscription = await activeWorkspaceSubscription(workspace.id);
-    if (!subscription) return json(res, 403, { code: "workspace_subscription_inactive", error: "اشتراک یا دوره آزمایشی این فضای کاری فعال نیست." });
-    const botCount = await db.query("SELECT count(*)::int AS total FROM bots WHERE workspace_id=$1", [workspace.id]);
-    const maxBots = subscription.entitlement_snapshot?.limits?.maxBots ?? 1;
-    if (botCount.rows[0].total >= maxBots) return json(res, 403, { error: "سقف تعداد ربات در اشتراک این فضای کاری تکمیل شده است." });
-    const existing = await ownedWorkspaceBot(user.id, workspace.id);
-    if (existing) return json(res, 409, { error: "برای این فضای کاری قبلاً یک ربات ثبت شده است." });
-
     const me = await telegram<TelegramMe>(token, "getMe");
     const botId = crypto.randomUUID();
     const webhookSecret = randomBytes(32).toString("hex");
@@ -138,6 +130,32 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const client = await db.connect();
     try {
       await client.query("BEGIN");
+      // Serialize bot creation/import against the workspace's active subscription row.
+      const lockedSubscription = await client.query(
+        `SELECT id,entitlement_snapshot
+           FROM workspace_subscriptions
+          WHERE workspace_id=$1
+            AND status IN ('trialing','active')
+            AND starts_at<=now()
+            AND current_period_ends_at>now()
+          ORDER BY created_at DESC
+          LIMIT 1
+          FOR UPDATE`,
+        [workspace.id],
+      );
+      if (!lockedSubscription.rowCount) {
+        await client.query("ROLLBACK");
+        return json(res, 403, { code: "workspace_subscription_inactive", error: "اشتراک یا دوره آزمایشی این فضای کاری فعال نیست." });
+      }
+      const currentBotCount = await client.query(
+        "SELECT count(*)::int AS total FROM bots WHERE workspace_id=$1",
+        [workspace.id],
+      );
+      const maxBots = lockedSubscription.rows[0].entitlement_snapshot?.limits?.maxBots ?? 1;
+      if (currentBotCount.rows[0].total >= maxBots) {
+        await client.query("ROLLBACK");
+        return json(res, 403, { code: "workspace_bot_limit_reached", error: "سقف تعداد ربات در اشتراک این فضای کاری تکمیل شده است." });
+      }
       await client.query(
         `INSERT INTO bots (id, owner_id, workspace_id, telegram_bot_id, username, display_name, webhook_secret_hash, status, connected_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,'active',now())`,
