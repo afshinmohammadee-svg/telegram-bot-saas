@@ -41,3 +41,14 @@ jobs:
       - name: Deploy preview to Cloudflare
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         run: npx wrangler deploy
+      - name: Smoke test preview
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        env:
+          PREVIEW_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-delay 2 "$PREVIEW_URL/" -o /tmp/preview.html
+          grep -q 'assets/index-' /tmp/preview.html
+          curl --fail --silent --show-error "$PREVIEW_URL/api/auth/get-session" -o /tmp/session.json
+          status=$(curl --silent --show-error -o /tmp/bots.json -w '%{http_code}' "$PREVIEW_URL/api/bots")
+          test "$status" = "401"
+          echo "Preview smoke tests passed: SPA, auth endpoint, and protected bots API."
