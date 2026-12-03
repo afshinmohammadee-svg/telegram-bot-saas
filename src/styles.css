@@ -185,3 +185,20 @@
 .light .catalog-hint p{color:#52766d}
 @media(max-width:900px){.catalog-template-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.catalog-form-main{grid-template-columns:repeat(2,minmax(0,1fr))}.catalog-form-advanced{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.catalog-studio{padding:17px;border-radius:17px}.catalog-studio-head h2{font-size:16px}.catalog-studio-orb{width:43px;height:43px;flex-basis:43px}.catalog-template-grid{grid-template-columns:1fr 1fr;gap:8px}.catalog-template-card{padding:11px}.catalog-template-card h3{font-size:10px}.catalog-template-card p{font-size:9px}.catalog-form-main,.catalog-form-advanced{grid-template-columns:1fr 1fr}.catalog-name-field{grid-column:span 2!important}.onboarding-card{padding:21px;border-radius:19px}.onboarding-card h2{font-size:21px}.onboarding-profile-grid{gap:7px}.onboarding-profile{padding:10px;min-height:112px}.onboarding-profile b{font-size:10px}.onboarding-profile small{font-size:8px}}
+
+.catalog-item-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.catalog-item-card{min-width:0;padding:14px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(145deg,var(--panel2),var(--panel));display:flex;flex-direction:column;gap:8px}
+.catalog-item-card.archived{opacity:.62}
+.catalog-item-card-top{display:flex;justify-content:space-between;align-items:center}
+.catalog-item-type,.catalog-item-status{font-size:9px;padding:4px 8px;border-radius:20px;background:#8174f71a;color:var(--accent)}
+.catalog-item-status.active{background:#39c99418;color:#4ac99c}
+.catalog-item-card>b{font-size:12px}
+.catalog-item-card>p{font-size:9px;color:var(--muted);line-height:1.8;margin:0;min-height:31px}
+.catalog-item-price{padding-top:8px;border-top:1px solid var(--line);font-size:11px}
+.catalog-item-price strong{font-size:14px}
+.catalog-item-price small{font-size:9px;color:var(--muted);font-weight:400}
+.price-missing{font-size:10px;color:#d9a95e}
+.catalog-item-archive{align-self:flex-start;border:0;background:transparent;color:var(--muted);font:10px 'Vazirmatn';padding:3px 0;cursor:pointer}
+.catalog-item-archive:hover{color:#e58b91}
+@media(max-width:900px){.catalog-item-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.catalog-item-grid{grid-template-columns:1fr 1fr}.catalog-item-card{padding:10px}.catalog-item-card>b{font-size:10px}}
