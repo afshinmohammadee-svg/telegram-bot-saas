@@ -61,7 +61,20 @@ export default function App() {
     return ()=>{alive=false}
   },[])
 
-  function startWizard(){ setWizard(true); setStep(1);  setNotice('') }
+  function startWizard(){
+    setNotice('')
+    if (created.length) {
+      const bot = created[0]
+      setSelected(bot.template.id)
+      setBotName(bot.name)
+      setBusinessName(bot.business)
+      setWebsite(bot.website || '')
+      setStep(2)
+    } else {
+      setStep(1)
+    }
+    setWizard(true)
+  }
   async function finishWizard(){
     setSaving(true)
     setNotice('')
@@ -129,7 +142,7 @@ export default function App() {
     </main>
 
     {wizard&&<div className="wizard-backdrop" onClick={()=>setWizard(false)}><div className="wizard-shell" onClick={e=>e.stopPropagation()}>
-      <div className="wizard-top"><div className="wizard-brand"><div className="brand-mark"><WandSparkles size={20}/></div><div><b>ساخت دستیار جدید</b><small>ساده و سریع، بدون نیاز به دانش فنی</small></div></div><button className="wizard-close" onClick={()=>setWizard(false)}><X size={19}/></button></div>
+      <div className="wizard-top"><div className="wizard-brand"><div className="brand-mark"><WandSparkles size={20}/></div><div><b>{created.length ? 'ویرایش دستیار' : 'ساخت دستیار جدید'}</b><small>ساده و سریع، بدون نیاز به دانش فنی</small></div></div><button className="wizard-close" onClick={()=>setWizard(false)}><X size={19}/></button></div>
       <div className="wizard-progress"><div className="progress-label"><span>مرحله {step} از ۳</span><b>{step===1?'انتخاب حوزه کاری':step===2?'شخصی‌سازی دستیار':'پیش‌نمایش و تأیید'}</b></div><div className="progress-track"><span style={{width:(step/3*100)+'%'}}/></div></div>
       <div className="wizard-body">
         {step===1&&<><div className="wizard-heading"><span className="mini-kicker">اول از همه</span><h2>ربات رو برای چه کاری می‌خوای؟</h2><p>یک حوزه رو انتخاب کن تا قالب و گفتگوهای مناسبش برات آماده بشه.</p></div><div className="template-picker-search"><Search size={16}/><input placeholder="مثلاً بیمه، فروشگاه، املاک..." value={query} onChange={e=>setQuery(e.target.value)}/></div><div className="picker-grid">{filtered.map(t=>{const Icon=t.icon;return <button key={t.id} className={selected===t.id?'picker-card selected':'picker-card'} onClick={()=>setSelected(t.id)}><div className={'template-icon '+t.color}><Icon size={21}/></div><div><b>{t.title}</b><span>{t.description}</span></div><span className="picker-check">{selected===t.id?<Check size={15}/>:null}</span></button>})}</div></>}
