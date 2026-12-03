@@ -24,12 +24,50 @@ export async function generateWorkspaceAnswer(input:{
   workspaceId:string; conversationId:string; userText:string; channel:"telegram"|"instagram";
 }):Promise<AiResult>{
   const settingsResult=await db.query(
-    "SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,allowed_profile_types,allowed_topics,out_of_scope_behavior FROM workspace_ai_settings WHERE workspace_id=$1 LIMIT 1",
+    "SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,allowed_profile_types,allowed_topics,out_of_scope_behavior,catalog_answers_enabled FROM workspace_ai_settings WHERE workspace_id=$1 LIMIT 1",
     [input.workspaceId],
   );
   const settings=settingsResult.rows[0];
   if(!settings?.enabled) return {status:"no_reply",reason:"ai_disabled"};
   const model=String(settings.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  const isCatalogQuestion = /قیمت|چنده|چند\s*(?:تومان|ریال|یورو)|هزینه|موجودی|موجود\s*دارید|قابل\s*سفارش|خرید|سفارش/i.test(input.userText);
+  const selectedProfilesForCatalog = Array.isArray(settings.allowed_profile_types) ? settings.allowed_profile_types : [];
+  if (isCatalogQuestion) {
+    if (settings.catalog_answers_enabled !== true || !selectedProfilesForCatalog.includes("products")) {
+      return {status:"handoff",reason:"catalog_answers_disabled_or_profile_not_selected",model};
+    }
+    const catalogResult = await db.query(
+      "SELECT id,item_type,sku,name,description,price_minor,currency,stock_quantity,availability_status,public_url FROM workspace_catalog_items WHERE workspace_id=$1 AND is_active=true AND item_type=ANY($2::text[]) ORDER BY updated_at DESC LIMIT 300",
+      [input.workspaceId,selectedProfilesForCatalog.includes("services")?["product","service"]:["product"]],
+    );
+    const queryTokens = tokens(input.userText);
+    const rankedCatalog = catalogResult.rows.map((item:any) => {
+      const itemTokens = new Set(tokens(String(item.name)+" "+String(item.sku||"")+" "+String(item.description||"")));
+      const score = queryTokens.length ? queryTokens.filter(token=>itemTokens.has(token)).length/queryTokens.length : 0;
+      return {...item,score};
+    }).filter((item:any)=>item.score>=0.45).sort((a:any,b:any)=>b.score-a.score);
+    if (!rankedCatalog.length) return decideFallback("catalog_item_not_found");
+    if (rankedCatalog.length>1 && rankedCatalog[0].score-rankedCatalog[1].score<0.18) {
+      return decideFallback("catalog_item_ambiguous");
+    }
+    const item=rankedCatalog[0];
+    const availability=String(item.availability_status);
+    const price=item.price_minor===null?null:Number(item.price_minor);
+    const stock=item.stock_quantity===null?null:Number(item.stock_quantity);
+    if (availability==="unavailable") return {status:"reply",text:`«${item.name}» در حال حاضر در فروشگاه ناموجود است.`,reason:"catalog_unavailable",model,confidence:item.score};
+    if (price===null) return decideFallback("catalog_price_not_set");
+    const formattedPrice=price.toLocaleString("fa-IR")+" "+String(item.currency).trim();
+    let answer=`قیمت ثبت‌شدهٔ «${item.name}» در فروشگاه: ${formattedPrice}.`;
+    if (stock!==null) answer+=stock>0?` موجودی ثبت‌شده: ${stock.toLocaleString("fa-IR")} عدد.`:" در حال حاضر موجودی ثبت‌شده صفر است.";
+    if (availability==="preorder") answer+=" این کالا پیش‌سفارش است.";
+    if (availability==="on_request") answer+=" تأیید نهایی قیمت و زمان تحویل نیازمند بررسی اپراتور است.";
+    if (item.public_url) answer+="\nاطلاعات بیشتر: "+String(item.public_url);
+    await db.query(
+      "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'reply','authoritative_catalog_match',$4)",
+      [input.workspaceId,input.conversationId,input.channel,model],
+    );
+    return {status:"reply",text:answer,reason:"authoritative_catalog_match",model,confidence:item.score};
+  }
   const fallback=String(settings.fallback_behavior||"handoff");
   const decideFallback=async(reason:string,status:"handoff"|"no_reply"="handoff"):Promise<AiResult>=>{
     if(status==="handoff" && fallback==="handoff"){
