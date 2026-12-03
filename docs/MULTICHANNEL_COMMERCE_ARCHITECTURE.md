@@ -42,6 +42,10 @@ The following implementation status applies to `feat/multichannel-commerce-found
 - Instagram connection is credential-based through `POST /api/channels/instagram`. The app secret and access token are encrypted with the existing application encryption facility; the Meta verify token is stored as a SHA-256 digest.
 - Instagram webhook callback: `/api/instagram/webhook`. The endpoint supports Meta's verification handshake, validates `X-Hub-Signature-256`, normalizes inbound direct messages, and persists them idempotently.
 - Canonical inbox APIs: `GET /api/channel-conversations`, `GET /api/channel-conversations/:id/messages`, and `POST /api/channel-conversations/:id/messages`. Reads are workspace-scoped; replies use the Telegram or Instagram adapter and require a client message UUID for idempotency.
+- Migration `0019_channel_handoff_controls.sql` adds conversation assignment, AI pause, handoff timestamps/reason, and operator activity fields.
+- Canonical inbox control API: `POST /api/channel-conversations?resource=control` supports take, release, handoff, resume-AI, close, and reopen actions for workspace owners/admins/operators.
+- Operator replies automatically assign the conversation to the replying operator and pause automated replies. Telegram automation is fail-closed when canonical state cannot be checked; conversations under human ownership do not receive auto-replies.
+- New customer messages reopen closed canonical conversations while preserving the existing AI pause state.
 - Instagram comments, outbound media, OAuth/token refresh, shared inbox UI, and commerce/order workflows are not implemented yet. Meta webhook subscription and real account E2E testing still require external Meta configuration.
 
 ## Target architecture
