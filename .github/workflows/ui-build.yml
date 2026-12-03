@@ -55,11 +55,14 @@ jobs:
           curl --fail --silent --show-error "$PREVIEW_URL/api/auth/get-session" -o /tmp/session.json
           status=$(curl --silent --show-error -o /tmp/bots.json -w '%{http_code}' "$PREVIEW_URL/api/bots")
           test "$status" = "401"
-          for endpoint in /api/admin/users /api/admin/plans /api/admin/subscriptions /api/admin/audit /api/admin/reports /api/admin/subscriptions/action /api/integrations /api/ai/settings; do
+          for endpoint in /api/admin/users /api/admin/plans /api/admin/subscriptions /api/admin/audit /api/admin/reports /api/integrations /api/ai/settings; do
             status=$(curl --silent --show-error -o /tmp/protected.json -w '%{http_code}' "$PREVIEW_URL$endpoint")
             echo "$endpoint -> $status"
             test "$status" = "401"
           done
+          status=$(curl --silent --show-error -o /tmp/subscription-action.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$PREVIEW_URL/api/admin/subscriptions/action")
+          echo "Subscription action -> $status"
+          test "$status" = "401"
           status=$(curl --silent --show-error -o /tmp/ai-test.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{"prompt":"smoke"}' "$PREVIEW_URL/api/ai/test")
           echo "AI test -> $status"
           test "$status" = "401"
