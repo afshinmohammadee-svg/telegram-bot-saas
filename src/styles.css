@@ -102,3 +102,11 @@
 .instagram-account-list small{color:var(--muted)}
 .instagram-webhook-setup p{font-size:10px;color:var(--muted);line-height:1.8;margin:0}
 @media(max-width:600px){.instagram-connect-form{grid-template-columns:1fr}}
+
+.conversation-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--panel2)}
+.conversation-control-state{display:grid;gap:3px;min-width:0}
+.conversation-control-state b{font-size:11px}
+.conversation-control-state small{font-size:10px;color:var(--muted)}
+.conversation-control-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.conversation-control-actions .outline-btn{font-size:10px;padding:7px 10px;min-height:30px}
+@media(max-width:600px){.conversation-controls{align-items:flex-start;flex-direction:column}.conversation-control-actions{width:100%}.conversation-control-actions .outline-btn{flex:1}}
