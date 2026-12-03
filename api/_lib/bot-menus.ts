@@ -1,7 +1,7 @@
 import type { ApiRequest, ApiResponse } from "./server.js";
 import { bodyOf, db, json, requireUser } from "./server.js";
 import { deleteImage } from "./object-storage.js";
-import { activeWorkspaceSubscription, ownedWorkspaceBot, requireWorkspace } from "./workspace-context.js";
+import { activeWorkspaceSubscription, ownedWorkspaceBot, requestedBotId, requireWorkspace } from "./workspace-context.js";
 
 const responseTypes = new Set(["text", "photo", "document", "url", "submenu"]);
 
@@ -11,7 +11,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!user) return;
     const workspace = await requireWorkspace(req, res, user.id);
     if (!workspace) return;
-    const bot = await ownedWorkspaceBot(user.id, workspace.id);
+    const bot = await ownedWorkspaceBot(user.id, workspace.id, requestedBotId(req));
     if (!bot) return json(res, 409, { error: "ابتدا ربات تلگرام خود را متصل کن." });
 
     const subscription = await activeWorkspaceSubscription(workspace.id);
