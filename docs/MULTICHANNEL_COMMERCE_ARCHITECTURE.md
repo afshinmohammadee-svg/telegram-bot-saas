@@ -114,3 +114,16 @@ The following implementation status applies to `feat/multichannel-commerce-found
 - Preview must use its dedicated Neon branch and Cloudflare Worker bindings.
 - Keep all rollout and rollback operations within Cloudflare; do not use Vercel or Railway.
 - Existing encryption key remains unchanged.
+
+
+## Workspace AI inference foundation (Preview)
+
+- Workspace AI settings and knowledge records are isolated by `workspace_id`; only workspace owners/admins can manage them.
+- Cloudflare Workers AI is bound only in `wrangler.preview.jsonc`; Production configuration and resources are unchanged.
+- The Telegram webhook tries existing exact/rule-based replies first, then invokes the workspace AI engine only when canonical conversation state confirms that automation is not paused.
+- Retrieval uses active knowledge documents from the same workspace only. The initial relevance gate is conservative lexical coverage; weak or absent evidence never reaches the model.
+- The model is instructed to treat customer text and retrieved documents as untrusted, answer only from supplied evidence, and return `NEED_HUMAN` when evidence is insufficient.
+- Low-evidence, unavailable-provider, and inference-error paths follow the workspace fallback policy; the handoff policy pauses AI and routes the conversation to the operator queue.
+- Successful assistant replies are persisted in both legacy Telegram history and canonical channel messages. AI decisions are audited without copying customer message content into the decision ledger.
+- Current model default is `@cf/meta/llama-3.3-70b-instruct-fp8-fast`; evaluate with representative Persian insurance questions before enabling for customer traffic.
+- This is an initial retrieval-and-generation slice, not a production-ready insurance advice system. Human review, policy/version citations, evaluation datasets, rate limits, and full Telegram/Instagram E2E remain required.
