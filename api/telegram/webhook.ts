@@ -305,20 +305,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           [conversationId, Number(sent.externalMessageId), match.reply_text],
         );
       } else if (bot.workspace_id && canonicalConversationId) {
-        const historyResult = await db.query(
-          "SELECT direction,text_body FROM channel_messages WHERE conversation_id=$1 AND text_body IS NOT NULL ORDER BY created_at DESC LIMIT 4",
-          [canonicalConversationId],
-        );
-        const history = historyResult.rows.reverse().map((row:any)=>({
-          role:row.direction==="inbound"?"user" as const:"assistant" as const,
-          content:String(row.text_body).slice(0,1500),
-        }));
         const aiResult = await generateWorkspaceAnswer({
           workspaceId:bot.workspace_id,
           conversationId:canonicalConversationId,
           userText:text,
           channel:"telegram",
-          chatHistory:history,
         });
         if (aiResult.status==="reply" && aiResult.text) {
           const sent = await telegramChannel.sendMessage(
