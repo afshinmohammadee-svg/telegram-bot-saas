@@ -87,6 +87,10 @@ export async function generateWorkspaceAnswer(input:{
     const answer=typeof response==="string"?response:String((response as any)?.response??"");
     const cleaned=answer.trim();
     if(!cleaned||cleaned.includes("NEED_HUMAN")||cleaned.length>3500) return decideFallback("model_declined_or_invalid");
+    await db.query(
+      "INSERT INTO workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,'reply','grounded_knowledge_match',$4)",
+      [input.workspaceId,input.conversationId,input.channel,model],
+    );
     return {status:"reply",text:cleaned,reason:"grounded_knowledge_match",model,confidence};
   }catch(error){
     console.error("workspace_ai_inference_failed",error instanceof Error?error.message:"unknown");
