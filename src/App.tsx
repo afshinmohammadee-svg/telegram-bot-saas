@@ -97,7 +97,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [instagramDraft, setInstagramDraft] = useState({ instagramAccountId:'', displayName:'', pageAccessToken:'', appSecret:'' })
   const [instagramWebhookSetup, setInstagramWebhookSetup] = useState<{url:string;verifyToken:string;note:string}|null>(null)
   const [aiSettings, setAiSettings] = useState<AiSettings>({enabled:false,provider:'workers_ai',model:'@cf/meta/llama-3.3-70b-instruct-fp8-fast',system_prompt:'',fallback_behavior:'handoff',confidence_threshold:0.75,allowed_profile_types:[],allowed_topics:[],catalog_answers_enabled:true,price_comparison_enabled:false,out_of_scope_behavior:'handoff'})
-  const [aiPlan, setAiPlan] = useState<{aiEnabled:boolean;priceComparisonEnabled:boolean;allowedProfiles:string[];monthlyAiLimit:number|null}>({aiEnabled:false,priceComparisonEnabled:false,allowedProfiles:[],monthlyAiLimit:0})
+  const [aiPlan, setAiPlan] = useState<{aiEnabled:boolean;priceComparisonEnabled:boolean;allowedProfiles:string[];monthlyAiLimit:number|null;dailyAiLimit:number|null;requestsPerMinute:number|null;maxInputCharacters:number|null;maxOutputCharacters:number|null}>({aiEnabled:false,priceComparisonEnabled:false,allowedProfiles:[],monthlyAiLimit:0,dailyAiLimit:null,requestsPerMinute:3,maxInputCharacters:2000,maxOutputCharacters:1200})
   const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocument[]>([])
   const [knowledgeDraft, setKnowledgeDraft] = useState({title:'',document_type:'insurance_product',content:''})
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([])
@@ -150,7 +150,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
         const [appearanceData, instagramData, aiData, knowledgeData, catalogData] = await Promise.all([
           api<{ appearance: MenuAppearance }>('/api/bots?resource=menu-appearance'),
           api<{ accounts: typeof instagramAccounts }>('/api/channels/instagram'),
-          api<{ settings: AiSettings; plan: {aiEnabled:boolean;priceComparisonEnabled:boolean;allowedProfiles:string[];monthlyAiLimit:number|null} }>('/api/workspace-ai'),
+          api<{ settings: AiSettings; plan: {aiEnabled:boolean;priceComparisonEnabled:boolean;allowedProfiles:string[];monthlyAiLimit:number|null;dailyAiLimit:number|null;requestsPerMinute:number|null;maxInputCharacters:number|null;maxOutputCharacters:number|null} }>('/api/workspace-ai'),
           api<{ documents: KnowledgeDocument[] }>('/api/workspace-ai/knowledge'),
           api<{ items: CatalogItem[] }>('/api/workspace-catalog'),
         ])
@@ -891,7 +891,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     <label className="settings-row">پاسخ به پرسش قیمت/اطلاعات کاتالوگ فروشگاه <input type="checkbox" checked={aiSettings.catalog_answers_enabled} onChange={e=>setAiSettings(v=>({...v,catalog_answers_enabled:e.target.checked}))}/></label>
     <label className="settings-row">مقایسه قیمت با سایت‌های دیگر <input type="checkbox" checked={aiSettings.price_comparison_enabled} disabled={!aiPlan.priceComparisonEnabled} onChange={e=>setAiSettings(v=>({...v,price_comparison_enabled:e.target.checked}))}/></label>
     {!aiPlan.priceComparisonEnabled && <p className="empty-inline">این قابلیت به پلن یا افزونهٔ مقایسه قیمت نیاز دارد.</p>}
-    <div className="settings-row"><div><b>سقف ماهانه پاسخ هوشمند</b><p>{aiPlan.monthlyAiLimit===null?'بدون سقف عددی در پلن':String(aiPlan.monthlyAiLimit)+' درخواست در ماه'}</p></div></div>
+    <div className="settings-row"><div><b>محدودیت مصرف هوش مصنوعی در پلن</b><p>ماهانه: {aiPlan.monthlyAiLimit===null?'بدون سقف عددی':String(aiPlan.monthlyAiLimit)} · روزانه: {aiPlan.dailyAiLimit===null?'پیش‌فرض امن':String(aiPlan.dailyAiLimit)} · در دقیقه: {aiPlan.requestsPerMinute??3}</p><p>حداکثر ورودی: {aiPlan.maxInputCharacters??2000} نویسه · حداکثر پاسخ: {aiPlan.maxOutputCharacters??1200} نویسه</p></div></div>
     <label>رفتار در سؤال خارج از محدوده<select value={aiSettings.out_of_scope_behavior} onChange={e=>setAiSettings(v=>({...v,out_of_scope_behavior:e.target.value}))}><option value="handoff">ارجاع به اپراتور</option><option value="no_reply">عدم پاسخ</option></select></label>
     <label>سرویس مدل<select value={aiSettings.provider} onChange={e=>setAiSettings(v=>({...v,provider:e.target.value}))}><option value="workers_ai">Cloudflare Workers AI</option><option value="openai_compatible">سرویس سازگار با OpenAI (بعداً)</option></select></label>
     <label>شناسه مدل<input value={aiSettings.model} maxLength={160} onChange={e=>setAiSettings(v=>({...v,model:e.target.value}))}/></label>
