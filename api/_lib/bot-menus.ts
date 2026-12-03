@@ -1,21 +1,9 @@
 import type { ApiRequest, ApiResponse } from "./server.js";
-import { bodyOf, db, json, ownedBot, requireUser } from "./server.js";
+import { bodyOf, db, json, requireUser } from "./server.js";
 import { deleteImage } from "./object-storage.js";
 import { activeWorkspaceSubscription, ownedWorkspaceBot, requireWorkspace } from "./workspace-context.js";
 
 const responseTypes = new Set(["text", "photo", "document", "url", "submenu"]);
-
-async function activeMenuLicense(userId: string) {
-  const result = await db.query(
-    `SELECT l.limits_snapshot,l.features_snapshot
-       FROM licenses l
-      WHERE l.user_id=$1 AND l.status='active'
-        AND l.starts_at<=now() AND l.expires_at>now()
-      ORDER BY l.expires_at DESC LIMIT 1`,
-    [userId],
-  );
-  return result.rows[0] ?? null;
-}
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
