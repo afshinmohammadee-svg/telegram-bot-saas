@@ -189,7 +189,7 @@ test("workspace bot migration removes the account-wide single-bot constraint wit
 test("customer panel selects a bot and bot-bound APIs enforce that selection within the workspace", () => {
   assert.match(workspaceContext, /x-bot-id/);
   assert.match(workspaceContext, /requestedBotId/);
-  assert.match(workspaceContext, /ownedWorkspaceBot\(userId, workspaceId, botId\?\)/);
+  assert.match(workspaceContext, /ownedWorkspaceBot\(userId: string, workspaceId: string, botId\?: string\)/);
   assert.match(imageUploadRoute, /ownedWorkspaceBot\(user\.id, workspace\.id, requestedBotId\(req\)\)/);
   assert.match(imageUploadRoute, /workspace_id=\$2 FOR UPDATE/);
   assert.match(dashboardRoute, /requestedBotId\(req\)/);
