@@ -156,3 +156,10 @@
   .portal-heading{flex-direction:column}
   .root-top>span{font-size:11px}
 }
+
+.root-security-form{display:grid;gap:12px;margin-top:16px}
+.root-security-form label{display:grid;gap:7px;font-size:13px;color:#52686d}
+.root-security-form input{height:46px;border:1px solid #dfe8e5;border-radius:9px;padding:0 12px;font:14px 'Vazirmatn';outline:0}
+.root-security-form input:focus{border-color:#8bb9a7}
+.root-security-form .root-submit{width:100%;margin-top:3px}
+@media(max-width:720px){.root-security-form label{font-size:13px}.root-security-form input{height:48px}}
