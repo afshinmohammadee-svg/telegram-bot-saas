@@ -1,6 +1,7 @@
 import type { ApiRequest, ApiResponse } from "./server.js";
-import { bodyOf, db, json, ownedBot, requireUser } from "./server.js";
+import { bodyOf, db, json, requireUser } from "./server.js";
 import { isLegacyTelegramPhoto } from "./image-assets.js";
+import { activeWorkspaceSubscription, ownedWorkspaceBot, requestedBotId, requireWorkspace } from "./workspace-context.js";
 
 const defaults = {
   theme: "luxury_modern",
@@ -16,13 +17,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const user = await requireUser(req, res);
     if (!user) return;
-    const bot = await ownedBot(user.id);
+    const workspace = await requireWorkspace(req, res, user.id);
+    if (!workspace) return;
+    const bot = await ownedWorkspaceBot(user.id, workspace.id, requestedBotId(req));
     if (!bot) return json(res, 409, { error: "ابتدا ربات تلگرام خود را متصل کن." });
-    const license = await db.query(
-      "SELECT features_snapshot FROM licenses WHERE user_id=$1 AND status='active' AND starts_at<=now() AND expires_at>now() ORDER BY expires_at DESC LIMIT 1",
-      [user.id],
-    );
-    if (license.rows[0]?.features_snapshot?.menuBuilder !== true) return json(res,403,{error:"امکان شخصی‌سازی منو در لایسنس شما فعال نیست."});
+    const subscription = await activeWorkspaceSubscription(workspace.id);
+    if (subscription?.entitlement_snapshot?.features?.menuBuilder !== true) return json(res,403,{error:"امکان شخصی‌سازی منو در اشتراک این فضای کاری فعال نیست."});
 
     if (req.method === "GET") {
       const result = await db.query(

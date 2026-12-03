@@ -1,12 +1,18 @@
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
-import { db, decryptToken, json, safeEqualHex, sha256, subscriptionActive, telegram } from "../_lib/server.js";
+import { db, decryptToken, json, sha256, subscriptionActive, telegram } from "../_lib/server.js";
+import { createTelegramAdapter, normalizeTelegramUpdate, verifyTelegramWebhookSecret } from "../_lib/channels/telegram.js";
+import type { TelegramUpdate } from "../_lib/channels/telegram.js";
 import { getImage } from "../_lib/object-storage.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
+import { activeWorkspaceSubscription } from "../_lib/workspace-context.js";
+import { persistCanonicalInboundMessage } from "../_lib/channels/persist.js";
+import { generateWorkspaceAnswer } from "../_lib/workspace-ai-engine.js";
 
-type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string; language_code?: string };
-type TgMessage = { message_id: number; date: number; chat: { id: number; type: string }; from?: TgUser; text?: string; caption?: string; photo?: unknown[]; document?: unknown; video?: unknown; voice?: unknown; audio?: unknown; sticker?: unknown };
-type TgCallback = { id: string; data?: string; from: TgUser; message?: TgMessage };
-type TgUpdate = { update_id: number; message?: TgMessage; edited_message?: TgMessage; callback_query?: TgCallback };
+const telegramChannel = createTelegramAdapter((token, method, payload) =>
+  telegram<{ message_id: number; date?: number }>(token, method, payload),
+);
+
+type TgUpdate = TelegramUpdate;
 
 function escapeHtml(value: string) {
   return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -60,17 +66,28 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   let retryableUpdateId: number | null = null;
   try {
     const botResult = await db.query(
-      "SELECT b.id,b.owner_id,b.status,b.display_name,b.webhook_secret_hash,s.encrypted_token FROM bots b JOIN bot_secrets s ON s.bot_id=b.id WHERE b.id=$1 LIMIT 1",
+      "SELECT b.id,b.owner_id,b.workspace_id,b.telegram_bot_id,b.status,b.display_name,b.webhook_secret_hash,s.encrypted_token FROM bots b JOIN bot_secrets s ON s.bot_id=b.id WHERE b.id=$1 LIMIT 1",
       [botId],
     );
     const bot = botResult.rows[0];
     if (!bot || bot.status !== "active") return json(res, 200, { ok: true });
     const supplied = req.headers["x-telegram-bot-api-secret-token"];
     const secret = Array.isArray(supplied) ? supplied[0] : supplied;
-    if (!secret || !safeEqualHex(sha256(secret), bot.webhook_secret_hash)) return json(res, 403, { error: "Forbidden" });
+    if (!verifyTelegramWebhookSecret(secret, bot.webhook_secret_hash)) return json(res, 403, { error: "Forbidden" });
+
+    // Workspace subscriptions govern newly scoped bots; null-workspace legacy bots
+    // continue using the pre-existing owner-level license/subscription resolver.
+    const subscription = bot.workspace_id
+      ? await activeWorkspaceSubscription(bot.workspace_id)
+      : await subscriptionActive(bot.owner_id);
 
     const update = (req.body && typeof req.body === "object" ? req.body : {}) as TgUpdate;
     if (!Number.isSafeInteger(update.update_id)) return json(res, 400, { error: "Invalid update" });
+    const normalizedEvents = normalizeTelegramUpdate(update, {
+      id: bot.id,
+      externalAccountId: String(bot.telegram_bot_id ?? bot.id),
+    });
+    const normalizedMessage = normalizedEvents.find((event) => event.kind === "message");
     const inserted = await db.query(
       "INSERT INTO telegram_updates (bot_id,update_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
       [bot.id, update.update_id],
@@ -84,7 +101,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (callback) {
       const callbackChatId = callback.message?.chat.id;
       const callbackData = callback.data ?? "";
-      const subscription = await subscriptionActive(bot.owner_id);
       if (callbackChatId && subscription) {
         const token = decryptToken(bot.encrypted_token);
         if (callbackData.startsWith("menu:")) {
@@ -130,22 +146,26 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return json(res,200,{ok:true});
     }
 
-    const message = update.message;
+    const message = update.message ?? update.edited_message;
     const sender = message?.from;
     if (!message || !sender || message.chat.type !== "private" || sender.is_bot) return json(res, 200, { ok: true });
 
-    const text = (message.text ?? "").slice(0, 4096);
+    const text = (normalizedMessage?.kind === "message" ? normalizedMessage.text : message.text ?? "").slice(0, 4096);
     // Block expired/suspended customers before persisting visitor or conversation activity.
-    const subscription = await subscriptionActive(bot.owner_id);
     if (!subscription) return json(res, 200, { ok: true, subscriptionInactive: true });
-    const accessResult = await db.query(
-      `SELECT limits_snapshot FROM licenses
-        WHERE user_id=$1 AND status='active' AND starts_at<=now() AND expires_at>now()
-        ORDER BY expires_at DESC LIMIT 1`,
-      [bot.owner_id],
-    );
-    const visitorLimit = accessResult.rows[0]?.limits_snapshot?.maxVisitors;
-    if (Number.isInteger(visitorLimit) && visitorLimit >= 0) {
+    let visitorLimit: number | null | undefined;
+    if (bot.workspace_id) {
+      visitorLimit = subscription.entitlement_snapshot?.limits?.maxVisitors;
+    } else {
+      const accessResult = await db.query(
+        `SELECT limits_snapshot FROM licenses
+          WHERE user_id=$1 AND status='active' AND starts_at<=now() AND expires_at>now()
+          ORDER BY expires_at DESC LIMIT 1`,
+        [bot.owner_id],
+      );
+      visitorLimit = accessResult.rows[0]?.limits_snapshot?.maxVisitors;
+    }
+    if (typeof visitorLimit === "number" && Number.isInteger(visitorLimit) && visitorLimit >= 0) {
       const knownVisitor = await db.query(
         "SELECT 1 FROM bot_visitors WHERE bot_id=$1 AND telegram_user_id=$2 LIMIT 1",
         [bot.id,sender.id],
@@ -191,7 +211,36 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       client.release();
     }
 
-    if (text.startsWith("/start")) {
+    // Workspace-owned automation is fail-closed: a handoff or a canonical
+    // persistence failure must never trigger an automated reply.
+    let allowAutomatedReply = !bot.workspace_id;
+    let canonicalConversationId: string | null = null;
+    if (bot.workspace_id && normalizedMessage?.kind === "message") {
+      const channelAccount = await db.query(
+        `SELECT id FROM channel_accounts
+          WHERE workspace_id=$1 AND channel='telegram' AND external_account_id=$2 AND status='active'
+          LIMIT 1`,
+        [bot.workspace_id,String(bot.telegram_bot_id)],
+      );
+      if (channelAccount.rows[0]?.id) {
+        try {
+          const persisted = await persistCanonicalInboundMessage(db.connect, {
+            ...normalizedMessage,
+            accountId: channelAccount.rows[0].id,
+          });
+          canonicalConversationId = persisted.conversationId;
+          const conversationState = await db.query(
+            "SELECT ai_paused FROM channel_conversations WHERE id=$1 AND workspace_id=$2 LIMIT 1",
+            [persisted.conversationId,bot.workspace_id],
+          );
+          allowAutomatedReply = conversationState.rows[0]?.ai_paused === false;
+        } catch (error) {
+          console.error("canonical_channel_message_persist_failed", error instanceof Error ? error.message : "unknown error");
+        }
+      }
+    }
+
+    if (!update.edited_message && text.startsWith("/start")) {
       const token = decryptToken(bot.encrypted_token);
       const startPayload = text.match(/^\/start(?:@[A-Za-z0-9_]+)?(?:\s+([A-Za-z0-9_-]{1,64}))?/i)?.[1];
       let targetMenuId: string | null = null;
@@ -234,7 +283,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const selected=rows.find((item,index)=>menuLabel(item,index,appearance)===text);
       if(selected){if(selected.response_type==="submenu"||selected.has_children===true)await showMenu(decryptToken(bot.encrypted_token),bot.id,message.chat.id,selected.id,visitorId);else{const content=String(selected.response_type==="url"?selected.target_url??"":selected.response_content??selected.description??selected.title);const nav=await menuKeyboard(bot.id,currentParent,appearance);if(selected.response_type==="photo")await sendMenuPhotoSafely(decryptToken(bot.encrypted_token),bot.id,message.chat.id,content,selected.description?String(selected.description).slice(0,1000):undefined,nav.keyboard);else if(selected.response_type==="document")await telegram(decryptToken(bot.encrypted_token),"sendDocument",{chat_id:message.chat.id,document:content,reply_markup:nav.keyboard});else await telegram(decryptToken(bot.encrypted_token),"sendMessage",{chat_id:message.chat.id,text:selected.response_type==="url"?"🔗 لینک موردنظر:\n"+content:content,reply_markup:nav.keyboard,disable_web_page_preview:true});}return json(res,200,{ok:true,stored:true,menuSelection:true});}
     }
-    if (text && !awaitingManagerMessage) {
+    if (text && !awaitingManagerMessage && allowAutomatedReply) {
       const rules = await db.query(
         "SELECT trigger_text,reply_text,match_type FROM auto_replies WHERE bot_id=$1 AND is_enabled=true ORDER BY created_at ASC",
         [bot.id],
@@ -247,11 +296,37 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return normalized.includes(trigger);
       });
       if (match) {
-        const sent = await telegram<{ message_id: number }>(decryptToken(bot.encrypted_token), "sendMessage", { chat_id: message.chat.id, text: match.reply_text });
+        const sent = await telegramChannel.sendMessage(
+          { botToken: decryptToken(bot.encrypted_token) },
+          { externalConversationId: String(message.chat.id), text: match.reply_text },
+        );
         await db.query(
           "INSERT INTO messages (conversation_id,telegram_message_id,direction,sender_type,text_body,delivery_status,sent_at) VALUES ($1,$2,'outbound','system',$3,'sent',now())",
-          [conversationId, sent.message_id, match.reply_text],
+          [conversationId, Number(sent.externalMessageId), match.reply_text],
         );
+      } else if (bot.workspace_id && canonicalConversationId) {
+        const aiResult = await generateWorkspaceAnswer({
+          workspaceId:bot.workspace_id,
+          conversationId:canonicalConversationId,
+          userText:text,
+          channel:"telegram",
+        });
+        if (aiResult.status==="reply" && aiResult.text) {
+          const sent = await telegramChannel.sendMessage(
+            { botToken: decryptToken(bot.encrypted_token) },
+            { externalConversationId:String(message.chat.id), text:aiResult.text },
+          );
+          const externalId=String(sent.externalMessageId);
+          await db.query(
+            "INSERT INTO messages (conversation_id,telegram_message_id,direction,sender_type,text_body,delivery_status,sent_at) VALUES ($1,$2,'outbound','system',$3,'sent',now()) ON CONFLICT DO NOTHING",
+            [conversationId,Number(externalId),aiResult.text],
+          );
+          await db.query(
+            "INSERT INTO channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,delivery_status,occurred_at,sent_at) VALUES($1,$2,'outbound','assistant',$3,'sent',now(),now()) ON CONFLICT(conversation_id,external_message_id) DO NOTHING",
+            [canonicalConversationId,externalId,aiResult.text],
+          );
+          await db.query("UPDATE channel_conversations SET last_message_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2",[canonicalConversationId,bot.workspace_id]);
+        }
       }
     }
     const visitorContent = (message.text ?? message.caption ?? "").trim().slice(0, 3500);

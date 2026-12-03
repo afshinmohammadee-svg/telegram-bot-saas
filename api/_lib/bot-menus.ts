@@ -1,32 +1,24 @@
 import type { ApiRequest, ApiResponse } from "./server.js";
-import { bodyOf, db, json, ownedBot, requireUser } from "./server.js";
+import { bodyOf, db, json, requireUser } from "./server.js";
 import { deleteImage } from "./object-storage.js";
+import { activeWorkspaceSubscription, ownedWorkspaceBot, requestedBotId, requireWorkspace } from "./workspace-context.js";
 
 const responseTypes = new Set(["text", "photo", "document", "url", "submenu"]);
-
-async function activeMenuLicense(userId: string) {
-  const result = await db.query(
-    `SELECT l.limits_snapshot,l.features_snapshot
-       FROM licenses l
-      WHERE l.user_id=$1 AND l.status='active'
-        AND l.starts_at<=now() AND l.expires_at>now()
-      ORDER BY l.expires_at DESC LIMIT 1`,
-    [userId],
-  );
-  return result.rows[0] ?? null;
-}
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const user = await requireUser(req, res);
     if (!user) return;
-    const bot = await ownedBot(user.id);
+    const workspace = await requireWorkspace(req, res, user.id);
+    if (!workspace) return;
+    const bot = await ownedWorkspaceBot(user.id, workspace.id, requestedBotId(req));
     if (!bot) return json(res, 409, { error: "ابتدا ربات تلگرام خود را متصل کن." });
 
-    const license = await activeMenuLicense(user.id);
-    if (!license) return json(res, 403, { error: "لایسنس فعال ندارید یا اعتبار آن تمام شده است." });
-    const features = license.features_snapshot ?? {};
-    if (features.menuBuilder !== true) return json(res, 403, { error: "امکان منوساز در لایسنس شما فعال نیست." });
+    const subscription = await activeWorkspaceSubscription(workspace.id);
+    if (!subscription) return json(res, 403, { error: "اشتراک این فضای کاری فعال نیست." });
+    const features = subscription.entitlement_snapshot?.features ?? {};
+    if (features.menuBuilder !== true) return json(res, 403, { error: "امکان منوساز در اشتراک این فضای کاری فعال نیست." });
+    const limits = subscription.entitlement_snapshot?.limits ?? {};
 
     if (req.method === "GET") {
       const result = await db.query(
@@ -35,7 +27,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
            FROM bot_menus WHERE bot_id=$1 ORDER BY sort_order,title`,
         [bot.id],
       );
-      return json(res, 200, { menus: result.rows, limit: license.limits_snapshot?.maxMenus ?? null });
+      return json(res, 200, { menus: result.rows, limit: limits.maxMenus ?? null });
     }
 
     if (req.method === "POST") {
@@ -58,9 +50,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const parent = await db.query("SELECT id FROM bot_menus WHERE id=$1 AND bot_id=$2", [parentId, bot.id]);
         if (!parent.rowCount) return json(res, 400, { error: "منوی والد معتبر نیست." });
       }
-      const limit = license.limits_snapshot?.maxMenus;
+      const limit = limits.maxMenus;
       const count = await db.query("SELECT count(*)::int AS total FROM bot_menus WHERE bot_id=$1", [bot.id]);
-      if (Number.isInteger(limit) && count.rows[0].total >= limit) return json(res, 403, { error: "سقف تعداد منو در لایسنس شما تکمیل شده است." });
+      if (typeof limit === "number" && Number.isInteger(limit) && count.rows[0].total >= limit) return json(res, 403, { error: "سقف تعداد منو در اشتراک این فضای کاری تکمیل شده است." });
       const sortOrder = Number.isInteger(body.sortOrder) ? Number(body.sortOrder) : 0;
       const result = await db.query(
         `INSERT INTO bot_menus

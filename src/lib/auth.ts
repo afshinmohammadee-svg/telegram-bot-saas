@@ -21,20 +21,15 @@ export function createAuth(env: AuthEnvironment) {
     connectionTimeoutMillis: 10_000,
   });
 
-  const origins = new Set<string>([
-    "http://localhost:5173",
-    "https://telegram-bot-saas-git-fix-auth-nested-routes-afshin7.vercel.app",
-    "https://telegram-bot-saas-git-feat-license-customer-menu-a5fd88-afshin7.vercel.app",
-    "https://telegram-bot-saas-f7etw17sz-afshin7.vercel.app",
-  ]);
-  for (const value of [env.APP_URL, env.VERCEL_URL, env.VERCEL_PROJECT_PRODUCTION_URL]) {
+  const origins = new Set<string>(["http://localhost:5173"]);
+  for (const value of [env.APP_URL, env.BETTER_AUTH_URL]) {
     if (!value) continue;
-    origins.add(value.startsWith("http") ? value : `https://${value}`);
+    origins.add(new URL(value.startsWith("http") ? value : `https://${value}`).origin);
   }
 
-  const baseURL = env.BETTER_AUTH_URL ||
-    (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` :
-      env.VERCEL_URL ? `https://${env.VERCEL_URL}` : env.APP_URL || "http://localhost:5173");
+  // Cloudflare Worker URLs are explicit deployment configuration, never inferred
+  // from a third-party hosting provider's environment variables.
+  const baseURL = env.BETTER_AUTH_URL || env.APP_URL || "http://localhost:5173";
 
   const auth = betterAuth({
     appName: "تلگرام‌یار",

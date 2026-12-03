@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "telegram-bot-saas-cloudflare-preview",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-11-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "DEPLOY_ENV": "preview",
+    "APP_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
+    "BETTER_AUTH_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev"
+  },
+  "ai": { "binding": "AI" },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "f2a567255fac4d77bd842ac369c0c642"
+    }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  }
+}
