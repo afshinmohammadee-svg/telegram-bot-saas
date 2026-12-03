@@ -14,7 +14,6 @@ CREATE TABLE IF NOT EXISTS workspace_competitor_sources (
   created_by text REFERENCES "user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (workspace_id, lower(domain))
 );
 
 CREATE TABLE IF NOT EXISTS workspace_competitor_price_observations (
@@ -36,6 +35,8 @@ CREATE TABLE IF NOT EXISTS workspace_competitor_price_observations (
   CHECK (expires_at > observed_at),
   CHECK (expires_at <= observed_at + interval '30 days')
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_competitor_sources_workspace_domain_unique ON workspace_competitor_sources(workspace_id,lower(domain));
 
 CREATE INDEX IF NOT EXISTS idx_competitor_sources_workspace_status
   ON workspace_competitor_sources(workspace_id,status);
