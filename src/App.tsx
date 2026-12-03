@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
-  Activity, Bot, Building2, CalendarDays, Check, ChevronLeft, ChevronRight,
+  Bot, Building2, CalendarDays, Check, ChevronLeft, ChevronRight,
   CircleHelp, ClipboardList, GraduationCap, HeartPulse, Home, MessageCircle,
   Palette, Plus, Search, Send, ShieldCheck, ShoppingBag, Sparkles, Store,
   Users, WandSparkles, X, Zap
@@ -31,7 +31,6 @@ export default function App() {
   const [businessName, setBusinessName] = useState('')
   const [website, setWebsite] = useState('')
   const [created, setCreated] = useState<{name:string; template:Template; business:string}[]>([])
-  const [preview, setPreview] = useState(false)
   const [notice, setNotice] = useState('')
   const [showConnect, setShowConnect] = useState(false)
   const [token, setToken] = useState('')
@@ -39,7 +38,7 @@ export default function App() {
   const current = templates.find(t=>t.id===selected) || templates[0]
   const filtered = useMemo(()=>templates.filter(t=>(t.title+' '+t.category+' '+t.description).includes(query.trim())),[query])
 
-  function startWizard(){ setWizard(true); setStep(1); setPreview(false); setNotice('') }
+  function startWizard(){ setWizard(true); setStep(1);  setNotice('') }
   function finishWizard(){
     setCreated(prev=>[...prev,{name:botName.trim()||current.title,template:current,business:businessName.trim()||'کسب‌وکار من'}])
     setWizard(false); setStep(1); setNotice('پیکربندی اولیه ربات آماده شد. برای اتصال واقعی تلگرام، توکن ربات را از بخش اتصال وارد کنید.')
@@ -61,7 +60,7 @@ export default function App() {
       <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><Sparkles size={18}/></div><b>از کجا شروع کنم؟</b><p>با یک قالب آماده، در چند قدم دستیار کسب‌وکارت رو بساز.</p><button onClick={startWizard}>ساخت اولین ربات <span>←</span></button></div><div className="profile"><div className="profile-avatar">A</div><div><b>مدیر حساب</b><small>فضای کاری شخصی</small></div></div></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div className="top-left"><button className="mobile-menu icon-btn" onClick={()=>setMobileNav(!mobileNav)}><Bot size={19}/></button><div className="breadcrumb">فضای کاری <span>/</span><b>{active}</b></div></div><div className="top-actions"><div className="searchbox"><Search size={16}/><input placeholder="جستجو در پنل..." value={query} onChange={e=>setQuery(e.target.value)}/></div><div className="top-avatar">A</div></div></header>
+      <header className="topbar"><div className="top-left"><button className="mobile-menu icon-btn" onClick={()=>setMobileNav(!mobileNav)}><Bot size={19}/></button><div className="breadcrumb">فضای کاری <span>/</span><b>{active}</b></div></div><div className="top-actions"><div className="searchbox"><Search size={16}/><input placeholder="جستجو در پنل..." value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="connect-mini" onClick={()=>setShowConnect(true)}>اتصال تلگرام <Send size={14}/></button><div className="top-avatar">A</div></div></header>
       <div className="content">
         <section className="hero-welcome"><div className="hero-copy"><div className="eyebrow"><span className="pulse"/> دستیار کسب‌وکار تو آماده شروعه</div><h1>سلام، امروز قراره چی بسازیم؟ <span>✳</span></h1><p>بدون دانش فنی، یک ربات هوشمند برای پاسخ‌گویی به مشتری‌هات بساز.</p><button className="primary-btn" onClick={startWizard}><WandSparkles size={18}/> ساخت ربات جدید <ChevronLeft size={16}/></button></div><div className="hero-art"><div className="hero-glow"/><div className="hero-bot"><Bot size={62}/><span className="hero-star">✦</span></div><div className="floating-chip chip-one"><MessageCircle size={15}/> پاسخ‌گویی خودکار</div><div className="floating-chip chip-two"><Zap size={15}/> راه‌اندازی سریع</div></div></section>
         {notice&&<div className="notice" role="status">{notice}<button onClick={()=>setNotice('')}><X size={16}/></button></div>}
@@ -76,7 +75,7 @@ export default function App() {
           {templates.slice(0,4).map(t=>{const Icon=t.icon;return <button className="template-card" key={t.id} onClick={()=>{setSelected(t.id);setWizard(true);setStep(2)}}><div className={'template-icon '+t.color}><Icon size={22}/></div><div className="template-card-copy"><b>{t.title}</b><span>{t.description}</span></div><ChevronLeft className="template-arrow" size={17}/></button>})}
         </section>
         <section className="section-title-row recent-title"><div><h2>ربات‌های من</h2><p>دستیارهایی که برای کسب‌وکارت ساختی</p></div><button className="outline-btn" onClick={startWizard}><Plus size={16}/> ساخت ربات</button></section>
-        {created.length===0?<div className="empty-bots"><div className="empty-bot-icon"><Bot size={28}/></div><div><b>هنوز رباتی نساختی</b><p>از یک قالب آماده شروع کن؛ بقیه مسیر رو قدم‌به‌قدم با هم می‌ریم.</p></div><button className="outline-btn" onClick={startWizard}>انتخاب قالب <ChevronLeft size={15}/></button></div>:<div className="created-list">{created.map((item,i)=>{const Icon=item.template.icon;return <div className="created-item" key={i}><div className={'template-icon '+item.template.color}><Icon size={21}/></div><div className="created-copy"><b>{item.name}</b><span>{item.business} · قالب {item.template.title}</span></div><span className="draft-pill">پیکربندی‌شده</span><button className="outline-btn" onClick={()=>{setSelected(item.template.id);setBotName(item.name);setBusinessName(item.business);setPreview(true);setWizard(true);setStep(3)}}>مشاهده</button></div>})}</div>}
+        {created.length===0?<div className="empty-bots"><div className="empty-bot-icon"><Bot size={28}/></div><div><b>هنوز رباتی نساختی</b><p>از یک قالب آماده شروع کن؛ بقیه مسیر رو قدم‌به‌قدم با هم می‌ریم.</p></div><button className="outline-btn" onClick={startWizard}>انتخاب قالب <ChevronLeft size={15}/></button></div>:<div className="created-list">{created.map((item,i)=>{const Icon=item.template.icon;return <div className="created-item" key={i}><div className={'template-icon '+item.template.color}><Icon size={21}/></div><div className="created-copy"><b>{item.name}</b><span>{item.business} · قالب {item.template.title}</span></div><span className="draft-pill">پیکربندی‌شده</span><button className="outline-btn" onClick={()=>{setSelected(item.template.id);setBotName(item.name);setBusinessName(item.business);setWizard(true);setStep(3)}}>مشاهده</button></div>})}</div>}
         <div className="bottom-note"><ShieldCheck size={17}/><span>اطلاعات حساب و تنظیمات ربات‌ها با رعایت اصول امنیتی مدیریت می‌شوند.</span><span className="note-link">حریم خصوصی</span></div>
       </div>
     </main>
