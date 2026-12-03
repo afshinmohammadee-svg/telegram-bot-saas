@@ -93,7 +93,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [instagramAccounts, setInstagramAccounts] = useState<{id:string;external_account_id:string;display_name:string|null;status:string;connected_at:string|null}[]>([])
   const [instagramDraft, setInstagramDraft] = useState({ instagramAccountId:'', displayName:'', pageAccessToken:'', appSecret:'' })
   const [instagramWebhookSetup, setInstagramWebhookSetup] = useState<{url:string;verifyToken:string;note:string}|null>(null)
-  const [aiSettings, setAiSettings] = useState<AiSettings>({enabled:false,provider:'workers_ai',model:'@cf/meta/llama-3.1-8b-instruct',system_prompt:'',fallback_behavior:'handoff',confidence_threshold:0.75})
+  const [aiSettings, setAiSettings] = useState<AiSettings>({enabled:false,provider:'workers_ai',model:'@cf/meta/llama-3.3-70b-instruct-fp8-fast',system_prompt:'',fallback_behavior:'handoff',confidence_threshold:0.75})
   const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocument[]>([])
   const [knowledgeDraft, setKnowledgeDraft] = useState({title:'',document_type:'insurance_product',content:''})
   const [conversations, setConversations] = useState<Conversation[]>([])
@@ -348,7 +348,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     try {
       const result = await api<{settings:AiSettings}>('/api/workspace-ai', {method:'PUT',body:JSON.stringify(aiSettings)})
       setAiSettings(result.settings)
-      setNotice('تنظیمات دستیار هوشمند ذخیره شد. اجرای زنده تا اتصال سرویس مدل غیرفعال می‌ماند.')
+      setNotice('تنظیمات دستیار هوشمند ذخیره شد. پاسخ‌گویی فقط بر پایه اسناد فعال انجام می‌شود و موارد نامطمئن به اپراتور ارجاع می‌شوند.')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'ذخیره تنظیمات هوش مصنوعی ناموفق بود.') }
     finally { setBusy(false) }
   }
@@ -811,7 +811,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
           {!loading && active === 'اشتراک و اعتبار' && <section className="panel page-panel"><div className="panel-heading"><div><h2>اشتراک حساب</h2><p>وضعیت فعلی دسترسی به امکانات ربات</p></div><CalendarClock className="muted-icon"/></div><div className="subscription-card"><div className={dashboard?.subscription.active ? 'subscription-status active' : 'subscription-status'}><ShieldCheck size={26}/><b>{dashboard?.subscription.active ? 'اشتراک فعال است' : 'اشتراک فعال ندارید'}</b></div><p>{dashboard?.subscription.expiresAt ? `تاریخ انقضا: ${date(dashboard.subscription.expiresAt)}` : 'برای فعال‌سازی یا تمدید اشتراک با مدیر سامانه تماس بگیر.'}</p><small>پس از انقضای اشتراک، ربات به پیام‌ها پاسخ نمی‌دهد؛ اطلاعات و گفتگوهای ذخیره‌شده حذف نخواهند شد.</small></div></section>}
 
           {!loading && active === 'تنظیمات' && <section className="panel page-panel"><div className="panel-heading"><div><h2>تنظیمات پنل و ربات</h2><p>ترجیحات پنل و نحوه دریافت پیام‌های بازدیدکنندگان</p></div><Settings className="muted-icon"/></div><div className="settings-row"><div><b>دریافت پیام بازدیدکنندگان</b><p>با روشن بودن این گزینه، پیام‌های بازدیدکنندگان رباتت به ربات مرکزی ارسال می‌شود و می‌توانی با Reply به آن‌ها پاسخ بدهی.</p></div><button type="button" role="switch" aria-checked={menuAppearance.visitor_messages_enabled} aria-label="دریافت پیام بازدیدکنندگان" className={'visitor-toggle' + (menuAppearance.visitor_messages_enabled ? ' is-on' : '')} disabled={busy || !bot} onClick={() => toggleVisitorMessages(!menuAppearance.visitor_messages_enabled)}><span className="visitor-toggle-thumb"/><span className="visitor-toggle-state">{menuAppearance.visitor_messages_enabled ? 'روشن' : 'خاموش'}</span></button></div><div className="settings-row"><div><b>پوسته پنل</b><p>حالت روشن یا تاریک رابط کاربری</p></div><button className="outline-btn" onClick={() => setDark(!dark)}>{dark ? <Sun size={16}/> : <Moon size={16}/>} تغییر به حالت {dark ? 'روشن' : 'تاریک'}</button></div><div className="settings-row"><div><b>امنیت توکن</b><p>توکن ربات در سمت سرور با AES-256-GCM رمزنگاری می‌شود.</p></div><ShieldCheck color="#43c99a"/></div><div className="instagram-settings">
-  <div className="settings-row"><div><b>دستیار هوشمند پاسخ‌گو</b><p>شخصیت و سیاست پاسخ‌گویی را تنظیم کن. تا اتصال و آزمون سرویس مدل، فعال‌سازی واقعی پاسخ هوشمند انجام نمی‌شود.</p></div><ShieldCheck className="muted-icon"/></div>
+  <div className="settings-row"><div><b>دستیار هوشمند پاسخ‌گو</b><p>شخصیت و سیاست پاسخ‌گویی را تنظیم کن. پاسخ‌گویی فقط با اسناد فعال فضای کاری انجام می‌شود؛ در نبود منبع کافی، گفتگو به اپراتور ارجاع می‌شود.</p></div><ShieldCheck className="muted-icon"/></div>
   <form className="instagram-connect-form" onSubmit={saveAiSettings}>
     <label className="settings-row">فعال‌سازی دستیار <input type="checkbox" checked={aiSettings.enabled} onChange={e=>setAiSettings(v=>({...v,enabled:e.target.checked}))}/></label>
     <label>سرویس مدل<select value={aiSettings.provider} onChange={e=>setAiSettings(v=>({...v,provider:e.target.value}))}><option value="workers_ai">Cloudflare Workers AI</option><option value="openai_compatible">سرویس سازگار با OpenAI (بعداً)</option></select></label>
