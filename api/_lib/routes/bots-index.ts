@@ -117,7 +117,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     webhookUrl.searchParams.set("botId", botId);
 
     if (isPreview) {
-      const configuredHost = new URL(appUrl).host;
       const webhookInfo = await telegram<{ url?: string }>(token, "getWebhookInfo");
       if (webhookInfo.url) {
         // A newly connected bot must never take over an existing Telegram webhook,
