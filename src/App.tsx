@@ -424,7 +424,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   async function addCompetitorObservation(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('')
     try {
-      const result=await api<{observation:CompetitorObservation}>('/api/workspace-price-comparisons?resource=observation',{method:'POST',body:JSON.stringify({...competitorObservationDraft,price_minor:Number(competitorObservationDraft.price_minor),match_confidence:Number(competitorObservationDraft.match_confidence)})})
+      await api<{observation:CompetitorObservation}>('/api/workspace-price-comparisons?resource=observation',{method:'POST',body:JSON.stringify({...competitorObservationDraft,price_minor:Number(competitorObservationDraft.price_minor),match_confidence:Number(competitorObservationDraft.match_confidence)})})
       const refresh=await api<{sources:CompetitorSource[];observations:CompetitorObservation[]}>('/api/workspace-price-comparisons')
       setCompetitorSources(refresh.sources); setCompetitorObservations(refresh.observations)
       setCompetitorObservationDraft({catalog_item_id:'',source_id:'',external_product_name:'',external_product_url:'',variant_label:'',price_minor:'',currency:'IRR',match_confidence:'0.9'})
