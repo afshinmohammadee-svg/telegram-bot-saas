@@ -163,3 +163,10 @@ test("preview webhook secret updates bind the active workspace id", () => {
   assert.ok(botRoutes.includes("[sha256(webhookSecret), botId, workspace.id]"));
   assert.ok(botRoutes.includes("[previousSecretHash, botId, workspace.id]"));
 });
+
+test("preview webhook reconnect requires the exact worker route and bot id", () => {
+  assert.ok(botRoutes.includes("if (!current.url) return json(res, 409"));
+  assert.ok(botRoutes.includes('currentUrl.searchParams.get("botId") === botId'));
+  assert.ok(botRoutes.includes("if (webhookInfo.url) {"));
+  assert.ok(botRoutes.includes("A newly connected bot must never take over an existing Telegram webhook"));
+});
