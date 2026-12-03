@@ -5,6 +5,7 @@ import type { TelegramUpdate } from "../_lib/channels/telegram.js";
 import { getImage } from "../_lib/object-storage.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { activeWorkspaceSubscription } from "../_lib/workspace-context.js";
+import { persistCanonicalInboundMessage } from "../_lib/channels/persist.js";
 
 const telegramChannel = createTelegramAdapter((token, method, payload) =>
   telegram<{ message_id: number; date?: number }>(token, method, payload),
@@ -207,6 +208,27 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       throw error;
     } finally {
       client.release();
+    }
+
+    // Mirror workspace-owned Telegram traffic into the channel-neutral conversation store.
+    // The existing Telegram tables remain the compatibility source for the current UI.
+    if (bot.workspace_id && normalizedMessage?.kind === "message") {
+      const channelAccount = await db.query(
+        `SELECT id FROM channel_accounts
+          WHERE workspace_id=$1 AND channel='telegram' AND external_account_id=$2 AND status='active'
+          LIMIT 1`,
+        [bot.workspace_id,String(bot.telegram_bot_id)],
+      );
+      if (channelAccount.rows[0]?.id) {
+        try {
+          await persistCanonicalInboundMessage(db.connect, {
+            ...normalizedMessage,
+            accountId: channelAccount.rows[0].id,
+          });
+        } catch (error) {
+          console.error("canonical_channel_message_persist_failed", error instanceof Error ? error.message : "unknown error");
+        }
+      }
     }
 
     if (!update.edited_message && text.startsWith("/start")) {
