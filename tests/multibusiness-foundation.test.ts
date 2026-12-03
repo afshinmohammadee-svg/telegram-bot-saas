@@ -337,7 +337,9 @@ test("Instagram webhook and connection routes verify signatures and encrypt cred
   const webhook = await readFile(new URL("../api/instagram/webhook.ts", import.meta.url), "utf8");
   const connection = await readFile(new URL("../api/channels/instagram.ts", import.meta.url), "utf8");
   const adapter = await readFile(new URL("../api/_lib/cloudflare-adapter.ts", import.meta.url), "utf8");
-  assert.match(webhook, /x-hub-signature-256/);
+  const instagramAdapter = await readFile(new URL("../api/_lib/channels/instagram.ts", import.meta.url), "utf8");
+  assert.match(instagramAdapter, /x-hub-signature-256/);
+  assert.match(webhook, /verifyWebhook/);
   assert.match(webhook, /persistCanonicalInboundMessage/);
   assert.match(webhook, /credentialsFrom\(account\.credentials_ciphertext\)/);
   assert.match(connection, /encryptToken\(JSON\.stringify/);
