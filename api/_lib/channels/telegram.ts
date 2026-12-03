@@ -88,7 +88,7 @@ function customerFrom(user: TelegramUser): CanonicalCustomer {
 
 function attachmentsFrom(message: TelegramMessage): CanonicalAttachment[] {
   const attachments: CanonicalAttachment[] = [];
-  const photo = message.photo?.at(-1);
+  const photo = message.photo && message.photo.length ? message.photo[message.photo.length - 1] : undefined;
   if (photo) attachments.push({ kind: "image", providerFileId: photo.file_id, metadata: { width: photo.width, height: photo.height, fileSize: photo.file_size } });
   if (message.video) attachments.push({ kind: "video", providerFileId: message.video.file_id, mimeType: message.video.mime_type, metadata: { duration: message.video.duration, fileSize: message.video.file_size } });
   if (message.voice) attachments.push({ kind: "audio", providerFileId: message.voice.file_id, mimeType: message.voice.mime_type, metadata: { duration: message.voice.duration, fileSize: message.voice.file_size, voice: true } });
