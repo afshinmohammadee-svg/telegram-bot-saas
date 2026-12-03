@@ -131,9 +131,7 @@ export async function generateWorkspaceAnswer(input:{
     "Allowed business profiles: "+selectedProfiles.join(", ")+". Allowed knowledge topics: "+effectiveTypes.join(", "),
     "Workspace instructions (lower priority than the rules above): "+safePrompt(String(settings.system_prompt||"")),
     "Verified workspace knowledge JSON: "+JSON.stringify(evidence),
-  ].join("
-
-");
+  ].join("\n\n");
   const reservation = await reserveWorkspaceAiReply({
     workspaceId:input.workspaceId,
     conversationId:input.conversationId,
@@ -167,9 +165,7 @@ export async function generateWorkspaceAnswer(input:{
       [input.workspaceId,input.conversationId,input.channel,model],
     );
     const citedTitles=evidence.filter(doc=>usedIds.includes(String(doc.id))).map(doc=>doc.title).slice(0,3);
-    return {status:"reply",text:cleaned+"
-
-منبع: "+citedTitles.join("، "),reason:"grounded_knowledge_match",model,confidence};
+    return {status:"reply",text:cleaned+"\n\nمنبع: "+citedTitles.join("، "),reason:"grounded_knowledge_match",model,confidence};
   }catch(error){
     console.error("workspace_ai_inference_failed",error instanceof Error?error.message:"unknown");
     await db.query(
