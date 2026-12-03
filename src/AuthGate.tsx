@@ -11,8 +11,8 @@ export default function AuthGate(){
  const [name,setName]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");
  const [error,setError]=useState("");const [success,setSuccess]=useState("");const [busy,setBusy]=useState(false);const [showPassword,setShowPassword]=useState(false);
  const user=session?.user as AuthUser|undefined;
- const [databaseRole,setDatabaseRole]=useState<string|undefined>(undefined);
- useEffect(()=>{let alive=true;if(!user){setDatabaseRole(undefined);return()=>{alive=false}}fetch("/api/account",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).then(d=>{if(alive&&d?.role)setDatabaseRole(d.role)}).catch(()=>{});return()=>{alive=false}},[user?.id]);
+ const [databaseRole,setDatabaseRole]=useState<string|undefined>(undefined);const [roleLoading,setRoleLoading]=useState(false);
+ useEffect(()=>{let alive=true;if(!user){setDatabaseRole(undefined);setRoleLoading(false);return()=>{alive=false}}setRoleLoading(true);fetch("/api/account",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).then(d=>{if(alive&&d?.role)setDatabaseRole(d.role)}).catch(()=>{}).finally(()=>{if(alive)setRoleLoading(false)});return()=>{alive=false}},[user?.id]);
  async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError("");setSuccess("");
   try{
    if(mode==="signup"){
@@ -44,6 +44,7 @@ export default function AuthGate(){
   <div className="auth-secure"><ShieldCheck size={16}/>{mode==="signup"?"سه روز رایگان · بدون نیاز به کارت بانکی":"ورود امن به فضای کاری"}</div>
   <button type="button" className="auth-mode-toggle" onClick={()=>{setMode(mode==="signup"?"login":"signup");setError("");setSuccess("")}}>{mode==="signup"?"قبلاً حساب ساختی؟ ورود":"حساب نداری؟ ثبت‌نام رایگان"}</button>
  </form></div>;
+ if(roleLoading&&!databaseRole&&!user.role)return <div className="auth-screen" dir="rtl"><div className="auth-card auth-card-vivid"><Bot/><p>در حال بررسی سطح دسترسی…</p></div></div>;
  if((databaseRole??user.role)==="super_admin")return <SuperAdminPanel user={{...user,role:"super_admin"}} onSignOut={signOut}/>;
  return <App user={user} onSignOut={signOut}/>;
 }
