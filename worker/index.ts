@@ -146,6 +146,14 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
     subscription_status: new Date(legacy.rows[0].expires_at).getTime() > Date.now() ? "trialing" : "expired" } : null });
 }
 
+async function publicPlansApi(pool:Pool){
+  const result=await pool.query(`SELECT p.id,p.code,p.name,p.description,p.duration_days,p.max_bots,p.max_menus,p.max_visitors,p.features,
+    (SELECT json_agg(json_build_object('interval',pp.billing_interval,'currency',pp.currency_code,'amount',pp.amount_minor) ORDER BY pp.billing_interval)
+      FROM public.plan_prices pp WHERE pp.plan_id=p.id AND pp.is_active=true AND pp.effective_from<=now() AND (pp.effective_until IS NULL OR pp.effective_until>now())) AS prices
+    FROM public.license_plans p WHERE p.is_active=true ORDER BY p.duration_days,p.name`);
+  return json({plans:result.rows});
+}
+
 async function adminStats(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
@@ -638,6 +646,10 @@ export default {
         return await adminPlanUpdateApi(request, auth, pool);
       }
 
+      if (url.pathname === "/api/plans" && request.method === "GET") {
+        const { pool } = getRuntime(env);
+        return await publicPlansApi(pool);
+      }
       if (url.pathname === "/api/admin/stats" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
         return await adminStats(request, auth, pool);
