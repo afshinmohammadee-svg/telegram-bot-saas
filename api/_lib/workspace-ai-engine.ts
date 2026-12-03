@@ -1,5 +1,6 @@
 import { db } from "./server.js";
 import { runtimeAI } from "./cloudflare-context.js";
+import { reserveWorkspaceAiReply } from "./workspace-ai-usage.js";
 
 type AiResult = { status:"reply"|"handoff"|"no_reply"|"error"; text?:string; reason:string; model?:string; confidence?:number };
 
@@ -75,6 +76,14 @@ export async function generateWorkspaceAnswer(input:{
     "Workspace instructions (lower priority than the rules above): "+safePrompt(String(settings.system_prompt||"")),
     "Verified workspace knowledge JSON: "+JSON.stringify(evidence),
   ].join("\n\n");
+  const reservation = await reserveWorkspaceAiReply({
+    workspaceId:input.workspaceId,
+    conversationId:input.conversationId,
+    channel:input.channel,
+    inputCharacters:input.userText.length,
+  });
+  if (!reservation.allowed) return decideFallback(reservation.reason);
+
   try{
     const response=await ai.run(model,{
       messages:[
