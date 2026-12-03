@@ -39,9 +39,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const subscription = await activeWorkspaceSubscription(workspace.id);
     if (!subscription) return json(res, 403, { code: "workspace_subscription_inactive", error: "اشتراک یا دوره آزمایشی این فضای کاری فعال نیست." });
 
-    const graphVersion = runtimeEnv("META_GRAPH_API_VERSION") || "v25.0";
+    const graphVersion = runtimeEnv("META_GRAPH_API_VERSION") || "v27.0";
     const profileUrl = new URL(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(accountId)}`);
-    profileUrl.searchParams.set("fields", "id,username,name");
+    profileUrl.searchParams.set("fields", "id,username");
     profileUrl.searchParams.set("access_token", pageAccessToken);
     const profileResponse = await fetch(profileUrl);
     const profile = await profileResponse.json() as InstagramProfile & { error?: { message?: string } };
