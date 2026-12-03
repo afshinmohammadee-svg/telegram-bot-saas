@@ -537,3 +537,22 @@ test("AI usage reservations enforce monthly daily rolling-minute input and outpu
   assert.match(app,/حداکثر ورودی/);
   assert.match(app,/حداکثر پاسخ/);
 });
+
+
+test("catalog onboarding uses progressive disclosure and safe occupation templates", async () => {
+  const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
+  for (const template of ["نمایندگی بیمه","بوتیک پوشاک","فروشگاه موبایل","فروشگاه آرایشی و بهداشتی","سالن زیبایی","خدمات فنی و منزل","مشاوره و خدمات تخصصی"]) {
+    assert.ok(app.includes(template), `missing catalog template: ${template}`);
+  }
+  assert.match(app,/addCatalogTemplate/);
+  assert.match(app,/price_minor:null/);
+  assert.match(app,/catalog-advanced/);
+  assert.match(app,/onboarding-profile-grid/);
+  assert.match(app,/aria-pressed/);
+  assert.match(app,/catalog-item-grid/);
+  assert.match(styles,/catalog-studio/);
+  assert.match(styles,/catalog-template-grid/);
+  assert.match(styles,/onboarding-profile/);
+  assert.match(styles,/@media\(max-width:560px\)/);
+});
