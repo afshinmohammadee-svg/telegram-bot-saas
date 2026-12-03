@@ -141,7 +141,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     try {
       if (active === 'نمای کلی' || active === 'مدیریت ربات' || active === 'اشتراک و اعتبار' || active === 'تنظیمات') await refreshDashboard()
       if (active === 'تنظیمات' && !isSuperAdmin) {
-        const [appearanceData, instagramData, aiData, knowledgeData] = await Promise.all([
+        const [appearanceData, instagramData, aiData, knowledgeData, catalogData] = await Promise.all([
           api<{ appearance: MenuAppearance }>('/api/bots?resource=menu-appearance'),
           api<{ accounts: typeof instagramAccounts }>('/api/channels/instagram'),
           api<{ settings: AiSettings; plan: {aiEnabled:boolean;priceComparisonEnabled:boolean;allowedProfiles:string[];monthlyAiLimit:number|null} }>('/api/workspace-ai'),
