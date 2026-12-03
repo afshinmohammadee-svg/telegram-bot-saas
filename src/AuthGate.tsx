@@ -12,7 +12,7 @@ export default function AuthGate(){
  const [error,setError]=useState("");const [success,setSuccess]=useState("");const [busy,setBusy]=useState(false);const [showPassword,setShowPassword]=useState(false);
  const user=session?.user as AuthUser|undefined;
  const [databaseRole,setDatabaseRole]=useState<string|undefined>(undefined);const [roleLoading,setRoleLoading]=useState(false);
- useEffect(()=>{let alive=true;if(!user){setDatabaseRole(undefined);setRoleLoading(false);return()=>{alive=false}}setRoleLoading(true);fetch("/api/account",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).then(d=>{if(alive&&d?.role)setDatabaseRole(d.role)}).catch(()=>{}).finally(()=>{if(alive)setRoleLoading(false)});return()=>{alive=false}},[user?.id]);
+ useEffect(()=>{let alive=true;if(!user){setDatabaseRole(undefined);setRoleLoading(false);return()=>{alive=false}}setRoleLoading(true);fetch("/api/account",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>{if(alive&&d?.role)setDatabaseRole(d.role)}).catch(()=>{}).finally(()=>{if(alive)setRoleLoading(false)});return()=>{alive=false}},[user?.id]);
  async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError("");setSuccess("");
   try{
    if(mode==="signup"){
@@ -30,8 +30,8 @@ export default function AuthGate(){
   finally{setBusy(false)}
  }
  async function signOut(){await authClient.signOut();await refetch()}
- if(isPending)return <div className="auth-screen" dir="rtl"><div className="auth-card"><Bot/><p>در حال بررسی نشست امن…</p></div></div>;
- if(!user)return <div className="auth-screen" dir="rtl"><form className="auth-card auth-card-vivid" onSubmit={submit}>
+ if(isPending)return <div className="auth-screen auth-screen-animated" dir="rtl"><div className="auth-card"><Bot/><p>در حال بررسی نشست امن…</p></div></div>;
+ if(!user)return <div className="auth-screen" dir="rtl"><form className="auth-card auth-card-vivid auth-card-enter" onSubmit={submit}>
   <div className="auth-brand"><span><Bot size={25}/></span><div><b>تلگرام‌یار</b><small>دستیار هوشمند کسب‌وکار</small></div></div>
   <div className="auth-welcome-icon">{mode==="signup"?<UserPlus size={24}/>:<Sparkles size={24}/>}</div>
   <h1>{mode==="signup"?"شروع رایگان سه‌روزه":"خوش برگشتی"}</h1>
@@ -44,7 +44,7 @@ export default function AuthGate(){
   <div className="auth-secure"><ShieldCheck size={16}/>{mode==="signup"?"سه روز رایگان · بدون نیاز به کارت بانکی":"ورود امن به فضای کاری"}</div>
   <button type="button" className="auth-mode-toggle" onClick={()=>{setMode(mode==="signup"?"login":"signup");setError("");setSuccess("")}}>{mode==="signup"?"قبلاً حساب ساختی؟ ورود":"حساب نداری؟ ثبت‌نام رایگان"}</button>
  </form></div>;
- if(roleLoading&&!databaseRole&&!user.role)return <div className="auth-screen" dir="rtl"><div className="auth-card auth-card-vivid"><Bot/><p>در حال بررسی سطح دسترسی…</p></div></div>;
+ if(roleLoading&&!databaseRole&&!user.role)return <div className="auth-screen" dir="rtl"><div className="auth-card auth-card-vivid auth-card-enter auth-role-loading"><Bot/><p>در حال بررسی سطح دسترسی…</p><span className="auth-loading-bar"/></div></div>;
  if((databaseRole??user.role)==="super_admin")return <SuperAdminPanel user={{...user,role:"super_admin"}} onSignOut={signOut}/>;
  return <App user={user} onSignOut={signOut}/>;
 }
