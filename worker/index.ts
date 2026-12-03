@@ -263,6 +263,71 @@ async function adminUserStatusApi(request: Request,auth: ReturnType<typeof creat
   return json({success:true,banned});
 }
 
+async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session=await auth.api.getSession({headers:request.headers});
+  if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
+  if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  let body:Record<string,unknown>;
+  try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const id=typeof body.id==="string"&&body.id?body.id:null;
+  const code=typeof body.code==="string"?body.code.trim().toLowerCase():"";
+  const name=typeof body.name==="string"?body.name.trim():"";
+  const description=typeof body.description==="string"?body.description.trim():"";
+  const duration=Math.trunc(Number(body.durationDays)),maxBots=Math.trunc(Number(body.maxBots)),maxMenus=Math.trunc(Number(body.maxMenus));
+  const maxVisitors=body.maxVisitors===null||body.maxVisitors===""?null:Math.trunc(Number(body.maxVisitors));
+  if(!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(code)||!name||name.length>80||description.length>500||
+     !Number.isInteger(duration)||duration<1||duration>3650||!Number.isInteger(maxBots)||maxBots<1||maxBots>10000||
+     !Number.isInteger(maxMenus)||maxMenus<0||maxMenus>100000||
+     (maxVisitors!==null&&(!Number.isInteger(maxVisitors)||maxVisitors<0||maxVisitors>100000000)))
+    return json({error:"نام، شناسه و محدودیت‌های پلن را بررسی کن."},400);
+  const raw=body.features&&typeof body.features==="object"?body.features as Record<string,unknown>:{};
+  const allowed=["aiReplies","autoReplies","menuBuilder","conversations","orders","humanHandoff","analytics","customBranding","exportData"];
+  const features:Record<string,boolean>={};
+  for(const key of allowed) features[key]=raw[key]===true;
+  const channels=raw.channels&&typeof raw.channels==="object"?raw.channels as Record<string,unknown>:{};
+  features.channels=undefined as never;
+  const safeFeatures={...features,channels:{telegram:channels.telegram!==false,instagram:channels.instagram===true}};
+  const price=body.priceAmount===null||body.priceAmount===""?null:Math.trunc(Number(body.priceAmount));
+  const interval=typeof body.billingInterval==="string"?body.billingInterval:"one_time";
+  const currency=typeof body.currency==="string"?body.currency:"IRR";
+  if(price!==null&&(!Number.isSafeInteger(price)||price<0||price>9000000000000000))return json({error:"مبلغ پلن معتبر نیست."},400);
+  if(!["monthly","quarterly","yearly","one_time"].includes(interval)||!["IRR","USD","EUR"].includes(currency))return json({error:"دوره یا واحد قیمت معتبر نیست."},400);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    let saved;
+    if(id){
+      saved=await client.query(`UPDATE public.license_plans SET code=$2,name=$3,description=$4,duration_days=$5,max_bots=$6,max_menus=$7,max_visitors=$8,features=$9::jsonb,updated_at=now() WHERE id=$1 RETURNING id,code,name`,
+        [id,code,name,description||null,duration,maxBots,maxMenus,maxVisitors,JSON.stringify(safeFeatures)]);
+      if(!saved.rowCount)throw new Error("پلن پیدا نشد.");
+    }else{
+      saved=await client.query(`INSERT INTO public.license_plans(code,name,description,duration_days,max_bots,max_menus,max_visitors,features,is_active,created_by)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,true,$9) RETURNING id,code,name`,
+        [code,name,description||null,duration,maxBots,maxMenus,maxVisitors,JSON.stringify(safeFeatures),session.user.id]);
+    }
+    const planId=saved.rows[0].id;
+    if(price===null){
+      await client.query("UPDATE public.plan_prices SET is_active=false,effective_until=now() WHERE plan_id=$1 AND is_active=true AND effective_until IS NULL",[planId]);
+    }else{
+      await client.query("UPDATE public.plan_prices SET is_active=false,effective_until=now() WHERE plan_id=$1 AND billing_interval=$2 AND currency_code=$3 AND is_active=true AND effective_until IS NULL",[planId,interval,currency]);
+      await client.query("INSERT INTO public.plan_prices(plan_id,billing_interval,currency_code,amount_minor,is_active) VALUES($1,$2,$3,$4,true)",[planId,interval,currency,price]);
+    }
+    await client.query(`UPDATE public.workspace_subscriptions s SET entitlement_snapshot=
+      jsonb_build_object('planCode',p.code,'planName',p.name,'limits',jsonb_build_object('maxBots',p.max_bots,'maxMenus',p.max_menus,'maxVisitors',p.max_visitors)) || p.features,
+      updated_at=now() FROM public.license_plans p WHERE s.plan_id=p.id AND p.id=$1
+      AND s.status IN ('trialing','active','pending','past_due','suspended')`,[planId]);
+    await client.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,$2,$3::jsonb)",
+      [session.user.id,id?"admin.plan.updated":"admin.plan.created",JSON.stringify({planId,code,name,features:safeFeatures,limits:{duration,maxBots,maxMenus,maxVisitors},price,interval,currency})]);
+    await client.query("COMMIT");
+    return json({success:true,planId,message:id?"پلن و دسترسی مشترکان آن به‌روزرسانی شد.":"پلن جدید ساخته شد."});
+  }catch(error){
+    await client.query("ROLLBACK");
+    const message=error&&typeof error==="object"&&"code" in error&&error.code==="23505"?"این شناسه پلن قبلاً استفاده شده است.":error instanceof Error?error.message:"ذخیره پلن انجام نشد.";
+    return json({error:message},400);
+  }finally{client.release()}
+}
+
 async function adminPlanUpdateApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
@@ -640,6 +705,10 @@ export default {
       if (url.pathname === "/api/admin/users/status" && request.method === "POST") {
         const { auth, pool } = getRuntime(env);
         return await adminUserStatusApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/admin/plans/save" && request.method === "POST") {
+        const { auth, pool } = getRuntime(env);
+        return await adminPlanSaveApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/plans/toggle" && request.method === "POST") {
         const { auth, pool } = getRuntime(env);
