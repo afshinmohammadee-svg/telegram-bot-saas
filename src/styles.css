@@ -217,3 +217,37 @@
 .auth-card-vivid .auth-mode-toggle{margin-top:19px;min-height:46px;border-radius:12px;border-color:#dcebe5;background:#f1f8f4;color:#347e70;font-size:13px}
 .auth-card-vivid .auth-error{color:#ad4545;background:#fff0ee;border-color:#f3d4d0;font-size:12px}.auth-card-vivid .auth-success{color:#27734a;background:#eaf8ef;border-color:#d0edda;font-size:12px}
 @media(max-width:520px){.auth-screen{padding:14px}.auth-card-vivid{padding:28px 22px 23px;border-radius:21px!important}.auth-card-vivid h1{font-size:22px!important}}
+
+
+/* Motion system: gentle, purposeful entrance and ambient movement */
+@keyframes authRiseIn{0%{opacity:0;transform:translateY(22px) scale(.985);filter:blur(5px)}100%{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
+@keyframes authGlowDrift{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(18px,-14px,0) scale(1.06)}}
+@keyframes authIconFloat{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-7px) rotate(3deg)}}
+@keyframes authShimmer{0%{background-position:0% 50%}100%{background-position:200% 50%}}
+@keyframes authSoftPulse{0%,100%{box-shadow:0 0 0 0 #55b99b00}50%{box-shadow:0 0 0 9px #55b99b12}}
+@keyframes authLoading{0%{transform:translateX(120%)}100%{transform:translateX(-120%)}}
+.auth-screen-animated{position:relative;isolation:isolate;overflow:hidden}
+.auth-screen-animated:before,.auth-screen-animated:after{content:"";position:absolute;z-index:-1;pointer-events:none;border-radius:50%;filter:blur(2px);opacity:.65}
+.auth-screen-animated:before{width:360px;height:360px;right:-110px;top:-130px;background:radial-gradient(circle,#9ce5c7 0,transparent 70%);animation:authGlowDrift 11s ease-in-out infinite}
+.auth-screen-animated:after{width:420px;height:420px;left:-160px;bottom:-180px;background:radial-gradient(circle,#c6c3ff 0,transparent 70%);animation:authGlowDrift 14s ease-in-out infinite reverse}
+.auth-card-enter{animation:authRiseIn .72s cubic-bezier(.2,.8,.2,1) both}
+.auth-card-vivid .auth-brand>span{animation:authIconFloat 5s ease-in-out infinite}
+.auth-card-vivid .auth-welcome-icon{animation:authSoftPulse 4s ease-in-out infinite}
+.auth-card-vivid .auth-submit{background-size:200% 100%!important;animation:authShimmer 7s linear infinite}
+.auth-card-vivid .auth-mode-toggle{transition:transform .2s ease,background .2s ease,border-color .2s ease}
+.auth-card-vivid .auth-mode-toggle:hover{transform:translateY(-2px);background:#eaf6ef;border-color:#9bd2bb}
+.auth-card-vivid input{transition:border-color .2s ease,box-shadow .2s ease,background .2s ease}
+.auth-role-loading{display:flex;align-items:center;flex-direction:column;gap:16px;text-align:center}
+.auth-role-loading>svg{width:38px;height:38px;color:#42a98c;animation:authIconFloat 2.4s ease-in-out infinite}
+.auth-loading-bar{display:block;width:100%;height:4px;border-radius:9px;overflow:hidden;background:#e8f1ed;position:relative}
+.auth-loading-bar:after{content:"";position:absolute;inset:0 auto 0 0;width:45%;border-radius:9px;background:linear-gradient(90deg,#49b99a,#7884df);animation:authLoading 1.2s ease-in-out infinite}
+.portal-hero,.root-hero{animation:authRiseIn .65s .08s both}
+.portal-stat,.root-stats article,.portal-panel,.root-card{animation:authRiseIn .55s both}
+.portal-stat:nth-child(2),.root-stats article:nth-child(2){animation-delay:.06s}
+.portal-stat:nth-child(3),.root-stats article:nth-child(3){animation-delay:.12s}
+.portal-stat:nth-child(4),.root-stats article:nth-child(4){animation-delay:.18s}
+.portal-template,.root-user{transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.portal-template:hover{transform:translateY(-3px);box-shadow:0 9px 22px #244f4010}
+.root-nav,.portal-nav{transition:background .18s ease,color .18s ease,transform .18s ease}
+.root-nav:hover,.portal-nav:hover{transform:translateX(-2px)}
+@media(prefers-reduced-motion:reduce){.auth-screen-animated:before,.auth-screen-animated:after,.auth-card-enter,.auth-card-vivid .auth-brand>span,.auth-card-vivid .auth-welcome-icon,.auth-card-vivid .auth-submit,.auth-role-loading>svg,.auth-loading-bar:after,.portal-hero,.root-hero,.portal-stat,.root-stats article,.portal-panel,.root-card{animation:none!important;transition:none!important}}
