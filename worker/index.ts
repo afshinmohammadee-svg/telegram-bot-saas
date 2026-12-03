@@ -310,13 +310,19 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const channel=typeof body.channel==="string"?body.channel:"";
+  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+    WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
+    ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
+  if(!entitlement.rowCount)return json({error:"برای اتصال کانال ابتدا یک پلن فعال کن."},402);
+  const planFeatures=entitlement.rows[0].features||{};
+  if(channel==="instagram"&&planFeatures.channels?.instagram===false)return json({error:"اتصال اینستاگرام در پلن فعلی فعال نیست."},403);
   if(channel==="telegram") {
     const token=typeof body.token==="string"?body.token.trim():"";
     if(!/^\d{5,15}:[A-Za-z0-9_-]{20,}$/.test(token)) return json({error:"توکن ربات تلگرام معتبر نیست."},400);
     const check=await fetch("https://api.telegram.org/bot"+token+"/getMe");
     const info=await check.json() as {ok?:boolean;result?:{id:number;username?:string;first_name?:string};description?:string};
     if(!check.ok||!info.ok||!info.result) return json({error:info.description||"توکن از طرف تلگرام تأیید نشد."},400);
-    const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
     const webhookSecret=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");
     const encrypted=await encryptCredential(env,{token});
     const saved=await pool.query(`INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,webhook_secret_hash,status)
@@ -338,7 +344,6 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
     const verify=await fetch("https://graph.facebook.com/v21.0/"+encodeURIComponent(accountId)+"?fields=id,username&access_token="+encodeURIComponent(accessToken));
     const profile=await verify.json() as {id?:string;username?:string;error?:{message?:string}};
     if(!verify.ok||!profile.id) return json({error:profile.error?.message||"توکن یا شناسه حساب اینستاگرام معتبر نیست."},400);
-    const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
     const encrypted=await encryptCredential(env,{accessToken,accountId:profile.id});
     const saved=await pool.query(`INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,status)
       VALUES($1,'instagram',$2,$3,$4,'pending')
