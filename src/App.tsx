@@ -67,6 +67,53 @@ function jalaliToGregorian(input: string): string | null {
 const gregorianToJalali = (value?: string | null) => value ? new Intl.DateTimeFormat('en-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'UTC'}).format(new Date(value)).replace(/\u200e/g,'') : ''
 const fullName = (item: { first_name?: string | null; last_name?: string | null; username?: string | null; contact_name?: string | null; channel?: string }) => item.contact_name || [item.first_name, item.last_name].filter(Boolean).join(' ') || (item.username ? '@' + item.username : item.channel === 'instagram' ? 'کاربر اینستاگرام' : 'کاربر تلگرام')
 
+type CatalogTemplate = { id:string; profile:string; title:string; subtitle:string; emoji:string; items:{item_type:'product'|'service';name:string;description:string;availability_status:'available'|'on_request'}[] };
+const catalogTemplates: CatalogTemplate[] = [
+  {id:'insurance-agency',profile:'insurance',title:'نمایندگی بیمه',subtitle:'رشته‌های پرتقاضای بیمه',emoji:'🛡️',items:[
+    {item_type:'service',name:'بیمه شخص ثالث',description:'نمونه خدمت؛ حق بیمه بر اساس مشخصات خودرو و استعلام محاسبه می‌شود.',availability_status:'on_request'},
+    {item_type:'service',name:'بیمه بدنه خودرو',description:'نمونه خدمت؛ پوشش‌ها و حق بیمه نیازمند بررسی و استعلام است.',availability_status:'on_request'},
+    {item_type:'service',name:'بیمه آتش‌سوزی',description:'نمونه خدمت؛ سرمایه و پوشش‌ها پس از نیازسنجی تعیین می‌شود.',availability_status:'on_request'},
+    {item_type:'service',name:'بیمه درمان تکمیلی',description:'نمونه خدمت؛ شرایط و نرخ بر اساس طرح و گروه بیمه‌شده است.',availability_status:'on_request'},
+    {item_type:'service',name:'بیمه مسافرتی',description:'نمونه خدمت؛ مقصد و مدت سفر برای استعلام لازم است.',availability_status:'on_request'}
+  ]},
+  {id:'clothing-store',profile:'products',title:'بوتیک پوشاک',subtitle:'مدل، رنگ و سایزبندی',emoji:'👕',items:[
+    {item_type:'product',name:'تیشرت روزمره',description:'رنگ و سایز را در توضیحات تکمیل کنید.',availability_status:'available'},
+    {item_type:'product',name:'شلوار جین',description:'مدل، رنگ و سایزبندی را تکمیل کنید.',availability_status:'available'},
+    {item_type:'product',name:'مانتو',description:'جنس پارچه، رنگ و سایز را تکمیل کنید.',availability_status:'available'},
+    {item_type:'product',name:'هودی',description:'رنگ و سایزهای موجود را تکمیل کنید.',availability_status:'available'}
+  ]},
+  {id:'mobile-store',profile:'products',title:'فروشگاه موبایل',subtitle:'گوشی و لوازم جانبی',emoji:'📱',items:[
+    {item_type:'product',name:'گوشی هوشمند',description:'برند، مدل، حافظه و رنگ دقیق را وارد کنید.',availability_status:'available'},
+    {item_type:'product',name:'شارژر و آداپتور',description:'توان، نوع درگاه و سازگاری را مشخص کنید.',availability_status:'available'},
+    {item_type:'product',name:'قاب و محافظ صفحه',description:'مدل دستگاه و نوع محافظ را مشخص کنید.',availability_status:'available'},
+    {item_type:'product',name:'هندزفری و هدفون',description:'مدل، نوع اتصال و رنگ را تکمیل کنید.',availability_status:'available'}
+  ]},
+  {id:'beauty-store',profile:'products',title:'فروشگاه آرایشی و بهداشتی',subtitle:'مراقبت پوست و مو',emoji:'🧴',items:[
+    {item_type:'product',name:'شوینده صورت',description:'برند، حجم و نوع پوست مناسب را تکمیل کنید.',availability_status:'available'},
+    {item_type:'product',name:'مرطوب‌کننده',description:'برند، حجم و نوع محصول را تکمیل کنید.',availability_status:'available'},
+    {item_type:'product',name:'ضدآفتاب',description:'برند، SPF، رنگی یا بی‌رنگ و حجم را مشخص کنید.',availability_status:'available'},
+    {item_type:'product',name:'شامپو و مراقبت مو',description:'برند، حجم و نوع مو را تکمیل کنید.',availability_status:'available'}
+  ]},
+  {id:'beauty-salon',profile:'services',title:'سالن زیبایی',subtitle:'خدمات و نوبت‌دهی',emoji:'✂️',items:[
+    {item_type:'service',name:'کوتاهی و براشینگ',description:'مدت و قیمت را بر اساس نوع خدمت تکمیل کنید.',availability_status:'on_request'},
+    {item_type:'service',name:'رنگ و لایت مو',description:'قیمت پس از بررسی قد و حجم مو اعلام می‌شود.',availability_status:'on_request'},
+    {item_type:'service',name:'مانیکور و پدیکور',description:'نوع خدمت و زمان موردنیاز را تکمیل کنید.',availability_status:'on_request'},
+    {item_type:'service',name:'پاکسازی پوست',description:'شرح مراحل و شرایط ارائه خدمت را تکمیل کنید.',availability_status:'on_request'}
+  ]},
+  {id:'home-services',profile:'services',title:'خدمات فنی و منزل',subtitle:'تعمیر، نصب و سرویس',emoji:'🧰',items:[
+    {item_type:'service',name:'تعمیر لوازم خانگی',description:'برند دستگاه، شرح ایراد و محدوده خدمت را تکمیل کنید.',availability_status:'on_request'},
+    {item_type:'service',name:'خدمات برق‌کاری',description:'نوع کار و محدوده پوشش را تکمیل کنید.',availability_status:'on_request'},
+    {item_type:'service',name:'لوله‌کشی و تأسیسات',description:'شرح مشکل و محدوده ارائه خدمت را تکمیل کنید.',availability_status:'on_request'},
+    {item_type:'service',name:'سرویس کولر و تهویه',description:'نوع دستگاه و خدمات موردنیاز را تکمیل کنید.',availability_status:'on_request'}
+  ]},
+  {id:'professional-services',profile:'services',title:'مشاوره و خدمات تخصصی',subtitle:'جلسه، پروژه و پشتیبانی',emoji:'💼',items:[
+    {item_type:'service',name:'جلسه مشاوره',description:'موضوع، مدت جلسه و شیوه برگزاری را تکمیل کنید.',availability_status:'on_request'},
+    {item_type:'service',name:'خدمات طراحی',description:'نوع خروجی، زمان تحویل و محدوده پروژه را تکمیل کنید.',availability_status:'on_request'},
+    {item_type:'service',name:'خدمات حسابداری',description:'دامنه خدمات و دوره زمانی را تکمیل کنید.',availability_status:'on_request'},
+    {item_type:'service',name:'پشتیبانی و آموزش',description:'موضوع، سطح و شیوه ارائه را تکمیل کنید.',availability_status:'on_request'}
+  ]}
+];
+
 export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdmin?: boolean; onCreateUser?: () => void }) {
   const [dark, setDark] = useState(true)
   const [active, setActive] = useState<Page>(isSuperAdmin ? 'مدیریت کاربران' : 'نمای کلی')
@@ -101,6 +148,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocument[]>([])
   const [knowledgeDraft, setKnowledgeDraft] = useState({title:'',document_type:'insurance_product',content:''})
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([])
+  const [catalogTemplateBusy, setCatalogTemplateBusy] = useState(false)
   const [catalogDraft, setCatalogDraft] = useState({item_type:'product' as 'product'|'service',sku:'',name:'',description:'',price_minor:'',currency:'IRR',stock_quantity:'',availability_status:'available',public_url:''})
   const [competitorSources, setCompetitorSources] = useState<CompetitorSource[]>([])
   const [competitorObservations, setCompetitorObservations] = useState<CompetitorObservation[]>([])
@@ -404,6 +452,23 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     } catch (cause) { setError(cause instanceof Error?cause.message:'ثبت کاتالوگ ناموفق بود.') }
     finally { setBusy(false) }
   }
+  async function addCatalogTemplate(template: CatalogTemplate) {
+    setCatalogTemplateBusy(true); setBusy(true); setError(''); setNotice('')
+    try {
+      const existing = new Set(catalogItems.filter(item=>item.is_active).map(item=>item.name.trim().toLocaleLowerCase('fa-IR')))
+      const fresh = template.items.filter(item=>!existing.has(item.name.trim().toLocaleLowerCase('fa-IR')))
+      if (!fresh.length) { setNotice('این قالب قبلاً به کاتالوگ اضافه شده است.'); return }
+      const created: CatalogItem[] = []
+      for (const item of fresh) {
+        const result = await api<{item:CatalogItem}>('/api/workspace-catalog',{method:'POST',body:JSON.stringify({...item,sku:null,price_minor:null,currency:'IRR',stock_quantity:null,public_url:null})})
+        created.push(result.item)
+      }
+      setCatalogItems(current=>[...created,...current])
+      setNotice(`قالب «${template.title}» اضافه شد؛ ${created.length.toLocaleString('fa-IR')} مورد آماده و بدون قیمت ساختگی ثبت شد. حالا قیمت‌ها و جزئیات واقعی را تکمیل کن.`)
+    } catch(cause) { setError(cause instanceof Error?cause.message:'افزودن قالب ناموفق بود.') }
+    finally { setCatalogTemplateBusy(false); setBusy(false) }
+  }
+
   async function archiveCatalogItem(item: CatalogItem) {
     setBusy(true); setError('')
     try {
@@ -910,41 +975,37 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
     <button className="primary-btn" disabled={busy || !knowledgeDraft.title.trim() || !knowledgeDraft.content.trim()}>ثبت سند دانش</button>
   </form>
   {knowledgeDocs.map(doc=><div className="settings-row" key={doc.id}><div><b>{doc.title}</b><p>{doc.document_type} · {doc.status==='active'?'فعال':'پیش‌نویس'}</p></div><button className="outline-btn" disabled={busy} onClick={()=>toggleKnowledgeDocument(doc)}>{doc.status==='active'?'غیرفعال‌سازی':'فعال‌سازی'}</button></div>)}
-  <div className="settings-row"><div><b>کاتالوگ محصولات و خدمات</b><p>قیمت و موجودی پاسخ‌های هوشمند مستقیماً از این اطلاعات خوانده می‌شود. مبلغ را در کوچک‌ترین واحد پول انتخاب‌شده وارد کن؛ مثلاً برای ریال، مبلغ ریالی.</p></div></div>
-  <form className="instagram-connect-form" onSubmit={addCatalogItem}>
-    <label>نوع رکورد<select value={catalogDraft.item_type} onChange={e=>setCatalogDraft(v=>({...v,item_type:e.target.value as 'product'|'service'}))}><option value="product">محصول</option><option value="service">خدمت</option></select></label>
-    <label>نام محصول/خدمت<input required maxLength={180} value={catalogDraft.name} onChange={e=>setCatalogDraft(v=>({...v,name:e.target.value}))}/></label>
-    <label>کد کالا / SKU<input maxLength={80} value={catalogDraft.sku} onChange={e=>setCatalogDraft(v=>({...v,sku:e.target.value}))}/></label>
-    <label>توضیحات<textarea rows={3} maxLength={8000} value={catalogDraft.description} onChange={e=>setCatalogDraft(v=>({...v,description:e.target.value}))}/></label>
-    <label>قیمت (واحد خرد پول)<input type="number" min="0" step="1" value={catalogDraft.price_minor} onChange={e=>setCatalogDraft(v=>({...v,price_minor:e.target.value}))}/></label>
-    <label>کد ارز سه‌حرفی<input required maxLength={3} minLength={3} value={catalogDraft.currency} onChange={e=>setCatalogDraft(v=>({...v,currency:e.target.value.toUpperCase()}))}/></label>
-    {catalogDraft.item_type==='product' && <label>تعداد موجودی<input type="number" min="0" step="1" value={catalogDraft.stock_quantity} onChange={e=>setCatalogDraft(v=>({...v,stock_quantity:e.target.value}))}/></label>}
-    <label>وضعیت عرضه<select value={catalogDraft.availability_status} onChange={e=>setCatalogDraft(v=>({...v,availability_status:e.target.value}))}><option value="available">موجود / قابل ارائه</option><option value="unavailable">ناموجود</option><option value="preorder">پیش‌سفارش</option><option value="on_request">نیازمند استعلام</option></select></label>
-    <label>لینک اطلاعات محصول (اختیاری)<input type="url" value={catalogDraft.public_url} onChange={e=>setCatalogDraft(v=>({...v,public_url:e.target.value}))}/></label>
-    <button className="primary-btn" disabled={busy || !catalogDraft.name.trim()}>ثبت در کاتالوگ</button>
+  <section className="catalog-studio">
+    <div className="catalog-studio-head"><div><span className="catalog-kicker">شروع سریع · کاتالوگ هوشمند</span><h2>کاتالوگ کسب‌وکارت را در چند ثانیه بساز</h2><p>یک الگوی نزدیک به شغلت انتخاب کن؛ نمونه‌ها اضافه می‌شوند و فقط کافی است قیمت و جزئیات واقعی خودت را وارد کنی.</p></div><div className="catalog-studio-orb">✦</div></div>
+    <div className="catalog-template-grid">
+      {catalogTemplates.filter(template=>workspaces.find(item=>item.id===activeWorkspaceId)?.profile_types?.includes(template.profile)).map(template=><article className="catalog-template-card" key={template.id}>
+        <div className="catalog-template-top"><span className="catalog-template-emoji">{template.emoji}</span><span className="catalog-template-count">{template.items.length.toLocaleString('fa-IR')} نمونه</span></div>
+        <h3>{template.title}</h3><p>{template.subtitle}</p>
+        <button type="button" className="catalog-template-action" disabled={busy} onClick={()=>addCatalogTemplate(template)}>{catalogTemplateBusy?'در حال آماده‌سازی…':'استفاده از قالب'} <span>←</span></button>
+      </article>)}
+    </div>
+    <div className="catalog-hint"><span>✦</span><div><b>بدون قیمت‌سازی خودکار</b><p>قالب‌ها فقط نام و توضیح اولیه دارند؛ قیمت و موجودی ساختگی وارد نمی‌شود. اطلاعات واقعی را خودت تکمیل می‌کنی.</p></div></div>
+  </section>
+  <div className="catalog-manual-head"><div><h3>افزودن مورد دلخواه</h3><p>اگر قالب آماده مناسب نیست، یک محصول یا خدمت را دستی ثبت کن.</p></div></div>
+  <form className="instagram-connect-form catalog-form" onSubmit={addCatalogItem}>
+    <div className="catalog-form-main">
+      <label>نوع<select value={catalogDraft.item_type} onChange={e=>setCatalogDraft(v=>({...v,item_type:e.target.value as 'product'|'service'}))}><option value="product">محصول</option><option value="service">خدمت</option></select></label>
+      <label className="catalog-name-field">نام محصول یا خدمت<input required maxLength={180} value={catalogDraft.name} onChange={e=>setCatalogDraft(v=>({...v,name:e.target.value}))} placeholder="مثلاً بیمه بدنه، تیشرت یا تعمیر کولر"/></label>
+      <label>قیمت (واحد خرد ارز)<input type="number" min="0" step="1" value={catalogDraft.price_minor} onChange={e=>setCatalogDraft(v=>({...v,price_minor:e.target.value}))} placeholder="اختیاری"/></label>
+      <label>ارز<select value={catalogDraft.currency} onChange={e=>setCatalogDraft(v=>({...v,currency:e.target.value}))}><option value="IRR">ریال (IRR)</option><option value="USD">دلار (USD)</option><option value="EUR">یورو (EUR)</option><option value="TRY">لیر (TRY)</option></select></label>
+    </div>
+    <details className="catalog-advanced"><summary>جزئیات بیشتر (کد کالا، موجودی، توضیحات و لینک)</summary>
+      <div className="catalog-form-advanced">
+        <label>کد کالا / SKU<input maxLength={80} value={catalogDraft.sku} onChange={e=>setCatalogDraft(v=>({...v,sku:e.target.value}))}/></label>
+        <label>تعداد موجودی<input type="number" min="0" step="1" value={catalogDraft.stock_quantity} onChange={e=>setCatalogDraft(v=>({...v,stock_quantity:e.target.value}))}/></label>
+        <label>وضعیت عرضه<select value={catalogDraft.availability_status} onChange={e=>setCatalogDraft(v=>({...v,availability_status:e.target.value}))}><option value="available">موجود / قابل ارائه</option><option value="unavailable">ناموجود</option><option value="preorder">پیش‌سفارش</option><option value="on_request">نیازمند استعلام</option></select></label>
+        <label className="catalog-name-field">توضیحات<textarea rows={2} maxLength={8000} value={catalogDraft.description} onChange={e=>setCatalogDraft(v=>({...v,description:e.target.value}))}/></label>
+        <label className="catalog-name-field">لینک اطلاعات محصول (اختیاری)<input type="url" value={catalogDraft.public_url} onChange={e=>setCatalogDraft(v=>({...v,public_url:e.target.value}))}/></label>
+      </div>
+    </details>
+    <button className="primary-btn catalog-submit" disabled={busy || !catalogDraft.name.trim()}>افزودن به کاتالوگ</button>
   </form>
-  {aiPlan.priceComparisonEnabled && aiSettings.price_comparison_enabled && <><div className="settings-row"><div><b>منابع مقایسه قیمت</b><p>در این نسخه قیمت‌ها به‌صورت دستی و با ذکر منبع ثبت می‌شوند؛ خزیدن خودکار وب‌سایت‌ها فعال نیست. فقط منابعی را اضافه کن که اجازه استفاده از داده‌هایشان را داری.</p></div></div>
-  <form className="instagram-connect-form" onSubmit={addCompetitorSource}>
-    <label>نام منبع<input required maxLength={120} value={competitorSourceDraft.source_name} onChange={e=>setCompetitorSourceDraft(v=>({...v,source_name:e.target.value}))}/></label>
-    <label>دامنه منبع<input required placeholder="example.com" value={competitorSourceDraft.domain} onChange={e=>setCompetitorSourceDraft(v=>({...v,domain:e.target.value.toLowerCase()}))}/></label>
-    <label>نشانی HTTPS منبع<input required type="url" placeholder="https://example.com" value={competitorSourceDraft.base_url} onChange={e=>setCompetitorSourceDraft(v=>({...v,base_url:e.target.value}))}/></label>
-    <button className="primary-btn" disabled={busy || !competitorSourceDraft.source_name.trim()}>ثبت منبع مجاز</button>
-  </form>
-  {competitorSources.map(source=><div className="settings-row" key={source.id}><div><b>{source.source_name}</b><p>{source.domain} · {source.status==='active'?'فعال':'متوقف'}</p></div></div>)}
-  <div className="settings-row"><div><b>ثبت قیمت مشاهده‌شده</b><p>تطبیق باید مربوط به همان مدل/بسته/نسخه باشد؛ قیمت فروشگاه شما تغییر نمی‌کند.</p></div></div>
-  <form className="instagram-connect-form" onSubmit={addCompetitorObservation}>
-    <label>محصول کاتالوگ<select required value={competitorObservationDraft.catalog_item_id} onChange={e=>setCompetitorObservationDraft(v=>({...v,catalog_item_id:e.target.value}))}><option value="">انتخاب محصول</option>{catalogItems.filter(item=>item.is_active).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-    <label>منبع<select required value={competitorObservationDraft.source_id} onChange={e=>setCompetitorObservationDraft(v=>({...v,source_id:e.target.value}))}><option value="">انتخاب منبع</option>{competitorSources.filter(source=>source.status==='active').map(source=><option key={source.id} value={source.id}>{source.source_name}</option>)}</select></label>
-    <label>نام محصول در منبع<input required maxLength={180} value={competitorObservationDraft.external_product_name} onChange={e=>setCompetitorObservationDraft(v=>({...v,external_product_name:e.target.value}))}/></label>
-    <label>لینک مستقیم محصول<input required type="url" value={competitorObservationDraft.external_product_url} onChange={e=>setCompetitorObservationDraft(v=>({...v,external_product_url:e.target.value}))}/></label>
-    <label>مدل / نسخه / مشخصات تطبیق<input maxLength={180} value={competitorObservationDraft.variant_label} onChange={e=>setCompetitorObservationDraft(v=>({...v,variant_label:e.target.value}))}/></label>
-    <label>قیمت مشاهده‌شده (واحد خرد)<input required type="number" min="0" step="1" value={competitorObservationDraft.price_minor} onChange={e=>setCompetitorObservationDraft(v=>({...v,price_minor:e.target.value}))}/></label>
-    <label>ارز سه‌حرفی<input required minLength={3} maxLength={3} value={competitorObservationDraft.currency} onChange={e=>setCompetitorObservationDraft(v=>({...v,currency:e.target.value.toUpperCase()}))}/></label>
-    <label>اطمینان تطبیق (۰ تا ۱)<input required type="number" min="0" max="1" step="0.05" value={competitorObservationDraft.match_confidence} onChange={e=>setCompetitorObservationDraft(v=>({...v,match_confidence:e.target.value}))}/></label>
-    <button className="primary-btn" disabled={busy || !competitorObservationDraft.catalog_item_id || !competitorObservationDraft.source_id}>ثبت قیمت بیرونی</button>
-  </form>
-  {competitorObservations.map(item=><div className="settings-row" key={item.id}><div><b>{item.catalog_item_name} ← {item.external_product_name}</b><p>{item.source_name} · {Number(item.price_minor).toLocaleString('fa-IR')} {item.currency} · مشاهده: {date(item.observed_at)} · اعتبار تا: {date(item.expires_at)} · تطبیق: {Math.round(Number(item.match_confidence)*100)}٪ · {item.status!=='active'?'بایگانی':new Date(item.expires_at).getTime()<=Date.now()?'منقضی':'فعال'}</p><a href={item.external_product_url} target="_blank" rel="noreferrer">مشاهده منبع</a></div>{item.status==='active'&&<button className="outline-btn" disabled={busy} onClick={()=>archiveCompetitorObservation(item)}>بایگانی</button>}</div>)}
-  </>}
+  <div className="catalog-list-heading"><div><h3>موارد کاتالوگ</h3><p>{catalogItems.filter(item=>item.is_active).length.toLocaleString('fa-IR')} مورد فعال</p></div></div>
   {catalogItems.map(item=><div className="settings-row" key={item.id}><div><b>{item.name}</b><p>{item.item_type==='product'?'محصول':'خدمت'} · {item.price_minor===null?'قیمت ثبت نشده':Number(item.price_minor).toLocaleString('fa-IR')+' '+item.currency} · {item.is_active?'فعال':'بایگانی'}</p></div>{item.is_active && <button className="outline-btn" disabled={busy} onClick={()=>archiveCatalogItem(item)}>بایگانی</button>}</div>)}
   <div className="settings-row"><div><b>اتصال اینستاگرام</b><p>حساب حرفه‌ای اینستاگرام متصل به Facebook Page را با Page Access Token و Meta App Secret وصل کن. دسترسی‌های پیام‌رسانی Meta باید فعال باشند؛ کلیدها در سرور رمزنگاری می‌شوند.</p></div><RadioTower className="muted-icon"/></div>
   <form className="instagram-connect-form" onSubmit={connectInstagram}>
