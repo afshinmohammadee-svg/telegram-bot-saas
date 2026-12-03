@@ -50,9 +50,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const parent = await db.query("SELECT id FROM bot_menus WHERE id=$1 AND bot_id=$2", [parentId, bot.id]);
         if (!parent.rowCount) return json(res, 400, { error: "منوی والد معتبر نیست." });
       }
-      const limit = license.limits_snapshot?.maxMenus;
+      const limit = limits.maxMenus;
       const count = await db.query("SELECT count(*)::int AS total FROM bot_menus WHERE bot_id=$1", [bot.id]);
-      if (Number.isInteger(limit) && count.rows[0].total >= limit) return json(res, 403, { error: "سقف تعداد منو در لایسنس شما تکمیل شده است." });
+      if (Number.isInteger(limit) && count.rows[0].total >= limit) return json(res, 403, { error: "سقف تعداد منو در اشتراک این فضای کاری تکمیل شده است." });
       const sortOrder = Number.isInteger(body.sortOrder) ? Number(body.sortOrder) : 0;
       const result = await db.query(
         `INSERT INTO bot_menus
