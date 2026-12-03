@@ -226,7 +226,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ...normalizedMessage,
             accountId: channelAccount.rows[0].id,
           });
-          const conversationState = await db.query<{ ai_paused: boolean }>(
+          const conversationState = await db.query(
             "SELECT ai_paused FROM channel_conversations WHERE id=$1 AND workspace_id=$2 LIMIT 1",
             [persisted.conversationId,bot.workspace_id],
           );
