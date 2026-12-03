@@ -247,6 +247,108 @@ async function adminAssignPlanApi(request: Request, auth: ReturnType<typeof crea
   } finally { client.release(); }
 }
 
+
+async function adminSubscriptionsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session=await auth.api.getSession({headers:request.headers});
+  if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
+  if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  const result=await pool.query(`
+    SELECT s.id,s.workspace_id,s.plan_id,s.status,s.billing_interval,s.currency_code,s.amount_minor,
+      s.starts_at,s.current_period_starts_at,s.current_period_ends_at,s.created_at,s.updated_at,
+      p.name AS plan_name,p.code AS plan_code,u.id AS user_id,u.name AS user_name,u.email,
+      GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int AS days_remaining
+    FROM public.workspace_subscriptions s
+    JOIN public.workspaces w ON w.id=s.workspace_id
+    JOIN public."user" u ON u.id=w.owner_user_id
+    JOIN public.license_plans p ON p.id=s.plan_id
+    ORDER BY s.created_at DESC LIMIT 1000
+  `);
+  return json({subscriptions:result.rows,total:result.rowCount});
+}
+async function adminSubscriptionActionApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session=await auth.api.getSession({headers:request.headers});
+  if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
+  if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  let body:Record<string,unknown>;
+  try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const id=typeof body.subscriptionId==="string"?body.subscriptionId:"";
+  const action=typeof body.action==="string"?body.action:"";
+  const days=Number(body.days);
+  const expiresAt=typeof body.expiresAt==="string"?new Date(body.expiresAt):null;
+  if(!id||!["extend","suspend","activate","cancel","set_expiry"].includes(action)) return json({error:"عملیات یا اشتراک انتخاب‌شده معتبر نیست."},400);
+  if(action==="extend"&&(!Number.isInteger(days)||days<1||days>3650)) return json({error:"تعداد روز باید بین ۱ تا ۳۶۵۰ باشد."},400);
+  if(action==="set_expiry"&&(!expiresAt||!Number.isFinite(expiresAt.getTime())||expiresAt.getTime()<=Date.now())) return json({error:"تاریخ پایان باید در آینده باشد."},400);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const found=await client.query(`SELECT s.id,s.workspace_id,s.status,s.current_period_starts_at,s.current_period_ends_at,w.owner_user_id
+      FROM public.workspace_subscriptions s JOIN public.workspaces w ON w.id=s.workspace_id WHERE s.id=$1 FOR UPDATE OF s`,[id]);
+    if(!found.rowCount) throw new Error("اشتراک پیدا نشد.");
+    const s=found.rows[0];
+    let updated;
+    if(action==="extend"){
+      updated=await client.query(`UPDATE public.workspace_subscriptions SET status='active',
+        current_period_starts_at=COALESCE(current_period_starts_at,now()),
+        current_period_ends_at=GREATEST(COALESCE(current_period_ends_at,now()),now())+($2::text||' days')::interval,updated_at=now()
+        WHERE id=$1 RETURNING status,current_period_ends_at`,[id,days]);
+    }else if(action==="suspend"){
+      updated=await client.query("UPDATE public.workspace_subscriptions SET status='suspended',updated_at=now() WHERE id=$1 RETURNING status,current_period_ends_at",[id]);
+    }else if(action==="activate"){
+      if(s.status==="cancelled"||s.status==="expired"||(s.current_period_ends_at&&new Date(s.current_period_ends_at).getTime()<=Date.now())) throw new Error("برای فعال‌سازی این اشتراک ابتدا زمان پایان آن را افزایش بده.");
+      updated=await client.query("UPDATE public.workspace_subscriptions SET status='active',updated_at=now() WHERE id=$1 RETURNING status,current_period_ends_at",[id]);
+    }else if(action==="cancel"){
+      updated=await client.query("UPDATE public.workspace_subscriptions SET status='cancelled',updated_at=now() WHERE id=$1 RETURNING status,current_period_ends_at",[id]);
+    }else{
+      updated=await client.query("UPDATE public.workspace_subscriptions SET status='active',current_period_starts_at=COALESCE(current_period_starts_at,now()),current_period_ends_at=$2,updated_at=now() WHERE id=$1 RETURNING status,current_period_ends_at",[id,expiresAt]);
+    }
+    await client.query("INSERT INTO public.audit_logs(actor_user_id,target_user_id,action,metadata) VALUES($1,$2,$3,$4::jsonb)",
+      [session.user.id,s.owner_user_id,"admin.subscription."+action,JSON.stringify({subscriptionId:id,days:action==="extend"?days:undefined,expiresAt:action==="set_expiry"?expiresAt?.toISOString():undefined,previousStatus:s.status,nextStatus:updated.rows[0].status})]);
+    await client.query("COMMIT");
+    return json({success:true,status:updated.rows[0].status,expiresAt:updated.rows[0].current_period_ends_at,message:"تغییر اشتراک با موفقیت ثبت شد."});
+  }catch(error){await client.query("ROLLBACK");return json({error:error instanceof Error?error.message:"تغییر اشتراک انجام نشد."},400)}
+  finally{client.release()}
+}
+async function adminAuditApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session=await auth.api.getSession({headers:request.headers});
+  if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
+  if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  const result=await pool.query(`SELECT a.id,a.action,a.metadata,a.created_at,actor.name AS actor_name,actor.email AS actor_email,
+      target.name AS target_name,target.email AS target_email
+    FROM public.audit_logs a LEFT JOIN public."user" actor ON actor.id=a.actor_user_id
+    LEFT JOIN public."user" target ON target.id=a.target_user_id
+    ORDER BY a.created_at DESC LIMIT 500`);
+  return json({events:result.rows,total:result.rowCount});
+}
+async function adminReportsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session=await auth.api.getSession({headers:request.headers});
+  if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
+  if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  const [counts,byPlan,monthly]=await Promise.all([
+    pool.query(`SELECT (SELECT count(*)::int FROM public."user" WHERE role='user') AS users,
+      (SELECT count(*)::int FROM public.bots) AS bots,
+      count(*) FILTER(WHERE s.status IN ('active','trialing') AND s.current_period_ends_at>now())::int AS active_subscriptions,
+      count(*) FILTER(WHERE s.status='suspended')::int AS suspended_subscriptions,
+      count(*) FILTER(WHERE s.status='cancelled')::int AS cancelled_subscriptions,
+      count(*) FILTER(WHERE s.current_period_ends_at<=now() AND s.status IN ('active','trialing'))::int AS expired_subscriptions,
+      COALESCE(sum(s.amount_minor) FILTER(WHERE s.created_at>=date_trunc('month',now())),0)::numeric AS recorded_amount_this_month,
+      count(*) FILTER(WHERE s.created_at>=date_trunc('month',now()))::int AS subscriptions_created_this_month
+      FROM public.workspace_subscriptions s`),
+    pool.query(`SELECT p.name,p.code,count(s.id)::int AS subscriptions,
+      count(s.id) FILTER(WHERE s.status IN ('active','trialing') AND s.current_period_ends_at>now())::int AS active
+      FROM public.license_plans p LEFT JOIN public.workspace_subscriptions s ON s.plan_id=p.id
+      GROUP BY p.id,p.name,p.code ORDER BY subscriptions DESC,p.name`),
+    pool.query(`SELECT to_char(date_trunc('month',created_at),'YYYY-MM') AS month,
+      count(*)::int AS subscriptions,COALESCE(sum(amount_minor),0)::numeric AS recorded_amount
+      FROM public.workspace_subscriptions WHERE created_at>=date_trunc('month',now())-interval '5 months'
+      GROUP BY 1 ORDER BY 1`)
+  ]);
+  return json({summary:counts.rows[0],byPlan:byPlan.rows,monthly:monthly.rows,note:"مبالغ ثبت‌شده در اشتراک‌ها هستند؛ چون درگاه پرداخت متصل نیست، این اعداد به معنی وجه وصول‌شده نیستند."});
+}
+
 async function adminUserStatusApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool) {
   const session=await auth.api.getSession({headers:request.headers});
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
@@ -704,6 +806,10 @@ export default {
         const { auth, pool } = getRuntime(env);
         return await adminAssignPlanApi(request, auth, pool);
       }
+      if (url.pathname === "/api/admin/subscriptions" && request.method === "GET") return await adminSubscriptionsApi(request,auth,pool);
+      if (url.pathname === "/api/admin/subscriptions/action" && request.method === "POST") return await adminSubscriptionActionApi(request,auth,pool);
+      if (url.pathname === "/api/admin/audit" && request.method === "GET") return await adminAuditApi(request,auth,pool);
+      if (url.pathname === "/api/admin/reports" && request.method === "GET") return await adminReportsApi(request,auth,pool);
       if (url.pathname === "/api/admin/users/status" && request.method === "POST") {
         const { auth, pool } = getRuntime(env);
         return await adminUserStatusApi(request, auth, pool);
