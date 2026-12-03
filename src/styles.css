@@ -185,3 +185,12 @@
 .root-plan-row>span{display:inline-flex;align-items:center;gap:8px}.root-plan-row>span svg{color:#7b82c9}
 @media(min-width:1051px){.root-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:720px){.root-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* اطلاعات زنده گفت‌وگو و مشتری */
+.portal-data-panel{min-height:300px}.portal-data-count{display:inline-flex;align-items:center;gap:7px;border-radius:99px;background:#edf5ff;color:#4479b3;padding:8px 12px;font-size:12px}
+.portal-data-row{display:flex;align-items:center;gap:13px;padding:14px 3px;border-top:1px solid #edf1f0}.portal-data-row>div{flex:1;min-width:0}
+.portal-data-row b,.portal-data-row small{display:block}.portal-data-row b{font-size:14px;color:#29474a}.portal-data-row small{font-size:12px;color:#819396;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.portal-data-avatar{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:none}.tone-blue{background:#e7f1ff;color:#4e82c1}.tone-green{background:#e5f6ec;color:#33945d}.tone-orange{background:#fff1df;color:#d18b36}
+.portal-data-row em{font-size:11px;font-style:normal;padding:6px 10px;border-radius:99px;white-space:nowrap}.status-open{background:#e4f6ea;color:#27804b}.status-muted{background:#eff2f2;color:#75878a}
+.portal-empty-inline{min-height:190px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;color:#8da0a0;text-align:center;padding:24px}.portal-empty-inline svg{color:#6c9eac}.portal-empty-inline b{color:#526f70;font-size:15px}.portal-empty-inline small{font-size:12px;line-height:1.9;max-width:380px}
+@media(max-width:720px){.portal-data-row{gap:9px}.portal-data-row b{font-size:12px}.portal-data-row small{font-size:10px}.portal-data-avatar{width:37px;height:37px}}

@@ -38,6 +38,18 @@ function getRuntime(env: Env) {
   return { pool: runtime.__telegramPool, auth: runtime.__telegramAuth };
 }
 
+async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  const userId = session?.user?.id;
+  if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const [counts, conversations, customers, requests] = await Promise.all([
+    pool.query("SELECT count(DISTINCT c.id)::int AS conversations, count(DISTINCT v.id)::int AS customers, count(DISTINCT m.id)::int AS messages, count(DISTINCT c.id) FILTER (WHERE c.status = 'open')::int AS open_conversations FROM public.bots b LEFT JOIN public.conversations c ON c.bot_id=b.id LEFT JOIN public.bot_visitors v ON v.bot_id=b.id LEFT JOIN public.messages m ON m.conversation_id=c.id WHERE b.owner_id=$1", [userId]),
+    pool.query("SELECT c.id, COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status,c.last_message_at,m.text_body AS last_message FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id LEFT JOIN LATERAL (SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) m ON true WHERE b.owner_id=$1 ORDER BY c.last_message_at DESC NULLS LAST LIMIT 30", [userId]),
+    pool.query("SELECT v.id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'کاربر تلگرام') AS name,v.username,v.first_seen_at,v.last_seen_at,count(DISTINCT c.id)::int AS conversations FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id LEFT JOIN public.conversations c ON c.visitor_id=v.id WHERE b.owner_id=$1 GROUP BY v.id ORDER BY v.last_seen_at DESC LIMIT 50", [userId]),
+    pool.query("SELECT cc.id,cc.handoff_reason,cc.handoff_requested_at,cc.last_message_at,COALESCE(c.display_name,'گفت‌وگوی ورودی') AS customer FROM public.channel_conversations cc JOIN public.workspaces ws ON ws.id=cc.workspace_id JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE ws.owner_user_id=$1 AND cc.handoff_requested_at IS NOT NULL AND cc.status='pending' ORDER BY cc.handoff_requested_at DESC LIMIT 30", [userId]),
+  ]);
+  return json({ counts: counts.rows[0] || { conversations: 0, customers: 0, messages: 0, open_conversations: 0 }, conversations: conversations.rows, customers: customers.rows, requests: requests.rows });
+}
 async function subscriptionInfo(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await auth.api.getSession({ headers: request.headers });
   const userId = session?.user?.id;
@@ -148,7 +160,7 @@ export default {
         const { auth } = getRuntime(env);
         return auth.handler(request);
       }
-      if (url.pathname === "/api/subscription" && request.method === "GET") {
+      if (url.pathname === "/api/overview" && request.method === "GET") {\n        const { auth, pool } = getRuntime(env);\n        return await overviewApi(request, auth, pool);\n      }\n      if (url.pathname === "/api/subscription" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
         return await subscriptionInfo(request, auth, pool);
       }

@@ -36,7 +36,7 @@ export default function AuthGate(){
   <label htmlFor="login-email">ایمیل</label><input id="login-email" type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required/>
   <label htmlFor="login-password">رمز عبور</label><div className="auth-password-wrap"><input id="login-password" type={showPassword?"text":"password"} autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} minLength={8} maxLength={72} placeholder={mode==="signup"?"حداقل ۸ نویسه":"رمز عبور"} required/><button type="button" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?"پنهان کردن رمز":"نمایش رمز"}>{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button></div>
   {error&&<div className="auth-error" role="alert">{error}</div>}{success&&<div className="auth-success" role="status">{success}</div>}
-  <button className="auth-submit" disabled={busy}>{mode==="signup"?<UserPlus size={17}/>:<LogIn size={17}/ >}{busy?"لطفاً صبر کن…":mode==="signup"?"ساخت حساب رایگان":"ورود به پنل"}</button>
+  <button className="auth-submit" disabled={busy}>{mode==="signup"?<UserPlus size={17}/>:<LogIn size={17}/>}{busy?"لطفاً صبر کن…":mode==="signup"?"ساخت حساب رایگان":"ورود به پنل"}</button>
   <div className="auth-secure"><ShieldCheck size={16}/>{mode==="signup"?"سه روز رایگان · بدون نیاز به کارت بانکی":"ورود امن به فضای کاری"}</div>
   <button type="button" className="auth-mode-toggle" onClick={()=>{setMode(mode==="signup"?"login":"signup");setError("");setSuccess("")}}>{mode==="signup"?"قبلاً حساب ساختی؟ ورود":"حساب نداری؟ ثبت‌نام رایگان"}</button>
  </form></div>;
