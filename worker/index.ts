@@ -419,7 +419,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
   const features:Record<string,unknown>={};
   for(const key of allowed) features[key]=raw[key]===true;
   const channels=raw.channels&&typeof raw.channels==="object"?raw.channels as Record<string,unknown>:{};
-  const safeFeatures={...features,channels:{telegram:channels.telegram!==false,instagram:channels.instagram===true}};
+  const safeFeatures={...features,channels:{telegram:channels.telegram!==false,instagram:channels.instagram===true,bale:channels.bale===true,rubika:channels.rubika===true}};
   const isActive=body.isActive!==false;
   const price=body.priceAmount===null||body.priceAmount===""?null:Math.trunc(Number(body.priceAmount));
   const interval=typeof body.billingInterval==="string"?body.billingInterval:"one_time";
