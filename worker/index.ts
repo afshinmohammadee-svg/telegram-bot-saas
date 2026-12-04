@@ -807,8 +807,13 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){
-  await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id) SELECT workspace_id,id FROM public.channel_contacts WHERE workspace_id=$1 ON CONFLICT(contact_id) DO NOTHING`,[workspace.id]);
-  const result=await pool.query(`SELECT c.id,c.display_name,c.username,c.channel,c.last_seen_at,COALESCE(x.conversations,0)::int AS conversations,l.stage,l.notes,l.next_followup_at,l.estimated_value,l.updated_at FROM public.channel_contacts c JOIN public.crm_leads l ON l.contact_id=c.id AND l.workspace_id=c.workspace_id LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.channel_conversations cc WHERE cc.contact_id=c.id)x ON true WHERE c.workspace_id=$1 ORDER BY l.next_followup_at NULLS LAST,c.last_seen_at DESC NULLS LAST LIMIT 500`,[workspace.id]);
+  await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id) SELECT workspace_id,id FROM public.channel_contacts WHERE workspace_id=$1 ON CONFLICT DO NOTHING`,[workspace.id]);
+  await pool.query(`INSERT INTO public.crm_leads(workspace_id,visitor_id) SELECT b.workspace_id,v.id FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE b.workspace_id=$1 AND b.workspace_id IS NOT NULL ON CONFLICT DO NOTHING`,[workspace.id]);
+  const result=await pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS display_name,COALESCE(c.username,v.username) AS username,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.last_seen_at,v.last_seen_at) AS last_seen_at,COALESCE(cx.conversations,vx.conversations,0)::int AS conversations,l.stage,l.notes,l.next_followup_at,l.estimated_value,l.updated_at
+   FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+   LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.channel_conversations cc WHERE cc.contact_id=c.id)cx ON true
+   LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.conversations bc WHERE bc.visitor_id=v.id)vx ON true
+   WHERE l.workspace_id=$1 ORDER BY l.next_followup_at NULLS LAST,COALESCE(c.last_seen_at,v.last_seen_at) DESC NULLS LAST LIMIT 500`,[workspace.id]);
   return json({leads:result.rows,canManage:workspace.owner});
  }
  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
@@ -816,8 +821,8 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
  const id=typeof body.id==="string"?body.id:"",stage=typeof body.stage==="string"?body.stage:"new",notes=typeof body.notes==="string"?body.notes.trim():"",followup=typeof body.nextFollowupAt==="string"&&body.nextFollowupAt.trim()?body.nextFollowupAt:null,raw=body.estimatedValue,value=raw===null||raw===""||raw===undefined?null:Number(raw);
  if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","contacted","qualified","proposal","won","lost"].includes(stage))return json({error:"شناسه یا مرحله مشتری معتبر نیست."},400);
  if(notes.length>5000||(value!==null&&(!Number.isFinite(value)||value<0||value>9000000000000000)))return json({error:"یادداشت یا ارزش احتمالی معتبر نیست."},400);
- if(followup&&(!Number.isFinite(Date.parse(followup))||Date.parse(followup)<Date.now()-60000))return json({error:"زمان پیگیری باید در آینده باشد."},400);
- const saved=await pool.query(`UPDATE public.crm_leads l SET stage=$3,notes=$4,next_followup_at=$5,estimated_value=$6,updated_at=now() FROM public.channel_contacts c WHERE l.contact_id=c.id AND l.workspace_id=$2 AND c.id=$1 RETURNING l.contact_id AS id,l.stage,l.notes,l.next_followup_at,l.estimated_value,l.updated_at`,[id,workspace.id,stage,notes,followup,value]);
+ if(followup&&!Number.isFinite(Date.parse(followup)))return json({error:"زمان پیگیری معتبر نیست."},400);
+ const saved=await pool.query(`UPDATE public.crm_leads l SET stage=$3,notes=$4,next_followup_at=$5,estimated_value=$6,updated_at=now() WHERE l.id=$1 AND l.workspace_id=$2 RETURNING l.id,l.stage,l.notes,l.next_followup_at,l.estimated_value,l.updated_at`,[id,workspace.id,stage,notes,followup,value]);
  if(!saved.rowCount)return json({error:"پرونده مشتری پیدا نشد."},404);
  return json({success:true,lead:saved.rows[0]});
 }
