@@ -12,7 +12,8 @@ interface Env {
   META_APP_SECRET?: string;
   META_WEBHOOK_VERIFY_TOKEN?: string;
 }
-type Runtime = typeof globalThis & { __telegramPool?: Pool };
+type Runtime = typeof globalThis & { __telegramPool?: Pool; __telegramAuth?: ReturnType<typeof createAuth> };
+const authRecovery = new WeakMap<object, () => ReturnType<typeof createAuth>>();
 const AUTH_CONTEXT_TIMEOUT_MS = 10_000;
 
 function withAuthTimeout<T>(promise: Promise<T>, operation: string): Promise<T> {
@@ -41,6 +42,14 @@ async function getSessionWithRetry(request: Request, auth: ReturnType<typeof cre
   try {
     return await withAuthTimeout(auth.api.getSession({ headers: request.headers }), "getSession");
   } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+    if (code === "AUTH_TIMEOUT") {
+      const replacement = authRecovery.get(auth as object)?.();
+      if (replacement) {
+        return await withAuthTimeout(replacement.api.getSession({ headers: request.headers }), "getSession recovery");
+      }
+      throw error;
+    }
     if (!isTransientDatabaseError(error)) throw error;
     await new Promise(resolve => setTimeout(resolve, 350));
     return await withAuthTimeout(auth.api.getSession({ headers: request.headers }), "getSession retry");
@@ -65,22 +74,32 @@ function getPool(env: Env): Pool {
 
 function getRuntime(env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
   const pool = getPool(env);
-  // Do not cache a Better Auth instance across requests. Its lazy $context promise
-  // is instance-scoped and can become permanently pending if the first request
-  // that initializes it is aborted in workerd. Keep only the DB pool per isolate.
-  const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
-  const auth = createAuth({
-    pool,
-    secret: env.BETTER_AUTH_SECRET,
-    baseURL,
-    trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
-  });
-  const authInitialization = (auth as unknown as { $context?: Promise<unknown> }).$context;
-  if (authInitialization) {
-    ctx.waitUntil(Promise.resolve(authInitialization).catch(error => {
-      console.error("Better Auth initialization failed", error instanceof Error ? error.message : String(error));
-    }));
+  const runtime = globalThis as Runtime;
+  if (!runtime.__telegramAuth) {
+    const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
+    const auth = createAuth({
+      pool,
+      secret: env.BETTER_AUTH_SECRET,
+      baseURL,
+      trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
+    });
+    runtime.__telegramAuth = auth;
+    const authInitialization = (auth as unknown as { $context?: Promise<unknown> }).$context;
+    if (authInitialization) {
+      ctx.waitUntil(Promise.resolve(authInitialization).catch(error => {
+        console.error("Better Auth initialization failed", error instanceof Error ? error.message : String(error));
+      }));
+    }
   }
+
+  const auth = runtime.__telegramAuth;
+  // A timed-out auth instance is evicted and rebuilt once for the current request.
+  // This keeps healthy requests on one initialized instance without letting a
+  // request-scoped poisoned $context take down the whole isolate.
+  authRecovery.set(auth as object, () => {
+    if (runtime.__telegramAuth === auth) delete runtime.__telegramAuth;
+    return getRuntime(env, ctx).auth;
+  });
   return { pool, auth };
 }
 async function accountApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
@@ -817,10 +836,16 @@ export default {
       if (url.pathname.startsWith("/api/auth/")) {
         const { auth } = getRuntime(env, ctx);
         // Email sign-in is read-only: retry once when Neon drops a transient connection.
+        const recoveryRequest = request.clone();
         const retryRequest = url.pathname === "/api/auth/sign-in/email" && request.method === "POST" ? request.clone() : null;
         try {
           return await withAuthTimeout(auth.handler(request), "handler");
         } catch (error) {
+          const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+          if (code === "AUTH_TIMEOUT") {
+            const replacement = authRecovery.get(auth as object)?.();
+            if (replacement) return await withAuthTimeout(replacement.handler(recoveryRequest), "handler recovery");
+          }
           if (retryRequest && isTransientDatabaseError(error)) {
             await new Promise(resolve => setTimeout(resolve, 350));
             return await withAuthTimeout(auth.handler(retryRequest), "handler retry");
