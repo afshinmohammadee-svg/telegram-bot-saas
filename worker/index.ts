@@ -988,6 +988,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           if(answer){
             const menu=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,13);
             const labels=menu.length?menu.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
+            if(businessData?.booking?.enabled&&!labels.some((x:string)=>/رزرو|نوبت/.test(x)))labels.push("رزرو وقت");
             const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
             const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),quick_replies:labels.map((title:string,i:number)=>({content_type:"text",title:title.slice(0,20),payload:"BUSINESS_MENU_"+i}))}})});
             const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
@@ -1041,6 +1042,7 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
   const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,accountId,"telegram",String(from.id),[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری",message.text,businessData);
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
+  if(businessData?.booking?.enabled&&!menuLabels.some((x:string)=>/رزرو|نوبت/.test(x)))menuLabels.push("رزرو وقت");
   const replyLabels=bookingReply?.options?.length?bookingReply.options:menuLabels;
   const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
   const normalizedText=message.text.replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").replace(/[\u064B-\u065F\u0670]/g,"").replace(/[؟?!،,.؛:]/g," ").replace(/\s+/g," ").trim().toLowerCase();
