@@ -729,7 +729,7 @@ function appendVerifiedSources(answer:string,sources:InsuranceSource[]){
   return body.trim()+"\n\n**منابع رسمی:**\n"+sources.map(s=>"- ["+s.title+"]("+s.url+")").join("\n");
 }
 function safePersianAnswer(value:string){
-  const fallback="برای اینکه اطلاعات ناقص یا نادرست ارائه نشود، لطفاً سؤال را کمی دقیق‌تر مطرح کنید. برای مقایسه شرکت‌های بیمه، نام طرح یا شرایط بیمه‌نامه‌ها هم کمک‌کننده است.";
+  const fallback="برای اینکه پاسخ دقیق بدهم، لطفاً جزئیات بیشتری از محصول یا خدمت موردنظرت بگو. اگر اطلاعات آن در تنظیمات کسب‌وکار ثبت نشده باشد، نمی‌توانم قیمت یا شرایطش را حدس بزنم.";
   // Reject mixed-script output instead of exposing foreign words to Persian customers.
   const foreignScript=/[A-Za-z\u0100-\u024F\u0300-\u036F\u0400-\u052F\u1E00-\u1EFF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/u;
   if(!value)return fallback;
