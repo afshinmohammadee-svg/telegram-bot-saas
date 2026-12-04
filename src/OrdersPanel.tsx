@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from "react";
-import {ShoppingBag,CalendarClock,Plus,RefreshCw,Save,CheckCircle2,Clock3,Package,Trash2} from "lucide-react";
+import {ShoppingBag,CalendarClock,Plus,RefreshCw,Package} from "lucide-react";
 type Order={id:string;order_number:string;customer_name:string;customer_phone:string;channel:string;items:any[];total_amount:string;currency:string;status:string;notes:string;created_at:string};
 type Reservation={id:string;customer_name:string;customer_phone:string;service_name:string;starts_at:string;ends_at:string;status:string;channel:string;notes:string};
 type Customer={id:string;name:string};
