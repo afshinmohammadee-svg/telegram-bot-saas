@@ -12,7 +12,16 @@ interface Env {
   META_APP_SECRET?: string;
   META_WEBHOOK_VERIFY_TOKEN?: string;
 }
-type Runtime = typeof globalThis & { __telegramPool?: Pool; __telegramAuth?: ReturnType<typeof createAuth> };
+type Runtime = typeof globalThis & { __telegramPool?: Pool };
+const AUTH_CONTEXT_TIMEOUT_MS = 10_000;
+
+function withAuthTimeout<T>(promise: Promise<T>, operation: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(`Better Auth ${operation} timed out`), { code: "AUTH_TIMEOUT" })), AUTH_CONTEXT_TIMEOUT_MS);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 const templates = new Set(["insurance", "realestate", "beauty", "shop", "clinic", "education", "restaurant", "general"]);
 
@@ -28,11 +37,11 @@ function isTransientDatabaseError(error: unknown) {
 
 async function getSessionWithRetry(request: Request, auth: ReturnType<typeof createAuth>) {
   try {
-    return await auth.api.getSession({ headers: request.headers });
+    return await withAuthTimeout(auth.api.getSession({ headers: request.headers }), "getSession");
   } catch (error) {
     if (!isTransientDatabaseError(error)) throw error;
     await new Promise(resolve => setTimeout(resolve, 350));
-    return await auth.api.getSession({ headers: request.headers });
+    return await withAuthTimeout(auth.api.getSession({ headers: request.headers }), "getSession retry");
   }
 }
 
@@ -49,27 +58,25 @@ function getRuntime(env: Env, ctx: { waitUntil(promise: Promise<unknown>): void 
       console.error("Neon pooled connection error", error instanceof Error ? error.message : String(error));
     });
   }
-  if (!runtime.__telegramAuth) {
-    const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
-    const auth = createAuth({
-      pool: runtime.__telegramPool,
-      secret: env.BETTER_AUTH_SECRET,
-      baseURL,
-      trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
-    });
-    runtime.__telegramAuth = auth;
-    // Keep Better Auth's lazy context initialization alive if the first client
-    // request is aborted while the isolate is still warming up.
-    const authInitialization = (auth as unknown as { $context?: Promise<unknown> }).$context;
-    if (authInitialization) {
-      ctx.waitUntil(Promise.resolve(authInitialization).catch(error => {
-        console.error("Better Auth initialization failed", error instanceof Error ? error.message : String(error));
-      }));
-    }
-  }
-  return { pool: runtime.__telegramPool, auth: runtime.__telegramAuth };
-}
 
+  // Do not cache a Better Auth instance across requests. Its lazy $context promise
+  // is instance-scoped and can become permanently pending if the first request
+  // that initializes it is aborted in workerd. Keep only the DB pool per isolate.
+  const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
+  const auth = createAuth({
+    pool: runtime.__telegramPool,
+    secret: env.BETTER_AUTH_SECRET,
+    baseURL,
+    trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
+  });
+  const authInitialization = (auth as unknown as { $context?: Promise<unknown> }).$context;
+  if (authInitialization) {
+    ctx.waitUntil(Promise.resolve(authInitialization).catch(error => {
+      console.error("Better Auth initialization failed", error instanceof Error ? error.message : String(error));
+    }));
+  }
+  return { pool: runtime.__telegramPool, auth };
+}
 async function accountApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
@@ -806,11 +813,11 @@ export default {
         // Email sign-in is read-only: retry once when Neon drops a transient connection.
         const retryRequest = url.pathname === "/api/auth/sign-in/email" && request.method === "POST" ? request.clone() : null;
         try {
-          return await auth.handler(request);
+          return await withAuthTimeout(auth.handler(request), "handler");
         } catch (error) {
           if (retryRequest && isTransientDatabaseError(error)) {
             await new Promise(resolve => setTimeout(resolve, 350));
-            return await auth.handler(retryRequest);
+            return await withAuthTimeout(auth.handler(retryRequest), "handler retry");
           }
           throw error;
         }
@@ -920,6 +927,7 @@ export default {
       const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
       const message = error instanceof Error ? error.message : String(error);
       const transientDbError = isTransientDatabaseError(error);
+      const authTimeout = code === "AUTH_TIMEOUT";
       const diagnosticId = crypto.randomUUID();
       console.error("worker request failed", { diagnosticId, path: url.pathname, code, message });
       // A read-only request can safely retry once after Neon wakes or replaces a dropped connection.
@@ -931,9 +939,9 @@ export default {
       }
       if (url.pathname.startsWith("/api/")) {
         return json(
-          { error: transientDbError ? "ارتباط پایگاه داده لحظه‌ای قطع شد؛ دوباره تلاش کن." : "سرویس موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن.", diagnosticId, path: url.pathname, code: code || undefined },
-          transientDbError ? 503 : 500,
-          transientDbError ? { "Retry-After": "2" } : {},
+          { error: authTimeout ? "سامانه ورود بیش از حد منتظر ماند؛ دوباره تلاش کن." : transientDbError ? "ارتباط پایگاه داده لحظه‌ای قطع شد؛ دوباره تلاش کن." : "سرویس موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن.", diagnosticId, path: url.pathname, code: code || undefined },
+          transientDbError || authTimeout ? 503 : 500,
+          transientDbError || authTimeout ? { "Retry-After": "2" } : {},
         );
       }
       return new Response("Internal Server Error", { status: 500 });
