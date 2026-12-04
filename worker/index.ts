@@ -29,6 +29,9 @@ function getRuntime(env: Env) {
       idleTimeoutMillis: 60_000,
       connectionTimeoutMillis: 20_000,
     });
+    runtime.__telegramPool.on("error", error => {
+      console.error("Neon pooled connection error", error instanceof Error ? error.message : String(error));
+    });
   }
   if (!runtime.__telegramAuth) {
     const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
@@ -875,7 +878,7 @@ export default {
     } catch (error) {
       const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
       const message = error instanceof Error ? error.message : String(error);
-      const transientDbError = /^(08|57P01|53300)/.test(code) || /ECONNRESET|ETIMEDOUT|EPIPE|Connection terminated|timeout expired/i.test(message);
+      const transientDbError = /^(08|57P|53300)/.test(code) || /ECONNRESET|ETIMEDOUT|EPIPE|Connection terminated|timeout expired/i.test(message);
       console.error("worker request failed", { path: url.pathname, code, message });
       // A read-only request can safely retry once after Neon wakes or replaces a dropped connection.
       if (request.method === "GET" && transientDbError && request.headers.get("x-db-retry") !== "1") {
