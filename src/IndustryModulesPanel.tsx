@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useState} from "react";
 import {BriefcaseBusiness,Save,RefreshCw,Store,Stethoscope,Scissors,Utensils,House,GraduationCap,ShieldCheck} from "lucide-react";
 const schemas:Record<string,{title:string;description:string;icon:any;fields:{key:string;label:string;hint:string;multiline?:boolean}[]}>={
  insurance:{title:"نمایندگی بیمه",description:"اطلاعات لازم برای مشاوره، صدور و تمدید بیمه‌نامه",icon:ShieldCheck,fields:[{key:"productLines",label:"رشته‌ها و محصولات بیمه‌ای",hint:"شخص ثالث، بدنه، عمر، درمان و..."},{key:"quoteRequirements",label:"اطلاعات لازم برای استعلام",hint:"مدارک و اطلاعات موردنیاز برای هر استعلام",multiline:true},{key:"renewalPolicy",label:"فرآیند تمدید",hint:"زمان یادآوری و مراحل تمدید",multiline:true},{key:"claimsContact",label:"راهنمای خسارت و تماس",hint:"شماره‌ها و مراحل اعلام خسارت",multiline:true}]},
