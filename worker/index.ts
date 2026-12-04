@@ -640,7 +640,7 @@ function safePersianAnswer(value:string){
   const fallback="برای اینکه اطلاعات ناقص یا نادرست ارائه نشود، لطفاً سؤال را کمی دقیق‌تر مطرح کنید. برای مقایسه شرکت‌های بیمه، نام طرح یا شرایط بیمه‌نامه‌ها هم کمک‌کننده است.";
   // Reject mixed-script output instead of exposing foreign words to Persian customers.
   const foreignScript=/[A-Za-z\u0100-\u024F\u0300-\u036F\u0400-\u052F\u1E00-\u1EFF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/u;
-  const textWithoutLinks=value.replace(/\\[[^\\]]+\\]\\(https?:\\/\\/[^\\s)]+\\)/g,"منبع پیوست");
+  const textWithoutLinks=value.replace(/\[[^\]]+\]\(https?:\/\/[^\s)]+\)/g,"منبع پیوست");
   if(!value||foreignScript.test(textWithoutLinks))return fallback;
   const answer=value.replace(/[ \t]{2,}/g," ").trim();
   // Do not send a generation that stops mid-sentence (often caused by token limits).
@@ -650,24 +650,24 @@ function safePersianAnswer(value:string){
 }
 
 function formatChannelAnswer(value:string){
-  const lines=value.split(/\\r?\\n/),output:string[]=[];
+  const lines=value.split(/\r?\n/),output:string[]=[];
   for(let i=0;i<lines.length;){
     const line=lines[i].trim();
-    if(line.startsWith("|")&&i+1<lines.length&&/^\\s*\\|?\\s*:?-{3,}/.test(lines[i+1])){
+    if(line.startsWith("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])){
       const rows:string[][]=[];
       while(i<lines.length&&lines[i].trim().startsWith("|")){
-        const cells=lines[i].trim().replace(/^\\||\\|$/g,"").split("|").map(x=>x.trim());
+        const cells=lines[i].trim().replace(/^\||\|$/g,"").split("|").map(x=>x.trim());
         if(!cells.every(x=>/^:?-{3,}:?$/.test(x)))rows.push(cells);
         i++;
       }
       const headers=rows.shift()||[];
-      for(const row of rows)output.push(headers.map((h,j)=>h+": "+(row[j]||"—")).join("\\n"));
+      for(const row of rows)output.push(headers.map((h,j)=>h+": "+(row[j]||"—")).join("\n"));
       continue;
     }
-    output.push(line.replace(/^#{1,4}\\s*/,"").replace(/\\*\\*(.*?)\\*\\*/g,"$1").replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)/g,"$1: $2"));
+    output.push(line.replace(/^#{1,4}\s*/,"").replace(/\*\*(.*?)\*\*/g,"$1").replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,"$1: $2"));
     i++;
   }
-  const formatted=output.filter(Boolean).join("\\n\\n").trim();
+  const formatted=output.filter(Boolean).join("\n\n").trim();
   if(formatted.length<=3900)return formatted;
   const cut=formatted.slice(0,3900),last=Math.max(cut.lastIndexOf("۔"),cut.lastIndexOf("."),cut.lastIndexOf("؟"),cut.lastIndexOf("!"));
   return last>100?cut.slice(0,last+1):"پاسخ طولانی بود و برای جلوگیری از ارسال متن ناقص، لطفاً سؤال را در چند بخش مطرح کن.";
