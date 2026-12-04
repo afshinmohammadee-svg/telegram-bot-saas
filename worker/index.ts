@@ -591,13 +591,13 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
-  const current=await pool.query(`SELECT r.id,r.status,r.channel,r.external_customer_id,r.customer_name,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id
+  const current=await pool.query(`SELECT r.id,r.status,r.channel,r.external_customer_id,r.customer_name,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id,(SELECT b.config->'businessData'->'businessInfo'->>'timezone' FROM public.bots b WHERE b.workspace_id=r.workspace_id ORDER BY b.updated_at DESC LIMIT 1) AS timezone
     FROM public.business_reservations r JOIN public.channel_accounts ca ON ca.id=r.channel_account_id
     WHERE r.id=$1 AND r.workspace_id=$2 LIMIT 1`,[id,workspaceId]);
   if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
   const reservation=current.rows[0];
   if(status==="confirmed"&&reservation.status!=="confirmed"){
-    const dateLabel=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(reservation.starts_at));
+    const dateLabel=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:reservation.timezone||"Asia/Tehran"}).format(new Date(reservation.starts_at));
     const message="خبر خوب! وقتت تأیید شد 🌷\\nخدمت: "+reservation.service_name+"\\nزمان: "+dateLabel+"\\nمنتظرت هستیم.";
     try{
       const credential=await decryptCredential(env,reservation.credentials_ciphertext);
