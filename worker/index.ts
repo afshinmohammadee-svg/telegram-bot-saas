@@ -1145,13 +1145,15 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
   if(businessData?.booking?.enabled){if(!menuLabels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))menuLabels.push("رزرو وقت");if(!menuLabels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))menuLabels.push("رزروهای من");}
-  const replyLabels=bookingReply?.options?.length?[...bookingReply.options,"↩️ بازگشت"]:menuLabels;
+  const replyLabels=bookingReply?.options?.length?[...bookingReply.options,"↩️ بازگشت"]:[...menuLabels,"↩️ منوی اصلی"];
   const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
   const normalizedText=message.text.replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").replace(/[\u064B-\u065F\u0670]/g,"").replace(/[؟?!،,.؛:]/g," ").replace(/\s+/g," ").trim().toLowerCase();
   let answer=bookingReply?.answer||"";
   let usedAi=false;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
-  if(!bookingReply&&/ساعت|ساعات|چه موقع باز|چه ساعتی باز/.test(normalizedText)){
+  if(!bookingReply&&/^(بازگشت|برگشت|منوی اصلی|↩️ منوی اصلی)$/.test(normalizedText)){
+    answer="به منوی اصلی برگشتی. از گزینه‌های زیر برای ادامه استفاده کن.";
+  }else if(!bookingReply&&/ساعت|ساعات|چه موقع باز|چه ساعتی باز/.test(normalizedText)){
     answer=hours.length
       ?"ساعات کاری مجموعه:\n"+hours.map((x:any)=>"• "+x.day+": "+x.open+" تا "+x.close).join("\n")
       :"ساعات کاری هنوز در بخش «منوساز و اطلاعات» ثبت نشده است.";
