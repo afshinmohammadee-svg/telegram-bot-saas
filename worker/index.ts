@@ -669,9 +669,9 @@ function appendVerifiedSources(answer:string,sources:InsuranceSource[]){
   if(!sources.length)return answer;
   const allowed=new Set(sources.map(s=>s.url));
   const body=answer
-    .replace(/\\n{0,2}(?:#{1,4}\\s*)?\\*\\*?منابع(?: رسمی)?\\*\\*?[\\s\\S]*$/u,"")
-    .replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)/g,(match,label,url)=>allowed.has(url)?match:label);
-  return body.trim()+"\\n\\n**منابع رسمی:**\\n"+sources.map(s=>"- ["+s.title+"]("+s.url+")").join("\\n");
+    .replace(/\n{0,2}(?:#{1,4}\s*)?\*\*?منابع(?: رسمی)?\*\*?[\s\S]*$/u,"")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,(match,label,url)=>allowed.has(url)?match:label);
+  return body.trim()+"\n\n**منابع رسمی:**\n"+sources.map(s=>"- ["+s.title+"]("+s.url+")").join("\n");
 }
 function safePersianAnswer(value:string){
   const fallback="برای اینکه اطلاعات ناقص یا نادرست ارائه نشود، لطفاً سؤال را کمی دقیق‌تر مطرح کنید. برای مقایسه شرکت‌های بیمه، نام طرح یا شرایط بیمه‌نامه‌ها هم کمک‌کننده است.";
