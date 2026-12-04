@@ -1,4 +1,18 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
+
+// Workers can abandon a lazy dynamic import when the first request is aborted.
+// Pre-seed Better Auth's shared stores synchronously before any request is served;
+// this also protects runtimes where process.getBuiltinModule is unavailable.
+const betterAuthGlobal = ((globalThis as any)[Symbol.for("better-auth:global")] ??= {
+  version: "",
+  epoch: 1,
+  context: {},
+}) as { context?: Record<string, unknown> };
+betterAuthGlobal.context ??= {};
+for (const key of ["requestStateAsyncStorage", "endpointContextAsyncStorage", "adapterAsyncStorage"]) {
+  betterAuthGlobal.context[key] ??= new AsyncLocalStorage();
+}
 import { admin } from "better-auth/plugins";
 import type { Pool } from "pg";
 import { authAccess, authRoles } from "./auth-permissions.js";
