@@ -1,7 +1,5 @@
-import { betterAuth } from "better-auth";
-import { admin } from "better-auth/plugins";
 import { Pool } from "pg";
-import { authAccess, authRoles } from "./auth-permissions.js";
+import { createAuth } from "./auth-core.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not configured");
@@ -15,12 +13,6 @@ const pool = new Pool({
   ssl: databaseUrl.includes("sslmode=require") ? { rejectUnauthorized: false } : undefined,
 });
 
-const origins = new Set<string>(["http://localhost:5173"]);
-for (const value of [process.env.APP_URL, process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) {
-  if (!value) continue;
-  origins.add(value.startsWith("http") ? value : `https://${value}`);
-}
-
 const baseURL =
   process.env.BETTER_AUTH_URL ||
   (process.env.VERCEL_PROJECT_PRODUCTION_URL
@@ -29,80 +21,18 @@ const baseURL =
       ? `https://${process.env.VERCEL_URL}`
       : "http://localhost:5173");
 
-export const auth = betterAuth({
-  appName: "تلگرام‌یار",
-  database: pool,
+const trustedOrigins = [
+  "http://localhost:5173",
+  process.env.APP_URL,
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : undefined,
+].filter((value): value is string => Boolean(value));
+
+export const auth = createAuth({
+  pool,
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL,
-  trustedOrigins: [...origins],
-  user: {
-    fields: {
-      emailVerified: "email_verified",
-      createdAt: "created_at",
-      updatedAt: "updated_at",
-    },
-  },
-  session: {
-    fields: {
-      expiresAt: "expires_at",
-      createdAt: "created_at",
-      updatedAt: "updated_at",
-      ipAddress: "ip_address",
-      userAgent: "user_agent",
-      userId: "user_id",
-    },
-    expiresIn: 60 * 60 * 24 * 7,
-    updateAge: 60 * 60 * 24,
-    cookieCache: { enabled: false },
-  },
-  account: {
-    fields: {
-      accountId: "account_id",
-      providerId: "provider_id",
-      userId: "user_id",
-      accessToken: "access_token",
-      refreshToken: "refresh_token",
-      idToken: "id_token",
-      accessTokenExpiresAt: "access_token_expires_at",
-      refreshTokenExpiresAt: "refresh_token_expires_at",
-      createdAt: "created_at",
-      updatedAt: "updated_at",
-    },
-  },
-  verification: {
-    fields: {
-      expiresAt: "expires_at",
-      createdAt: "created_at",
-      updatedAt: "updated_at",
-    },
-  },
-  emailAndPassword: {
-    enabled: true,
-    disableSignUp: true,
-    minPasswordLength: 12,
-    maxPasswordLength: 128,
-  },
-  advanced: {
-    useSecureCookies: process.env.NODE_ENV === "production",
-  },
-  plugins: [
-    admin({
-      ac: authAccess,
-      roles: authRoles,
-      defaultRole: "user",
-      schema: {
-        user: {
-          fields: {
-            banReason: "ban_reason",
-            banExpires: "ban_expires",
-          },
-        },
-        session: {
-          fields: {
-            impersonatedBy: "impersonated_by",
-          },
-        },
-      },
-    }),
-  ],
+  trustedOrigins,
 });

@@ -1,0 +1,158 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { betterAuth } from "better-auth";
+
+// Workers can abandon a lazy dynamic import when the first request is aborted.
+// Pre-seed Better Auth's shared stores synchronously before any request is served;
+// this also protects runtimes where process.getBuiltinModule is unavailable.
+const betterAuthGlobal = ((globalThis as any)[Symbol.for("better-auth:global")] ??= {
+  version: "",
+  epoch: 1,
+  context: {},
+}) as { context?: Record<string, unknown> };
+betterAuthGlobal.context ??= {};
+for (const key of ["requestStateAsyncStorage", "endpointContextAsyncStorage", "adapterAsyncStorage"]) {
+  betterAuthGlobal.context[key] ??= new AsyncLocalStorage();
+}
+import { admin } from "better-auth/plugins";
+import type { Pool } from "pg";
+import { authAccess, authRoles } from "./auth-permissions.js";
+
+export function createAuth(options: {
+  pool: Pool;
+  secret: string;
+  baseURL: string;
+  trustedOrigins: string[];
+}) {
+  return betterAuth({
+    appName: "تلگرام‌یار",
+    database: options.pool,
+    secret: options.secret,
+    baseURL: options.baseURL,
+    trustedOrigins: options.trustedOrigins,
+    user: {
+      fields: {
+        emailVerified: "email_verified",
+        createdAt: "created_at",
+        updatedAt: "updated_at",
+      },
+    },
+    session: {
+      fields: {
+        expiresAt: "expires_at",
+        createdAt: "created_at",
+        updatedAt: "updated_at",
+        ipAddress: "ip_address",
+        userAgent: "user_agent",
+        userId: "user_id",
+      },
+      expiresIn: 60 * 60 * 24 * 7,
+      updateAge: 60 * 60 * 24,
+      cookieCache: { enabled: false },
+    },
+    account: {
+      fields: {
+        accountId: "account_id",
+        providerId: "provider_id",
+        userId: "user_id",
+        accessToken: "access_token",
+        refreshToken: "refresh_token",
+        idToken: "id_token",
+        accessTokenExpiresAt: "access_token_expires_at",
+        refreshTokenExpiresAt: "refresh_token_expires_at",
+        createdAt: "created_at",
+        updatedAt: "updated_at",
+      },
+    },
+    verification: {
+      fields: {
+        expiresAt: "expires_at",
+        createdAt: "created_at",
+        updatedAt: "updated_at",
+      },
+    },
+    emailAndPassword: {
+      enabled: true,
+      disableSignUp: false,
+      autoSignIn: true,
+      requireEmailVerification: false,
+      minPasswordLength: 8,
+      maxPasswordLength: 72,
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (user) => {
+            try {
+            const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(user.id));
+            const eligibilityHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+            const client = await options.pool.connect();
+            try {
+              await client.query("BEGIN");
+              const plan = await client.query("SELECT id, features, max_bots, max_menus, max_visitors FROM public.license_plans WHERE code = 'trial-3d' AND is_active = true LIMIT 1");
+              if (!plan.rowCount) throw new Error("Active three-day trial plan is missing");
+              const workspace = await client.query(
+                `INSERT INTO public.workspaces (owner_user_id, name, slug)
+                 VALUES ($1, $2, 'ws-' || substr(md5($1), 1, 20))
+                 ON CONFLICT (slug) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id
+                 RETURNING id`,
+                [user.id, (user.name || "فضای کاری").slice(0, 160)],
+              );
+              const workspaceId = workspace.rows[0].id as string;
+              const entitlement = JSON.stringify({ planCode: "trial-3d", planName: "آزمایشی سه‌روزه", ...plan.rows[0].features,
+                limits: { maxBots: plan.rows[0].max_bots, maxMenus: plan.rows[0].max_menus, maxVisitors: plan.rows[0].max_visitors } });
+              const trial = await client.query(
+                `INSERT INTO public.trial_claims
+                   (owner_eligibility_hash, workspace_id, owner_user_id, profile_types, status, ends_at, entitlement_snapshot)
+                 VALUES ($1, $2, $3, ARRAY['insurance','services','products']::text[], 'active', now() + interval '3 days', $4::jsonb)
+                 ON CONFLICT (owner_eligibility_hash) DO NOTHING RETURNING id, ends_at`,
+                [eligibilityHash, workspaceId, user.id, entitlement],
+              );
+              if (trial.rowCount) {
+                const trialId = trial.rows[0].id as string;
+                await client.query(
+                  `INSERT INTO public.workspace_subscriptions
+                    (workspace_id, plan_id, status, billing_interval, currency_code, amount_minor, entitlement_snapshot,
+                     starts_at, current_period_starts_at, current_period_ends_at, trial_claim_id, created_by)
+                   VALUES ($1, $2, 'trialing', 'trial', 'IRR', 0, $3::jsonb, now(), now(), $4, $5, $6)`,
+                  [workspaceId, plan.rows[0].id, entitlement, trial.rows[0].ends_at, trialId, user.id],
+                );
+                await client.query(
+                  "INSERT INTO public.trial_events (trial_claim_id, event_type, actor_user_id, metadata) VALUES ($1, 'started', $2, $3::jsonb)",
+                  [trialId, user.id, JSON.stringify({ source: "public_signup", planCode: "trial-3d" })],
+                );
+              }
+              await client.query(
+                `INSERT INTO public.subscriptions (user_id, starts_at, expires_at, created_by, workspace_id)
+                 VALUES ($1, now(), now() + interval '3 days', $1, $2) ON CONFLICT (user_id) DO NOTHING`,
+                [user.id, workspaceId],
+              );
+              await client.query("COMMIT");
+            } catch (error) { await client.query("ROLLBACK"); throw error; }
+            finally { client.release(); }
+            } catch (error) { console.error("Trial provisioning after signup failed", error); }
+          },
+        },
+      },
+    },
+    advanced: { useSecureCookies: true },
+    plugins: [
+      admin({
+        ac: authAccess,
+        roles: authRoles,
+        defaultRole: "user",
+        adminRoles: ["super_admin"],
+        schema: {
+          user: {
+            fields: {
+              banReason: "ban_reason",
+              banExpires: "ban_expires",
+            },
+          },
+          session: {
+            fields: { impersonatedBy: "impersonated_by" },
+          },
+        },
+      }),
+    ],
+  });
+}
