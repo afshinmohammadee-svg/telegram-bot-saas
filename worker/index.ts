@@ -573,7 +573,7 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(request.method==="GET"){
     const result=await pool.query("SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-    return json({settings:result.rows[0]||{enabled:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"تو دستیار پاسخ‌گوی مشتریان هستی. پاسخ‌ها را کوتاه، دقیق و به زبان فارسی بده.",fallback_behavior:"handoff",confidence_threshold:0.75}});
+    return json({settings:result.rows[0]||{enabled:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75}});
   }
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
@@ -677,7 +677,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-          const generated=await env.AI.run(model,{messages:[{role:"system",content:INSURANCE_AI_POLICY},{role:"system",content:"دستورالعمل تکمیلی کسب‌وکار (در چارچوب سیاست تخصصی بالا): "+(ai.rows[0].system_prompt||"")},{role:"user",content:textBody}],max_tokens:350});
+          const generated=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",textBody),max_tokens:350});
           const answer=safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"");
           if(answer){
             const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:answer.slice(0,1000)}})});
@@ -725,7 +725,7 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
     try{
       const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
       const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-      const result=await env.AI.run(model,{messages:[{role:"system",content:INSURANCE_AI_POLICY},{role:"system",content:"دستورالعمل تکمیلی کسب‌وکار (در چارچوب سیاست تخصصی بالا): "+(ai.rows[0].system_prompt||"")},{role:"user",content:message.text}],max_tokens:350});
+      const result=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",message.text),max_tokens:350});
       const answer=safePersianAnswer((result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"");
       if(answer){
         const sent=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:answer.slice(0,4000)})});
