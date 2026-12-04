@@ -803,6 +803,24 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(!updated.rowCount)return json({error:"به‌روزرسانی وضعیت رزرو انجام نشد."},409);
   return json({success:true,reservation:updated.rows[0],notificationSent:status==="confirmed"});
 }
+async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+ const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+ const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+ if(request.method==="GET"){
+  await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id) SELECT workspace_id,id FROM public.channel_contacts WHERE workspace_id=$1 ON CONFLICT(contact_id) DO NOTHING`,[workspace.id]);
+  const result=await pool.query(`SELECT c.id,c.display_name,c.username,c.channel,c.last_seen_at,COALESCE(x.conversations,0)::int AS conversations,l.stage,l.notes,l.next_followup_at,l.estimated_value,l.updated_at FROM public.channel_contacts c JOIN public.crm_leads l ON l.contact_id=c.id AND l.workspace_id=c.workspace_id LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.channel_conversations cc WHERE cc.contact_id=c.id)x ON true WHERE c.workspace_id=$1 ORDER BY l.next_followup_at NULLS LAST,c.last_seen_at DESC NULLS LAST LIMIT 500`,[workspace.id]);
+  return json({leads:result.rows,canManage:workspace.owner});
+ }
+ if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+ let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+ const id=typeof body.id==="string"?body.id:"",stage=typeof body.stage==="string"?body.stage:"new",notes=typeof body.notes==="string"?body.notes.trim():"",followup=typeof body.nextFollowupAt==="string"&&body.nextFollowupAt.trim()?body.nextFollowupAt:null,raw=body.estimatedValue,value=raw===null||raw===""||raw===undefined?null:Number(raw);
+ if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","contacted","qualified","proposal","won","lost"].includes(stage))return json({error:"شناسه یا مرحله مشتری معتبر نیست."},400);
+ if(notes.length>5000||(value!==null&&(!Number.isFinite(value)||value<0||value>9000000000000000)))return json({error:"یادداشت یا ارزش احتمالی معتبر نیست."},400);
+ if(followup&&(!Number.isFinite(Date.parse(followup))||Date.parse(followup)<Date.now()-60000))return json({error:"زمان پیگیری باید در آینده باشد."},400);
+ const saved=await pool.query(`UPDATE public.crm_leads l SET stage=$3,notes=$4,next_followup_at=$5,estimated_value=$6,updated_at=now() FROM public.channel_contacts c WHERE l.contact_id=c.id AND l.workspace_id=$2 AND c.id=$1 RETURNING l.contact_id AS id,l.stage,l.notes,l.next_followup_at,l.estimated_value,l.updated_at`,[id,workspace.id,stage,notes,followup,value]);
+ if(!saved.rowCount)return json({error:"پرونده مشتری پیدا نشد."},404);
+ return json({success:true,lead:saved.rows[0]});
+}
 async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
@@ -1643,6 +1661,11 @@ export default {
       if (url.pathname === "/api/business-reservations" && (request.method === "GET" || request.method === "PUT")) {
         const { auth, pool } = runtime();
         return await businessReservationsApi(request, auth, pool, env);
+      }
+
+      if (url.pathname === "/api/crm/leads" && (request.method === "GET" || request.method === "PUT")) {
+        const { auth, pool } = runtime();
+        return await crmLeadsApi(request, auth, pool);
       }
 
       if (url.pathname === "/api/business-data" && (request.method === "GET" || request.method === "PUT")) {
