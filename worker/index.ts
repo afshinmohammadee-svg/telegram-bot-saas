@@ -36,7 +36,7 @@ async function getSessionWithRetry(request: Request, auth: ReturnType<typeof cre
   }
 }
 
-function getRuntime(env: Env) {
+function getRuntime(env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
   const runtime = globalThis as Runtime;
   if (!runtime.__telegramPool) {
     runtime.__telegramPool = new Pool({
@@ -51,12 +51,21 @@ function getRuntime(env: Env) {
   }
   if (!runtime.__telegramAuth) {
     const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
-    runtime.__telegramAuth = createAuth({
+    const auth = createAuth({
       pool: runtime.__telegramPool,
       secret: env.BETTER_AUTH_SECRET,
       baseURL,
       trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
     });
+    runtime.__telegramAuth = auth;
+    // Keep Better Auth's lazy context initialization alive if the first client
+    // request is aborted while the isolate is still warming up.
+    const authInitialization = (auth as unknown as { $context?: Promise<unknown> }).$context;
+    if (authInitialization) {
+      ctx.waitUntil(Promise.resolve(authInitialization).catch(error => {
+        console.error("Better Auth initialization failed", error instanceof Error ? error.message : String(error));
+      }));
+    }
   }
   return { pool: runtime.__telegramPool, auth: runtime.__telegramAuth };
 }
@@ -789,11 +798,11 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     try {
       if (url.pathname.startsWith("/api/auth/")) {
-        const { auth } = getRuntime(env);
+        const { auth } = getRuntime(env, ctx);
         // Email sign-in is read-only: retry once when Neon drops a transient connection.
         const retryRequest = url.pathname === "/api/auth/sign-in/email" && request.method === "POST" ? request.clone() : null;
         try {
@@ -807,97 +816,97 @@ export default {
         }
       }
       if (url.pathname === "/api/account" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await accountApi(request, auth, pool);
       }
       if (url.pathname === "/api/account/bootstrap" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await accountApi(request, auth, pool);
       }
       if (url.pathname === "/api/overview" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await overviewApi(request, auth, pool);
       }
       if (url.pathname === "/api/subscription" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await subscriptionInfo(request, auth, pool);
       }
 
       if (url.pathname === "/api/admin/users" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminUsersApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/plans" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminPlansApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/subscriptions/assign" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminAssignPlanApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/subscriptions" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminSubscriptionsApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/subscriptions/action" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminSubscriptionActionApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/audit" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminAuditApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/reports" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminReportsApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/users/status" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminUserStatusApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/plans/save" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminPlanSaveApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/plans/toggle" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminPlanUpdateApi(request, auth, pool);
       }
 
       if (url.pathname === "/api/plans" && request.method === "GET") {
-        const { pool } = getRuntime(env);
+        const { pool } = getRuntime(env, ctx);
         return await publicPlansApi(pool);
       }
       if (url.pathname === "/api/admin/stats" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await adminStats(request, auth, pool);
       }
 
       if (url.pathname === "/api/integrations" && (request.method === "GET" || request.method === "POST")) {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await integrationsApi(request, auth, pool, env);
       }
       if (url.pathname === "/api/ai/settings" && (request.method === "GET" || request.method === "POST")) {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await aiSettingsApi(request, auth, pool);
       }
       if (url.pathname === "/api/ai/test" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await aiTestApi(request, auth, pool, env);
       }
       if (url.pathname === "/api/webhooks/instagram" && (request.method === "GET" || request.method === "POST")) {
-        const { pool } = getRuntime(env);
+        const { pool } = getRuntime(env, ctx);
         return await instagramWebhook(request, pool, env);
       }
       const telegramWebhookMatch = url.pathname.match(/^\/api\/webhooks\/telegram\/([0-9a-f-]{36})$/i);
       if (telegramWebhookMatch && request.method === "POST") {
         if (telegramWebhookMatch[1] === "00000000-0000-0000-0000-000000000000") return json({ error: "اتصال پیدا نشد." }, 404);
-        const { pool } = getRuntime(env);
+        const { pool } = getRuntime(env, ctx);
         return await telegramWebhook(request, telegramWebhookMatch[1], pool, env);
       }
 
       if (url.pathname === "/api/bots") {
-        const { auth, pool } = getRuntime(env);
+        const { auth, pool } = getRuntime(env, ctx);
         return await botsApi(request, auth, pool);
       }
       // Never let an unknown API URL fall through to the SPA HTML document.
@@ -918,7 +927,7 @@ export default {
         await new Promise(resolve => setTimeout(resolve, 300));
         const retryHeaders = new Headers(request.headers);
         retryHeaders.set("x-db-retry", "1");
-        return await this.fetch(new Request(request, { headers: retryHeaders }), env);
+        return await this.fetch(new Request(request, { headers: retryHeaders }), env, ctx);
       }
       if (url.pathname.startsWith("/api/")) {
         return json(
