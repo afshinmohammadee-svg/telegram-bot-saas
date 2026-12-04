@@ -607,13 +607,14 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const model=(config.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast") as string;
   const system=(config.rows[0]?.system_prompt||"") as string;
   try{
-    const result=await env.AI.run(model,{messages:insuranceMessages(system,prompt),max_tokens:750});
+    const sources=await retrieveInsuranceSources(prompt);
+    const result=await env.AI.run(model,{messages:insuranceMessages(system,prompt,sources),max_tokens:1100});
     const raw=result as {response?:string;choices?:{message?:{content?:string}}[]};
     const answer=safePersianAnswer(raw.response||raw.choices?.[0]?.message?.content||"");
     await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters,output_characters)
       VALUES($1,current_date,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,
       [workspaceId,prompt.length,answer.length]);
-    return json({success:true,answer,model});
+    return json({success:true,answer,model,sources:sources.map(({title,url})=>({title,url}))});
   }catch(error){console.error("Workers AI test failed",error);return json({error:"مدل هوش مصنوعی در دسترس نیست؛ کمی بعد دوباره تلاش کن."},502)}
 }
 
@@ -739,7 +740,8 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-          const generated=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",textBody),max_tokens:700});
+          const sources=await retrieveInsuranceSources(textBody);
+          const generated=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",textBody,sources),max_tokens:1100});
           const answer=safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"");
           if(answer){
             const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer)}})});
@@ -787,7 +789,8 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
     try{
       const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
       const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-      const result=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",message.text),max_tokens:350});
+      const sources=await retrieveInsuranceSources(message.text);
+      const result=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",message.text,sources),max_tokens:1100});
       const answer=safePersianAnswer((result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"");
       if(answer){
         const sent=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:formatChannelAnswer(answer)})});
