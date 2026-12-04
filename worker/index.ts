@@ -677,9 +677,19 @@ function safePersianAnswer(value:string){
   const fallback="برای اینکه اطلاعات ناقص یا نادرست ارائه نشود، لطفاً سؤال را کمی دقیق‌تر مطرح کنید. برای مقایسه شرکت‌های بیمه، نام طرح یا شرایط بیمه‌نامه‌ها هم کمک‌کننده است.";
   // Reject mixed-script output instead of exposing foreign words to Persian customers.
   const foreignScript=/[A-Za-z\u0100-\u024F\u0300-\u036F\u0400-\u052F\u1E00-\u1EFF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/u;
-  const textWithoutLinks=value.replace(/\[[^\]]+\]\(https?:\/\/[^\s)]+\)/g,"منبع پیوست");
-  if(!value||foreignScript.test(textWithoutLinks))return fallback;
-  const answer=value.replace(/[ \t]{2,}/g," ").trim();
+  if(!value)return fallback;
+  // Preserve Markdown links, but remove isolated foreign-language words from prose
+  // instead of discarding an otherwise useful Persian answer in its entirety.
+  const links:string[]=[];
+  let answer=value.replace(/\[[^\]]+\]\(https?:\/\/[^\s)]+\)/g,match=>{
+    const marker="LINKPLACEHOLDER"+links.length+"TOKEN";
+    links.push(match);
+    return marker;
+  });
+  answer=answer.split(/\s+/u).filter(token=>!foreignScript.test(token)).join(" ");
+  answer=answer.replace(/\bLINKPLACEHOLDER(\d+)TOKEN\b/g,(_match,index)=>links[Number(index)]||"")
+    .replace(/\(\s*\)/g,"").replace(/\[\s*\]/g,"")
+    .replace(/[ \t]{2,}/g," ").replace(/\s+([،؛:؟.!])/g,"$1").trim();
   // Do not send a generation that stops mid-sentence (often caused by token limits).
   const ending=answer.replace(/\n{0,2}(?:#{1,4}\s*)?\*\*?منابع(?: رسمی)?\*\*?[\s\S]*$/u,"").replace(/\[[^\]]+\]\(https?:\/\/[^\s)]+\)/g,"").replace(/(?:\*\*|__|[*_\x60])+$/u,"").trimEnd();
   if(!answer||!/[.!؟…]$/u.test(ending))return fallback;
