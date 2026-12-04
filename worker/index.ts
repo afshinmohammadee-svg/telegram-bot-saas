@@ -681,7 +681,7 @@ function safePersianAnswer(value:string){
   if(!value||foreignScript.test(textWithoutLinks))return fallback;
   const answer=value.replace(/[ \t]{2,}/g," ").trim();
   // Do not send a generation that stops mid-sentence (often caused by token limits).
-  const ending=answer.replace(/\[[^\]]+\]\(https?:\/\/[^\s)]+\)/g,"").replace(/(?:\*\*|__|[*_\x60])+$/u,"").trimEnd();
+  const ending=answer.replace(/\n{0,2}(?:#{1,4}\s*)?\*\*?منابع(?: رسمی)?\*\*?[\s\S]*$/u,"").replace(/\[[^\]]+\]\(https?:\/\/[^\s)]+\)/g,"").replace(/(?:\*\*|__|[*_\x60])+$/u,"").trimEnd();
   if(!answer||!/[.!؟…]$/u.test(ending))return fallback;
   return answer;
 }
