@@ -12,8 +12,6 @@ interface Env {
   META_APP_SECRET?: string;
   META_WEBHOOK_VERIFY_TOKEN?: string;
 }
-type Runtime = typeof globalThis & { __telegramPool?: Pool; __telegramAuth?: ReturnType<typeof createAuth> };
-const authRecovery = new WeakMap<object, () => ReturnType<typeof createAuth>>();
 const AUTH_CONTEXT_TIMEOUT_MS = 10_000;
 
 function withAuthTimeout<T>(promise: Promise<T>, operation: string): Promise<T> {
@@ -42,66 +40,38 @@ async function getSessionWithRetry(request: Request, auth: ReturnType<typeof cre
   try {
     return await withAuthTimeout(auth.api.getSession({ headers: request.headers }), "getSession");
   } catch (error) {
-    const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
-    if (code === "AUTH_TIMEOUT") {
-      const replacement = authRecovery.get(auth as object)?.();
-      if (replacement) {
-        return await withAuthTimeout(replacement.api.getSession({ headers: request.headers }), "getSession recovery");
-      }
-      throw error;
-    }
     if (!isTransientDatabaseError(error)) throw error;
-    await new Promise(resolve => setTimeout(resolve, 350));
+    await new Promise(resolve => setTimeout(resolve, 250));
     return await withAuthTimeout(auth.api.getSession({ headers: request.headers }), "getSession retry");
   }
 }
 
-function getPool(env: Env): Pool {
-  const runtime = globalThis as Runtime;
-  if (!runtime.__telegramPool) {
-    runtime.__telegramPool = new Pool({
-      connectionString: env.HYPERDRIVE.connectionString,
-      max: 5,
-      idleTimeoutMillis: 60_000,
-      connectionTimeoutMillis: 20_000,
-    });
-    runtime.__telegramPool.on("error", error => {
-      console.error("Neon pooled connection error", error instanceof Error ? error.message : String(error));
-    });
-  }
-  return runtime.__telegramPool;
+function createRequestPool(env: Env): Pool {
+  // Hyperdrive owns the cross-request connection pool. A node-postgres Pool
+  // must not be retained globally across Worker invocations.
+  const pool = new Pool({
+    connectionString: env.HYPERDRIVE.connectionString,
+    max: 5,
+    idleTimeoutMillis: 1_000,
+    connectionTimeoutMillis: 8_000,
+  });
+  pool.on("error", error => {
+    console.error("Request-scoped database pool error", error instanceof Error ? error.message : String(error));
+  });
+  return pool;
 }
 
-function getRuntime(env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
-  const pool = getPool(env);
-  const runtime = globalThis as Runtime;
-  if (!runtime.__telegramAuth) {
-    const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
-    const auth = createAuth({
-      pool,
-      secret: env.BETTER_AUTH_SECRET,
-      baseURL,
-      trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
-    });
-    runtime.__telegramAuth = auth;
-    const authInitialization = (auth as unknown as { $context?: Promise<unknown> }).$context;
-    if (authInitialization) {
-      ctx.waitUntil(Promise.resolve(authInitialization).catch(error => {
-        console.error("Better Auth initialization failed", error instanceof Error ? error.message : String(error));
-      }));
-    }
-  }
-
-  const auth = runtime.__telegramAuth;
-  // A timed-out auth instance is evicted and rebuilt once for the current request.
-  // This keeps healthy requests on one initialized instance without letting a
-  // request-scoped poisoned $context take down the whole isolate.
-  authRecovery.set(auth as object, () => {
-    if (runtime.__telegramAuth === auth) delete runtime.__telegramAuth;
-    return getRuntime(env, ctx).auth;
+function getRuntime(env: Env, pool: Pool) {
+  const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
+  const auth = createAuth({
+    pool,
+    secret: env.BETTER_AUTH_SECRET,
+    baseURL,
+    trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
   });
   return { pool, auth };
 }
+
 async function accountApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
@@ -832,119 +802,117 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
 export default {
   async fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
+    let requestPool: Pool | undefined;
+    const dbPool = () => requestPool ??= createRequestPool(env);
+    const runtime = () => getRuntime(env, dbPool());
     try {
       if (url.pathname.startsWith("/api/auth/")) {
-        const { auth } = getRuntime(env, ctx);
+        const { auth } = runtime();
         // Email sign-in is read-only: retry once when Neon drops a transient connection.
         const recoveryRequest = request.clone();
         const retryRequest = url.pathname === "/api/auth/sign-in/email" && request.method === "POST" ? request.clone() : null;
         try {
           return await withAuthTimeout(auth.handler(request), "handler");
         } catch (error) {
-          const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
-          if (code === "AUTH_TIMEOUT") {
-            const replacement = authRecovery.get(auth as object)?.();
-            if (replacement) return await withAuthTimeout(replacement.handler(recoveryRequest), "handler recovery");
-          }
           if (retryRequest && isTransientDatabaseError(error)) {
-            await new Promise(resolve => setTimeout(resolve, 350));
+            await new Promise(resolve => setTimeout(resolve, 250));
             return await withAuthTimeout(auth.handler(retryRequest), "handler retry");
           }
           throw error;
         }
       }
       if (url.pathname === "/api/account" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await accountApi(request, auth, pool);
       }
       if (url.pathname === "/api/account/bootstrap" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await accountApi(request, auth, pool);
       }
       if (url.pathname === "/api/overview" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await overviewApi(request, auth, pool);
       }
       if (url.pathname === "/api/subscription" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await subscriptionInfo(request, auth, pool);
       }
 
       if (url.pathname === "/api/admin/users" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminUsersApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/plans" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminPlansApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/subscriptions/assign" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminAssignPlanApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/subscriptions" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminSubscriptionsApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/subscriptions/action" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminSubscriptionActionApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/audit" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminAuditApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/reports" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminReportsApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/users/status" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminUserStatusApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/plans/save" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminPlanSaveApi(request, auth, pool);
       }
       if (url.pathname === "/api/admin/plans/toggle" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminPlanUpdateApi(request, auth, pool);
       }
 
       if (url.pathname === "/api/plans" && request.method === "GET") {
-        const pool = getPool(env);
+        const pool = dbPool();
         return await publicPlansApi(pool);
       }
       if (url.pathname === "/api/admin/stats" && request.method === "GET") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await adminStats(request, auth, pool);
       }
 
       if (url.pathname === "/api/integrations" && (request.method === "GET" || request.method === "POST")) {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await integrationsApi(request, auth, pool, env);
       }
       if (url.pathname === "/api/ai/settings" && (request.method === "GET" || request.method === "POST")) {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await aiSettingsApi(request, auth, pool);
       }
       if (url.pathname === "/api/ai/test" && request.method === "POST") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await aiTestApi(request, auth, pool, env);
       }
       if (url.pathname === "/api/webhooks/instagram" && (request.method === "GET" || request.method === "POST")) {
-        const pool = getPool(env);
+        const pool = dbPool();
         return await instagramWebhook(request, pool, env);
       }
       const telegramWebhookMatch = url.pathname.match(/^\/api\/webhooks\/telegram\/([0-9a-f-]{36})$/i);
       if (telegramWebhookMatch && request.method === "POST") {
         if (telegramWebhookMatch[1] === "00000000-0000-0000-0000-000000000000") return json({ error: "اتصال پیدا نشد." }, 404);
-        const pool = getPool(env);
+        const pool = dbPool();
         return await telegramWebhook(request, telegramWebhookMatch[1], pool, env);
       }
 
       if (url.pathname === "/api/bots") {
-        const { auth, pool } = getRuntime(env, ctx);
+        const { auth, pool } = runtime();
         return await botsApi(request, auth, pool);
       }
       // Never let an unknown API URL fall through to the SPA HTML document.
@@ -976,6 +944,11 @@ export default {
         );
       }
       return new Response("Internal Server Error", { status: 500 });
+    } finally {
+      if (requestPool) {
+        try { await requestPool.end(); }
+        catch (error) { console.error("Request-scoped database pool cleanup failed", error instanceof Error ? error.message : String(error)); }
+      }
     }
   },
 };
