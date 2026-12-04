@@ -952,8 +952,9 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
   const normalized=normalizeBookingText(text);
   const current=await pool.query("SELECT metadata->'bookingFlow' AS flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
-  const myBookingsIntent=/رزروهای من|رزروهایم|نوبت های من|نوبت‌های من|نوبتهای من|پیگیری رزرو|رزرو ثبت شده من/.test(normalized);
-  if(!flow&&myBookingsIntent){
+  const myBookingsIntent=/رزروهای من|رزروهایم|رزرو قبلی|نوبت من|نوبت های من|نوبت‌های من|نوبتهای من|پیگیری رزرو|رزرو ثبت شده من/.test(normalized);
+  if(myBookingsIntent){
+    await saveBookingFlow(pool,conversationId,null);
     const mine=await pool.query("SELECT service_name,starts_at,status,channel FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 ORDER BY starts_at DESC LIMIT 10",[workspaceId,channel,externalCustomerId]);
     if(!mine.rowCount)return {answer:"هنوز رزروی با این حساب برایت ثبت نشده است. برای گرفتن وقت، «رزرو» را بفرست.",options:["رزرو"]};
     const labels:Record<string,string>={requested:"در انتظار تأیید مجموعه",confirmed:"تأیید شده",cancelled:"لغو شده",completed:"انجام شده"};
