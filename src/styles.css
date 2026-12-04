@@ -449,3 +449,21 @@
  .business-savebar button{width:100%}
  .business-add-group{width:100%}.business-add-group button{flex:1}
 }
+
+.business-catalog-table-wrap{width:100%;overflow-x:auto;border:1px solid #e5eee7;border-radius:12px;background:#fff}
+.business-catalog-table{width:100%;border-collapse:collapse;min-width:720px;text-align:right}
+.business-catalog-table th{padding:11px 13px;background:#f4f8f5;color:#738579;font-size:11px;font-weight:800;white-space:nowrap}
+.business-catalog-table td{padding:12px 13px;border-top:1px solid #edf2ee;color:#52675a;font-size:12px;vertical-align:middle}
+.business-catalog-table td:first-child b,.business-catalog-table td:first-child small{display:block}
+.business-catalog-table td:first-child b{color:#294c39;font-size:12px}
+.business-catalog-table td:first-child small{max-width:260px;margin-top:4px;color:#8b9b90;font-size:10px;line-height:1.7;white-space:normal}
+.business-type-service,.business-type-product,.business-status-on,.business-status-off{display:inline-flex;align-items:center;padding:4px 8px;border-radius:20px;font-size:10px;font-weight:800;white-space:nowrap}
+.business-type-service{background:#edf4ff;color:#456bb0}.business-type-product{background:#f3f0ff;color:#7160ad}
+.business-status-on{background:#eaf7ee;color:#28734f}.business-status-off{background:#fff0ed;color:#ad554a}
+.business-row-actions{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.business-edit{border:1px solid #dce9df;background:#fff;color:#28734f;border-radius:8px;padding:7px 10px;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
+.business-catalog-editor{padding:15px;border:1px solid #dce9df;border-radius:13px;background:#f8fbf8}
+.business-catalog-editor select{width:100%;min-height:42px;border:1px solid #dce8df;border-radius:10px;background:#fff;padding:9px 11px;color:#29483b;font:13px 'Vazirmatn',sans-serif}
+.business-editor-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
+.business-editor-footer span{color:#819187;font-size:10px}
+@media(max-width:620px){.business-catalog-table{min-width:680px}.business-catalog-editor{padding:11px}.business-editor-footer{align-items:flex-start;flex-direction:column}}
