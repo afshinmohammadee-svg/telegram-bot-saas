@@ -634,7 +634,10 @@ function insuranceMessages(customPrompt:string,userText:string){
   ];
 }
 function safePersianAnswer(value:string){
-  const answer=value.replace(/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/g,"").replace(/[ \t]{2,}/g," ").trim();
+  // Reject the whole completion if it contains non-Persian/Arabic letters (including Latin, Cyrillic, Vietnamese, CJK, Japanese or Korean).
+  const foreignScript=/[A-Za-z\u0100-\u024F\u0300-\u036F\u0400-\u052F\u1E00-\u1EFF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/u;
+  if(foreignScript.test(value))return "برای جلوگیری از ارائه اطلاعات ناقص یا نامعتبر، لطفاً سؤال خود را دوباره مطرح کنید تا پاسخ را به فارسی ارائه کنم.";
+  const answer=value.replace(/[ \t]{2,}/g," ").trim();
   return answer || "برای پاسخ دقیق‌تر، لطفاً نام شرکت بیمه و نوع بیمه‌نامه یا سؤال بیمه‌ای خود را مشخص کنید.";
 }
 
