@@ -1007,27 +1007,29 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
     [conversationId,String(message.message_id),message.text,Number(message.date||Date.now()/1000)]);
   await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
   const businessData=await getWorkspaceBusinessData(pool,workspaceId);
+  const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,accountId,"telegram",String(from.id),[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری",message.text,businessData);
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
-  const keyboard=Array.from({length:Math.ceil(menuLabels.length/2)},(_,i)=>menuLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
+  const replyLabels=bookingReply?.options?.length?bookingReply.options:menuLabels;
+  const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
   const normalizedText=message.text.replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").replace(/[\u064B-\u065F\u0670]/g,"").replace(/[؟?!،,.؛:]/g," ").replace(/\s+/g," ").trim().toLowerCase();
-  let answer="";
+  let answer=bookingReply?.answer||"";
   let usedAi=false;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
-  if(/ساعت|ساعات|چه موقع باز|چه ساعتی باز/.test(normalizedText)){
+  if(!bookingReply&&/ساعت|ساعات|چه موقع باز|چه ساعتی باز/.test(normalizedText)){
     answer=hours.length
       ?"ساعات کاری مجموعه:\n"+hours.map((x:any)=>"• "+x.day+": "+x.open+" تا "+x.close).join("\n")
       :"ساعات کاری هنوز در بخش «منوساز و اطلاعات» ثبت نشده است.";
-  }else if(/محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
+  }else if(!bookingReply&&/محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
     const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name);
     answer=items.length
       ?"فهرست محصولات و خدمات:\n"+items.map((x:any)=>"• "+x.name+(x.price?" — "+x.price+" "+(x.priceUnit||""):"")+(x.available?"":" (فعلاً ارائه نمی‌شود)")).join("\n")
       :"هنوز محصول یا خدمتی در فهرست ثبت نشده است.";
-  }else if(/تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی/.test(normalizedText)){
+  }else if(!bookingReply&&/تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی/.test(normalizedText)){
     const info=businessData?.businessInfo||{};
     const lines=[["تلفن",info.phone],["واتساپ",info.whatsapp],["ایمیل",info.email],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]].filter((x:any)=>typeof x[1]==="string"&&x[1].trim());
     answer=lines.length?"اطلاعات تماس مجموعه:\n"+lines.map((x:any)=>"• "+x[0]+": "+x[1]).join("\n"):"اطلاعات تماس هنوز ثبت نشده است.";
-  }else{
+  }else if(!bookingReply){
     const selected=menuItems.find((x:any)=>normalizedText===String(x.title).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").trim().toLowerCase());
     if(selected)answer=selected.description||("گزینه «"+selected.title+"» انتخاب شد.");
   }
