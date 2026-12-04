@@ -190,7 +190,7 @@ async function adminStats(request: Request, auth: ReturnType<typeof createAuth>,
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
   if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
   const [users, bots, trials] = await Promise.all([
-    pool.query("SELECT count(*)::int AS total FROM public.user"),
+    pool.query('SELECT count(*)::int AS total FROM public."user"'),
     pool.query("SELECT count(*)::int AS total FROM public.bots"),
     pool.query("SELECT count(*)::int AS total FROM public.workspace_subscriptions WHERE status = 'trialing' AND current_period_ends_at > now()"),
   ]);
