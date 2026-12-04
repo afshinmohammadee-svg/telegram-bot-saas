@@ -619,3 +619,26 @@
 .integration-help-modal>footer{display:flex;justify-content:flex-end;border-top:1px solid #edf2ee;margin-top:20px;padding-top:15px}
 .integration-help-modal>footer button{border:0;border-radius:10px;background:#236a4d;color:white;padding:10px 20px;font:700 11px 'Vazirmatn';cursor:pointer}
 @media(max-width:600px){.integration-help-backdrop{padding:9px;align-items:end}.integration-help-modal{max-height:90dvh;padding:19px 16px;border-radius:18px 18px 12px 12px}.integration-help-modal h2{font-size:17px}}
+
+
+/* Help center modal and pixel-perfect icon alignment */
+.integration-guide-trigger{display:flex!important;align-items:center!important;justify-content:center!important;line-height:0!important;box-sizing:border-box!important}
+.integration-guide-trigger svg{display:block!important;flex:0 0 17px!important;width:17px!important;height:17px!important;margin:0!important;transform:none!important;align-self:center!important}
+.portal-help-backdrop{position:fixed;inset:0;z-index:110;background:rgba(13,31,26,.62);backdrop-filter:blur(6px);display:grid;place-items:center;padding:18px}
+.portal-help-modal{width:min(100%,560px);max-height:min(88vh,720px);overflow:auto;background:#fff;border:1px solid #e3eee6;border-radius:20px;padding:24px;box-shadow:0 26px 85px rgba(13,48,32,.25);color:#203b30}
+.portal-help-modal>header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:20px}
+.portal-help-modal>header span{font-size:10px;font-weight:800;color:#31815d}
+.portal-help-modal h2{font-size:19px;line-height:1.7;margin:5px 0;color:#183d2d}
+.portal-help-modal>header p{font-size:12px;line-height:1.8;color:#718278;margin:0}
+.portal-help-modal>header>button{width:36px;height:36px;flex:none;display:grid;place-items:center;border:0;border-radius:10px;background:#f0f5f1;color:#587267;padding:0;cursor:pointer}
+.portal-help-options{display:grid;gap:10px}
+.portal-help-options>button{width:100%;display:flex;align-items:center;gap:12px;text-align:right;padding:13px;border:1px solid #e2ece5;border-radius:13px;background:#fbfdfb;color:#294a39;cursor:pointer;transition:border-color .18s,background .18s,transform .18s}
+.portal-help-options>button:hover{border-color:#a9cfb5;background:#f4faf5;transform:translateY(-1px)}
+.portal-help-options>button>span{width:42px;height:42px;flex:none;display:grid;place-items:center;border-radius:12px;background:#eaf4ed;color:#26734c}
+.portal-help-options>button>div{min-width:0;flex:1;display:grid;gap:4px}
+.portal-help-options b{font-size:13px}
+.portal-help-options small{font-size:11px;line-height:1.8;color:#7a8a80}
+.portal-help-options>button>svg{flex:none;color:#91a197}
+.portal-help-modal>footer{display:flex;justify-content:flex-end;margin-top:18px;padding-top:14px;border-top:1px solid #edf2ee}
+.portal-help-modal>footer button{border:0;border-radius:10px;background:#236a4d;color:#fff;padding:10px 20px;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
+@media(max-width:600px){.portal-help-backdrop{padding:9px;align-items:end}.portal-help-modal{max-height:90dvh;padding:19px 15px;border-radius:18px 18px 12px 12px}.portal-help-modal h2{font-size:17px}.portal-help-options>button{padding:11px}.portal-help-options small{font-size:10px}}
