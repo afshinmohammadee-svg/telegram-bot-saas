@@ -794,7 +794,7 @@ export default {
     try {
       if (url.pathname.startsWith("/api/auth/")) {
         const { auth } = getRuntime(env);
-        return auth.handler(request);
+        return await auth.handler(request);
       }
       if (url.pathname === "/api/account" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
