@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {Bot,CalendarClock,ShoppingBag,Clock3,CheckCircle2,ShieldCheck,RefreshCw} from "lucide-react";
+import {Bot,CalendarClock,ShoppingBag,CheckCircle2,ShieldCheck,RefreshCw} from "lucide-react";
 type PortalData={customer:{name:string};business:{name:string;timezone:string};orders:any[];reservations:any[];expiresAt:string};
 const orderLabels:Record<string,string>={new:"ثبت‌شده",confirmed:"تأییدشده",processing:"در حال آماده‌سازی",ready:"آماده تحویل",completed:"تکمیل‌شده",cancelled:"لغوشده"};
 const reservationLabels:Record<string,string>={requested:"در انتظار تأیید",confirmed:"تأییدشده",completed:"انجام‌شده",cancelled:"لغوشده"};
