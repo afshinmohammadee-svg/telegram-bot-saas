@@ -794,7 +794,17 @@ export default {
     try {
       if (url.pathname.startsWith("/api/auth/")) {
         const { auth } = getRuntime(env);
-        return await auth.handler(request);
+        // Email sign-in is read-only: retry once when Neon drops a transient connection.
+        const retryRequest = url.pathname === "/api/auth/sign-in/email" && request.method === "POST" ? request.clone() : null;
+        try {
+          return await auth.handler(request);
+        } catch (error) {
+          if (retryRequest && isTransientDatabaseError(error)) {
+            await new Promise(resolve => setTimeout(resolve, 350));
+            return await auth.handler(retryRequest);
+          }
+          throw error;
+        }
       }
       if (url.pathname === "/api/account" && request.method === "GET") {
         const { auth, pool } = getRuntime(env);
