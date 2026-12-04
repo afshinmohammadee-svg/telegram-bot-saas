@@ -47,7 +47,7 @@ async function getSessionWithRetry(request: Request, auth: ReturnType<typeof cre
   }
 }
 
-function getRuntime(env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+function getPool(env: Env): Pool {
   const runtime = globalThis as Runtime;
   if (!runtime.__telegramPool) {
     runtime.__telegramPool = new Pool({
@@ -60,13 +60,17 @@ function getRuntime(env: Env, ctx: { waitUntil(promise: Promise<unknown>): void 
       console.error("Neon pooled connection error", error instanceof Error ? error.message : String(error));
     });
   }
+  return runtime.__telegramPool;
+}
 
+function getRuntime(env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+  const pool = getPool(env);
   // Do not cache a Better Auth instance across requests. Its lazy $context promise
   // is instance-scoped and can become permanently pending if the first request
   // that initializes it is aborted in workerd. Keep only the DB pool per isolate.
   const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
   const auth = createAuth({
-    pool: runtime.__telegramPool,
+    pool,
     secret: env.BETTER_AUTH_SECRET,
     baseURL,
     trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
@@ -77,7 +81,7 @@ function getRuntime(env: Env, ctx: { waitUntil(promise: Promise<unknown>): void 
       console.error("Better Auth initialization failed", error instanceof Error ? error.message : String(error));
     }));
   }
-  return { pool: runtime.__telegramPool, auth };
+  return { pool, auth };
 }
 async function accountApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await getSessionWithRetry(request, auth);
@@ -883,7 +887,7 @@ export default {
       }
 
       if (url.pathname === "/api/plans" && request.method === "GET") {
-        const { pool } = getRuntime(env, ctx);
+        const pool = getPool(env);
         return await publicPlansApi(pool);
       }
       if (url.pathname === "/api/admin/stats" && request.method === "GET") {
@@ -904,13 +908,13 @@ export default {
         return await aiTestApi(request, auth, pool, env);
       }
       if (url.pathname === "/api/webhooks/instagram" && (request.method === "GET" || request.method === "POST")) {
-        const { pool } = getRuntime(env, ctx);
+        const pool = getPool(env);
         return await instagramWebhook(request, pool, env);
       }
       const telegramWebhookMatch = url.pathname.match(/^\/api\/webhooks\/telegram\/([0-9a-f-]{36})$/i);
       if (telegramWebhookMatch && request.method === "POST") {
         if (telegramWebhookMatch[1] === "00000000-0000-0000-0000-000000000000") return json({ error: "اتصال پیدا نشد." }, 404);
-        const { pool } = getRuntime(env, ctx);
+        const pool = getPool(env);
         return await telegramWebhook(request, telegramWebhookMatch[1], pool, env);
       }
 
