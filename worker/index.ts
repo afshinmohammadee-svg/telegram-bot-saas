@@ -580,10 +580,10 @@ function normalizeBusinessData(input:unknown){
   };
 }
 async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری"){
+  const member=await pool.query("SELECT w.id FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.role='operator' ORDER BY m.joined_at LIMIT 1",[userId]);
+  if(member.rowCount)return {id:member.rows[0].id as string,owner:false};
   const owned=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
   if(owned.rowCount)return {id:owned.rows[0].id as string,owner:true};
-  const member=await pool.query("SELECT w.id FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.is_active=true ORDER BY m.created_at LIMIT 1",[userId]);
-  if(member.rowCount)return {id:member.rows[0].id as string,owner:false};
   return {id:await ownedWorkspace(pool,userId,name),owner:true};
 }
 async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
@@ -591,7 +591,7 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(request.method==="GET"){
-    const rows=await pool.query("SELECT u.id,u.name,u.email,m.is_active,m.created_at FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY m.created_at DESC",[workspace.id]);
+    const rows=await pool.query("SELECT u.id,u.name,u.email,true AS is_active,m.created_at FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY m.created_at DESC",[workspace.id]);
     return json({operators:rows.rows,canManage:workspace.owner});
   }
   if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند اپراتور اضافه یا حذف کند."},403);
@@ -607,7 +607,7 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
       const result=await (auth.api as any).signUpEmail({body:{name,email,password},headers:request.headers});
       const operatorId=result?.user?.id;
       if(!operatorId)return json({error:result?.message||"ساخت حساب اپراتور انجام نشد."},400);
-      await pool.query("INSERT INTO public.workspace_members(workspace_id,user_id,role,is_active,created_by) VALUES($1,$2,'operator',true,$3)",[workspace.id,operatorId,session.user.id]);
+      await pool.query("INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by) VALUES($1,$2,'operator','{}'::jsonb,$3)",[workspace.id,operatorId,session.user.id]);
       return json({success:true,operator:{id:operatorId,name,email,is_active:true}});
     }catch(error){
       const message=error instanceof Error?error.message:"";
@@ -619,7 +619,7 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
   if(request.method==="DELETE"){
     const id=typeof body.id==="string"?body.id:"";
     if(!id)return json({error:"شناسه اپراتور معتبر نیست."},400);
-    const result=await pool.query("UPDATE public.workspace_members SET is_active=false,updated_at=now() WHERE workspace_id=$1 AND user_id=$2 AND role='operator' RETURNING user_id",[workspace.id,id]);
+    const result=await pool.query("DELETE FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator' RETURNING user_id",[workspace.id,id]);
     if(!result.rowCount)return json({error:"اپراتور پیدا نشد."},404);
     return json({success:true});
   }
