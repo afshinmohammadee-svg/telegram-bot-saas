@@ -635,7 +635,6 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     return json({reservations:result.rows});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
-  if(!workspace.owner)return json({error:"اپراتور فقط امکان مشاهده رزروها را دارد."},403);
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
@@ -671,19 +670,21 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
 async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
-  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const workspaceId=workspace.id;
   if(request.method==="GET"){
-    const result=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE owner_id=$1 ORDER BY updated_at DESC LIMIT 1",[session.user.id]);
-    return json({hasBot:result.rowCount>0,businessData:result.rows[0]?.business_data||null});
+    const result=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+    return json({hasBot:result.rowCount>0,businessData:result.rows[0]?.business_data||null,canManage:workspace.owner});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+  if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند اطلاعات کسب‌وکار را ویرایش کند."},403);
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const data=normalizeBusinessData(body.businessData);
   const serialized=JSON.stringify(data);
   if(serialized.length>30000)return json({error:"حجم اطلاعات بیش از حد مجاز است؛ توضیحات را کوتاه‌تر کن."},413);
   const saved=await pool.query(`UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$2::jsonb),workspace_id=$3,updated_at=now()
-    WHERE owner_id=$1 RETURNING id`,[session.user.id,serialized,workspaceId]);
+    WHERE workspace_id=$3 RETURNING id`,[session.user.id,serialized,workspaceId]);
   if(!saved.rowCount)return json({error:"ابتدا از بخش «دستیار من» یک دستیار بساز."},404);
   return json({success:true,message:"اطلاعات کسب‌وکار ذخیره شد و به هوش مصنوعی متصل شد."});
 }
