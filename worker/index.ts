@@ -445,9 +445,9 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
     }
     const planId=saved.rows[0].id;
     if(price===null){
-      await client.query("UPDATE public.plan_prices SET is_active=false,effective_until=now() WHERE plan_id=$1 AND is_active=true AND effective_until IS NULL",[planId]);
+      await client.query("UPDATE public.plan_prices SET is_active=false,effective_until=GREATEST(now(),effective_from + interval '1 microsecond') WHERE plan_id=$1 AND is_active=true AND effective_until IS NULL",[planId]);
     }else{
-      await client.query("UPDATE public.plan_prices SET is_active=false,effective_until=now() WHERE plan_id=$1 AND billing_interval=$2 AND currency_code=$3 AND is_active=true AND effective_until IS NULL",[planId,interval,currency]);
+      await client.query("UPDATE public.plan_prices SET is_active=false,effective_until=GREATEST(now(),effective_from + interval '1 microsecond') WHERE plan_id=$1 AND billing_interval=$2 AND currency_code=$3 AND is_active=true AND effective_until IS NULL",[planId,interval,currency]);
       await client.query("INSERT INTO public.plan_prices(plan_id,billing_interval,currency_code,amount_minor,is_active) VALUES($1,$2,$3,$4,true)",[planId,interval,currency,price]);
     }
     await client.query(`UPDATE public.workspace_subscriptions s SET entitlement_snapshot=
