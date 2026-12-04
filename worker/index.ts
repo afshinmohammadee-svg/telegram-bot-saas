@@ -516,9 +516,9 @@ async function instagramOAuthStart(request:Request,auth:ReturnType<typeof create
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   if(!env.META_APP_ID||!env.META_APP_SECRET)return json({error:"اتصال اینستاگرام هنوز توسط مدیر سامانه پیکربندی نشده است."},503);
   const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
-  const entitlement=await pool.query(\`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+  const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
-    ORDER BY s.created_at DESC LIMIT 1\`,[workspaceId]);
+    ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
   if(!entitlement.rowCount)return json({error:"برای اتصال کانال ابتدا یک پلن فعال کن."},402);
   if(entitlement.rows[0].features?.channels?.instagram!==true)return json({error:"اتصال اینستاگرام در پلن فعلی فعال نیست."},403);
   const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
@@ -621,10 +621,10 @@ async function instagramOAuthComplete(request:Request,auth:ReturnType<typeof cre
   const active=subscribe.ok&&subscribeData.success===true;
   const encrypted=await encryptCredential(env,{accessToken:selected.accessToken,accountId:selected.accountId,pageId:selected.pageId});
   const displayName=selected.username?"@"+selected.username:selected.pageName||"حساب اینستاگرام";
-  const saved=await pool.query(\`INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,status,last_error)
+  const saved=await pool.query(`INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,status,last_error)
     VALUES($1,'instagram',$2,$3,$4,$5,$6)
     ON CONFLICT(workspace_id,channel,external_account_id) DO UPDATE SET display_name=EXCLUDED.display_name,credentials_ciphertext=EXCLUDED.credentials_ciphertext,status=EXCLUDED.status,last_error=EXCLUDED.last_error,connected_at=CASE WHEN EXCLUDED.status='active' THEN now() ELSE public.channel_accounts.connected_at END,updated_at=now()
-    RETURNING id,status\`,[result.rows[0].workspace_id,selected.accountId,displayName,encrypted,active?"active":"pending",active?null:(subscribeData.error?.message||"ثبت اشتراک وب‌هوک Meta کامل نشد.")]);
+    RETURNING id,status`,[result.rows[0].workspace_id,selected.accountId,displayName,encrypted,active?"active":"pending",active?null:(subscribeData.error?.message||"ثبت اشتراک وب‌هوک Meta کامل نشد.")]);
   await pool.query("UPDATE public.instagram_oauth_sessions SET status='completed',credentials_ciphertext=NULL WHERE id=$1",[result.rows[0].id]);
   return json({success:true,message:active?"اینستاگرام با موفقیت متصل شد.":"ورود موفق بود؛ اما ثبت وب‌هوک Meta کامل نشد. مدیر سامانه باید تنظیمات اپلیکیشن را بررسی کند.",integration:{id:saved.rows[0].id,channel:"instagram",display_name:displayName,status:saved.rows[0].status}},active?201:202);
 }
