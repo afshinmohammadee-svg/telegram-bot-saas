@@ -683,8 +683,8 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const data=normalizeBusinessData(body.businessData);
   const serialized=JSON.stringify(data);
   if(serialized.length>30000)return json({error:"حجم اطلاعات بیش از حد مجاز است؛ توضیحات را کوتاه‌تر کن."},413);
-  const saved=await pool.query(`UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$2::jsonb),workspace_id=$3,updated_at=now()
-    WHERE workspace_id=$3 RETURNING id`,[session.user.id,serialized,workspaceId]);
+  const saved=await pool.query(`UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),workspace_id=$2,updated_at=now()
+    WHERE workspace_id=$2 RETURNING id`,[serialized,workspaceId]);
   if(!saved.rowCount)return json({error:"ابتدا از بخش «دستیار من» یک دستیار بساز."},404);
   return json({success:true,message:"اطلاعات کسب‌وکار ذخیره شد و به هوش مصنوعی متصل شد."});
 }
