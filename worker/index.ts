@@ -956,23 +956,38 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const conversationId=conv.rows[0].id;
       await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status) VALUES($1,$2,'inbound','customer',$3,to_timestamp($4/1000.0),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
       await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
+      const businessData=await getWorkspaceBusinessData(pool,workspaceId);
+      const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData);
       const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-      const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
-        WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-      if(ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
+      const aiEntitlement=await pool.query(\`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+        WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1\`,[workspaceId]);
+      let answer=bookingReply?.answer||"";
+      if(!answer&&ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
           const sources=await retrieveInsuranceSources(textBody);
-          const businessData=await getWorkspaceBusinessData(pool,workspaceId);
           const generated=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",textBody,sources,businessData),max_tokens:1400});
-          const answer=appendVerifiedSources(safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
+          answer=appendVerifiedSources(safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
           if(answer){
-            const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),quick_replies:(()=>{const items=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,13);const labels=items.length?items.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];return labels.map((title,i)=>({content_type:"text",title:title.slice(0,20),payload:"BUSINESS_MENU_"+i}))})()}})});
+            const menu=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,13);
+            const labels=menu.length?menu.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
+            const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
+            const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),quick_replies:labels.map((title:string,i:number)=>({content_type:"text",title:title.slice(0,20),payload:"BUSINESS_MENU_"+i}))}})});
             const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
             if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer)]);
           }
         }catch(error){console.error("Instagram AI reply failed",error)}
+      }
+      if(bookingReply?.answer){
+        try{
+          const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
+          const labels=(bookingReply.options||[]).slice(0,13);
+          const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),...(labels.length?{quick_replies:labels.map((title:string,i:number)=>({content_type:"text",title:title.slice(0,20),payload:"BOOKING_"+i}))}:{})}})});
+          const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
+          if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer)]);
+          else console.error("Instagram booking reply failed",sentData.error?.message||"unknown Meta API error");
+        }catch(error){console.error("Instagram booking reply delivery failed",error)}
       }
       await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
     }
