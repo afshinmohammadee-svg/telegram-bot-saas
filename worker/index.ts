@@ -833,7 +833,7 @@ function bookingDayName(iso:string){
 function bookingDateLabel(iso:string,today:string){
   if(iso===today)return "امروز";
   if(iso===addIsoDays(today,1))return "فردا";
-  const p=new Intl.DateTimeFormat("fa-IR-u-ca-persian",{timeZone:"UTC",month:"numeric",day:"numeric"}).format(new Date(iso+"T12:00:00Z"));
+  const p=new Intl.DateTimeFormat("fa-IR-u-ca-persian",{timeZone:"UTC",day:"numeric"}).format(new Date(iso+"T12:00:00Z"));
   return bookingDayName(iso)+" "+p;
 }
 async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,service:any,onlyDate?:string){
