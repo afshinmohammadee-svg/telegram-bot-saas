@@ -703,7 +703,7 @@ function businessDataContext(data:any){
   for(const [label,value] of labels)if(typeof value==="string"&&value.trim())parts.push(label+": "+value.trim());
   const menus=(data.menuItems||[]).filter((x:any)=>x.enabled&&x.title).map((x:any)=>"- "+(x.parent?x.parent+" ← ":"")+x.title+(x.description?"؛ "+x.description:""));
   if(menus.length)parts.push("منو و زیرمنوها:\n"+menus.join("\n"));
-  const catalog=(data.catalogItems||[]).filter((x:any)=>x.name).map((x:any)=>"- "+(x.type==="service"?"خدمت":"محصول")+": "+x.name+"؛ وضعیت: "+(x.available?"قابل ارائه":"فعلاً ارائه نمی‌شود")+(x.price?"؛ قیمت: "+x.price+" "+(x.priceUnit||""):"")+(x.duration?"؛ مدت: "+x.duration:"")+(x.capacity?"؛ موجودی/ظرفیت: "+x.capacity:"")+(x.description?"؛ توضیحات: "+x.description:""));
+  const catalog=(data.catalogItems||[]).filter((x:any)=>x.name).map((x:any)=>"- "+(x.type==="service"?"خدمت":"محصول")+": "+x.name+(x.category?"؛ دسته: "+x.category:"")+(x.subcategory?"؛ زیرشاخه: "+x.subcategory:"")+"؛ وضعیت: "+(x.available?"قابل ارائه":"فعلاً ارائه نمی‌شود")+(x.price?"؛ قیمت: "+x.price+" "+(x.priceUnit||""):"")+(x.duration?"؛ مدت: "+x.duration:"")+(x.capacity?"؛ موجودی/ظرفیت: "+x.capacity:"")+(x.description?"؛ توضیحات: "+x.description:""));
   if(catalog.length)parts.push("محصولات و خدمات:\n"+catalog.join("\n"));
   const hours=(data.hours||[]).filter((x:any)=>x.day).map((x:any)=>"- "+x.day+": "+(x.enabled?(x.open+" تا "+x.close):"تعطیل"));
   if(hours.some((x:any)=>x.enabled))parts.push("ساعات کاری:\n"+hours.join("\n"));
@@ -1124,7 +1124,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           answer=appendVerifiedSources(safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
           if(answer){
             const menu=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,13);
-            const labels=menu.length?menu.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
+            const labels=[...(menu.length?menu.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"]),"🏠 منوی اصلی"];
             if(businessData?.booking?.enabled){if(!labels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))labels.push("رزرو وقت");if(!labels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))labels.push("رزروهای من");}
             const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
             const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),quick_replies:labels.map((title:string,i:number)=>({content_type:"text",title:title.slice(0,20),payload:"BUSINESS_MENU_"+i}))}})});
@@ -1133,10 +1133,20 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           }
         }catch(error){console.error("Instagram AI reply failed",error)}
       }
+      if(menuReply?.answer){
+        try{
+          const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
+          const labels=(menuReply.options||[]).slice(0,13);
+          const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),...(labels.length?{quick_replies:labels.map((title:string,i:number)=>({content_type:"text",title:title.slice(0,20),payload:"MENU_"+i}))}:{})}})});
+          const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
+          if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer)]);
+          else console.error("Instagram menu reply failed",sentData.error?.message||"unknown Meta API error");
+        }catch(error){console.error("Instagram menu reply delivery failed",error)}
+      }
       if(bookingReply?.answer){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
-          const labels=(bookingReply.options||[]).slice(0,13);
+          const labels=[...(bookingReply.options||[]).filter((x:string)=>x!=="↩️ بازگشت"&&x!=="🏠 منوی اصلی"),"↩️ بازگشت","🏠 منوی اصلی"].slice(0,13);
           const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),...(labels.length?{quick_replies:labels.map((title:string,i:number)=>({content_type:"text",title:title.slice(0,20),payload:"BOOKING_"+i}))}:{})}})});
           const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
           if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer)]);
@@ -1205,6 +1215,7 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
     const selected=menuItems.find((x:any)=>normalizedText===String(x.title).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").trim().toLowerCase());
     if(selected)answer=selected.description||("گزینه «"+selected.title+"» انتخاب شد.");
   }
+  if(menuReply?.answer)answer=menuReply.answer;
   const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
