@@ -607,7 +607,7 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const model=(config.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast") as string;
   const system=(config.rows[0]?.system_prompt||"") as string;
   try{
-    const result=await env.AI.run(model,{messages:insuranceMessages(system,prompt),max_tokens:450});
+    const result=await env.AI.run(model,{messages:insuranceMessages(system,prompt),max_tokens:750});
     const raw=result as {response?:string;choices?:{message?:{content?:string}}[]};
     const answer=safePersianAnswer(raw.response||raw.choices?.[0]?.message?.content||"");
     await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters,output_characters)
@@ -624,6 +624,9 @@ const INSURANCE_AI_POLICY = `تو دستیار تخصصی پاسخ‌گویی ب
 اطلاعاتی مثل مبلغ حق‌بیمه، سقف تعهدات، درصد سود، شرایط پرداخت خسارت، مجوزها، استثنائات و مزایا را حدس نزن و بدون سند قطعی اعلام نکن.
 اگر جزئیات محصول یا بیمه‌نامه در اطلاعات در دسترس نیست، صریح بگو برای پاسخ دقیق باید نام طرح یا شرایط بیمه‌نامه بررسی شود.
 پوشش‌ها و مزایا را قطعی و تضمین‌شده جلوه نده؛ تفاوت شرایط هر طرح و مفاد قرارداد را یادآوری کن.
+اگر کاربر دو یا چند شرکت یا طرح بیمه را مقایسه کرد، در صورت وجود اطلاعات کافی یک جدول Markdown با ستون‌های «معیار»، «گزینه اول» و «گزینه دوم» ارائه کن و پس از آن نتیجه‌گیری کوتاه بنویس.
+برای خوانایی از تیترهای کوتاه، فهرست و جدول استفاده کن؛ پاسخ را با جمله کامل و نتیجه روشن تمام کن.
+هرگز لینک، نشانی اینترنتی، شماره بخشنامه یا منبع را جعل نکن. فقط منبعی را معرفی کن که نشانی یا مشخصات آن در اطلاعات ورودی وجود دارد؛ در غیر این صورت صریح بگو منبع رسمی در داده‌های فعلی موجود نیست.
 پاسخ را روشن، مؤدبانه، کاربردی و مختصر بنویس. از ادعاهای تبلیغاتی و فهرست‌های ساختگی خودداری کن.`;
 function insuranceMessages(customPrompt:string,userText:string){
   const extra=customPrompt.trim();
@@ -634,11 +637,15 @@ function insuranceMessages(customPrompt:string,userText:string){
   ];
 }
 function safePersianAnswer(value:string){
-  // Reject the whole completion if it contains non-Persian/Arabic letters (including Latin, Cyrillic, Vietnamese, CJK, Japanese or Korean).
+  const fallback="برای اینکه اطلاعات ناقص یا نادرست ارائه نشود، لطفاً سؤال را کمی دقیق‌تر مطرح کنید. برای مقایسه شرکت‌های بیمه، نام طرح یا شرایط بیمه‌نامه‌ها هم کمک‌کننده است.";
+  // Reject mixed-script output instead of exposing foreign words to Persian customers.
   const foreignScript=/[A-Za-z\u0100-\u024F\u0300-\u036F\u0400-\u052F\u1E00-\u1EFF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/u;
-  if(foreignScript.test(value))return "برای جلوگیری از ارائه اطلاعات ناقص یا نامعتبر، لطفاً سؤال خود را دوباره مطرح کنید تا پاسخ را به فارسی ارائه کنم.";
+  if(!value||foreignScript.test(value))return fallback;
   const answer=value.replace(/[ \t]{2,}/g," ").trim();
-  return answer || "برای پاسخ دقیق‌تر، لطفاً نام شرکت بیمه و نوع بیمه‌نامه یا سؤال بیمه‌ای خود را مشخص کنید.";
+  // Do not send a generation that stops mid-sentence (often caused by token limits).
+  const ending=answer.replace(/(?:\\*\\*|__|[*_\x60])+$/u,"").trimEnd();
+  if(!answer||!/[.!؟…]$/u.test(ending))return fallback;
+  return answer;
 }
 
 function constantTimeEqual(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
@@ -680,7 +687,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-          const generated=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",textBody),max_tokens:350});
+          const generated=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",textBody),max_tokens:700});
           const answer=safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"");
           if(answer){
             const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:answer.slice(0,1000)}})});
