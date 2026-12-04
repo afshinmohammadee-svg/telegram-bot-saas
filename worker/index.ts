@@ -890,6 +890,12 @@ export default {
         const { auth, pool } = getRuntime(env);
         return await botsApi(request, auth, pool);
       }
+      // Never let an unknown API URL fall through to the SPA HTML document.
+      // Frontend API callers expect JSON; returning index.html here causes
+      // "Unexpected token '<'" and hides the real routing problem.
+      if (url.pathname.startsWith("/api/")) {
+        return json({ error: "مسیر درخواستی API پیدا نشد.", path: url.pathname }, 404);
+      }
       return env.ASSETS.fetch(request);
     } catch (error) {
       const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
