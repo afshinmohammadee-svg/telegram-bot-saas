@@ -9,6 +9,7 @@ interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   AI: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
   CREDENTIALS_ENCRYPTION_KEY: string;
+  META_APP_ID?: string;
   META_APP_SECRET?: string;
   META_WEBHOOK_VERIFY_TOKEN?: string;
 }
@@ -504,6 +505,130 @@ async function ownedWorkspace(pool: Pool,userId: string,name="فضای کاری"
   const result=await pool.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) ON CONFLICT(slug) DO UPDATE SET owner_user_id=EXCLUDED.owner_user_id RETURNING id",[userId,name.slice(0,160)]);
   return result.rows[0].id as string;
 }
+
+function instagramOAuthRedirect(env:Env,params:Record<string,string>){
+  const target=new URL(env.APP_URL.replace(/\/$/,"")+"/");
+  for(const [key,value] of Object.entries(params))target.searchParams.set(key,value);
+  return Response.redirect(target.toString(),303);
+}
+async function instagramOAuthStart(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
+  const session=await getSessionWithRetry(request,auth);
+  if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  if(!env.META_APP_ID||!env.META_APP_SECRET)return json({error:"اتصال اینستاگرام هنوز توسط مدیر سامانه پیکربندی نشده است."},503);
+  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const entitlement=await pool.query(\`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+    WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
+    ORDER BY s.created_at DESC LIMIT 1\`,[workspaceId]);
+  if(!entitlement.rowCount)return json({error:"برای اتصال کانال ابتدا یک پلن فعال کن."},402);
+  if(entitlement.rows[0].features?.channels?.instagram!==true)return json({error:"اتصال اینستاگرام در پلن فعلی فعال نیست."},403);
+  const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+  await pool.query("DELETE FROM public.instagram_oauth_sessions WHERE expires_at<now() OR status IN ('completed','failed')");
+  await pool.query("INSERT INTO public.instagram_oauth_sessions(state_hash,user_id,workspace_id,status,expires_at) VALUES($1,$2,$3,'started',now()+interval '10 minutes')",[await sha256(state),session.user.id,workspaceId]);
+  const redirectUri=env.APP_URL.replace(/\/$/,"")+"/api/integrations/instagram/oauth/callback";
+  const authorize=new URL("https://www.facebook.com/v24.0/dialog/oauth");
+  authorize.searchParams.set("client_id",env.META_APP_ID);
+  authorize.searchParams.set("redirect_uri",redirectUri);
+  authorize.searchParams.set("state",state);
+  authorize.searchParams.set("response_type","code");
+  authorize.searchParams.set("scope","instagram_basic,instagram_manage_messages,pages_manage_metadata,pages_show_list,pages_read_engagement");
+  return Response.redirect(authorize.toString(),302);
+}
+async function instagramOAuthCallback(request:Request,pool:Pool,env:Env){
+  const url=new URL(request.url),state=url.searchParams.get("state")||"",code=url.searchParams.get("code")||"";
+  if(!/^[a-f0-9]{64}$/.test(state))return instagramOAuthRedirect(env,{instagram_oauth:"error",reason:"invalid_state"});
+  const stateHash=await sha256(state);
+  const session=await pool.query("SELECT id,workspace_id,status FROM public.instagram_oauth_sessions WHERE state_hash=$1 AND expires_at>now() LIMIT 1",[stateHash]);
+  if(!session.rowCount||session.rows[0].status!=="started")return instagramOAuthRedirect(env,{instagram_oauth:"error",reason:"expired"});
+  const sessionId=session.rows[0].id as string;
+  if(url.searchParams.has("error")||!code){
+    await pool.query("UPDATE public.instagram_oauth_sessions SET status='failed' WHERE id=$1",[sessionId]);
+    return instagramOAuthRedirect(env,{instagram_oauth:"error",reason:"cancelled"});
+  }
+  if(!env.META_APP_ID||!env.META_APP_SECRET){
+    await pool.query("UPDATE public.instagram_oauth_sessions SET status='failed' WHERE id=$1",[sessionId]);
+    return instagramOAuthRedirect(env,{instagram_oauth:"error",reason:"not_configured"});
+  }
+  try{
+    const redirectUri=env.APP_URL.replace(/\/$/,"")+"/api/integrations/instagram/oauth/callback";
+    const shortUrl=new URL("https://graph.facebook.com/v24.0/oauth/access_token");
+    shortUrl.searchParams.set("client_id",env.META_APP_ID);
+    shortUrl.searchParams.set("client_secret",env.META_APP_SECRET);
+    shortUrl.searchParams.set("redirect_uri",redirectUri);
+    shortUrl.searchParams.set("code",code);
+    const shortResponse=await fetch(shortUrl);
+    const shortData=await shortResponse.json() as {access_token?:string;error?:{message?:string}};
+    if(!shortResponse.ok||!shortData.access_token)throw new Error(shortData.error?.message||"Meta code exchange failed");
+    const longUrl=new URL("https://graph.facebook.com/v24.0/oauth/access_token");
+    longUrl.searchParams.set("grant_type","fb_exchange_token");
+    longUrl.searchParams.set("client_id",env.META_APP_ID);
+    longUrl.searchParams.set("client_secret",env.META_APP_SECRET);
+    longUrl.searchParams.set("fb_exchange_token",shortData.access_token);
+    const longResponse=await fetch(longUrl);
+    const longData=await longResponse.json() as {access_token?:string;error?:{message?:string}};
+    if(!longResponse.ok||!longData.access_token)throw new Error(longData.error?.message||"Meta long-lived token exchange failed");
+    const pagesUrl=new URL("https://graph.facebook.com/v24.0/me/accounts");
+    pagesUrl.searchParams.set("fields","id,name,access_token,instagram_business_account{id,username}");
+    pagesUrl.searchParams.set("limit","100");
+    pagesUrl.searchParams.set("access_token",longData.access_token);
+    const pagesResponse=await fetch(pagesUrl);
+    const pagesData=await pagesResponse.json() as {data?:Array<{id?:string;name?:string;access_token?:string;instagram_business_account?:{id?:string;username?:string}}>;error?:{message?:string}};
+    if(!pagesResponse.ok)throw new Error(pagesData.error?.message||"دریافت صفحه‌های متصل از Meta انجام نشد.");
+    const candidates=(pagesData.data||[]).filter(page=>page.id&&page.access_token&&page.instagram_business_account?.id).map(page=>({
+      pageId:page.id!,pageName:page.name||"Facebook Page",accessToken:page.access_token!,
+      accountId:page.instagram_business_account!.id!,username:page.instagram_business_account!.username||""
+    }));
+    if(!candidates.length){
+      await pool.query("UPDATE public.instagram_oauth_sessions SET status='failed' WHERE id=$1",[sessionId]);
+      return instagramOAuthRedirect(env,{instagram_oauth:"error",reason:"no_account"});
+    }
+    const encrypted=await encryptCredential(env,{candidates});
+    await pool.query("UPDATE public.instagram_oauth_sessions SET credentials_ciphertext=$2,status='selecting' WHERE id=$1",[sessionId,encrypted]);
+    return instagramOAuthRedirect(env,{instagram_oauth:"select",state});
+  }catch(error){
+    console.error("Instagram OAuth callback failed",error instanceof Error?error.message:String(error));
+    await pool.query("UPDATE public.instagram_oauth_sessions SET status='failed' WHERE id=$1",[sessionId]);
+    return instagramOAuthRedirect(env,{instagram_oauth:"error",reason:"exchange"});
+  }
+}
+async function instagramOAuthOptions(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
+  const session=await getSessionWithRetry(request,auth);
+  if(!session?.user?.id)return json({error:"نشست ورود منقضی شده است؛ دوباره وارد پنل شو."},401);
+  const state=new URL(request.url).searchParams.get("state")||"";
+  if(!/^[a-f0-9]{64}$/.test(state))return json({error:"درخواست اتصال معتبر نیست."},400);
+  const result=await pool.query("SELECT user_id,status,credentials_ciphertext FROM public.instagram_oauth_sessions WHERE state_hash=$1 AND expires_at>now() LIMIT 1",[await sha256(state)]);
+  if(!result.rowCount||result.rows[0].user_id!==session.user.id||result.rows[0].status!=="selecting"||!result.rows[0].credentials_ciphertext)return json({error:"درخواست اتصال منقضی شده است؛ دوباره تلاش کن."},410);
+  const payload=await decryptCredential(env,result.rows[0].credentials_ciphertext);
+  const candidates=Array.isArray(payload.candidates)?payload.candidates as Array<Record<string,string>>:[];
+  return json({options:candidates.map(item=>({pageId:item.pageId,pageName:item.pageName,accountId:item.accountId,username:item.username}))});
+}
+async function instagramOAuthComplete(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
+  const session=await getSessionWithRetry(request,auth);
+  if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const state=typeof body.state==="string"?body.state:"",pageId=typeof body.pageId==="string"?body.pageId:"";
+  if(!/^[a-f0-9]{64}$/.test(state)||!pageId)return json({error:"حساب انتخاب‌شده معتبر نیست."},400);
+  const result=await pool.query("SELECT id,workspace_id,user_id,status,credentials_ciphertext FROM public.instagram_oauth_sessions WHERE state_hash=$1 AND expires_at>now() LIMIT 1",[await sha256(state)]);
+  if(!result.rowCount||result.rows[0].user_id!==session.user.id||result.rows[0].status!=="selecting"||!result.rows[0].credentials_ciphertext)return json({error:"درخواست اتصال منقضی شده است؛ دوباره تلاش کن."},410);
+  const payload=await decryptCredential(env,result.rows[0].credentials_ciphertext);
+  const candidates=Array.isArray(payload.candidates)?payload.candidates as Array<Record<string,string>>:[];
+  const selected=candidates.find(item=>item.pageId===pageId);
+  if(!selected?.accountId||!selected.accessToken)return json({error:"حساب انتخاب‌شده در فهرست مجاز نیست."},400);
+  const subscribeUrl=new URL("https://graph.facebook.com/v24.0/"+encodeURIComponent(selected.accountId)+"/subscribed_apps");
+  subscribeUrl.searchParams.set("subscribed_fields","messages,messaging_postbacks");
+  subscribeUrl.searchParams.set("access_token",selected.accessToken);
+  const subscribe=await fetch(subscribeUrl,{method:"POST"});
+  const subscribeData=await subscribe.json() as {success?:boolean;error?:{message?:string}};
+  const active=subscribe.ok&&subscribeData.success===true;
+  const encrypted=await encryptCredential(env,{accessToken:selected.accessToken,accountId:selected.accountId,pageId:selected.pageId});
+  const displayName=selected.username?"@"+selected.username:selected.pageName||"حساب اینستاگرام";
+  const saved=await pool.query(\`INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,status,last_error)
+    VALUES($1,'instagram',$2,$3,$4,$5,$6)
+    ON CONFLICT(workspace_id,channel,external_account_id) DO UPDATE SET display_name=EXCLUDED.display_name,credentials_ciphertext=EXCLUDED.credentials_ciphertext,status=EXCLUDED.status,last_error=EXCLUDED.last_error,connected_at=CASE WHEN EXCLUDED.status='active' THEN now() ELSE public.channel_accounts.connected_at END,updated_at=now()
+    RETURNING id,status\`,[result.rows[0].workspace_id,selected.accountId,displayName,encrypted,active?"active":"pending",active?null:(subscribeData.error?.message||"ثبت اشتراک وب‌هوک Meta کامل نشد.")]);
+  await pool.query("UPDATE public.instagram_oauth_sessions SET status='completed',credentials_ciphertext=NULL WHERE id=$1",[result.rows[0].id]);
+  return json({success:true,message:active?"اینستاگرام با موفقیت متصل شد.":"ورود موفق بود؛ اما ثبت وب‌هوک Meta کامل نشد. مدیر سامانه باید تنظیمات اپلیکیشن را بررسی کند.",integration:{id:saved.rows[0].id,channel:"instagram",display_name:displayName,status:saved.rows[0].status}},active?201:202);
+}
+
 async function integrationsApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool,env: Env) {
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
@@ -543,27 +668,6 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
     if(!set.ok||!webhookResult.ok){await pool.query("UPDATE public.channel_accounts SET status='error',last_error=$2 WHERE id=$1",[accountId,webhookResult.description||"تنظیم وب‌هوک ناموفق بود"]);return json({error:webhookResult.description||"اتصال انجام شد اما تنظیم وب‌هوک تلگرام ناموفق بود."},502)}
     await pool.query("UPDATE public.channel_accounts SET status='active',connected_at=now(),last_error=NULL WHERE id=$1",[accountId]);
     return json({success:true,message:"ربات تلگرام با موفقیت متصل شد.",integration:{id:accountId,channel:"telegram",display_name:info.result.username?"@"+info.result.username:info.result.first_name,status:"active"}},201);
-  }
-  if(channel==="instagram") {
-    const accessToken=typeof body.accessToken==="string"?body.accessToken.trim():"";
-    const accountId=typeof body.accountId==="string"?body.accountId.trim():"";
-    if(!accessToken||!accountId||accessToken.length>4096||accountId.length>100) return json({error:"شناسه حساب حرفه‌ای و توکن دسترسی اینستاگرام را وارد کن."},400);
-    const verify=await fetch("https://graph.facebook.com/v21.0/"+encodeURIComponent(accountId)+"?fields=id,username&access_token="+encodeURIComponent(accessToken));
-    const profile=await verify.json() as {id?:string;username?:string;error?:{message?:string}};
-    if(!verify.ok||!profile.id) return json({error:profile.error?.message||"توکن یا شناسه حساب اینستاگرام معتبر نیست."},400);
-    const encrypted=await encryptCredential(env,{accessToken,accountId:profile.id});
-    const saved=await pool.query(`INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,status)
-      VALUES($1,'instagram',$2,$3,$4,'pending')
-      ON CONFLICT(workspace_id,channel,external_account_id) DO UPDATE SET display_name=EXCLUDED.display_name,credentials_ciphertext=EXCLUDED.credentials_ciphertext,status='pending',last_error=NULL,updated_at=now()
-      RETURNING id`,[workspaceId,profile.id,profile.username?"@"+profile.username:"حساب اینستاگرام",encrypted]);
-    const subscribe=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(profile.id)+"/subscribed_apps?subscribed_fields=messages,messaging_postbacks&access_token="+encodeURIComponent(accessToken),{method:"POST"});
-    const subscribeData=await subscribe.json() as {success?:boolean;error?:{message?:string}};
-    if(subscribe.ok&&subscribeData.success){
-      await pool.query("UPDATE public.channel_accounts SET status='active',connected_at=now(),last_error=NULL WHERE id=$1",[saved.rows[0].id]);
-      return json({success:true,message:"حساب اینستاگرام بررسی و برای دریافت پیام‌ها ثبت شد.",integration:{id:saved.rows[0].id,channel:"instagram",display_name:profile.username?"@"+profile.username:"Instagram",status:"active"}},201);
-    }
-    await pool.query("UPDATE public.channel_accounts SET status='pending',last_error=$2 WHERE id=$1",[saved.rows[0].id,subscribeData.error?.message||"وب‌هوک Meta هنوز ثبت نشده است."]);
-    return json({success:true,message:"توکن حساب معتبر است؛ اما ثبت وب‌هوک Meta کامل نشد. تنظیمات اپلیکیشن Meta را بررسی کن.",integration:{id:saved.rows[0].id,channel:"instagram",display_name:profile.username?"@"+profile.username:"Instagram",status:"pending"}},201);
   }
   return json({error:"این شبکه اجتماعی پشتیبانی نمی‌شود."},400);
 }
@@ -1438,6 +1542,23 @@ export default {
       if (url.pathname === "/api/admin/stats" && request.method === "GET") {
         const { auth, pool } = runtime();
         return await adminStats(request, auth, pool);
+      }
+
+
+      if(url.pathname==="/api/integrations/instagram/oauth/start"&&request.method==="GET"){
+        const {auth,pool}=runtime();
+        return await instagramOAuthStart(request,auth,pool,env);
+      }
+      if(url.pathname==="/api/integrations/instagram/oauth/callback"&&request.method==="GET"){
+        return await instagramOAuthCallback(request,dbPool(),env);
+      }
+      if(url.pathname==="/api/integrations/instagram/oauth/options"&&request.method==="GET"){
+        const {auth,pool}=runtime();
+        return await instagramOAuthOptions(request,auth,pool,env);
+      }
+      if(url.pathname==="/api/integrations/instagram/oauth/complete"&&request.method==="POST"){
+        const {auth,pool}=runtime();
+        return await instagramOAuthComplete(request,auth,pool,env);
       }
 
       if (url.pathname === "/api/integrations" && (request.method === "GET" || request.method === "POST")) {
