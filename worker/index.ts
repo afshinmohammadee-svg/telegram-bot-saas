@@ -856,32 +856,57 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
     VALUES($1,$2,'inbound','customer',$3,to_timestamp($4),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING`,
     [conversationId,String(message.message_id),message.text,Number(message.date||Date.now()/1000)]);
   await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
+  const businessData=await getWorkspaceBusinessData(pool,workspaceId);
+  const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,12);
+  const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
+  const keyboard=Array.from({length:Math.ceil(menuLabels.length/2)},(_,i)=>menuLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
+  const normalizedText=message.text.replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").replace(/[\u064B-\u065F\u0670]/g,"").replace(/[؟?!،,.؛:]/g," ").replace(/\s+/g," ").trim().toLowerCase();
+  let answer="";
+  let usedAi=false;
+  const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
+  if(/ساعت|ساعات|چه موقع باز|چه ساعتی باز/.test(normalizedText)){
+    answer=hours.length
+      ?"ساعات کاری مجموعه:\n"+hours.map((x:any)=>"• "+x.day+": "+x.open+" تا "+x.close).join("\n")
+      :"ساعات کاری هنوز در بخش «منوساز و اطلاعات» ثبت نشده است.";
+  }else if(/محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
+    const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name);
+    answer=items.length
+      ?"فهرست محصولات و خدمات:\n"+items.map((x:any)=>"• "+x.name+(x.price?" — "+x.price+" "+(x.priceUnit||""):"")+(x.available?"":" (فعلاً ارائه نمی‌شود)")).join("\n")
+      :"هنوز محصول یا خدمتی در فهرست ثبت نشده است.";
+  }else if(/تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی/.test(normalizedText)){
+    const info=businessData?.businessInfo||{};
+    const lines=[["تلفن",info.phone],["واتساپ",info.whatsapp],["ایمیل",info.email],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]].filter((x:any)=>typeof x[1]==="string"&&x[1].trim());
+    answer=lines.length?"اطلاعات تماس مجموعه:\n"+lines.map((x:any)=>"• "+x[0]+": "+x[1]).join("\n"):"اطلاعات تماس هنوز ثبت نشده است.";
+  }else{
+    const selected=menuItems.find((x:any)=>normalizedText===String(x.title).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").trim().toLowerCase());
+    if(selected)answer=selected.description||("گزینه «"+selected.title+"» انتخاب شد.");
+  }
   const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-  if(ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
+  if(!answer&&ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
     try{
       const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
       const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
       const sources=await retrieveInsuranceSources(message.text);
-      const businessData=await getWorkspaceBusinessData(pool,workspaceId);
       const result=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",message.text,sources,businessData),max_tokens:1400});
-      const answer=appendVerifiedSources(safePersianAnswer((result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
-      if(answer){
-        const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,12);
-        const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
-        const keyboard=Array.from({length:Math.ceil(menuLabels.length/2)},(_,i)=>menuLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
-        const sent=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:formatChannelAnswer(answer),reply_markup:{keyboard,resize_keyboard:true,is_persistent:true}})});
-        const sentData=await sent.json() as {ok?:boolean;result?:{message_id:number;date:number}};
-        if(sentData.ok&&sentData.result){
-          await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,String(sentData.result.message_id),formatChannelAnswer(answer),Number(sentData.result.date)]);
-          await pool.query("UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1",[conversationId]);
-          await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
-            VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
-        }
-      }
+      answer=appendVerifiedSources(safePersianAnswer((result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
+      usedAi=Boolean(answer);
     }catch(error){console.error("Telegram AI reply failed",error)}
   }
+  if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
+  try{
+    const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
+    const formattedAnswer=formatChannelAnswer(answer);
+    const sent=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:formattedAnswer,reply_markup:{keyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}})});
+    const sentData=await sent.json() as {ok?:boolean;description?:string;result?:{message_id:number;date:number}};
+    if(sentData.ok&&sentData.result){
+      await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,String(sentData.result.message_id),formattedAnswer,Number(sentData.result.date)]);
+      await pool.query("UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1",[conversationId]);
+      if(usedAi)await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
+        VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
+    }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
+  }catch(error){console.error("Telegram reply delivery failed",error)}
   await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
   return json({ok:true});
 }
