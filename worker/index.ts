@@ -20,6 +20,22 @@ function json(body: unknown, status = 200, extraHeaders: Record<string, string> 
   return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...extraHeaders } });
 }
 
+function isTransientDatabaseError(error: unknown) {
+  const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+  const message = error instanceof Error ? error.message : String(error);
+  return /^(08|57P|53300)/.test(code) || /ECONNRESET|ETIMEDOUT|EPIPE|Connection terminated|timeout expired/i.test(message);
+}
+
+async function getSessionWithRetry(request: Request, auth: ReturnType<typeof createAuth>) {
+  try {
+    return await getSessionWithRetry(request, auth);
+  } catch (error) {
+    if (!isTransientDatabaseError(error)) throw error;
+    await new Promise(resolve => setTimeout(resolve, 350));
+    return await getSessionWithRetry(request, auth);
+  }
+}
+
 function getRuntime(env: Env) {
   const runtime = globalThis as Runtime;
   if (!runtime.__telegramPool) {
@@ -46,7 +62,7 @@ function getRuntime(env: Env) {
 }
 
 async function accountApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const userId = session.user.id;
   if (request.method === "POST") {
@@ -85,7 +101,7 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
   return json({user:result.rows[0],role:result.rows[0].role,subscription:sub.rows[0]||null});
 }
 async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const [counts, conversations, customers, requests] = await Promise.all([
@@ -129,7 +145,7 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
 }
 
 async function subscriptionInfo(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const result = await pool.query(
@@ -158,7 +174,7 @@ async function publicPlansApi(pool:Pool){
 }
 
 async function adminStats(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
   if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
@@ -172,7 +188,7 @@ async function adminStats(request: Request, auth: ReturnType<typeof createAuth>,
 
 
 async function adminUsersApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
   if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
@@ -199,7 +215,7 @@ async function adminUsersApi(request: Request, auth: ReturnType<typeof createAut
   return json({ users: result.rows, total: result.rowCount });
 }
 async function adminPlansApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
   if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
@@ -214,7 +230,7 @@ async function adminPlansApi(request: Request, auth: ReturnType<typeof createAut
   return json({ plans: plans.rows });
 }
 async function adminAssignPlanApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
   if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
@@ -252,7 +268,7 @@ async function adminAssignPlanApi(request: Request, auth: ReturnType<typeof crea
 
 
 async function adminSubscriptionsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session=await auth.api.getSession({headers:request.headers});
+  const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
   if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
@@ -270,7 +286,7 @@ async function adminSubscriptionsApi(request: Request, auth: ReturnType<typeof c
   return json({subscriptions:result.rows,total:result.rowCount});
 }
 async function adminSubscriptionActionApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session=await auth.api.getSession({headers:request.headers});
+  const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
   if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
@@ -314,7 +330,7 @@ async function adminSubscriptionActionApi(request: Request, auth: ReturnType<typ
   finally{client.release()}
 }
 async function adminAuditApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session=await auth.api.getSession({headers:request.headers});
+  const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
   if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
@@ -326,7 +342,7 @@ async function adminAuditApi(request: Request, auth: ReturnType<typeof createAut
   return json({events:result.rows,total:result.rowCount});
 }
 async function adminReportsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session=await auth.api.getSession({headers:request.headers});
+  const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
   if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
@@ -353,7 +369,7 @@ async function adminReportsApi(request: Request, auth: ReturnType<typeof createA
 }
 
 async function adminUserStatusApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool) {
-  const session=await auth.api.getSession({headers:request.headers});
+  const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
   if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
@@ -369,7 +385,7 @@ async function adminUserStatusApi(request: Request,auth: ReturnType<typeof creat
 }
 
 async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session=await auth.api.getSession({headers:request.headers});
+  const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
   if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
@@ -435,7 +451,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
 }
 
 async function adminPlanUpdateApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
   if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
@@ -478,7 +494,7 @@ async function ownedWorkspace(pool: Pool,userId: string,name="فضای کاری"
   return result.rows[0].id as string;
 }
 async function integrationsApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool,env: Env) {
-  const session=await auth.api.getSession({headers:request.headers});
+  const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   if(request.method==="GET") {
     const ws=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[session.user.id]);
@@ -541,7 +557,7 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
   return json({error:"این شبکه اجتماعی پشتیبانی نمی‌شود."},400);
 }
 async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool) {
-  const session=await auth.api.getSession({headers:request.headers});
+  const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(request.method==="GET"){
@@ -565,7 +581,7 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   return json({success:true,message:"تنظیمات هوش مصنوعی ذخیره شد."});
 }
 async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool,env: Env) {
-  const session=await auth.api.getSession({headers:request.headers});
+  const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"متن آزمایش معتبر نیست."},400)}
@@ -699,7 +715,7 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
   if (!["GET", "POST", "PUT"].includes(request.method)) {
     return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
   }
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const workspaceResult = await pool.query("INSERT INTO public.workspaces (owner_user_id, name, slug) VALUES ($1, $2, 'ws-' || substr(md5($1), 1, 20)) ON CONFLICT (slug) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id RETURNING id", [userId, session?.user?.name || "فضای کاری"]);
@@ -878,7 +894,7 @@ export default {
     } catch (error) {
       const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
       const message = error instanceof Error ? error.message : String(error);
-      const transientDbError = /^(08|57P|53300)/.test(code) || /ECONNRESET|ETIMEDOUT|EPIPE|Connection terminated|timeout expired/i.test(message);
+      const transientDbError = isTransientDatabaseError(error);
       console.error("worker request failed", { path: url.pathname, code, message });
       // A read-only request can safely retry once after Neon wakes or replaces a dropped connection.
       if (request.method === "GET" && transientDbError && request.headers.get("x-db-retry") !== "1") {
