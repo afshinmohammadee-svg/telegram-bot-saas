@@ -975,8 +975,8 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const businessData=await getWorkspaceBusinessData(pool,workspaceId);
       const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData);
       const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-      const aiEntitlement=await pool.query(\`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
-        WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1\`,[workspaceId]);
+      const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+        WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
       let answer=bookingReply?.answer||"";
       if(!answer&&ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
         try{
