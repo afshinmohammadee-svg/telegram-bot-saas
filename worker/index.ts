@@ -1138,7 +1138,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           answer=appendVerifiedSources(safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
           if(answer){
             const menu=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,13);
-            const labels=[...(menu.length?menu.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"]),"🏠 منوی اصلی"];
+            const labels=[...(menu.length?menu.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"]),"↩️ بازگشت","🏠 منوی اصلی"];
             if(businessData?.booking?.enabled){if(!labels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))labels.push("رزرو وقت");if(!labels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))labels.push("رزروهای من");}
             const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
             const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),quick_replies:labels.map((title:string,i:number)=>({content_type:"text",title:title.slice(0,20),payload:"BUSINESS_MENU_"+i}))}})});
@@ -1244,7 +1244,7 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
     }catch(error){console.error("Telegram AI reply failed",error)}
   }
   if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
-  const replyLabels=bookingReply?.options?.length?[...bookingReply.options.filter((x:string)=>x!=="↩️ بازگشت"&&x!=="🏠 منوی اصلی"),"↩️ بازگشت","🏠 منوی اصلی"]:menuReply?.options||[...menuLabels,"🏠 منوی اصلی"];
+  const replyLabels=bookingReply?.options?.length?[...bookingReply.options.filter((x:string)=>x!=="↩️ بازگشت"&&x!=="🏠 منوی اصلی"),"↩️ بازگشت","🏠 منوی اصلی"]:menuReply?.options||[...menuLabels,"↩️ بازگشت","🏠 منوی اصلی"];
   const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
