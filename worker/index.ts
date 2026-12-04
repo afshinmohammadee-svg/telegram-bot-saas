@@ -1264,7 +1264,7 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
           const encoded=String(item.image).split(",")[1]||"";
           if(!encoded)continue;
           const bytes=Uint8Array.from(atob(encoded),(character)=>character.charCodeAt(0));
-          const form=new FormData();form.set("chat_id",String(message.chat.id));form.set("photo",new Blob([bytes],{type:"image/jpeg"}),"product.jpg");form.set("caption",String(item.name).slice(0,900));
+          const form=new FormData();form.set("chat_id",String(message.chat.id));form.set("photo",new Blob([bytes.buffer as ArrayBuffer],{type:"image/jpeg"}),"product.jpg");form.set("caption",String(item.name).slice(0,900));
           const photoResponse=await fetch("https://api.telegram.org/bot"+credential.token+"/sendPhoto",{method:"POST",body:form});
           if(!photoResponse.ok)console.error("Telegram product photo delivery failed",item.id);
         }catch(error){console.error("Telegram product photo delivery failed",error)}
