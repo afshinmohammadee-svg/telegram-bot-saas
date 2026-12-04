@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {Instagram,Send,PlugZap,RefreshCw,CheckCircle2,Copy,ExternalLink,ShieldCheck,ChevronDown,Info} from "lucide-react";
+import {Instagram,Send,PlugZap,RefreshCw,CheckCircle2,Copy,ExternalLink,ShieldCheck,Info} from "lucide-react";
 export function IntegrationsPanel(){
  const [items,setItems]=useState<any[]>([]),[telegram,setTelegram]=useState(""),[igToken,setIgToken]=useState(""),[igId,setIgId]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[copied,setCopied]=useState(false);\n const webhookUrl=typeof window!=="undefined"?window.location.origin+"/api/webhooks/instagram":"/api/webhooks/instagram";\n async function copyWebhook(){try{await navigator.clipboard.writeText(webhookUrl);setCopied(true);window.setTimeout(()=>setCopied(false),2200)}catch{setNotice("کپی خودکار ممکن نیست؛ نشانی وب‌هوک را دستی انتخاب و کپی کن.")}}
  async function refresh(){try{const r=await fetch("/api/integrations",{credentials:"same-origin"});const d=await r.json();if(r.ok)setItems(d.integrations||[])}catch{}}
