@@ -1,7 +1,9 @@
 import {useEffect,useState} from "react";
 import {Instagram,Send,PlugZap,RefreshCw,CheckCircle2,Copy,ExternalLink,ShieldCheck,Info} from "lucide-react";
 export function IntegrationsPanel(){
- const [items,setItems]=useState<any[]>([]),[telegram,setTelegram]=useState(""),[igToken,setIgToken]=useState(""),[igId,setIgId]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[copied,setCopied]=useState(false);\n const webhookUrl=typeof window!=="undefined"?window.location.origin+"/api/webhooks/instagram":"/api/webhooks/instagram";\n async function copyWebhook(){try{await navigator.clipboard.writeText(webhookUrl);setCopied(true);window.setTimeout(()=>setCopied(false),2200)}catch{setNotice("کپی خودکار ممکن نیست؛ نشانی وب‌هوک را دستی انتخاب و کپی کن.")}}
+ const [items,setItems]=useState<any[]>([]),[telegram,setTelegram]=useState(""),[igToken,setIgToken]=useState(""),[igId,setIgId]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[copied,setCopied]=useState(false);
+ const webhookUrl=typeof window!=="undefined"?window.location.origin+"/api/webhooks/instagram":"/api/webhooks/instagram";
+ async function copyWebhook(){try{await navigator.clipboard.writeText(webhookUrl);setCopied(true);window.setTimeout(()=>setCopied(false),2200)}catch{setNotice("کپی خودکار ممکن نیست؛ نشانی وب‌هوک را دستی انتخاب و کپی کن.")}}
  async function refresh(){try{const r=await fetch("/api/integrations",{credentials:"same-origin"});const d=await r.json();if(r.ok)setItems(d.integrations||[])}catch{}}
  useEffect(()=>{void refresh()},[]);
  async function connect(channel:"telegram"|"instagram"){setBusy(true);setNotice("");try{const body=channel==="telegram"?{channel,token:telegram}:{channel,accessToken:igToken,accountId:igId};const r=await fetch("/api/integrations",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||"اتصال انجام نشد.");setNotice(d.message||"اطلاعات اتصال ثبت شد.");setTelegram("");setIgToken("");setIgId("");await refresh()}catch(e){setNotice(e instanceof Error?e.message:"اتصال انجام نشد.")}finally{setBusy(false)}}
@@ -43,7 +45,8 @@ function renderAnswerInline(value:string){
  });
 }
 function renderAnswer(value:string){
- const lines=value.split(/\r?\n/),out:any[]=[];
+ const lines=value.split(/\r?
+/),out:any[]=[];
  for(let i=0;i<lines.length;){
   const line=lines[i].trim();
   if(!line){i++;continue;}
