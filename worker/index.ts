@@ -1114,7 +1114,7 @@ async function saveBookingFlow(pool:Pool,conversationId:string,flow:any|null){
   if(flow)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{bookingFlow}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(flow)]);
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'bookingFlow',updated_at=now() WHERE id=$1",[conversationId]);
 }
-async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId:string,channelAccountId:string,channel:"telegram"|"instagram",externalCustomerId:string,customerName:string,text:string,data:any){
+async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId:string,channelAccountId:string,channel:"telegram"|"instagram"|"bale"|"rubika",externalCustomerId:string,customerName:string,text:string,data:any){
   const normalized=normalizeBookingText(text);
   const current=await pool.query("SELECT metadata->'bookingFlow' AS flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
@@ -1307,24 +1307,27 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
   return json({ok:true});
 }
 
-async function telegramWebhook(request: Request,accountId: string,pool: Pool,env: Env) {
-  const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash FROM public.channel_accounts WHERE id=$1 AND channel='telegram' AND status='active'",[accountId]);
+async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubika",accountId: string,pool: Pool,env: Env,pathSecret?: string) {
+  const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash FROM public.channel_accounts WHERE id=$1 AND channel=$2 AND status='active'",[accountId,channel]);
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
-  const supplied=request.headers.get("X-Telegram-Bot-Api-Secret-Token")||"";
+  const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
   if(!supplied||await sha256(supplied)!==account.rows[0].webhook_secret_hash) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
   const update=await request.json() as any;
-  const message=update.message;
+  const ru=update.update||update;
+  const rawMessage=channel==="rubika"?ru.new_message:update.message;
+  const message=channel==="rubika"?{chat:{id:ru.chat_id},from:{id:rawMessage?.sender_id,first_name:"",last_name:"",username:""},text:rawMessage?.text,message_id:rawMessage?.message_id,date:Number(rawMessage?.time||Date.now()/1000)}:rawMessage;
+  if(channel==="rubika"&&rawMessage?.sender_type&&rawMessage.sender_type!=="User")return json({ok:true});
   if(!message?.chat?.id||!message?.from?.id||typeof message?.text!=="string") return json({ok:true});
-  const eventId=String(update.update_id??message.message_id);
+  const eventId=String(channel==="rubika"?message.message_id:(update.update_id??message.message_id));
   const payloadHash=await sha256(JSON.stringify(update));
   const inserted=await pool.query("INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash) VALUES($1,$2,$3) ON CONFLICT(channel_account_id,external_event_id) DO NOTHING RETURNING id",[accountId,eventId,payloadHash]);
   if(!inserted.rowCount) return json({ok:true});
   const workspaceId=account.rows[0].workspace_id as string;
   const from=message.from;
   const contact=await pool.query(`INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,username,display_name,first_name,last_name,language_code)
-    VALUES($1,'telegram',$2,$3,$4,$5,$6,$7)
+    VALUES($1,$8,$2,$3,$4,$5,$6,$7)
     ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET username=EXCLUDED.username,display_name=EXCLUDED.display_name,last_seen_at=now()
-    RETURNING id`,[workspaceId,String(from.id),from.username||null,[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"کاربر تلگرام",from.first_name||null,from.last_name||null,from.language_code||null]);
+    RETURNING id`,[workspaceId,String(from.id),from.username||null,[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||(channel==="bale"?"کاربر بله":channel==="rubika"?"کاربر روبیکا":"کاربر تلگرام"),from.first_name||null,from.last_name||null,from.language_code||null,channel]);
   const conversation=await pool.query(`INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
     VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status='open',updated_at=now() RETURNING id`,
     [workspaceId,accountId,contact.rows[0].id,String(message.chat.id)]);
@@ -1334,7 +1337,7 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
     [conversationId,String(message.message_id),message.text,Number(message.date||Date.now()/1000)]);
   await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
   const businessData=await getWorkspaceBusinessData(pool,workspaceId);
-  const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,accountId,"telegram",String(from.id),[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری",message.text,businessData);
+  const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری",message.text,businessData);
   const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
