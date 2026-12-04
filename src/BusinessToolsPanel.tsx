@@ -30,7 +30,7 @@ async function optimizeCatalogImage(file:File):Promise<string>{
  context.drawImage(source,0,0,canvas.width,canvas.height);source.close();
  const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error("تبدیل تصویر ناموفق بود.")),"image/jpeg",.78));
  if(blob.size>420000)throw new Error("حجم تصویر پس از فشرده‌سازی هنوز زیاد است؛ تصویر دیگری انتخاب کن.");
- return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("خواندن تصویر ناموفق بود."));reader.readAsDataURL(blob)});
+ return await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("خواندن تصویر ناموفق بود."));reader.readAsDataURL(blob)});
 }
 export function BusinessToolsPanel(){
  const [tab,setTab]=useState("menu"),[data,setData]=useState<BusinessData>(emptyData),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState(""),[hasBot,setHasBot]=useState(true),[reservations,setReservations]=useState<Reservation[]>([]),[reservationsLoading,setReservationsLoading]=useState(false),[reservationRefresh,setReservationRefresh]=useState(0),[editingCatalogId,setEditingCatalogId]=useState<string|null>(null),[canManage,setCanManage]=useState(true);
