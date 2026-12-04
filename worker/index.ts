@@ -935,10 +935,14 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
       const clock=String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
       const starts=localDateTimeToUtc(iso,clock,timezone),ends=new Date(starts.getTime()+duration*60000);
       if(starts.getTime()<Date.now()+5*60000)continue;
+      // Reject wall-clock times that cannot round-trip in this timezone (for example DST gaps).
+      const localParts=new Intl.DateTimeFormat("en-GB",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(starts);
+      const localValue=(key:string)=>localParts.find((part:any)=>part.type===key)?.value||"";
+      if(localValue("year")+"-"+localValue("month")+"-"+localValue("day")!==iso||localValue("hour")+":"+localValue("minute")!==clock)continue;
       const used=existing.rows.filter((r:any)=>r.service_id===String(service.id)&&new Date(r.starts_at).getTime()<ends.getTime()&&new Date(r.ends_at).getTime()>starts.getTime()).length;
       if(used>=capacity)continue;
-      const timeFa=clock.replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
-      const label=bookingDateLabel(iso,today)+" · "+timeFa;
+      const displayTime=new Intl.DateTimeFormat("fa-IR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(starts);
+      const label=bookingDateLabel(iso,today)+" · "+displayTime;
       rows.push({label,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString()});
       if(rows.length>=12)return rows;
     }
@@ -1059,6 +1063,16 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       return {answer:"برای ثبت این درخواست «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر"]};
     }
     const slot=flow.selectedSlot;
+    const scheduleDay=(data?.hours||[]).find((day:any)=>day.day===bookingDayName(slot.iso)&&day.enabled===true);
+    const [openHour,openMinute]=String(scheduleDay?.open||"").split(":").map(Number);
+    const [closeHour,closeMinute]=String(scheduleDay?.close||"").split(":").map(Number);
+    const slotMinute=Number(slot.clock?.slice(0,2))*60+Number(slot.clock?.slice(3,5));
+    const durationNow=bookingDuration(flow.service,Number(data.booking.slotMinutes)||30);
+    const expectedStart=localDateTimeToUtc(slot.iso,slot.clock,bookingTimezone(data));
+    if(!scheduleDay||!Number.isFinite(openHour)||!Number.isFinite(closeHour)||slotMinute<openHour*60+openMinute||slotMinute+durationNow>closeHour*60+closeMinute||Math.abs(expectedStart.getTime()-new Date(slot.startsAt).getTime())>1000){
+      await saveBookingFlow(pool,conversationId,null);
+      return {answer:"ساعات کاری یا منطقه زمانی مجموعه تغییر کرده است. برای جلوگیری از ثبت زمان اشتباه، لطفاً دوباره زمان‌های آزاد را دریافت کن.",options:["رزرو","🏠 منوی اصلی"]};
+    }
     const client=await pool.connect();
     try{
       await client.query("BEGIN");
