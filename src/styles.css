@@ -393,14 +393,14 @@
 .root-plan-card-head .root-plan-edit:focus-visible,.root-submit:focus-visible,.root-plan-actions button:focus-visible{
   outline:3px solid #75b99666;outline-offset:2px
 }
-.root-modal .root-submit{
+.root-modal .root-submit,.root-security-form .root-submit{
   min-height:46px;height:auto;padding:10px 16px;border:0;border-radius:12px;
   background:linear-gradient(110deg,#267653,#398c68);color:#fff;
   font:800 14px 'Vazirmatn',sans-serif;box-shadow:0 6px 16px #26765324;
   cursor:pointer;transition:filter .16s ease,transform .16s ease,box-shadow .16s ease
 }
-.root-modal .root-submit:hover:not(:disabled){filter:brightness(1.05);transform:translateY(-1px);box-shadow:0 9px 20px #26765330}
-.root-modal .root-submit:disabled{opacity:.55;cursor:wait;box-shadow:none}
+.root-modal .root-submit:hover:not(:disabled),.root-security-form .root-submit:hover:not(:disabled){filter:brightness(1.05);transform:translateY(-1px);box-shadow:0 9px 20px #26765330}
+.root-modal .root-submit:disabled,.root-security-form .root-submit:disabled{opacity:.55;cursor:wait;box-shadow:none}
 .root-plan-active{display:flex;align-items:center;gap:9px;padding:11px 12px;border:1px solid #dcebe0;border-radius:11px;background:#f4faf5;color:#315b48;font:700 12px 'Vazirmatn',sans-serif}
 .root-plan-active input{width:17px;height:17px;accent-color:#267653}
 @media(max-width:620px){
