@@ -639,7 +639,7 @@ async function retrieveInsuranceSources(userText:string):Promise<InsuranceSource
     {match:/خاورمیانه|خاور ميانه|middle.?east|melico/,title:"محصولات بیمه زندگی خاورمیانه – وب‌سایت رسمی",url:"https://melico.ir/"}
   ];
   const selected=targets.filter(x=>x.match.test(q));
-  const unique=[...new Map(selected.map(x=>[x.url,x])).values()];
+  const unique=selected.filter((x,index)=>selected.findIndex(y=>y.url===x.url)===index);
   const pages=await Promise.all(unique.map(async source=>{
     try{
       const response=await fetch(source.url,{headers:{"Accept":"text/html,application/xhtml+xml","User-Agent":"Mozilla/5.0 (compatible; InsuranceAssistant/1.0)"}});
