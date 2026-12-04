@@ -1276,7 +1276,9 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
           const sources=await retrieveInsuranceSources(textBody);
-          const generated=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",textBody,sources,businessData),max_tokens:1400});
+          const aiInput:Record<string,unknown>={messages:insuranceMessages(ai.rows[0].system_prompt||"",textBody,sources,businessData),max_tokens:1400};
+          if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
+          const generated=await env.AI.run(model,aiInput);
           answer=appendVerifiedSources(safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
           if(answer){
             const menu=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,13);
@@ -1381,7 +1383,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!answer&&ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
     try{
       const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
-      const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+      const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
       const sources=await retrieveInsuranceSources(message.text);
       const aiInput:Record<string,unknown>={messages:insuranceMessages(ai.rows[0].system_prompt||"",message.text,sources,businessData),max_tokens:1400};
       if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
