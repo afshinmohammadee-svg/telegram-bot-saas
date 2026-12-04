@@ -963,6 +963,23 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     const rows=mine.rows.map((r:any)=>"• "+r.service_name+"\n  "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:timezone}).format(new Date(r.starts_at))+"\n  وضعیت: "+(labels[r.status]||"در حال بررسی"));
     return {answer:"رزروهای ثبت‌شده شما 🌷\n\n"+rows.join("\n\n")+"\n\nبرای ثبت نوبت جدید، «رزرو» را بفرست.",options:["رزرو"]};
   }
+  const backIntent=/^(بازگشت|برگشت|قبلی|منوی اصلی|↩️ بازگشت)$/.test(normalized);
+  if(flow&&backIntent){
+    if(flow.stage==="confirm"){
+      flow.stage="slot";
+      await saveBookingFlow(pool,conversationId,flow);
+      return {answer:"به انتخاب زمان برگشتی. یکی از زمان‌های آزاد را انتخاب کن:",options:(flow.slots||[]).slice(0,8).map((x:any)=>x.label)};
+    }
+    if(flow.stage==="slot"){
+      flow={stage:"service",options:services.slice(0,10).map((x:any)=>({label:String(x.name).slice(0,20),id:String(x.id||x.name)}))};
+      await saveBookingFlow(pool,conversationId,flow);
+      return {answer:"به انتخاب خدمت برگشتی. خدمت موردنظرت را انتخاب کن:",options:flow.options.map((x:any)=>x.label)};
+    }
+    await saveBookingFlow(pool,conversationId,null);
+    const menu=(data?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,10).map((x:any)=>x.title);
+    if(data?.booking?.enabled)menu.push("رزرو وقت","رزروهای من");
+    return {answer:"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن:",options:menu.length?menu:["محصولات و خدمات","ساعات کاری","تماس با ما"]};
+  }
   const startIntent=/رزرو|نوبت|وقت ملاقات|وقت بگیر|وقت میخوام|وقت می‌خوام|میخوام رزرو|می‌خوام رزرو/.test(normalized);
   if(!flow&&!startIntent)return null;
   if(!data?.booking?.enabled)return {answer:"امکان رزرو آنلاین در حال حاضر فعال نیست. برای هماهنگی با مجموعه تماس بگیر.",options:[]};
@@ -1127,7 +1144,7 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
   if(businessData?.booking?.enabled){if(!menuLabels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))menuLabels.push("رزرو وقت");if(!menuLabels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))menuLabels.push("رزروهای من");}
-  const replyLabels=bookingReply?.options?.length?bookingReply.options:menuLabels;
+  const replyLabels=bookingReply?.options?.length?[...bookingReply.options,"↩️ بازگشت"]:menuLabels;
   const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
   const normalizedText=message.text.replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").replace(/[\u064B-\u065F\u0670]/g,"").replace(/[؟?!،,.؛:]/g," ").replace(/\s+/g," ").trim().toLowerCase();
   let answer=bookingReply?.answer||"";
