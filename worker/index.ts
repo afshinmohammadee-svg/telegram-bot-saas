@@ -1202,7 +1202,7 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
   const businessData=await getWorkspaceBusinessData(pool,workspaceId);
   const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,accountId,"telegram",String(from.id),[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری",message.text,businessData);
   const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
-  const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,12);
+  const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
   if(businessData?.booking?.enabled){if(!menuLabels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))menuLabels.push("رزرو وقت");if(!menuLabels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))menuLabels.push("رزروهای من");}
   
@@ -1219,7 +1219,7 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
   }else if(!bookingReply&&/محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
     const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name);
     answer=items.length
-      ?"فهرست محصولات و خدمات:\n"+items.map((x:any)=>"• "+x.name+(x.price?" — "+x.price+" "+(x.priceUnit||""):"")+(x.available?"":" (فعلاً ارائه نمی‌شود)")).join("\n")
+      ?"فهرست محصولات و خدمات:\n"+items.map((x:any)=>"• "+(x.category?x.category+(x.subcategory?" / "+x.subcategory:"")+" · ":"")+x.name+(x.price?" — "+x.price+" "+(x.priceUnit||""):"")+(x.available?"":" (فعلاً ارائه نمی‌شود)")).join("\n")
       :"هنوز محصول یا خدمتی در فهرست ثبت نشده است.";
   }else if(!bookingReply&&/تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی/.test(normalizedText)){
     const info=businessData?.businessInfo||{};
@@ -1257,6 +1257,19 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
       if(usedAi)await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
         VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
     }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
+    if(sentData.ok&&/محصولات|فهرست محصولات/.test(normalizedText)){
+      const photoItems=(businessData?.catalogItems||[]).filter((item:any)=>item.type==="product"&&item.available!==false&&item.image&&item.name).slice(0,6);
+      for(const item of photoItems){
+        try{
+          const encoded=String(item.image).split(",")[1]||"";
+          if(!encoded)continue;
+          const bytes=Uint8Array.from(atob(encoded),(character)=>character.charCodeAt(0));
+          const form=new FormData();form.set("chat_id",String(message.chat.id));form.set("photo",new Blob([bytes],{type:"image/jpeg"}),"product.jpg");form.set("caption",String(item.name).slice(0,900));
+          const photoResponse=await fetch("https://api.telegram.org/bot"+credential.token+"/sendPhoto",{method:"POST",body:form});
+          if(!photoResponse.ok)console.error("Telegram product photo delivery failed",item.id);
+        }catch(error){console.error("Telegram product photo delivery failed",error)}
+      }
+    }
   }catch(error){console.error("Telegram reply delivery failed",error)}
   await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
   return json({ok:true});
