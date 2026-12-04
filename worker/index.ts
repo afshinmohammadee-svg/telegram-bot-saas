@@ -28,11 +28,11 @@ function isTransientDatabaseError(error: unknown) {
 
 async function getSessionWithRetry(request: Request, auth: ReturnType<typeof createAuth>) {
   try {
-    return await getSessionWithRetry(request, auth);
+    return await auth.api.getSession({ headers: request.headers });
   } catch (error) {
     if (!isTransientDatabaseError(error)) throw error;
     await new Promise(resolve => setTimeout(resolve, 350));
-    return await getSessionWithRetry(request, auth);
+    return await auth.api.getSession({ headers: request.headers });
   }
 }
 
