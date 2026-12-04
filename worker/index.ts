@@ -945,6 +945,33 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
   }
   return rows;
 }
+async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,data:any){
+  const normalized=normalizeBookingText(text);
+  const main=/^(منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalized);
+  const back=/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized);
+  const items=(data?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title);
+  const state=await pool.query("SELECT metadata->'menuPath' AS menu_path FROM public.channel_conversations WHERE id=$1",[conversationId]);
+  let path=Array.isArray(state.rows[0]?.menu_path)?state.rows[0].menu_path.filter((x:any)=>typeof x==="string").slice(0,8):[];
+  let answer="";
+  if(main)path=[];
+  else if(back){if(!path.length)return null;path.pop();}
+  else{
+    const parent=path[path.length-1]||"";
+    const selected=items.find((x:any)=>String(x.parent||"")===parent&&normalizeBookingText(String(x.title))===normalized);
+    if(!selected)return null;
+    const children=items.filter((x:any)=>String(x.parent||"")===String(selected.title));
+    if(children.length){path.push(String(selected.title));answer="زیرمنوی «"+selected.title+"» را انتخاب کن:";}
+    else answer=String(selected.description||("گزینه «"+selected.title+"» انتخاب شد."));
+  }
+  if(path.length)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{menuPath}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(path)]);
+  else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
+  const parent=path[path.length-1]||"";
+  let options=items.filter((x:any)=>String(x.parent||"")===parent).slice(0,10).map((x:any)=>String(x.title).slice(0,20));
+  if(!path.length&&!options.length)options=["محصولات و خدمات","ساعات کاری","تماس با ما"];
+  if(!path.length&&data?.booking?.enabled){if(!options.some((x:string)=>/رزرو وقت|نوبت/.test(x)))options.push("رزرو وقت");if(!options.includes("رزروهای من"))options.push("رزروهای من");}
+  if(!answer)answer=path.length?"به این زیرمنو برگشتی. یکی از گزینه‌ها را انتخاب کن.":"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن.";
+  return {answer,options:[...options,...(path.length?["↩️ بازگشت"]:[]),"🏠 منوی اصلی"]};
+}
 async function saveBookingFlow(pool:Pool,conversationId:string,flow:any|null){
   if(flow)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{bookingFlow}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(flow)]);
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'bookingFlow',updated_at=now() WHERE id=$1",[conversationId]);
@@ -968,17 +995,24 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
   if(!data?.booking?.enabled)return {answer:"امکان رزرو آنلاین در حال حاضر فعال نیست. برای هماهنگی با مجموعه تماس بگیر.",options:[]};
   const services=(data.catalogItems||[]).filter((x:any)=>x.type==="service"&&x.available!==false&&x.name);
   if(!services.length){await saveBookingFlow(pool,conversationId,null);return {answer:"هنوز خدمتی برای رزرو ثبت نشده است. مدیر مجموعه باید خدمات را در بخش «سبد محصولات و خدمات» اضافه کند.",options:[]};}
-  const backIntent=/^(بازگشت|برگشت|قبلی|منوی اصلی|↩️ بازگشت)$/.test(normalized);
+  const mainMenuIntent=/^(منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalized);
+  const backIntent=/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized);
+  if(flow&&mainMenuIntent){
+    await saveBookingFlow(pool,conversationId,null);
+    const menu=(data?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent).slice(0,10).map((x:any)=>x.title);
+    if(data?.booking?.enabled)menu.push("رزرو وقت","رزروهای من");
+    return {answer:"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن:",options:[...(menu.length?menu:["محصولات و خدمات","ساعات کاری","تماس با ما"]),"🏠 منوی اصلی"]};
+  }
   if(flow&&backIntent){
     if(flow.stage==="confirm"){
       flow.stage="slot";
       await saveBookingFlow(pool,conversationId,flow);
-      return {answer:"به انتخاب زمان برگشتی. یکی از زمان‌های آزاد را انتخاب کن:",options:(flow.slots||[]).slice(0,8).map((x:any)=>x.label)};
+      return {answer:"به انتخاب زمان برگشتی. یکی از زمان‌های آزاد را انتخاب کن:",options:[...(flow.slots||[]).slice(0,7).map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]};
     }
     if(flow.stage==="slot"){
       flow={stage:"service",options:services.slice(0,10).map((x:any)=>({label:String(x.name).slice(0,20),id:String(x.id||x.name)}))};
       await saveBookingFlow(pool,conversationId,flow);
-      return {answer:"به انتخاب خدمت برگشتی. خدمت موردنظرت را انتخاب کن:",options:flow.options.map((x:any)=>x.label)};
+      return {answer:"به انتخاب خدمت برگشتی. خدمت موردنظرت را انتخاب کن:",options:[...flow.options.map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]};
     }
     await saveBookingFlow(pool,conversationId,null);
     const menu=(data?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,10).map((x:any)=>x.title);
@@ -989,7 +1023,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
   if(!flow){
     flow={stage:"service",options:services.slice(0,10).map((s:any)=>({label:String(s.name).slice(0,20),id:String(s.id||s.name)}))};
     await saveBookingFlow(pool,conversationId,flow);
-    return {answer:"حتماً، برای رزرو وقت ابتدا خدمت موردنظرت را انتخاب کن:",options:flow.options.map((x:any)=>x.label)};
+    return {answer:"حتماً، برای رزرو وقت ابتدا خدمت موردنظرت را انتخاب کن:",options:[...flow.options.map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]};
   }
   if(flow.stage==="service"){
     const selected=services.find((s:any)=>normalizeBookingText(s.name)===normalized||normalized.includes(normalizeBookingText(s.name))||flow.options?.some((o:any,i:number)=>o.id===String(s.id||s.name)&&(normalized===String(i+1)||normalized===normalizeBookingText(o.label))));
@@ -999,7 +1033,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     if(!slots.length){await saveBookingFlow(pool,conversationId,null);return {answer:"در روزهای آینده زمان آزادی برای این خدمت پیدا نکردم. ساعات کاری و مدت خدمت را بررسی کن یا با مجموعه تماس بگیر.",options:[]};}
     flow.slots=slots;
     await saveBookingFlow(pool,conversationId,flow);
-    return {answer:"برای «"+selected.name+"» نزدیک‌ترین زمان‌های آزاد این‌ها هستند. یکی را انتخاب کن:",options:slots.slice(0,8).map((x:any)=>x.label)};
+    return {answer:"برای «"+selected.name+"» نزدیک‌ترین زمان‌های آزاد این‌ها هستند. یکی را انتخاب کن:",options:[...slots.slice(0,7).map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]};
   }
   if(flow.stage==="slot"){
     const requestedDate=normalized.includes("امروز")?"today":normalized.includes("فردا")?"tomorrow":null;
@@ -1017,7 +1051,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     if(!slot){return {answer:"یکی از زمان‌های پیشنهادی را انتخاب کن. این فهرست فقط زمان‌های آزاد و داخل ساعات کاری است:",options:(flow.slots||[]).slice(0,8).map((x:any)=>x.label)};}
     flow.selectedSlot=slot;flow.stage="confirm";
     await saveBookingFlow(pool,conversationId,flow);
-    return {answer:"درخواست رزرو این زمان ثبت شود؟\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر"]};
+    return {answer:"درخواست رزرو این زمان ثبت شود؟\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر","↩️ بازگشت","🏠 منوی اصلی"]};
   }
   if(flow.stage==="confirm"){
     if(/^(خیر|نه|لغو|بیخیال|بی خیال)$/.test(normalized)){await saveBookingFlow(pool,conversationId,null);return {answer:"درخواست رزرو لغو شد. هر زمان خواستی دوباره پیام «رزرو» را بفرست.",options:[]};}
@@ -1076,10 +1110,11 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
       const businessData=await getWorkspaceBusinessData(pool,workspaceId);
       const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData);
+      const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
       const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
       const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
         WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-      let answer=bookingReply?.answer||"";
+      let answer=bookingReply?.answer||menuReply?.answer||"";
       if(!answer&&ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
@@ -1142,13 +1177,13 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
   await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
   const businessData=await getWorkspaceBusinessData(pool,workspaceId);
   const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,accountId,"telegram",String(from.id),[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری",message.text,businessData);
+  const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
   if(businessData?.booking?.enabled){if(!menuLabels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))menuLabels.push("رزرو وقت");if(!menuLabels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))menuLabels.push("رزروهای من");}
-  const replyLabels=bookingReply?.options?.length?[...bookingReply.options,"↩️ بازگشت"]:[...menuLabels,"↩️ منوی اصلی"];
-  const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
-  const normalizedText=message.text.replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").replace(/[\u064B-\u065F\u0670]/g,"").replace(/[؟?!،,.؛:]/g," ").replace(/\s+/g," ").trim().toLowerCase();
-  let answer=bookingReply?.answer||"";
+  
+  const normalizedText=normalizeBookingText(message.text);
+  let answer=bookingReply?.answer||menuReply?.answer||"";
   let usedAi=false;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
   if(!bookingReply&&/^(بازگشت|برگشت|منوی اصلی|↩️ منوی اصلی)$/.test(normalizedText)){
@@ -1184,6 +1219,8 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
     }catch(error){console.error("Telegram AI reply failed",error)}
   }
   if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
+  const replyLabels=bookingReply?.options?.length?[...bookingReply.options.filter((x:string)=>x!=="↩️ بازگشت"&&x!=="🏠 منوی اصلی"),"↩️ بازگشت","🏠 منوی اصلی"]:menuReply?.options||[...menuLabels,"🏠 منوی اصلی"];
+  const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
