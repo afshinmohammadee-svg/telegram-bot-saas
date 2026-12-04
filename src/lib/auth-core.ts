@@ -1,20 +1,7 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { admin } from "better-auth/plugins";
 import type { Pool } from "pg";
 import { authAccess, authRoles } from "./auth-permissions.js";
-
-// Better Auth lazily resolves AsyncLocalStorage through a dynamic import.
-// On Cloudflare Workers, an aborted first request can poison that cached promise
-// for the lifetime of the isolate. Seed the stores synchronously at module load.
-const betterAuthGlobal = ((globalThis as any)[Symbol.for("better-auth:global")] ??= {
-  epoch: 1,
-  context: {},
-}) as { context?: Record<string, unknown> };
-betterAuthGlobal.context ??= {};
-for (const key of ["requestStateAsyncStorage", "endpointContextAsyncStorage", "adapterAsyncStorage"]) {
-  betterAuthGlobal.context[key] ??= new AsyncLocalStorage();
-}
 
 export function createAuth(options: {
   pool: Pool;
