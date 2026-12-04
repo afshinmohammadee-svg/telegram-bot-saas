@@ -15,7 +15,7 @@ const days=["شنبه","یکشنبه","دوشنبه","سه‌شنبه","چهار
 const emptyData=():BusinessData=>({
  menuItems:[],catalogItems:[],
  businessInfo:{name:"",phone:"",whatsapp:"",email:"",address:"",website:"",instagram:"",intro:""},
- hours:days.map((day,i)=>({day,enabled:i<6,open:"09:00",close:"18:00"})),
+ hours:days.map(day=>({day,enabled:false,open:"09:00",close:"18:00"})),
  booking:{enabled:false,slotMinutes:"30",advanceDays:"14",notes:""}
 });
 const uid=()=>Math.random().toString(36).slice(2,10);
@@ -26,7 +26,7 @@ export function BusinessToolsPanel(){
  const save=async()=>{setSaving(true);setNotice("");try{const r=await fetch("/api/business-data",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({businessData:data})});const d=await r.json();if(!r.ok)throw new Error(d.error||"ذخیره اطلاعات انجام نشد.");setNotice("همه اطلاعات ذخیره شد و در پاسخ‌گویی هوش مصنوعی استفاده می‌شود.");}catch(e){setNotice(e instanceof Error?e.message:"ذخیره اطلاعات انجام نشد.")}finally{setSaving(false)}};
  const addMenu=()=>setData(d=>({...d,menuItems:[...d.menuItems,{id:uid(),title:"",description:"",parent:"",enabled:true}]}));
  const addCatalog=(type:"product"|"service")=>setData(d=>({...d,catalogItems:[...d.catalogItems,{id:uid(),type,name:"",description:"",price:"",priceUnit:"تومان",available:true,duration:"",capacity:""}]}));
- const tabs=[{id:"menu",label:"منوساز",icon:MenuIcon},{id:"catalog",label:"محصولات و خدمات",icon:Package},{id:"hours",label:"ساعات کاری و رزرو",icon:CalendarClock},{id:"contact",label:"تماس با ما",icon:Contact}];
+ const tabs=[{id:"menu",label:"منوساز",icon:MenuIcon},{id:"catalog",label:"سبد محصولات و خدمات",icon:Package},{id:"hours",label:"ساعات کاری و رزرو",icon:CalendarClock},{id:"contact",label:"تماس با ما",icon:Contact}];
  if(loading)return <section className="portal-panel portal-empty-inline"><RefreshCw size={24}/>در حال دریافت اطلاعات کسب‌وکار…</section>;
  return <div className="business-tools" dir="rtl">
   <section className="portal-integration-intro"><span><BookOpen size={22}/></span><div><h2>اطلاعات کسب‌وکار و محتوای دستیار</h2><p>هر چیزی اینجا ثبت کنی، به‌صورت خودکار در اختیار هوش مصنوعی قرار می‌گیرد؛ لازم نیست مشتری اطلاعات پایه را از تو بپرسد.</p></div></section>
