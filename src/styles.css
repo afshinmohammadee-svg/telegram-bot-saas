@@ -582,6 +582,16 @@
 .integration-webhook-box button,.integration-help-link{display:inline-flex;align-items:center;gap:7px}
 .integration-webhook-box button{grid-column:2;grid-row:2;border:1px solid #d4e1d7;background:#fff;border-radius:9px;padding:8px 11px;color:#285d3d;font-size:12px;font-weight:700;cursor:pointer}
 .integration-help-link{font-size:12px;margin-top:5px}
+
+.integration-connect-instagram{display:inline-flex;align-items:center;justify-content:center;gap:9px;width:100%;border:0;border-radius:12px;background:#176b43;color:#fff;padding:13px 16px;font-weight:800;font-size:14px;cursor:pointer;margin:8px 0}
+.integration-connect-instagram:hover{background:#125735}
+.integration-oauth-picker{display:grid;gap:14px;margin:16px 0}
+.integration-oauth-picker label{display:grid;gap:7px;font-size:13px;font-weight:700}
+.integration-oauth-picker select{width:100%;min-height:44px;border:1px solid var(--border,#d9e3dc);border-radius:10px;padding:8px 12px;background:var(--surface,#fff);color:var(--text,#20352a)}
+.integration-oauth-picker>button{border:0;border-radius:10px;background:#176b43;color:#fff;padding:12px 16px;font-weight:800;cursor:pointer}
+.integration-oauth-picker>button:disabled,.integration-connect-instagram:disabled{opacity:.55;cursor:not-allowed}
+.integration-guide>.integration-muted{display:block;margin:10px 0 0;background:#f7faf8;border:0;color:#64746a!important}
+
 @media(max-width:640px){
  .integration-guide{padding:15px}
  .integration-webhook-box{grid-template-columns:minmax(0,1fr)}
