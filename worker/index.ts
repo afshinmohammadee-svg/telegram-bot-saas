@@ -889,14 +889,16 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   try{
     const sources=await retrieveInsuranceSources(prompt);
     const businessData=await getWorkspaceBusinessData(pool,workspaceId);
-    const result=await env.AI.run(model,{messages:insuranceMessages(system,prompt,sources,businessData),max_tokens:1400});
+    const aiInput:Record<string,unknown>={messages:insuranceMessages(system,prompt,sources,businessData),max_tokens:1400};
+    if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
+    const result=await env.AI.run(model,aiInput);
     const raw=result as {response?:string;choices?:{message?:{content?:string}}[]};
     const answer=appendVerifiedSources(safePersianAnswer(raw.response||raw.choices?.[0]?.message?.content||""),sources);
     await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters,output_characters)
       VALUES($1,current_date,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,
       [workspaceId,prompt.length,answer.length]);
     return json({success:true,answer,model,sources:sources.map(({title,url})=>({title,url}))});
-  }catch(error){console.error("Workers AI test failed",error);return json({error:"مدل هوش مصنوعی در دسترس نیست؛ کمی بعد دوباره تلاش کن."},502)}
+  }catch(error){console.error("Workers AI test failed",{model,error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)});return json({error:"اجرای مدل هوش مصنوعی ناموفق بود. لطفاً کمی بعد دوباره آزمایش کن؛ جزئیات خطا برای بررسی فنی ثبت شد."},502)}
 }
 
 const INSURANCE_AI_POLICY = `تو دستیار هوشمند کسب‌وکار هستی و باید به زبان فارسی روان پاسخ بدهی.
@@ -1377,10 +1379,12 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
       const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
       const sources=await retrieveInsuranceSources(message.text);
-      const result=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",message.text,sources,businessData),max_tokens:1400});
+      const aiInput:Record<string,unknown>={messages:insuranceMessages(ai.rows[0].system_prompt||"",message.text,sources,businessData),max_tokens:1400};
+      if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
+      const result=await env.AI.run(model,aiInput);
       answer=appendVerifiedSources(safePersianAnswer((result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
       usedAi=Boolean(answer);
-    }catch(error){console.error("Telegram AI reply failed",error)}
+    }catch(error){console.error("Channel AI reply failed",{channel,model:ai.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)})}
   }
   if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
   const replyLabels=bookingReply?.options?.length?[...bookingReply.options.filter((x:string)=>x!=="↩️ بازگشت"&&x!=="🏠 منوی اصلی"),"↩️ بازگشت","🏠 منوی اصلی"]:menuReply?.options||[...menuLabels,"↩️ بازگشت","🏠 منوی اصلی"];
