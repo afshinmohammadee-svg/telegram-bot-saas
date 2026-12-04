@@ -599,3 +599,21 @@
  .integration-webhook-box button{justify-content:center}
  .integration-steps li{padding-right:39px}
 }
+
+
+.integration-guide-trigger{align-self:flex-start;border:1px solid #d6e7dc;background:#f4faf6;color:#236a4d;border-radius:10px;padding:9px 13px;font:700 12px 'Vazirmatn';cursor:pointer;transition:.18s}
+.integration-guide-trigger:hover{background:#e8f4ec;border-color:#9fcbb0;transform:translateY(-1px)}
+.integration-help-backdrop{position:fixed;inset:0;z-index:80;background:rgba(13,31,26,.58);backdrop-filter:blur(5px);display:grid;place-items:center;padding:18px}
+.integration-help-modal{width:min(100%,620px);max-height:min(88vh,760px);overflow:auto;background:#fff;border:1px solid #e4eee7;border-radius:20px;padding:24px 27px;box-shadow:0 24px 80px rgba(13,48,32,.24);color:#203b30}
+.integration-help-modal>header{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;margin-bottom:15px}
+.integration-help-modal>header span{font-size:10px;font-weight:800;color:#31815d}
+.integration-help-modal h2{font-size:19px;margin:5px 0;color:#183d2d}
+.integration-help-modal>header button{width:36px;height:36px;border:0;border-radius:10px;background:#f0f5f1;color:#587267;font-size:23px;cursor:pointer}
+.integration-help-modal .integration-steps{gap:13px;margin:17px 0}
+.integration-help-modal .integration-steps p{font-size:12px;line-height:2;color:#64776c}
+.integration-help-modal .integration-steps b{font-size:13px;color:#294a39}
+.integration-help-modal .integration-help-link{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:12px}
+.integration-help-note{padding:11px 13px;border-radius:10px;background:#f4f8f5;color:#687b70;font-size:11px;line-height:1.9}
+.integration-help-modal>footer{display:flex;justify-content:flex-end;border-top:1px solid #edf2ee;margin-top:20px;padding-top:15px}
+.integration-help-modal>footer button{border:0;border-radius:10px;background:#236a4d;color:white;padding:10px 20px;font:700 11px 'Vazirmatn';cursor:pointer}
+@media(max-width:600px){.integration-help-backdrop{padding:9px;align-items:end}.integration-help-modal{max-height:90dvh;padding:19px 16px;border-radius:18px 18px 12px 12px}.integration-help-modal h2{font-size:17px}}
