@@ -601,8 +601,10 @@
 }
 
 
-.integration-guide-trigger{align-self:flex-start;border:1px solid #d6e7dc;background:#f4faf6;color:#236a4d;border-radius:10px;padding:9px 13px;font:700 12px 'Vazirmatn';cursor:pointer;transition:.18s}
-.integration-guide-trigger:hover{background:#e8f4ec;border-color:#9fcbb0;transform:translateY(-1px)}
+.portal-integration-card{position:relative}
+.portal-integration-card .portal-integration-head{padding-left:34px}
+.integration-guide-trigger{position:absolute;left:13px;top:13px;width:30px;height:30px;display:grid;place-items:center;border:1px solid #d6e7dc;background:#f4faf6;color:#236a4d;border-radius:9px;padding:0;cursor:pointer;transition:background .18s,border-color .18s,color .18s}
+.integration-guide-trigger:hover{background:#e8f4ec;border-color:#9fcbb0;color:#174d36}
 .integration-help-backdrop{position:fixed;inset:0;z-index:80;background:rgba(13,31,26,.58);backdrop-filter:blur(5px);display:grid;place-items:center;padding:18px}
 .integration-help-modal{width:min(100%,620px);max-height:min(88vh,760px);overflow:auto;background:#fff;border:1px solid #e4eee7;border-radius:20px;padding:24px 27px;box-shadow:0 24px 80px rgba(13,48,32,.24);color:#203b30}
 .integration-help-modal>header{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;margin-bottom:15px}
