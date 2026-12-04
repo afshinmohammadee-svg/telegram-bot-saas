@@ -645,11 +645,11 @@
 @media(max-width:600px){.portal-help-backdrop{padding:9px;align-items:end}.portal-help-modal{max-height:90dvh;padding:19px 15px;border-radius:18px 18px 12px 12px}.portal-help-modal h2{font-size:17px}.portal-help-options>button{padding:11px}.portal-help-options small{font-size:10px}}
 
 
-/* Sticky portal navigation and back-to-top control */
-.portal-side{position:sticky;top:0;align-self:flex-start;height:100vh;min-height:100vh;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#42636a transparent}
+/* Safe navigation behavior: preserve the dashboard layout and mobile drawer */
+.portal-side{position:relative;top:auto;align-self:stretch;height:auto;min-height:100vh;overflow:visible;overscroll-behavior:auto}
 .portal-top{position:sticky;top:0;z-index:45}
 .portal-scroll-top{position:fixed;left:25px;bottom:25px;z-index:70;width:44px;height:44px;display:grid;place-items:center;border:1px solid #cfe3d8;border-radius:13px;background:#176b57;color:#fff;box-shadow:0 8px 24px rgba(13,57,43,.22);cursor:pointer;transition:transform .18s,background .18s,box-shadow .18s}
 .portal-scroll-top:hover{background:#105642;transform:translateY(-3px);box-shadow:0 12px 28px rgba(13,57,43,.28)}
 .portal-scroll-top:focus-visible{outline:3px solid #8bc9aa;outline-offset:3px}
-@media(max-width:620px){.portal-top{top:0}.portal-scroll-top{left:15px;bottom:16px;width:42px;height:42px}}
+@media(max-width:720px){.portal-side{position:fixed;top:0;right:0;bottom:0;align-self:auto;width:min(86vw,310px);height:100dvh;min-height:100dvh;overflow-y:auto;overscroll-behavior:contain}.portal-top{top:0}.portal-scroll-top{left:15px;bottom:16px;width:42px;height:42px}}
 @media(prefers-reduced-motion:reduce){.portal-scroll-top{transition:none}}
