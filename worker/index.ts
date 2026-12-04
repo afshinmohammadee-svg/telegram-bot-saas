@@ -634,10 +634,11 @@ function insuranceMessages(customPrompt:string,userText:string){
   ];
 }
 function safePersianAnswer(value:string){
-  const answer=value.replace(/[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF\\u3040-\\u30FF\\uAC00-\\uD7AF]/g,"").replace(/[ \\t]{2,}/g," ").trim();
+  const answer=value.replace(/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/g,"").replace(/[ \t]{2,}/g," ").trim();
   return answer || "برای پاسخ دقیق‌تر، لطفاً نام شرکت بیمه و نوع بیمه‌نامه یا سؤال بیمه‌ای خود را مشخص کنید.";
 }
-\nfunction constantTimeEqual(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
+
+function constantTimeEqual(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
 async function instagramWebhook(request:Request,pool:Pool,env:Env){
   const url=new URL(request.url);
   if(request.method==="GET"){
@@ -720,7 +721,7 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
   const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-  if(ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false&&aiEntitlement.rows[0].features?.autoReplies!==false){
+  if(ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
     try{
       const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
       const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
