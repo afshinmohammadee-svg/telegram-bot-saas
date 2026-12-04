@@ -649,6 +649,8 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
   const planFeatures=entitlement.rows[0].features||{};
   if(channel==="instagram"&&planFeatures.channels?.instagram!==true)return json({error:"اتصال اینستاگرام در پلن فعلی فعال نیست."},403);
   if(channel==="telegram"&&planFeatures.channels?.telegram===false)return json({error:"اتصال تلگرام در پلن فعلی فعال نیست."},403);
+  if(channel==="bale"&&planFeatures.channels?.bale===false)return json({error:"اتصال بله در پلن فعلی فعال نیست."},403);
+  if(channel==="rubika"&&planFeatures.channels?.rubika===false)return json({error:"اتصال روبیکا در پلن فعلی فعال نیست."},403);
   if(channel==="telegram") {
     const token=typeof body.token==="string"?body.token.trim():"";
     if(!/^\d{5,15}:[A-Za-z0-9_-]{20,}$/.test(token)) return json({error:"توکن ربات تلگرام معتبر نیست."},400);
@@ -1614,11 +1616,13 @@ export default {
         const pool = dbPool();
         return await instagramWebhook(request, pool, env);
       }
-      const telegramWebhookMatch = url.pathname.match(/^\/api\/webhooks\/telegram\/([0-9a-f-]{36})$/i);
-      if (telegramWebhookMatch && request.method === "POST") {
-        if (telegramWebhookMatch[1] === "00000000-0000-0000-0000-000000000000") return json({ error: "اتصال پیدا نشد." }, 404);
-        const pool = dbPool();
-        return await telegramWebhook(request, telegramWebhookMatch[1], pool, env);
+      const platformWebhookMatch=url.pathname.match(/^\/api\/webhooks\/(telegram|bale|rubika)\/([0-9a-f-]{36})(?:\/([a-f0-9]{48}))?$/i);
+      if(platformWebhookMatch&&request.method==="POST"){
+        const [,channel,accountId,pathSecret]=platformWebhookMatch;
+        if(accountId==="00000000-0000-0000-0000-000000000000")return json({error:"اتصال پیدا نشد."},404);
+        if(channel!=="telegram"&&!pathSecret)return json({error:"مسیر وب‌هوک معتبر نیست."},404);
+        const pool=dbPool();
+        return await channelWebhook(request,channel as "telegram"|"bale"|"rubika",accountId,pool,env,pathSecret);
       }
 
       if (url.pathname === "/api/business-team" && ["GET","POST","DELETE"].includes(request.method)) {
