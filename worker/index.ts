@@ -16,11 +16,13 @@ type Runtime = typeof globalThis & { __telegramPool?: Pool };
 const AUTH_CONTEXT_TIMEOUT_MS = 10_000;
 
 function withAuthTimeout<T>(promise: Promise<T>, operation: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(Object.assign(new Error(`Better Auth ${operation} timed out`), { code: "AUTH_TIMEOUT" })), AUTH_CONTEXT_TIMEOUT_MS);
   });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
 }
 
 const templates = new Set(["insurance", "realestate", "beauty", "shop", "clinic", "education", "restaurant", "general"]);
