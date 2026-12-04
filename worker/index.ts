@@ -884,8 +884,9 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   if(!entitlement.rowCount)return json({error:"برای آزمایش هوش مصنوعی ابتدا پلن فعال کن."},402);
   if(entitlement.rows[0].features?.aiReplies===false)return json({error:"هوش مصنوعی در پلن فعلی فعال نیست."},403);
   const config=await pool.query("SELECT model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-  const model=(config.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast") as string;
-  const system=(config.rows[0]?.system_prompt||"") as string;
+  const testableModels=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct","@cf/qwen/qwen3.8-27b"];
+  const model=typeof body.model==="string"&&testableModels.includes(body.model)?body.model:(config.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast") as string;
+  const system=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):(config.rows[0]?.system_prompt||"") as string;
   try{
     const sources=await retrieveInsuranceSources(prompt);
     const businessData=await getWorkspaceBusinessData(pool,workspaceId);
