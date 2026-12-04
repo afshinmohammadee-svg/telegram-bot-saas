@@ -643,3 +643,13 @@
 .portal-help-article{min-width:0;color:#52675a}.portal-help-article .integration-steps{margin:8px 0 16px;gap:15px}.portal-help-article .integration-steps li{padding-right:42px}.portal-help-article .integration-steps p{font-size:12px;line-height:2}.portal-help-article .integration-steps b{font-size:13px}.portal-help-article .integration-help-note{margin-top:12px}.portal-help-back{border:0;border-radius:10px;background:#236a4d;color:#fff;padding:10px 18px;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
 .portal-help-modal>footer button{border:0;border-radius:10px;background:#236a4d;color:#fff;padding:10px 20px;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
 @media(max-width:600px){.portal-help-backdrop{padding:9px;align-items:end}.portal-help-modal{max-height:90dvh;padding:19px 15px;border-radius:18px 18px 12px 12px}.portal-help-modal h2{font-size:17px}.portal-help-options>button{padding:11px}.portal-help-options small{font-size:10px}}
+
+
+/* Sticky portal navigation and back-to-top control */
+.portal-side{position:sticky;top:0;align-self:flex-start;height:100vh;min-height:100vh;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#42636a transparent}
+.portal-top{position:sticky;top:0;z-index:45}
+.portal-scroll-top{position:fixed;left:25px;bottom:25px;z-index:70;width:44px;height:44px;display:grid;place-items:center;border:1px solid #cfe3d8;border-radius:13px;background:#176b57;color:#fff;box-shadow:0 8px 24px rgba(13,57,43,.22);cursor:pointer;transition:transform .18s,background .18s,box-shadow .18s}
+.portal-scroll-top:hover{background:#105642;transform:translateY(-3px);box-shadow:0 12px 28px rgba(13,57,43,.28)}
+.portal-scroll-top:focus-visible{outline:3px solid #8bc9aa;outline-offset:3px}
+@media(max-width:620px){.portal-top{top:0}.portal-scroll-top{left:15px;bottom:16px;width:42px;height:42px}}
+@media(prefers-reduced-motion:reduce){.portal-scroll-top{transition:none}}
