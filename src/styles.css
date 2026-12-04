@@ -345,3 +345,38 @@
 
 .portal-plan-feature-tags{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 16px}
 .portal-plan-feature-tags span{font-size:10px;font-weight:800;color:#28784e;background:#e8f6ec;border-radius:8px;padding:5px 8px}
+
+
+/* Super-admin action buttons: consistent with the console palette */
+.root-title-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.root-title-actions .root-action-button,.root-plan-toolbar>button{
+  min-height:44px;padding:0 16px;border:1px solid #dce8df;border-radius:11px;
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;
+  background:#fff;color:#355b4b;font:700 14px 'Vazirmatn',sans-serif;
+  cursor:pointer;white-space:nowrap;box-shadow:0 3px 10px #183d2b0a;
+  transition:background .16s ease,border-color .16s ease,transform .16s ease,box-shadow .16s ease;
+}
+.root-title-actions .root-action-primary,.root-plan-toolbar>button{
+  background:#267653;border-color:#267653;color:#fff;box-shadow:0 5px 13px #26765324;
+}
+.root-title-actions .root-refresh{background:#edf5ef;border-color:#d8e9dc;color:#315e49;box-shadow:none}
+.root-title-actions .root-action-button:hover,.root-plan-toolbar>button:hover{transform:translateY(-1px);box-shadow:0 7px 16px #183d2b16}
+.root-title-actions .root-action-primary:hover,.root-plan-toolbar>button:hover{background:#1f6848;border-color:#1f6848}
+.root-title-actions .root-refresh:hover{background:#e2f0e6;border-color:#c8dfcf}
+.root-title-actions .root-action-button:disabled{opacity:.55;cursor:wait;transform:none}
+.root-spin{animation:rootSpin .9s linear infinite}
+@keyframes rootSpin{to{transform:rotate(360deg)}}
+.root-ops-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.root-ops-actions button{min-height:34px;padding:0 10px;border:1px solid #dce8df;border-radius:8px;background:#f3f8f4;color:#315e49;font:700 12px 'Vazirmatn';cursor:pointer}
+.root-ops-actions select{height:34px;border:1px solid #dce8df;border-radius:8px;background:#fff;color:#355b4b;padding:0 7px;font:12px 'Vazirmatn'}
+.root-ops-actions button:disabled{opacity:.5;cursor:wait}
+.root-ops-actions button:last-child{background:#fff1ef;border-color:#f0d7d2;color:#a65348}
+.root-ops-actions button:nth-last-child(2){background:#fff8e9;border-color:#f0e1c4;color:#947039}
+.root-plan-toolbar>button{flex:none}
+@media(max-width:620px){
+ .root-title-actions{display:grid;grid-template-columns:1fr 1fr;width:100%}
+ .root-title-actions .root-action-button{width:100%;min-width:0;padding:0 9px;font-size:13px}
+ .root-title-actions .root-action-primary{grid-column:1/-1}
+ .root-plan-toolbar>button{width:100%}
+ .root-ops-actions{min-width:270px}
+}
