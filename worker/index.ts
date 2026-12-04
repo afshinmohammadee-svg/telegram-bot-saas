@@ -531,7 +531,7 @@ async function instagramOAuthStart(request:Request,auth:ReturnType<typeof create
   authorize.searchParams.set("state",state);
   authorize.searchParams.set("response_type","code");
   authorize.searchParams.set("scope","instagram_basic,instagram_manage_messages,pages_manage_metadata,pages_show_list,pages_read_engagement");
-  return Response.redirect(authorize.toString(),302);
+  return json({url:authorize.toString()});
 }
 async function instagramOAuthCallback(request:Request,pool:Pool,env:Env){
   const url=new URL(request.url),state=url.searchParams.get("state")||"",code=url.searchParams.get("code")||"";
