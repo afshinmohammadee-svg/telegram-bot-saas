@@ -598,7 +598,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   const reservation=current.rows[0];
   if(status==="confirmed"&&reservation.status!=="confirmed"){
     const dateLabel=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:reservation.timezone||"Asia/Tehran"}).format(new Date(reservation.starts_at));
-    const message="خبر خوب! وقتت تأیید شد 🌷\\nخدمت: "+reservation.service_name+"\\nزمان: "+dateLabel+"\\nمنتظرت هستیم.";
+    const message="خبر خوب! وقتت تأیید شد 🌷\nخدمت: "+reservation.service_name+"\nزمان: "+dateLabel+"\nمنتظرت هستیم.";
     try{
       const credential=await decryptCredential(env,reservation.credentials_ciphertext);
       let sentId="";
@@ -940,7 +940,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     if(!slot){return {answer:"یکی از زمان‌های پیشنهادی را انتخاب کن. این فهرست فقط زمان‌های آزاد و داخل ساعات کاری است:",options:(flow.slots||[]).slice(0,8).map((x:any)=>x.label)};}
     flow.selectedSlot=slot;flow.stage="confirm";
     await saveBookingFlow(pool,conversationId,flow);
-    return {answer:"درخواست رزرو این زمان ثبت شود؟\\nخدمت: "+flow.serviceName+"\\nزمان: "+slot.label+"\\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه\\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر"]};
+    return {answer:"درخواست رزرو این زمان ثبت شود؟\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر"]};
   }
   if(flow.stage==="confirm"){
     if(/^(خیر|نه|لغو|بیخیال|بی خیال)$/.test(normalized)){await saveBookingFlow(pool,conversationId,null);return {answer:"درخواست رزرو لغو شد. هر زمان خواستی دوباره پیام «رزرو» را بفرست.",options:[]};}
