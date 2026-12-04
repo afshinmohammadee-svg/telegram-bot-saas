@@ -33,7 +33,7 @@ function json(body: unknown, status = 200, extraHeaders: Record<string, string> 
 function isTransientDatabaseError(error: unknown) {
   const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
   const message = error instanceof Error ? error.message : String(error);
-  return /^(08|57P|53300)/.test(code) || /ECONNRESET|ETIMEDOUT|EPIPE|Connection terminated|timeout expired/i.test(message);
+  return /^(08|57P|53300)/.test(code) || /ECONNRESET|ETIMEDOUT|EPIPE|ECONNREFUSED|Connection terminated|timeout expired|timeout exceeded when trying to connect/i.test(message);
 }
 
 async function getSessionWithRetry(request: Request, auth: ReturnType<typeof createAuth>) {
@@ -800,7 +800,7 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
+  async fetch(request: Request, env: Env, _ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     let requestPool: Pool | undefined;
     const dbPool = () => requestPool ??= createRequestPool(env);
@@ -809,7 +809,6 @@ export default {
       if (url.pathname.startsWith("/api/auth/")) {
         const { auth } = runtime();
         // Email sign-in is read-only: retry once when Neon drops a transient connection.
-        const recoveryRequest = request.clone();
         const retryRequest = url.pathname === "/api/auth/sign-in/email" && request.method === "POST" ? request.clone() : null;
         try {
           return await withAuthTimeout(auth.handler(request), "handler");
