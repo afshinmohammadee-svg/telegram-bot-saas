@@ -649,8 +649,8 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
   const planFeatures=entitlement.rows[0].features||{};
   if(channel==="instagram"&&planFeatures.channels?.instagram!==true)return json({error:"اتصال اینستاگرام در پلن فعلی فعال نیست."},403);
   if(channel==="telegram"&&planFeatures.channels?.telegram===false)return json({error:"اتصال تلگرام در پلن فعلی فعال نیست."},403);
-  if(channel==="bale"&&planFeatures.channels?.bale===false)return json({error:"اتصال بله در پلن فعلی فعال نیست."},403);
-  if(channel==="rubika"&&planFeatures.channels?.rubika===false)return json({error:"اتصال روبیکا در پلن فعلی فعال نیست."},403);
+  if(channel==="bale"&&planFeatures.channels?.bale!==true)return json({error:"اتصال بله در پلن فعلی فعال نیست."},403);
+  if(channel==="rubika"&&planFeatures.channels?.rubika!==true)return json({error:"اتصال روبیکا در پلن فعلی فعال نیست."},403);
   if(channel==="telegram") {
     const token=typeof body.token==="string"?body.token.trim():"";
     if(!/^\d{5,15}:[A-Za-z0-9_-]{20,}$/.test(token)) return json({error:"توکن ربات تلگرام معتبر نیست."},400);
