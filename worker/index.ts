@@ -963,6 +963,11 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     const rows=mine.rows.map((r:any)=>"• "+r.service_name+"\n  "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:timezone}).format(new Date(r.starts_at))+"\n  وضعیت: "+(labels[r.status]||"در حال بررسی"));
     return {answer:"رزروهای ثبت‌شده شما 🌷\n\n"+rows.join("\n\n")+"\n\nبرای ثبت نوبت جدید، «رزرو» را بفرست.",options:["رزرو"]};
   }
+  const startIntent=/رزرو|نوبت|وقت ملاقات|وقت بگیر|وقت میخوام|وقت می‌خوام|میخوام رزرو|می‌خوام رزرو/.test(normalized);
+  if(!flow&&!startIntent)return null;
+  if(!data?.booking?.enabled)return {answer:"امکان رزرو آنلاین در حال حاضر فعال نیست. برای هماهنگی با مجموعه تماس بگیر.",options:[]};
+  const services=(data.catalogItems||[]).filter((x:any)=>x.type==="service"&&x.available!==false&&x.name);
+  if(!services.length){await saveBookingFlow(pool,conversationId,null);return {answer:"هنوز خدمتی برای رزرو ثبت نشده است. مدیر مجموعه باید خدمات را در بخش «سبد محصولات و خدمات» اضافه کند.",options:[]};}
   const backIntent=/^(بازگشت|برگشت|قبلی|منوی اصلی|↩️ بازگشت)$/.test(normalized);
   if(flow&&backIntent){
     if(flow.stage==="confirm"){
@@ -980,11 +985,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     if(data?.booking?.enabled)menu.push("رزرو وقت","رزروهای من");
     return {answer:"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن:",options:menu.length?menu:["محصولات و خدمات","ساعات کاری","تماس با ما"]};
   }
-  const startIntent=/رزرو|نوبت|وقت ملاقات|وقت بگیر|وقت میخوام|وقت می‌خوام|میخوام رزرو|می‌خوام رزرو/.test(normalized);
-  if(!flow&&!startIntent)return null;
-  if(!data?.booking?.enabled)return {answer:"امکان رزرو آنلاین در حال حاضر فعال نیست. برای هماهنگی با مجموعه تماس بگیر.",options:[]};
-  const services=(data.catalogItems||[]).filter((x:any)=>x.type==="service"&&x.available!==false&&x.name);
-  if(!services.length){await saveBookingFlow(pool,conversationId,null);return {answer:"هنوز خدمتی برای رزرو ثبت نشده است. مدیر مجموعه باید خدمات را در بخش «سبد محصولات و خدمات» اضافه کند.",options:[]};}
+
   if(!flow){
     flow={stage:"service",options:services.slice(0,10).map((s:any)=>({label:String(s.name).slice(0,20),id:String(s.id||s.name)}))};
     await saveBookingFlow(pool,conversationId,flow);
