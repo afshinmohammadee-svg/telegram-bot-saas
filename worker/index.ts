@@ -669,6 +669,36 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
     await pool.query("UPDATE public.channel_accounts SET status='active',connected_at=now(),last_error=NULL WHERE id=$1",[accountId]);
     return json({success:true,message:"ربات تلگرام با موفقیت متصل شد.",integration:{id:accountId,channel:"telegram",display_name:info.result.username?"@"+info.result.username:info.result.first_name,status:"active"}},201);
   }
+  if(channel==="bale"||channel==="rubika"){
+    const token=typeof body.token==="string"?body.token.trim():"";
+    if(token.length<20||token.length>300||token.includes(" "))return json({error:"توکن ربات معتبر نیست."},400);
+    const rubika=channel==="rubika";
+    const base=rubika?"https://botapi.rubika.ir/v3/"+encodeURIComponent(token):"https://tapi.bale.ai/bot"+token;
+    let identity:any;
+    try{
+      const response=await fetch(base+"/getMe",{method:rubika?"POST":"GET"});
+      const data=await response.json() as any;
+      if(!response.ok||(rubika?data.status!=="OK":data.ok!==true))return json({error:data.description||data.status_det||"توکن تأیید نشد."},400);
+      identity=rubika?(data.data?.bot||data.data||{}):(data.result||{});
+    }catch{return json({error:"ارتباط با پیام‌رسان برقرار نشد."},502)}
+    const externalId=String(identity.id??identity.bot_id??identity.user_id??"");
+    if(!externalId)return json({error:"شناسه ربات از پیام‌رسان دریافت نشد."},400);
+    const displayName=identity.username?"@"+identity.username:(identity.first_name||identity.bot_title||identity.name||(rubika?"ربات روبیکا":"ربات بله"));
+    const secret=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");
+    const encrypted=await encryptCredential(env,{token});
+    const saved=await pool.query("INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,webhook_secret_hash,status) VALUES($1,$2,$3,$4,$5,$6,'pending') ON CONFLICT(workspace_id,channel,external_account_id) DO UPDATE SET display_name=EXCLUDED.display_name,credentials_ciphertext=EXCLUDED.credentials_ciphertext,webhook_secret_hash=EXCLUDED.webhook_secret_hash,status='pending',last_error=NULL,updated_at=now() RETURNING id",[workspaceId,channel,externalId,displayName,encrypted,await sha256(secret)]);
+    const id=saved.rows[0].id as string;
+    const webhook=env.APP_URL.replace(/\/$/,"")+"/api/webhooks/"+channel+"/"+id+"/"+secret;
+    const method=rubika?"updateBotEndpoints":"setWebhook";
+    const payload=rubika?{url:webhook,type:"ReceiveUpdate"}:{url:webhook};
+    try{
+      const response=await fetch(base+"/"+method,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+      const result=await response.json() as any;
+      if(!response.ok||(rubika?result.status!=="OK":result.ok!==true))throw new Error(result.description||result.status_det||"ثبت وب‌هوک ناموفق بود.");
+    }catch(error){const reason=error instanceof Error?error.message:"ثبت وب‌هوک ناموفق بود.";await pool.query("UPDATE public.channel_accounts SET status='error',last_error=$2 WHERE id=$1",[id,reason.slice(0,500)]);return json({error:reason},502)}
+    await pool.query("UPDATE public.channel_accounts SET status='active',connected_at=now(),last_error=NULL WHERE id=$1",[id]);
+    return json({success:true,message:"ربات "+(rubika?"روبیکا":"بله")+" متصل شد.",integration:{id,channel,display_name:displayName,status:"active"}},201);
+  }
   return json({error:"این شبکه اجتماعی پشتیبانی نمی‌شود."},400);
 }
 function normalizeBusinessData(input:unknown){
