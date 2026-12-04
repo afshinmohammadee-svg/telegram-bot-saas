@@ -911,7 +911,8 @@ export default {
       const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
       const message = error instanceof Error ? error.message : String(error);
       const transientDbError = isTransientDatabaseError(error);
-      console.error("worker request failed", { path: url.pathname, code, message });
+      const diagnosticId = crypto.randomUUID();
+      console.error("worker request failed", { diagnosticId, path: url.pathname, code, message });
       // A read-only request can safely retry once after Neon wakes or replaces a dropped connection.
       if (request.method === "GET" && transientDbError && request.headers.get("x-db-retry") !== "1") {
         await new Promise(resolve => setTimeout(resolve, 300));
@@ -921,7 +922,7 @@ export default {
       }
       if (url.pathname.startsWith("/api/")) {
         return json(
-          { error: transientDbError ? "ارتباط پایگاه داده لحظه‌ای قطع شد؛ دوباره تلاش کن." : "سرویس موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن." },
+          { error: transientDbError ? "ارتباط پایگاه داده لحظه‌ای قطع شد؛ دوباره تلاش کن." : "سرویس موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن.", diagnosticId, path: url.pathname, code: code || undefined },
           transientDbError ? 503 : 500,
           transientDbError ? { "Retry-After": "2" } : {},
         );
