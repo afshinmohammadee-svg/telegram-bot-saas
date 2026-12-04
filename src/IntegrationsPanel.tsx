@@ -52,8 +52,7 @@ function renderAnswerInline(value:string){
  });
 }
 function renderAnswer(value:string){
- const lines=value.split(/\r?
-/),out:any[]=[];
+ const lines=value.split(String.fromCharCode(10)),out:any[]=[];
  for(let i=0;i<lines.length;){
   const line=lines[i].trim();
   if(!line){i++;continue;}
