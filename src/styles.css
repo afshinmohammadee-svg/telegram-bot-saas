@@ -407,3 +407,45 @@
   .root-plan-card-head .root-plan-edit{min-height:40px;padding:0 10px}
   .root-modal .root-submit{font-size:13px}
 }
+
+
+/* Customer business content manager: menu, catalogue, booking and contact */
+.business-tools{display:flex;flex-direction:column;gap:16px;min-width:0}
+.business-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:7px;background:#edf4ef;border:1px solid #e1ebe3;border-radius:14px}
+.business-tabs button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 15px;border:0;border-radius:10px;background:transparent;color:#60776a;font:700 12px 'Vazirmatn',sans-serif;cursor:pointer}
+.business-tabs button.active{background:#fff;color:#246b4c;box-shadow:0 3px 12px #264d3610}
+.business-section{display:flex;flex-direction:column;gap:14px}
+.business-add-group{display:flex;gap:7px;flex-wrap:wrap}
+.business-add{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:0 12px;border:1px solid #cfe4d5;border-radius:10px;background:#edf8f0;color:#28734f;font:700 12px 'Vazirmatn',sans-serif;cursor:pointer;white-space:nowrap}
+.business-add:hover{background:#e1f3e7;border-color:#b9d8c3}
+.business-item{padding:15px;border:1px solid #e5eee7;border-radius:14px;background:#fbfdfb}
+.business-item-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;color:#315d47;font-size:13px}
+.business-delete{display:inline-flex;align-items:center;gap:5px;border:0;background:#fff0ed;color:#ad554a;border-radius:8px;padding:7px 9px;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
+.business-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.business-form-grid label{display:flex;flex-direction:column;gap:6px;color:#456252;font-size:12px;font-weight:800;min-width:0}
+.business-form-grid label.full{grid-column:1/-1}
+.business-form-grid input,.business-form-grid textarea,.business-hour-row input[type=time]{width:100%;min-width:0;min-height:42px;border:1px solid #dce8df;border-radius:10px;background:#fff;padding:9px 11px;color:#29483b;font:13px 'Vazirmatn',sans-serif;outline:none}
+.business-form-grid textarea{resize:vertical;line-height:1.9}
+.business-form-grid input:focus,.business-form-grid textarea:focus,.business-hour-row input:focus{border-color:#72b999;box-shadow:0 0 0 3px #72b99922}
+.business-form-grid .business-check,.business-check{display:flex;flex-direction:row;align-items:center;gap:8px;color:#486451;font-size:12px;font-weight:700}
+.business-check input{width:17px;height:17px;min-height:0;accent-color:#287c58;flex:none}
+.business-hours{display:flex;flex-direction:column;gap:8px}
+.business-hour-row{display:grid;grid-template-columns:minmax(90px,1fr) minmax(100px,140px) 20px minmax(100px,140px);align-items:center;gap:10px;padding:9px 11px;border:1px solid #e6eee8;border-radius:11px;background:#fbfdfb}
+.business-hour-row>span{text-align:center;color:#8b9b91;font-size:12px}
+.business-hour-row input:disabled{opacity:.45;background:#f0f3f0}
+.business-booking{margin-top:5px;padding:15px;border-radius:13px;background:#f3f8f4;display:flex;flex-direction:column;gap:14px}
+.business-savebar{position:sticky;bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid #dce9df;border-radius:14px;background:#fffffff2;box-shadow:0 8px 26px #244b3514;backdrop-filter:blur(12px);z-index:2}
+.business-savebar span{color:#718379;font-size:11px;line-height:1.8}
+.business-savebar button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:43px;padding:0 16px;border:0;border-radius:10px;background:#236a4d;color:#fff;font:800 12px 'Vazirmatn',sans-serif;cursor:pointer;white-space:nowrap}
+.business-savebar button:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:620px){
+ .business-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .business-tabs button{padding:0 7px;font-size:11px}
+ .business-form-grid{grid-template-columns:1fr}
+ .business-form-grid label.full{grid-column:auto}
+ .business-hour-row{grid-template-columns:1fr 1fr 15px 1fr;gap:6px;padding:8px}
+ .business-hour-row input[type=time]{padding:6px;font-size:11px}
+ .business-savebar{align-items:stretch;flex-direction:column}
+ .business-savebar button{width:100%}
+ .business-add-group{width:100%}.business-add-group button{flex:1}
+}
