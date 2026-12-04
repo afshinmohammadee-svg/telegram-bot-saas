@@ -640,5 +640,6 @@
 .portal-help-options small{font-size:11px;line-height:1.8;color:#7a8a80}
 .portal-help-options>button>svg{flex:none;color:#91a197}
 .portal-help-modal>footer{display:flex;justify-content:flex-end;margin-top:18px;padding-top:14px;border-top:1px solid #edf2ee}
+.portal-help-article{min-width:0;color:#52675a}.portal-help-article .integration-steps{margin:8px 0 16px;gap:15px}.portal-help-article .integration-steps li{padding-right:42px}.portal-help-article .integration-steps p{font-size:12px;line-height:2}.portal-help-article .integration-steps b{font-size:13px}.portal-help-article .integration-help-note{margin-top:12px}.portal-help-back{border:0;border-radius:10px;background:#236a4d;color:#fff;padding:10px 18px;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
 .portal-help-modal>footer button{border:0;border-radius:10px;background:#236a4d;color:#fff;padding:10px 20px;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
 @media(max-width:600px){.portal-help-backdrop{padding:9px;align-items:end}.portal-help-modal{max-height:90dvh;padding:19px 15px;border-radius:18px 18px 12px 12px}.portal-help-modal h2{font-size:17px}.portal-help-options>button{padding:11px}.portal-help-options small{font-size:10px}}
