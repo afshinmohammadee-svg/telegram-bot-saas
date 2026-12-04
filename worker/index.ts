@@ -579,7 +579,7 @@ function normalizeBusinessData(input:unknown){
     booking:(()=>{const x=value.booking&&typeof value.booking==="object"?value.booking as Record<string,unknown>:{};return {enabled:x.enabled===true,slotMinutes:text(x.slotMinutes,4),advanceDays:text(x.advanceDays,4),notes:text(x.notes,1000)}})()
   };
 }
-async function businessReservationsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+async function businessReservationsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
@@ -591,9 +591,34 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
+  const current=await pool.query(`SELECT r.id,r.status,r.channel,r.external_customer_id,r.customer_name,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id
+    FROM public.business_reservations r JOIN public.channel_accounts ca ON ca.id=r.channel_account_id
+    WHERE r.id=$1 AND r.workspace_id=$2 LIMIT 1`,[id,workspaceId]);
+  if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
+  const reservation=current.rows[0];
+  if(status==="confirmed"&&reservation.status!=="confirmed"){
+    const dateLabel=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(reservation.starts_at));
+    const message="خبر خوب! وقتت تأیید شد 🌷\\nخدمت: "+reservation.service_name+"\\nزمان: "+dateLabel+"\\nمنتظرت هستیم.";
+    try{
+      const credential=await decryptCredential(env,reservation.credentials_ciphertext);
+      let sentId="";
+      if(reservation.channel==="telegram"){
+        const response=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:reservation.external_customer_id,text:message})});
+        const result=await response.json() as {ok?:boolean;description?:string;result?:{message_id:number}};
+        if(!response.ok||!result.ok||!result.result?.message_id)throw new Error(result.description||"ارسال پیام تلگرام ناموفق بود.");
+        sentId=String(result.result.message_id);
+      }else if(reservation.channel==="instagram"){
+        const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||reservation.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:reservation.external_customer_id},message:{text:message}})});
+        const result=await response.json() as {message_id?:string;error?:{message?:string}};
+        if(!response.ok||!result.message_id)throw new Error(result.error?.message||"ارسال پیام اینستاگرام ناموفق بود.");
+        sentId=result.message_id;
+      }else throw new Error("کانال این رزرو برای ارسال پیام پشتیبانی نمی‌شود.");
+      await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) SELECT conversation_id,$2,'outbound','assistant',$3,now(),now(),'sent' FROM public.business_reservations WHERE id=$1 ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[id,sentId,message]);
+    }catch(error){console.error("Reservation confirmation notification failed",error);return json({error:"رزرو هنوز تأیید نشد؛ ارسال پیام به مشتری ناموفق بود. اتصال کانال را بررسی و دوباره تلاش کن."},502);}
+  }
   const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status",[id,workspaceId,status]);
-  if(!updated.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
-  return json({success:true,reservation:updated.rows[0]});
+  if(!updated.rowCount)return json({error:"به‌روزرسانی وضعیت رزرو انجام نشد."},409);
+  return json({success:true,reservation:updated.rows[0],notificationSent:status==="confirmed"});
 }
 async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
@@ -934,7 +959,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,service_id,service_name,starts_at,ends_at,status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11)",[workspaceId,channelAccountId,conversationId,channel,externalCustomerId,customerName||"مشتری",flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||"")]);
       await client.query("COMMIT");
       await saveBookingFlow(pool,conversationId,null);
-      return {answer:"درخواست رزروت با موفقیت ثبت شد. 🌷\\nخدمت: "+flow.serviceName+"\\nزمان: "+slot.label+"\\nوضعیت: در انتظار تأیید مجموعه\\nپس از بررسی، مجموعه برای نهایی‌کردن رزرو با تو هماهنگ می‌کند.",options:[]};
+      return {answer:"درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:[]};
     }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
   }
   await saveBookingFlow(pool,conversationId,null);
@@ -1286,7 +1311,7 @@ export default {
 
       if (url.pathname === "/api/business-reservations" && (request.method === "GET" || request.method === "PUT")) {
         const { auth, pool } = runtime();
-        return await businessReservationsApi(request, auth, pool);
+        return await businessReservationsApi(request, auth, pool, env);
       }
 
       if (url.pathname === "/api/business-data" && (request.method === "GET" || request.method === "PUT")) {
