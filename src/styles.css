@@ -556,3 +556,36 @@
 .business-image-preview img{width:112px;height:112px;object-fit:cover;border:1px solid #dce8df;border-radius:12px}
 .business-form-grid input[type=file]{height:auto;padding:9px;background:#f7faf8}
 .business-catalog-table{min-width:820px}
+
+/* Self-service channel connection guides */
+.integration-guide{padding:22px;margin-bottom:18px}
+.integration-guide .portal-panel-head{align-items:flex-start;margin-bottom:14px}
+.integration-guide .portal-panel-head h3{margin:0 0 5px}
+.integration-guide .portal-panel-head p{margin:0;color:var(--muted,#718078);font-size:13px}
+.integration-steps{counter-reset:integration-step;list-style:none;padding:0;margin:18px 0;display:grid;gap:14px}
+.integration-steps li{position:relative;padding:0 44px 0 0;min-width:0}
+.integration-steps li:before{counter-increment:integration-step;content:counter(integration-step);position:absolute;right:0;top:0;width:30px;height:30px;border-radius:10px;background:#eaf4ed;color:#246c42;font-weight:800;display:grid;place-items:center}
+.integration-steps b{display:block;color:var(--text,#20352a);font-size:14px;margin-bottom:4px}
+.integration-steps p{margin:4px 0;color:var(--muted,#65766c);font-size:13px;line-height:1.9;overflow-wrap:anywhere}
+.integration-steps a,.integration-help-link{color:#26764b;text-decoration:underline;text-underline-offset:3px;font-weight:700}
+.integration-steps code,.integration-webhook-box code{direction:ltr;unicode-bidi:plaintext;font-size:12px;background:#f1f5f2;color:#234332;padding:2px 6px;border-radius:6px;overflow-wrap:anywhere}
+.integration-code{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;background:#182b22;color:#e3f5e9;padding:12px 14px;border-radius:10px;font-size:12px;line-height:1.7;margin:8px 0}
+.integration-muted{padding:9px 12px;border-radius:10px;background:#fff8e9;color:#86611b!important;border:1px solid #f1dfb7}
+.integration-notice{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid #dce9df;background:#f5faf6;border-radius:12px;color:#315b40;margin:12px 0}
+.integration-notice>svg{flex:0 0 auto;margin-top:3px}
+.integration-notice p{margin:0;font-size:12px;line-height:1.9}
+.integration-webhook-box{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px 12px;align-items:center;padding:13px;border:1px dashed #cbd9ce;border-radius:12px;margin:16px 0}
+.integration-webhook-box>div{display:grid;gap:4px}
+.integration-webhook-box b{font-size:13px}
+.integration-webhook-box small{font-size:11px;color:var(--muted,#718078);line-height:1.7}
+.integration-webhook-box code{grid-column:1;grid-row:2;padding:8px;display:block}
+.integration-webhook-box button,.integration-help-link{display:inline-flex;align-items:center;gap:7px}
+.integration-webhook-box button{grid-column:2;grid-row:2;border:1px solid #d4e1d7;background:#fff;border-radius:9px;padding:8px 11px;color:#285d3d;font-size:12px;font-weight:700;cursor:pointer}
+.integration-help-link{font-size:12px;margin-top:5px}
+@media(max-width:640px){
+ .integration-guide{padding:15px}
+ .integration-webhook-box{grid-template-columns:minmax(0,1fr)}
+ .integration-webhook-box code,.integration-webhook-box button{grid-column:1;grid-row:auto}
+ .integration-webhook-box button{justify-content:center}
+ .integration-steps li{padding-right:39px}
+}
