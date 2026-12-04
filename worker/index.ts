@@ -579,15 +579,63 @@ function normalizeBusinessData(input:unknown){
     booking:(()=>{const x=value.booking&&typeof value.booking==="object"?value.booking as Record<string,unknown>:{};return {enabled:x.enabled===true,slotMinutes:text(x.slotMinutes,4),advanceDays:text(x.advanceDays,4),notes:text(x.notes,1000)}})()
   };
 }
+async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری"){
+  const owned=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+  if(owned.rowCount)return {id:owned.rows[0].id as string,owner:true};
+  const member=await pool.query("SELECT w.id FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.is_active=true ORDER BY m.created_at LIMIT 1",[userId]);
+  if(member.rowCount)return {id:member.rows[0].id as string,owner:false};
+  return {id:await ownedWorkspace(pool,userId,name),owner:true};
+}
+async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+  const session=await getSessionWithRetry(request,auth);
+  if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  if(request.method==="GET"){
+    const rows=await pool.query("SELECT u.id,u.name,u.email,m.is_active,m.created_at FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY m.created_at DESC",[workspace.id]);
+    return json({operators:rows.rows,canManage:workspace.owner});
+  }
+  if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند اپراتور اضافه یا حذف کند."},403);
+  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  if(request.method==="POST"){
+    const name=typeof body.name==="string"?body.name.trim():"",email=typeof body.email==="string"?body.email.trim().toLowerCase():"",password=typeof body.password==="string"?body.password:"";
+    if(name.length<2||name.length>100)return json({error:"نام اپراتور باید بین ۲ تا ۱۰۰ نویسه باشد."},400);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return json({error:"ایمیل معتبر وارد کن."},400);
+    if(password.length<8||password.length>72)return json({error:"رمز عبور باید حداقل ۸ و حداکثر ۷۲ نویسه باشد."},400);
+    const exists=await pool.query("SELECT id FROM public.user WHERE lower(email)=lower($1) LIMIT 1",[email]);
+    if(exists.rowCount)return json({error:"این ایمیل قبلاً در سامانه ثبت شده است."},409);
+    try{
+      const result=await (auth.api as any).signUpEmail({body:{name,email,password},headers:request.headers});
+      const operatorId=result?.user?.id;
+      if(!operatorId)return json({error:result?.message||"ساخت حساب اپراتور انجام نشد."},400);
+      await pool.query("INSERT INTO public.workspace_members(workspace_id,user_id,role,is_active,created_by) VALUES($1,$2,'operator',true,$3)",[workspace.id,operatorId,session.user.id]);
+      return json({success:true,operator:{id:operatorId,name,email,is_active:true}});
+    }catch(error){
+      const message=error instanceof Error?error.message:"";
+      if(/already|exist|duplicate|unique/i.test(message))return json({error:"این ایمیل قبلاً ثبت شده است."},409);
+      console.error("Create workspace operator failed",error);
+      return json({error:"ساخت حساب اپراتور انجام نشد. دوباره تلاش کن."},400);
+    }
+  }
+  if(request.method==="DELETE"){
+    const id=typeof body.id==="string"?body.id:"";
+    if(!id)return json({error:"شناسه اپراتور معتبر نیست."},400);
+    const result=await pool.query("UPDATE public.workspace_members SET is_active=false,updated_at=now() WHERE workspace_id=$1 AND user_id=$2 AND role='operator' RETURNING user_id",[workspace.id,id]);
+    if(!result.rowCount)return json({error:"اپراتور پیدا نشد."},404);
+    return json({success:true});
+  }
+  return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+}
 async function businessReservationsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
-  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const workspaceId=workspace.id;
   if(request.method==="GET"){
     const result=await pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]);
     return json({reservations:result.rows});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+  if(!workspace.owner)return json({error:"اپراتور فقط امکان مشاهده رزروها را دارد."},403);
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
@@ -904,6 +952,15 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
   const normalized=normalizeBookingText(text);
   const current=await pool.query("SELECT metadata->'bookingFlow' AS flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
+  const myBookingsIntent=/رزروهای من|رزروهایم|نوبت های من|نوبت‌های من|نوبتهای من|پیگیری رزرو|رزرو ثبت شده من/.test(normalized);
+  if(!flow&&myBookingsIntent){
+    const mine=await pool.query("SELECT service_name,starts_at,status,channel FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 ORDER BY starts_at DESC LIMIT 10",[workspaceId,channel,externalCustomerId]);
+    if(!mine.rowCount)return {answer:"هنوز رزروی با این حساب برایت ثبت نشده است. برای گرفتن وقت، «رزرو» را بفرست.",options:["رزرو"]};
+    const labels:Record<string,string>={requested:"در انتظار تأیید مجموعه",confirmed:"تأیید شده",cancelled:"لغو شده",completed:"انجام شده"};
+    const timezone=data?.businessInfo?.timezone||"Asia/Tehran";
+    const rows=mine.rows.map((r:any)=>"• "+r.service_name+"\n  "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:timezone}).format(new Date(r.starts_at))+"\n  وضعیت: "+(labels[r.status]||"در حال بررسی"));
+    return {answer:"رزروهای ثبت‌شده شما 🌷\n\n"+rows.join("\n\n")+"\n\nبرای ثبت نوبت جدید، «رزرو» را بفرست.",options:["رزرو"]};
+  }
   const startIntent=/رزرو|نوبت|وقت ملاقات|وقت بگیر|وقت میخوام|وقت می‌خوام|میخوام رزرو|می‌خوام رزرو/.test(normalized);
   if(!flow&&!startIntent)return null;
   if(!data?.booking?.enabled)return {answer:"امکان رزرو آنلاین در حال حاضر فعال نیست. برای هماهنگی با مجموعه تماس بگیر.",options:[]};
@@ -1307,6 +1364,11 @@ export default {
         if (telegramWebhookMatch[1] === "00000000-0000-0000-0000-000000000000") return json({ error: "اتصال پیدا نشد." }, 404);
         const pool = dbPool();
         return await telegramWebhook(request, telegramWebhookMatch[1], pool, env);
+      }
+
+      if (url.pathname === "/api/business-team" && ["GET","POST","DELETE"].includes(request.method)) {
+        const { auth, pool } = runtime();
+        return await businessTeamApi(request, auth, pool);
       }
 
       if (url.pathname === "/api/business-reservations" && (request.method === "GET" || request.method === "PUT")) {
