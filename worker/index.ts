@@ -579,6 +579,22 @@ function normalizeBusinessData(input:unknown){
     booking:(()=>{const x=value.booking&&typeof value.booking==="object"?value.booking as Record<string,unknown>:{};return {enabled:x.enabled===true,slotMinutes:text(x.slotMinutes,4),advanceDays:text(x.advanceDays,4),notes:text(x.notes,1000)}})()
   };
 }
+async function businessReservationsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+  const session=await getSessionWithRetry(request,auth);
+  if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  if(request.method==="GET"){
+    const result=await pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]);
+    return json({reservations:result.rows});
+  }
+  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
+  if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
+  const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status",[id,workspaceId,status]);
+  if(!updated.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
+  return json({success:true,reservation:updated.rows[0]});
+}
 async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
@@ -1264,6 +1280,11 @@ export default {
         if (telegramWebhookMatch[1] === "00000000-0000-0000-0000-000000000000") return json({ error: "اتصال پیدا نشد." }, 404);
         const pool = dbPool();
         return await telegramWebhook(request, telegramWebhookMatch[1], pool, env);
+      }
+
+      if (url.pathname === "/api/business-reservations" && (request.method === "GET" || request.method === "PUT")) {
+        const { auth, pool } = runtime();
+        return await businessReservationsApi(request, auth, pool);
       }
 
       if (url.pathname === "/api/business-data" && (request.method === "GET" || request.method === "PUT")) {
