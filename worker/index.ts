@@ -16,8 +16,8 @@ type Runtime = typeof globalThis & { __telegramPool?: Pool; __telegramAuth?: Ret
 
 const templates = new Set(["insurance", "realestate", "beauty", "shop", "clinic", "education", "restaurant", "general"]);
 
-function json(body: unknown, status = 200) {
-  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+function json(body: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...extraHeaders } });
 }
 
 function getRuntime(env: Env) {
@@ -26,8 +26,8 @@ function getRuntime(env: Env) {
     runtime.__telegramPool = new Pool({
       connectionString: env.HYPERDRIVE.connectionString,
       max: 5,
-      idleTimeoutMillis: 10_000,
-      connectionTimeoutMillis: 10_000,
+      idleTimeoutMillis: 60_000,
+      connectionTimeoutMillis: 20_000,
     });
   }
   if (!runtime.__telegramAuth) {
@@ -873,9 +873,23 @@ export default {
       }
       return env.ASSETS.fetch(request);
     } catch (error) {
-      console.error("worker request failed", error);
+      const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+      const message = error instanceof Error ? error.message : String(error);
+      const transientDbError = /^(08|57P01|53300)/.test(code) || /ECONNRESET|ETIMEDOUT|EPIPE|Connection terminated|timeout expired/i.test(message);
+      console.error("worker request failed", { path: url.pathname, code, message });
+      // A read-only request can safely retry once after Neon wakes or replaces a dropped connection.
+      if (request.method === "GET" && transientDbError && request.headers.get("x-db-retry") !== "1") {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const retryHeaders = new Headers(request.headers);
+        retryHeaders.set("x-db-retry", "1");
+        return await this.fetch(new Request(request, { headers: retryHeaders }), env);
+      }
       if (url.pathname.startsWith("/api/")) {
-        return json({ error: "سرویس موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن." }, 500);
+        return json(
+          { error: transientDbError ? "ارتباط پایگاه داده لحظه‌ای قطع شد؛ دوباره تلاش کن." : "سرویس موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن." },
+          transientDbError ? 503 : 500,
+          transientDbError ? { "Retry-After": "2" } : {},
+        );
       }
       return new Response("Internal Server Error", { status: 500 });
     }
