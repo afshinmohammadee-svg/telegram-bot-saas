@@ -29,7 +29,7 @@ export default function AuthGate(){
   }catch(cause){const message=cause instanceof Error?cause.message:"";setError(message.includes("already")||message.includes("unique")?"این ایمیل قبلاً ثبت شده است.":message.includes("password")?"رمز عبور باید حداقل ۸ نویسه باشد.":message||"ارتباط با سامانه برقرار نشد؛ دوباره تلاش کن.");}
   finally{setBusy(false)}
  }
- async function signOut(){await authClient.signOut();await refetch()}
+ async function signOut(){try{const result=await authClient.signOut();if(result?.error)throw new Error(result.error.message||"خروج از حساب انجام نشد.");}catch(error){console.error("Sign out failed",error);setError("خروج از حساب انجام نشد؛ اتصال را بررسی کن و دوباره بزن.");return;}try{await refetch()}catch(error){console.error("Session refresh after sign out failed",error)}window.location.replace("/") }
  if(isPending)return <div className="auth-screen auth-screen-animated" dir="rtl"><div className="auth-card"><Bot/><p>در حال بررسی نشست امن…</p></div></div>;
  if(!user)return <div className="auth-screen" dir="rtl"><form className="auth-card auth-card-vivid auth-card-enter" onSubmit={submit}>
   <div className="auth-brand"><span><Bot size={25}/></span><div><b>تلگرام‌یار</b><small>دستیار هوشمند کسب‌وکار</small></div></div>
