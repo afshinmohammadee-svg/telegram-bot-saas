@@ -605,11 +605,11 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   if(entitlement.rows[0].features?.aiReplies===false)return json({error:"هوش مصنوعی در پلن فعلی فعال نیست."},403);
   const config=await pool.query("SELECT model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const model=(config.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast") as string;
-  const system=(config.rows[0]?.system_prompt||"تو دستیار پاسخ‌گوی مشتریان هستی. پاسخ‌ها را کوتاه، دقیق و به زبان فارسی بده.") as string;
+  const system=(config.rows[0]?.system_prompt||"") as string;
   try{
-    const result=await env.AI.run(model,{messages:[{role:"system",content:system},{role:"user",content:prompt}],max_tokens:450});
+    const result=await env.AI.run(model,{messages:insuranceMessages(system,prompt),max_tokens:450});
     const raw=result as {response?:string;choices?:{message?:{content?:string}}[]};
-    const answer=raw.response||raw.choices?.[0]?.message?.content||"پاسخی از مدل دریافت نشد.";
+    const answer=safePersianAnswer(raw.response||raw.choices?.[0]?.message?.content||"");
     await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters,output_characters)
       VALUES($1,current_date,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,
       [workspaceId,prompt.length,answer.length]);
@@ -617,7 +617,27 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   }catch(error){console.error("Workers AI test failed",error);return json({error:"مدل هوش مصنوعی در دسترس نیست؛ کمی بعد دوباره تلاش کن."},502)}
 }
 
-function constantTimeEqual(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
+const INSURANCE_AI_POLICY = `تو دستیار تخصصی پاسخ‌گویی بیمه به زبان فارسی هستی.
+حوزه پاسخ‌گویی تو فقط بیمه، انواع بیمه‌نامه، پوشش‌ها، شرایط عمومی و اختصاصی، حق‌بیمه، استثنائات، خسارت و راهنمایی مشتریان بیمه است.
+اگر پرسش خارج از حوزه بیمه بود، کوتاه و محترمانه بگو که فقط درباره خدمات و موضوعات بیمه‌ای راهنمایی می‌کنی و از کاربر بخواه سؤال بیمه‌ای خود را مطرح کند؛ درباره ترجمه، سرگرمی، برنامه‌نویسی یا موضوعات نامرتبط پاسخ نده.
+فقط به زبان فارسی روان و با خط فارسی پاسخ بده. از نویسه‌ها و واژه‌های چینی، ژاپنی یا زبان‌های دیگر استفاده نکن.
+اطلاعاتی مثل مبلغ حق‌بیمه، سقف تعهدات، درصد سود، شرایط پرداخت خسارت، مجوزها، استثنائات و مزایا را حدس نزن و بدون سند قطعی اعلام نکن.
+اگر جزئیات محصول یا بیمه‌نامه در اطلاعات در دسترس نیست، صریح بگو برای پاسخ دقیق باید نام طرح یا شرایط بیمه‌نامه بررسی شود.
+پوشش‌ها و مزایا را قطعی و تضمین‌شده جلوه نده؛ تفاوت شرایط هر طرح و مفاد قرارداد را یادآوری کن.
+پاسخ را روشن، مؤدبانه، کاربردی و مختصر بنویس. از ادعاهای تبلیغاتی و فهرست‌های ساختگی خودداری کن.`;
+function insuranceMessages(customPrompt:string,userText:string){
+  const extra=customPrompt.trim();
+  return [
+    {role:"system" as const,content:INSURANCE_AI_POLICY},
+    ...(extra?[{role:"system" as const,content:"دستورالعمل تکمیلی کسب‌وکار (در چارچوب سیاست تخصصی بالا):\n"+extra}]:[]),
+    {role:"user" as const,content:userText}
+  ];
+}
+function safePersianAnswer(value:string){
+  const answer=value.replace(/[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF\\u3040-\\u30FF\\uAC00-\\uD7AF]/g,"").replace(/[ \\t]{2,}/g," ").trim();
+  return answer || "برای پاسخ دقیق‌تر، لطفاً نام شرکت بیمه و نوع بیمه‌نامه یا سؤال بیمه‌ای خود را مشخص کنید.";
+}
+\nfunction constantTimeEqual(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
 async function instagramWebhook(request:Request,pool:Pool,env:Env){
   const url=new URL(request.url);
   if(request.method==="GET"){
@@ -652,12 +672,12 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
       const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
         WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-      if(ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false&&aiEntitlement.rows[0].features?.autoReplies!==false){
+      if(ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-          const generated=await env.AI.run(model,{messages:[{role:"system",content:ai.rows[0].system_prompt||"به زبان فارسی و کوتاه پاسخ بده."},{role:"user",content:textBody}],max_tokens:350});
-          const answer=(generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content;
+          const generated=await env.AI.run(model,{messages:[{role:"system",content:INSURANCE_AI_POLICY},{role:"system",content:"دستورالعمل تکمیلی کسب‌وکار (در چارچوب سیاست تخصصی بالا): "+(ai.rows[0].system_prompt||"")},{role:"user",content:textBody}],max_tokens:350});
+          const answer=safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"");
           if(answer){
             const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:answer.slice(0,1000)}})});
             const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
@@ -704,8 +724,8 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
     try{
       const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
       const model=ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-      const result=await env.AI.run(model,{messages:[{role:"system",content:ai.rows[0].system_prompt||"تو دستیار پشتیبان کسب‌وکار هستی. کوتاه و دقیق به فارسی پاسخ بده."},{role:"user",content:message.text}],max_tokens:350});
-      const answer=(result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content;
+      const result=await env.AI.run(model,{messages:[{role:"system",content:INSURANCE_AI_POLICY},{role:"system",content:"دستورالعمل تکمیلی کسب‌وکار (در چارچوب سیاست تخصصی بالا): "+(ai.rows[0].system_prompt||"")},{role:"user",content:message.text}],max_tokens:350});
+      const answer=safePersianAnswer((result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"");
       if(answer){
         const sent=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:answer.slice(0,4000)})});
         const sentData=await sent.json() as {ok?:boolean;result?:{message_id:number;date:number}};
