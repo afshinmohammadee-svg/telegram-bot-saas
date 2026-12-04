@@ -8,24 +8,24 @@ export function IntegrationsPanel(){
  return <div className="portal-integration-page"><section className="portal-integration-intro"><span><PlugZap size={24}/></span><div><h2>اتصال کانال‌های ارتباطی</h2><p>حساب‌های واقعی را متصل کن تا پیام‌ها وارد پنل شوند.</p></div></section>{notice&&<div className="portal-notice">{notice}</div>}<div className="portal-integration-grid"><section className="portal-panel portal-integration-card"><div className="portal-integration-head"><span className="integration-telegram"><Send size={23}/></span><div><h3>ربات تلگرام</h3><p>اتصال مستقیم از طریق BotFather و وب‌هوک</p></div></div><label>توکن ربات<input type="password" dir="ltr" autoComplete="off" value={telegram} onChange={e=>setTelegram(e.target.value)} placeholder="123456:ABC..."/></label><small>توکن بررسی و با رمزنگاری قوی در پایگاه داده ذخیره می‌شود.</small><button disabled={busy||!telegram.trim()} onClick={()=>connect("telegram")}>{busy?"در حال اتصال…":"بررسی و اتصال تلگرام"}</button></section><section className="portal-panel portal-integration-card"><div className="portal-integration-head"><span className="integration-instagram"><Instagram size={23}/></span><div><h3>اینستاگرام حرفه‌ای</h3><p>بررسی حساب Business یا Creator با Meta Graph API</p></div></div><label>شناسه حساب اینستاگرام<input dir="ltr" value={igId} onChange={e=>setIgId(e.target.value)} placeholder="Instagram User ID"/></label><label>توکن دسترسی Meta<input type="password" dir="ltr" autoComplete="off" value={igToken} onChange={e=>setIgToken(e.target.value)} placeholder="Access Token"/></label><small>برای دریافت پیام‌ها، Callback URL را در Meta Developer روی /api/webhooks/instagram تنظیم کن و دو Secret با نام‌های META_APP_SECRET و META_WEBHOOK_VERIFY_TOKEN در Worker قرار بده.</small><button disabled={busy||!igToken.trim()||!igId.trim()} onClick={()=>connect("instagram")}>{busy?"در حال بررسی…":"بررسی حساب اینستاگرام"}</button></section></div><section className="portal-panel portal-connected-list"><header className="portal-panel-head"><div><h3>اتصال‌های ثبت‌شده</h3><p>وضعیت فعلی کانال‌ها</p></div><button onClick={refresh}><RefreshCw size={15}/> تازه‌سازی</button></header>{items.length?items.map(x=><article className="portal-data-row" key={x.id}><span className={"portal-data-avatar "+(x.channel==="telegram"?"tone-blue":"tone-orange")}>{x.channel==="telegram"?<Send size={18}/>:<Instagram size={18}/>}</span><div><b>{x.display_name||x.channel}</b><small>{x.channel==="telegram"?"تلگرام":"اینستاگرام"} · {x.last_error||"ثبت‌شده در سامانه"}</small></div><em className={x.status==="active"?"status-open":"status-muted"}>{x.status==="active"?"متصل":x.status==="pending"?"نیازمند تنظیم وب‌هوک":x.status==="error"?"دارای خطا":"متوقف"}</em></article>):<div className="portal-empty-inline"><PlugZap size={28}/><b>هنوز کانالی متصل نشده</b><small>برای شروع، ربات تلگرام را از طریق BotFather بساز و توکنش را وارد کن.</small></div>}</section></div>;
 }
 function renderAnswerInline(value:string){
- const parts=value.split(/(\\[[^\\]]+\\]\\(https?:\\/\\/[^\\s)]+\\)|\\*\\*[^*]+\\*\\*)/g);
+ const parts=value.split(/(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*)/g);
  return parts.map((part,i)=>{
-  const link=part.match(/^\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)$/);
+  const link=part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
   if(link)return <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer">{link[1]}</a>;
-  const bold=part.match(/^\\*\\*([^*]+)\\*\\*$/);
+  const bold=part.match(/^\*\*([^*]+)\*\*$/);
   if(bold)return <strong key={i}>{bold[1]}</strong>;
   return part;
  });
 }
 function renderAnswer(value:string){
- const lines=value.split(/\\r?\\n/),out:any[]=[];
+ const lines=value.split(/\r?\n/),out:any[]=[];
  for(let i=0;i<lines.length;){
   const line=lines[i].trim();
   if(!line){i++;continue;}
-  if(line.startsWith("|")&&i+1<lines.length&&/^\\s*\\|?\\s*:?-{3,}/.test(lines[i+1])){
+  if(line.startsWith("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])){
    const rows:string[][]=[];
    while(i<lines.length&&lines[i].trim().startsWith("|")){
-    const cells=lines[i].trim().replace(/^\\||\\|$/g,"").split("|").map(x=>x.trim());
+    const cells=lines[i].trim().replace(/^\||\|$/g,"").split("|").map(x=>x.trim());
     if(!cells.every(x=>/^:?-{3,}:?$/.test(x)))rows.push(cells);
     i++;
    }
@@ -33,9 +33,9 @@ function renderAnswer(value:string){
    out.push(<div key={"table"+i} style={{overflowX:"auto",margin:"12px 0"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13,textAlign:"right"}}><thead><tr>{head.map((x,j)=><th key={j} style={{padding:9,border:"1px solid var(--border,#ddd)",background:"var(--surface-secondary,#f5f5f5)"}}>{renderAnswerInline(x)}</th>)}</tr></thead><tbody>{rows.map((row,j)=><tr key={j}>{row.map((x,k)=><td key={k} style={{padding:9,border:"1px solid var(--border,#ddd)",verticalAlign:"top"}}>{renderAnswerInline(x)}</td>)}</tr>)}</tbody></table></div>);
    continue;
   }
-  if(/^#{1,4}\\s/.test(line)){out.push(<h4 key={i} style={{margin:"12px 0 6px"}}>{renderAnswerInline(line.replace(/^#{1,4}\\s/,""))}</h4>);i++;continue;}
-  if(/^[-*]\\s/.test(line)){
-   const items=[];while(i<lines.length&&/^\\s*[-*]\\s/.test(lines[i])){items.push(lines[i].replace(/^\\s*[-*]\\s/,""));i++;}
+  if(/^#{1,4}\s/.test(line)){out.push(<h4 key={i} style={{margin:"12px 0 6px"}}>{renderAnswerInline(line.replace(/^#{1,4}\s/,""))}</h4>);i++;continue;}
+  if(/^[-*]\s/.test(line)){
+   const items=[];while(i<lines.length&&/^\s*[-*]\s/.test(lines[i])){items.push(lines[i].replace(/^\s*[-*]\s/,""));i++;}
    out.push(<ul key={"list"+i} style={{paddingRight:22,margin:"6px 0"}}>{items.map((x,j)=><li key={j} style={{margin:"4px 0"}}>{renderAnswerInline(x)}</li>)}</ul>);continue;
   }
   out.push(<p key={i} style={{whiteSpace:"pre-wrap",lineHeight:1.9,margin:"6px 0"}}>{renderAnswerInline(line)}</p>);i++;
