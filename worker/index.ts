@@ -10,7 +10,7 @@ interface Env {
   AI: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
   CREDENTIALS_ENCRYPTION_KEY: string;
   META_APP_SECRET?: string;
-  META_WEBHOOK_VERIFY_TOKEN?: string;
+  META_WEBHOOK_VERIFY_نشانه?: string;
 }
 const AUTH_CONTEXT_TIMEOUT_MS = 10_000;
 
@@ -682,12 +682,12 @@ function safePersianAnswer(value:string){
   // instead of discarding an otherwise useful Persian answer in its entirety.
   const links:string[]=[];
   let answer=value.replace(/\[[^\]]+\]\(https?:\/\/[^\s)]+\)/g,match=>{
-    const marker="LINKPLACEHOLDER"+links.length+"TOKEN";
+    const marker="پیوندجایگزین"+links.length+"نشانه";
     links.push(match);
     return marker;
   });
   answer=answer.split(/\s+/u).filter(token=>!foreignScript.test(token)).join(" ");
-  answer=answer.replace(/\bLINKPLACEHOLDER(\d+)TOKEN\b/g,(_match,index)=>links[Number(index)]||"")
+  answer=answer.replace(/\bپیوندجایگزین(\d+)نشانه\b/g,(_match,index)=>links[Number(index)]||"")
     .replace(/\(\s*\)/g,"").replace(/\[\s*\]/g,"")
     .replace(/[ \t]{2,}/g," ").replace(/\s+([،؛:؟.!])/g,"$1").trim();
   // Do not send a generation that stops mid-sentence (often caused by token limits).
@@ -724,7 +724,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
   const url=new URL(request.url);
   if(request.method==="GET"){
     const mode=url.searchParams.get("hub.mode"),token=url.searchParams.get("hub.verify_token"),challenge=url.searchParams.get("hub.challenge");
-    if(mode==="subscribe"&&env.META_WEBHOOK_VERIFY_TOKEN&&token&&constantTimeEqual(token,env.META_WEBHOOK_VERIFY_TOKEN)&&challenge)return new Response(challenge,{status:200,headers:{"Content-Type":"text/plain"}});
+    if(mode==="subscribe"&&env.META_WEBHOOK_VERIFY_نشانه&&token&&constantTimeEqual(token,env.META_WEBHOOK_VERIFY_نشانه)&&challenge)return new Response(challenge,{status:200,headers:{"Content-Type":"text/plain"}});
     return new Response("Forbidden",{status:403});
   }
   if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
