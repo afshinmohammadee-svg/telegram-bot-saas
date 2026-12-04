@@ -640,7 +640,8 @@ function safePersianAnswer(value:string){
   const fallback="برای اینکه اطلاعات ناقص یا نادرست ارائه نشود، لطفاً سؤال را کمی دقیق‌تر مطرح کنید. برای مقایسه شرکت‌های بیمه، نام طرح یا شرایط بیمه‌نامه‌ها هم کمک‌کننده است.";
   // Reject mixed-script output instead of exposing foreign words to Persian customers.
   const foreignScript=/[A-Za-z\u0100-\u024F\u0300-\u036F\u0400-\u052F\u1E00-\u1EFF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/u;
-  if(!value||foreignScript.test(value))return fallback;
+  const textWithoutLinks=value.replace(/\\[[^\\]]+\\]\\(https?:\\/\\/[^\\s)]+\\)/g,"منبع پیوست");
+  if(!value||foreignScript.test(textWithoutLinks))return fallback;
   const answer=value.replace(/[ \t]{2,}/g," ").trim();
   // Do not send a generation that stops mid-sentence (often caused by token limits).
   const ending=answer.replace(/(?:\*\*|__|[*_\x60])+$/u,"").trimEnd();
@@ -648,6 +649,29 @@ function safePersianAnswer(value:string){
   return answer;
 }
 
+function formatChannelAnswer(value:string){
+  const lines=value.split(/\\r?\\n/),output:string[]=[];
+  for(let i=0;i<lines.length;){
+    const line=lines[i].trim();
+    if(line.startsWith("|")&&i+1<lines.length&&/^\\s*\\|?\\s*:?-{3,}/.test(lines[i+1])){
+      const rows:string[][]=[];
+      while(i<lines.length&&lines[i].trim().startsWith("|")){
+        const cells=lines[i].trim().replace(/^\\||\\|$/g,"").split("|").map(x=>x.trim());
+        if(!cells.every(x=>/^:?-{3,}:?$/.test(x)))rows.push(cells);
+        i++;
+      }
+      const headers=rows.shift()||[];
+      for(const row of rows)output.push(headers.map((h,j)=>h+": "+(row[j]||"—")).join("\\n"));
+      continue;
+    }
+    output.push(line.replace(/^#{1,4}\\s*/,"").replace(/\\*\\*(.*?)\\*\\*/g,"$1").replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)/g,"$1: $2"));
+    i++;
+  }
+  const formatted=output.filter(Boolean).join("\\n\\n").trim();
+  if(formatted.length<=3900)return formatted;
+  const cut=formatted.slice(0,3900),last=Math.max(cut.lastIndexOf("۔"),cut.lastIndexOf("."),cut.lastIndexOf("؟"),cut.lastIndexOf("!"));
+  return last>100?cut.slice(0,last+1):"پاسخ طولانی بود و برای جلوگیری از ارسال متن ناقص، لطفاً سؤال را در چند بخش مطرح کن.";
+}
 function constantTimeEqual(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
 async function instagramWebhook(request:Request,pool:Pool,env:Env){
   const url=new URL(request.url);
@@ -690,9 +714,9 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           const generated=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",textBody),max_tokens:700});
           const answer=safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"");
           if(answer){
-            const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:answer.slice(0,1000)}})});
+            const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer)}})});
             const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
-            if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,answer]);
+            if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer)]);
           }
         }catch(error){console.error("Instagram AI reply failed",error)}
       }
@@ -738,10 +762,10 @@ async function telegramWebhook(request: Request,accountId: string,pool: Pool,env
       const result=await env.AI.run(model,{messages:insuranceMessages(ai.rows[0].system_prompt||"",message.text),max_tokens:350});
       const answer=safePersianAnswer((result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"");
       if(answer){
-        const sent=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:answer.slice(0,4000)})});
+        const sent=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:formatChannelAnswer(answer)})});
         const sentData=await sent.json() as {ok?:boolean;result?:{message_id:number;date:number}};
         if(sentData.ok&&sentData.result){
-          await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,String(sentData.result.message_id),answer,Number(sentData.result.date)]);
+          await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,String(sentData.result.message_id),formatChannelAnswer(answer),Number(sentData.result.date)]);
           await pool.query("UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1",[conversationId]);
           await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
             VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
