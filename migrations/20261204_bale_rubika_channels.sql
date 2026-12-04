@@ -13,3 +13,10 @@ SET features = jsonb_set(
   '{channels,rubika}', 'true'::jsonb, true
 ), updated_at = now()
 WHERE code = 'trial-3d';
+UPDATE public.workspace_subscriptions s
+SET entitlement_snapshot = COALESCE(s.entitlement_snapshot, '{}'::jsonb) || jsonb_build_object(
+  'channels', COALESCE(s.entitlement_snapshot->'channels', '{}'::jsonb) || '{"bale":true,"rubika":true}'::jsonb
+), updated_at = now()
+FROM public.license_plans p
+WHERE s.plan_id = p.id AND p.code = 'trial-3d'
+  AND s.status IN ('trialing','active','pending','past_due','suspended');
