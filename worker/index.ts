@@ -980,7 +980,7 @@ async function engagementApi(request:Request,auth:ReturnType<typeof createAuth>,
   const id=typeof body.id==="string"?body.id:"",name=typeof body.name==="string"?body.name.trim():"",trigger=typeof body.triggerEvent==="string"?body.triggerEvent:"",conditions=Array.isArray(body.conditions)?body.conditions:[],actions=Array.isArray(body.actions)?body.actions:[];
   if(name.length<2||name.length>120||trigger!=="message_received"||conditions.length>10||actions.length<1||actions.length>5)return json({error:"نام، محرک، شرط‌ها یا اقدامات اتوماسیون معتبر نیست."},400);
   for(const item of conditions){const x=item as any;if(!["message","channel"].includes(x.field)||!["contains","equals"].includes(x.operator)||typeof x.value!=="string"||!x.value.trim()||x.value.length>200)return json({error:"یکی از شرط‌های اتوماسیون معتبر نیست."},400);}
-  for(const item of actions){const x=item as any;if(!["assign_operator","close_conversation","open_conversation"].includes(x.type))return json({error:"اقدام اتوماسیون پشتیبانی نمی‌شود."},400);if(x.type==="assign_operator"){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspace.id,x.operatorId]);if(!member.rowCount)return json({error:"اپراتور انتخاب‌شده معتبر نیست."},400);}}
+  for(const item of actions){const x=item as any;if(!["assign_operator","close_conversation","open_conversation","schedule_followup"].includes(x.type))return json({error:"اقدام اتوماسیون پشتیبانی نمی‌شود."},400);if(x.type==="assign_operator"){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspace.id,x.operatorId]);if(!member.rowCount)return json({error:"اپراتور انتخاب‌شده معتبر نیست."},400);}if(x.type==="schedule_followup"&&(typeof x.message!=="string"||!x.message.trim()||x.message.length>4000||!Number.isInteger(Number(x.delayMinutes))||Number(x.delayMinutes)<1||Number(x.delayMinutes)>525600))return json({error:"متن یا زمان پیگیری خودکار معتبر نیست."},400);}
   const saved=id?await pool.query(`UPDATE public.automation_rules SET name=$3,trigger_event=$4,conditions=$5::jsonb,actions=$6::jsonb,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,name,trigger_event,conditions,actions,enabled`,[id,workspace.id,name,trigger,JSON.stringify(conditions),JSON.stringify(actions)]):await pool.query(`INSERT INTO public.automation_rules(workspace_id,name,trigger_event,conditions,actions) VALUES($1,$2,$3,$4::jsonb,$5::jsonb) RETURNING id,name,trigger_event,conditions,actions,enabled`,[workspace.id,name,trigger,JSON.stringify(conditions),JSON.stringify(actions)]);
   if(!saved.rowCount)return json({error:"قانون اتوماسیون پیدا نشد."},404);return json({success:true,rule:saved.rows[0]});
  }
@@ -1006,6 +1006,17 @@ async function runMessageAutomations(pool:Pool,workspaceId:string,conversationId
      if(action.type==="assign_operator"){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspaceId,action.operatorId]);if(member.rowCount)await pool.query("UPDATE public.channel_conversations SET assigned_operator_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId,action.operatorId]);}
      else if(action.type==="close_conversation")await pool.query("UPDATE public.channel_conversations SET status='closed',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
      else if(action.type==="open_conversation")await pool.query("UPDATE public.channel_conversations SET status='open',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
+     else if(action.type==="schedule_followup"){
+      const target=await pool.query(`SELECT l.id AS lead_id,c.external_customer_id,cc.channel_account_id,ca.channel,cc.last_message_at
+       FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id
+       JOIN public.crm_leads l ON l.workspace_id=cc.workspace_id AND l.contact_id=c.id
+       JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id AND ca.status='active'
+       WHERE cc.id=$1 AND cc.workspace_id=$2 AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL LIMIT 1`,[conversationId,workspaceId]);
+      const delay=Number(action.delayMinutes);
+      if(target.rowCount&&!(target.rows[0].channel==="instagram"&&(!target.rows[0].last_message_at||Date.now()+delay*60000>Date.parse(target.rows[0].last_message_at)+24*60*60*1000))){
+       await pool.query("INSERT INTO public.followup_jobs(workspace_id,crm_lead_id,channel_account_id,external_customer_id,message,scheduled_at) VALUES($1,$2,$3,$4,$5,now()+($6::int*interval '1 minute'))",[workspaceId,target.rows[0].lead_id,target.rows[0].channel_account_id,target.rows[0].external_customer_id,String(action.message).trim(),delay]);
+      }
+     }
     }
     status="succeeded";result={actionsApplied:actions.length};
    }catch(error){status="failed";result={reason:error instanceof Error?error.message:"automation_failed"};}
