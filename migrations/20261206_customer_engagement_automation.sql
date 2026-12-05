@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS public.followup_jobs (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE public.followup_jobs DROP CONSTRAINT IF EXISTS followup_jobs_status_check;
+ALTER TABLE public.followup_jobs ADD CONSTRAINT followup_jobs_status_check CHECK (status IN ('pending','processing','sent','cancelled','failed'));
 CREATE INDEX IF NOT EXISTS followup_jobs_due_idx ON public.followup_jobs(scheduled_at)
   WHERE status='pending';
 
