@@ -918,7 +918,7 @@ async function workspaceInboxApi(request:Request,auth:ReturnType<typeof createAu
   const operatorId=typeof body.operatorId==="string"&&body.operatorId?body.operatorId:null;
   if(operatorId){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspace.id,operatorId]);if(!member.rowCount)return json({error:"اپراتور انتخاب‌شده عضو این فضای کاری نیست."},404);}
   if(!workspace.owner&&operatorId!==session.user.id)return json({error:"اپراتور فقط می‌تواند مکالمه را به خودش اختصاص دهد."},403);
-  const saved=await pool.query("UPDATE public.channel_conversations SET assigned_to_user_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,assigned_operator_id",[conversationId,workspace.id,operatorId]);
+  const saved=await pool.query("UPDATE public.channel_conversations SET assigned_to_user_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,assigned_to_user_id AS assigned_operator_id",[conversationId,workspace.id,operatorId]);
   if(!saved.rowCount)return json({error:"مکالمه پیدا نشد."},404);return json({success:true,conversation:saved.rows[0]});
  }
  if(action==="reply"){
