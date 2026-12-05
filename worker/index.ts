@@ -966,12 +966,13 @@ async function engagementApi(request:Request,auth:ReturnType<typeof createAuth>,
   const leadId=typeof body.leadId==="string"?body.leadId:"",message=typeof body.message==="string"?body.message.trim():"",scheduledAt=typeof body.scheduledAt==="string"?body.scheduledAt:"";
   const time=Date.parse(scheduledAt);
   if(!/^[0-9a-f-]{36}$/i.test(leadId)||!message||message.length>4000||!Number.isFinite(time)||time<Date.now()+60000||time>Date.now()+365*86400000)return json({error:"مشتری، متن پیام یا زمان‌بندی معتبر نیست."},400);
-  const target=await pool.query(`SELECT l.id,c.external_customer_id,cc.channel_account_id
+  const target=await pool.query(`SELECT l.id,c.external_customer_id,cc.channel_account_id,ca.channel,cc.last_message_at
    FROM public.crm_leads l JOIN public.channel_contacts c ON c.id=l.contact_id
-   JOIN LATERAL(SELECT channel_account_id FROM public.channel_conversations WHERE contact_id=c.id AND workspace_id=l.workspace_id ORDER BY last_message_at DESC LIMIT 1)cc ON true
+   JOIN LATERAL(SELECT channel_account_id,last_message_at FROM public.channel_conversations WHERE contact_id=c.id AND workspace_id=l.workspace_id ORDER BY last_message_at DESC LIMIT 1)cc ON true
    JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id AND ca.status='active'
    WHERE l.id=$1 AND l.workspace_id=$2 AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL LIMIT 1`,[leadId,workspace.id]);
   if(!target.rowCount)return json({error:"برای این مشتری رضایت فعال یا اتصال کانال قابل ارسال وجود ندارد."},409);
+  if(target.rows[0].channel==="instagram"&&(!target.rows[0].last_message_at||time>Date.parse(target.rows[0].last_message_at)+24*60*60*1000))return json({error:"محدودیت پیام‌رسانی اینستاگرام اجازه ارسال پیگیری در این زمان را نمی‌دهد؛ زمان را در پنجره مجاز پس از آخرین پیام مشتری انتخاب کن."},409);
   const saved=await pool.query("INSERT INTO public.followup_jobs(workspace_id,crm_lead_id,channel_account_id,external_customer_id,message,scheduled_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,status,scheduled_at",[workspace.id,leadId,target.rows[0].channel_account_id,target.rows[0].external_customer_id,message,new Date(time).toISOString(),session.user.id]);
   return json({success:true,followup:saved.rows[0]});
  }
@@ -1013,6 +1014,7 @@ async function runMessageAutomations(pool:Pool,workspaceId:string,conversationId
  }
 }
 async function runDueFollowups(pool:Pool,env:Env){
+ await pool.query("UPDATE public.followup_jobs SET status='pending',updated_at=now() WHERE status='processing' AND updated_at<now()-interval '10 minutes'");
  await pool.query("UPDATE public.followup_jobs j SET status='cancelled',updated_at=now() FROM public.crm_leads l WHERE l.id=j.crm_lead_id AND j.status='pending' AND (l.marketing_consent=false OR l.marketing_consent_revoked_at IS NOT NULL)");
  const due=await pool.query(`WITH due AS (SELECT j.id FROM public.followup_jobs j JOIN public.crm_leads l ON l.id=j.crm_lead_id WHERE j.status='pending' AND j.scheduled_at<=now() AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL ORDER BY j.scheduled_at FOR UPDATE OF j SKIP LOCKED LIMIT 25)
   UPDATE public.followup_jobs j SET status='processing',updated_at=now() FROM due WHERE j.id=due.id RETURNING j.id,j.channel_account_id,j.external_customer_id,j.message,j.crm_lead_id`);
