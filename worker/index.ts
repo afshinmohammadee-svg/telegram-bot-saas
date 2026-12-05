@@ -810,10 +810,23 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
  if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند سفارش‌ها را مدیریت کند."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
  if(request.method==="POST"){
-  const name=typeof body.customerName==="string"?body.customerName.trim():"",phone=typeof body.customerPhone==="string"?body.customerPhone.trim():"",notes=typeof body.notes==="string"?body.notes.trim():"",channel=typeof body.channel==="string"?body.channel:"manual",raw=Array.isArray(body.items)?body.items:[];
+  let name=typeof body.customerName==="string"?body.customerName.trim():"",phone=typeof body.customerPhone==="string"?body.customerPhone.trim():"",notes=typeof body.notes==="string"?body.notes.trim():"",channel=typeof body.channel==="string"?body.channel:"manual",leadId=typeof body.crmLeadId==="string"?body.crmLeadId:null;
+  const conversationId=typeof body.conversationId==="string"?body.conversationId:"";
+  if(conversationId){
+   if(!/^[0-9a-f-]{36}$/i.test(conversationId))return json({error:"شناسه مکالمه معتبر نیست."},400);
+   const conversation=await pool.query(`SELECT cc.id,cc.channel,c.id AS contact_id,c.display_name,c.external_customer_id,cc.channel AS conversation_channel
+    FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id
+    WHERE cc.id=$1 AND cc.workspace_id=$2 LIMIT 1`,[conversationId,workspace.id]);
+   if(!conversation.rowCount)return json({error:"مکالمه انتخاب‌شده پیدا نشد."},404);
+   const item=conversation.rows[0];name=name||item.display_name||"مشتری";phone=phone||item.external_customer_id||"";channel=item.conversation_channel;
+   const lead=await pool.query("INSERT INTO public.crm_leads(workspace_id,contact_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id",[workspace.id,item.contact_id]);
+   if(lead.rowCount)leadId=lead.rows[0].id;
+   else {const existing=await pool.query("SELECT id FROM public.crm_leads WHERE workspace_id=$1 AND contact_id=$2 LIMIT 1",[workspace.id,item.contact_id]);leadId=existing.rows[0]?.id||null;}
+  }
+  const raw=Array.isArray(body.items)?body.items:[];
   if(!name||name.length>120||phone.length>40||notes.length>3000||!["manual","telegram","instagram","bale","rubika","web"].includes(channel)||raw.length<1||raw.length>50)return json({error:"نام مشتری، کانال و دست‌کم یک قلم سفارش معتبر لازم است."},400);
   const items:any[]=[];let total=0;for(const item of raw){const x=item as Record<string,unknown>,title=typeof x.name==="string"?x.name.trim():"",quantity=Number(x.quantity),unitPrice=Number(x.unitPrice);if(!title||title.length>160||!Number.isInteger(quantity)||quantity<1||quantity>100000||!Number.isFinite(unitPrice)||unitPrice<0||unitPrice>9000000000000000)return json({error:"یکی از اقلام سفارش معتبر نیست."},400);total+=quantity*unitPrice;if(!Number.isFinite(total)||total>9000000000000000)return json({error:"مبلغ سفارش بیش از حد مجاز است."},400);items.push({name:title,quantity,unitPrice});}
-  const leadId=typeof body.crmLeadId==="string"?body.crmLeadId:null;if(leadId){const own=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2",[leadId,workspace.id]);if(!own.rowCount)return json({error:"مشتری انتخاب‌شده معتبر نیست."},404);}
+  if(leadId){const own=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2",[leadId,workspace.id]);if(!own.rowCount)return json({error:"مشتری انتخاب‌شده معتبر نیست."},404);}
   const number="ORD-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,4).toUpperCase();
   const saved=await pool.query("INSERT INTO public.business_orders(workspace_id,crm_lead_id,order_number,customer_name,customer_phone,channel,items,total_amount,notes) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at",[workspace.id,leadId,number,name,phone,channel,JSON.stringify(items),total,notes]);return json({success:true,order:saved.rows[0]});
  }
