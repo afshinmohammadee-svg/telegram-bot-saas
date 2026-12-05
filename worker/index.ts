@@ -810,10 +810,23 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
  if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند سفارش‌ها را مدیریت کند."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
  if(request.method==="POST"){
-  const name=typeof body.customerName==="string"?body.customerName.trim():"",phone=typeof body.customerPhone==="string"?body.customerPhone.trim():"",notes=typeof body.notes==="string"?body.notes.trim():"",channel=typeof body.channel==="string"?body.channel:"manual",raw=Array.isArray(body.items)?body.items:[];
+  let name=typeof body.customerName==="string"?body.customerName.trim():"",phone=typeof body.customerPhone==="string"?body.customerPhone.trim():"",notes=typeof body.notes==="string"?body.notes.trim():"",channel=typeof body.channel==="string"?body.channel:"manual",leadId=typeof body.crmLeadId==="string"?body.crmLeadId:null;
+  const conversationId=typeof body.conversationId==="string"?body.conversationId:"";
+  if(conversationId){
+   if(!/^[0-9a-f-]{36}$/i.test(conversationId))return json({error:"شناسه مکالمه معتبر نیست."},400);
+   const conversation=await pool.query(`SELECT cc.id,ca.channel,c.id AS contact_id,c.display_name,c.external_customer_id,ca.channel AS conversation_channel
+    FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
+    WHERE cc.id=$1 AND cc.workspace_id=$2 LIMIT 1`,[conversationId,workspace.id]);
+   if(!conversation.rowCount)return json({error:"مکالمه انتخاب‌شده پیدا نشد."},404);
+   const item=conversation.rows[0];name=name||item.display_name||"مشتری";phone=phone||item.external_customer_id||"";channel=item.conversation_channel;
+   const lead=await pool.query("INSERT INTO public.crm_leads(workspace_id,contact_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id",[workspace.id,item.contact_id]);
+   if(lead.rowCount)leadId=lead.rows[0].id;
+   else {const existing=await pool.query("SELECT id FROM public.crm_leads WHERE workspace_id=$1 AND contact_id=$2 LIMIT 1",[workspace.id,item.contact_id]);leadId=existing.rows[0]?.id||null;}
+  }
+  const raw=Array.isArray(body.items)?body.items:[];
   if(!name||name.length>120||phone.length>40||notes.length>3000||!["manual","telegram","instagram","bale","rubika","web"].includes(channel)||raw.length<1||raw.length>50)return json({error:"نام مشتری، کانال و دست‌کم یک قلم سفارش معتبر لازم است."},400);
   const items:any[]=[];let total=0;for(const item of raw){const x=item as Record<string,unknown>,title=typeof x.name==="string"?x.name.trim():"",quantity=Number(x.quantity),unitPrice=Number(x.unitPrice);if(!title||title.length>160||!Number.isInteger(quantity)||quantity<1||quantity>100000||!Number.isFinite(unitPrice)||unitPrice<0||unitPrice>9000000000000000)return json({error:"یکی از اقلام سفارش معتبر نیست."},400);total+=quantity*unitPrice;if(!Number.isFinite(total)||total>9000000000000000)return json({error:"مبلغ سفارش بیش از حد مجاز است."},400);items.push({name:title,quantity,unitPrice});}
-  const leadId=typeof body.crmLeadId==="string"?body.crmLeadId:null;if(leadId){const own=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2",[leadId,workspace.id]);if(!own.rowCount)return json({error:"مشتری انتخاب‌شده معتبر نیست."},404);}
+  if(leadId){const own=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2",[leadId,workspace.id]);if(!own.rowCount)return json({error:"مشتری انتخاب‌شده معتبر نیست."},404);}
   const number="ORD-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,4).toUpperCase();
   const saved=await pool.query("INSERT INTO public.business_orders(workspace_id,crm_lead_id,order_number,customer_name,customer_phone,channel,items,total_amount,notes) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at",[workspace.id,leadId,number,name,phone,channel,JSON.stringify(items),total,notes]);return json({success:true,order:saved.rows[0]});
  }
@@ -823,8 +836,40 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
 async function customerPortalApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const hashToken=async(token:string)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)))).map(x=>x.toString(16).padStart(2,"0")).join("");
  if(request.method==="POST"){
+  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const action=typeof body.action==="string"?body.action:"";
+  if(action==="request"||action==="consent"){
+   const token=typeof body.token==="string"?body.token:"";if(token.length<30||token.length>100)return json({error:"لینک پنل مشتری معتبر نیست."},404);
+   const tokenHash=await hashToken(token);
+   const access=await pool.query(`SELECT a.workspace_id,l.id AS lead_id,l.marketing_consent,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.external_customer_id,v.chat_id::text) AS external_customer_id
+    FROM public.customer_portal_access a JOIN public.crm_leads l ON l.id=a.crm_lead_id
+    LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+    WHERE a.token_hash=$1 AND a.revoked_at IS NULL AND a.expires_at>now() LIMIT 1`,[tokenHash]);
+   if(!access.rowCount)return json({error:"لینک پنل مشتری معتبر نیست یا منقضی شده است."},404);
+   const lead=access.rows[0];
+   if(action==="consent"){
+    if(typeof body.consent!=="boolean")return json({error:"وضعیت رضایت معتبر نیست."},400);
+    await pool.query(`UPDATE public.crm_leads SET marketing_consent=$2,marketing_consent_at=CASE WHEN $2 THEN now() ELSE marketing_consent_at END,marketing_consent_source='customer_portal',marketing_consent_revoked_at=CASE WHEN $2 THEN NULL ELSE now() END,updated_at=now() WHERE id=$1`,[lead.lead_id,body.consent]);
+    if(!body.consent)await pool.query("UPDATE public.followup_jobs SET status='cancelled',updated_at=now() WHERE crm_lead_id=$1 AND status='pending'",[lead.lead_id]);
+    return json({success:true,marketingConsent:body.consent});
+   }
+   const type=typeof body.requestType==="string"?body.requestType:"",orderId=typeof body.orderId==="string"?body.orderId:null,reservationId=typeof body.reservationId==="string"?body.reservationId:null,note=typeof body.note==="string"?body.note.trim():"",requested=body.requestedData&&typeof body.requestedData==="object"&&!Array.isArray(body.requestedData)?body.requestedData:{};
+   if(!["cancel_order","change_order","cancel_reservation","change_reservation"].includes(type)||note.length>1500||JSON.stringify(requested).length>4000)return json({error:"نوع یا توضیحات درخواست معتبر نیست."},400);
+   if(type.endsWith("_order")){
+    if(!orderId||!/^[0-9a-f-]{36}$/i.test(orderId))return json({error:"سفارش انتخاب‌شده معتبر نیست."},400);
+    const own=await pool.query("SELECT id FROM public.business_orders WHERE id=$1 AND crm_lead_id=$2 AND workspace_id=$3",[orderId,lead.lead_id,lead.workspace_id]);
+    if(!own.rowCount)return json({error:"این سفارش متعلق به پنل شما نیست."},404);
+   }else{
+    if(!reservationId||!/^[0-9a-f-]{36}$/i.test(reservationId))return json({error:"نوبت انتخاب‌شده معتبر نیست."},400);
+    const own=await pool.query("SELECT id FROM public.business_reservations WHERE id=$1 AND workspace_id=$2 AND channel=$3 AND external_customer_id=$4",[reservationId,lead.workspace_id,lead.channel,lead.external_customer_id]);
+    if(!own.rowCount)return json({error:"این نوبت متعلق به پنل شما نیست."},404);
+   }
+   const saved=await pool.query(`INSERT INTO public.customer_portal_requests(workspace_id,crm_lead_id,request_type,target_order_id,target_reservation_id,requested_data,customer_note)
+    VALUES($1,$2,$3,$4,$5,$6::jsonb,$7) RETURNING id,status,created_at`,[lead.workspace_id,lead.lead_id,type,orderId,reservationId,JSON.stringify(requested),note]);
+   return json({success:true,request:saved.rows[0]});
+  }
   const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند لینک پنل مشتری بسازد."},403);
-  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}const leadId=typeof body.leadId==="string"?body.leadId:"";if(!/^[0-9a-f-]{36}$/i.test(leadId))return json({error:"شناسه مشتری معتبر نیست."},400);
+  const leadId=typeof body.leadId==="string"?body.leadId:"";if(!/^[0-9a-f-]{36}$/i.test(leadId))return json({error:"شناسه مشتری معتبر نیست."},400);
   const lead=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2",[leadId,workspace.id]);if(!lead.rowCount)return json({error:"مشتری پیدا نشد."},404);
   const bytes=crypto.getRandomValues(new Uint8Array(32));let binary="";for(const b of bytes)binary+=String.fromCharCode(b);const token=btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),tokenHash=await hashToken(token);
   await pool.query("INSERT INTO public.customer_portal_access(workspace_id,crm_lead_id,token_hash,expires_at,revoked_at) VALUES($1,$2,$3,now()+interval '90 days',NULL) ON CONFLICT(crm_lead_id) DO UPDATE SET token_hash=EXCLUDED.token_hash,expires_at=EXCLUDED.expires_at,revoked_at=NULL,created_at=now()",[workspace.id,leadId,tokenHash]);
@@ -832,14 +877,205 @@ async function customerPortalApi(request:Request,auth:ReturnType<typeof createAu
  }
  if(request.method==="GET"){
   const token=new URL(request.url).searchParams.get("token")||"";if(token.length<30||token.length>100)return json({error:"لینک پنل مشتری معتبر نیست یا منقضی شده است."},404);const tokenHash=await hashToken(token);
-  const result=await pool.query(`SELECT a.expires_at,l.id AS lead_id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS customer_name,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.external_customer_id,v.chat_id::text) AS external_customer_id,COALESCE(b.business_name,w.name) AS business_name,COALESCE(b.config->'businessData'->'businessInfo'->>'timezone','Asia/Tehran') AS timezone
+  const result=await pool.query(`SELECT a.expires_at,l.id AS lead_id,l.marketing_consent,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS customer_name,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.external_customer_id,v.chat_id::text) AS external_customer_id,COALESCE(b.business_name,w.name) AS business_name,COALESCE(b.config->'businessData'->'businessInfo'->>'timezone','Asia/Tehran') AS timezone
    FROM public.customer_portal_access a JOIN public.crm_leads l ON l.id=a.crm_lead_id JOIN public.workspaces w ON w.id=a.workspace_id LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id LEFT JOIN LATERAL(SELECT business_name,config FROM public.bots WHERE workspace_id=a.workspace_id ORDER BY updated_at DESC LIMIT 1)b ON true
    WHERE a.token_hash=$1 AND a.revoked_at IS NULL AND a.expires_at>now() LIMIT 1`,[tokenHash]);
   if(!result.rowCount)return json({error:"لینک پنل مشتری معتبر نیست یا منقضی شده است."},404);const lead=result.rows[0];
-  const [orders,reservations]=await Promise.all([pool.query("SELECT order_number,items,total_amount,currency,status,created_at FROM public.business_orders WHERE crm_lead_id=$1 ORDER BY created_at DESC LIMIT 50",[lead.lead_id]),pool.query("SELECT service_name,starts_at,ends_at,status,notes,channel FROM public.business_reservations WHERE workspace_id=(SELECT workspace_id FROM public.crm_leads WHERE id=$1) AND channel=$2 AND external_customer_id=$3 ORDER BY starts_at DESC LIMIT 50",[lead.lead_id,lead.channel,lead.external_customer_id])]);
-  return json({customer:{name:lead.customer_name},business:{name:lead.business_name,timezone:lead.timezone},orders:orders.rows,reservations:reservations.rows,expiresAt:lead.expires_at});
+  const [orders,reservations]=await Promise.all([pool.query("SELECT id,order_number,items,total_amount,currency,status,created_at FROM public.business_orders WHERE crm_lead_id=$1 ORDER BY created_at DESC LIMIT 50",[lead.lead_id]),pool.query("SELECT id,service_name,starts_at,ends_at,status,notes,channel FROM public.business_reservations WHERE workspace_id=(SELECT workspace_id FROM public.crm_leads WHERE id=$1) AND channel=$2 AND external_customer_id=$3 ORDER BY starts_at DESC LIMIT 50",[lead.lead_id,lead.channel,lead.external_customer_id])]);
+  return json({customer:{name:lead.customer_name},business:{name:lead.business_name,timezone:lead.timezone},orders:orders.rows,reservations:reservations.rows,marketingConsent:lead.marketing_consent===true,expiresAt:lead.expires_at});
  }
  return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+}
+async function workspaceInboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
+ const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+ const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+ if(request.method==="GET"){
+  const url=new URL(request.url),conversationId=url.searchParams.get("conversationId")||"";
+  const [conversations,operators]=await Promise.all([
+   pool.query(`SELECT cc.id,ca.channel,cc.status,cc.assigned_to_user_id AS assigned_operator_id,cc.last_message_at,cc.unread_count,
+     COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,c.external_customer_id,
+     (SELECT text_body FROM public.channel_messages m WHERE m.conversation_id=cc.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
+     l.id AS crm_lead_id
+    FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id
+    LEFT JOIN public.crm_leads l ON l.workspace_id=cc.workspace_id AND l.contact_id=c.id
+    WHERE cc.workspace_id=$1 ORDER BY cc.last_message_at DESC NULLS LAST LIMIT 200`,[workspace.id]),
+   pool.query("SELECT u.id,u.name FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY u.name",[workspace.id])
+  ]);
+  let messages:any[]=[];
+  if(conversationId){
+   const valid=await pool.query("SELECT id FROM public.channel_conversations WHERE id=$1 AND workspace_id=$2",[conversationId,workspace.id]);
+   if(!valid.rowCount)return json({error:"مکالمه پیدا نشد."},404);
+   const result=await pool.query("SELECT id,direction,sender_type,text_body,occurred_at,delivery_status FROM public.channel_messages WHERE conversation_id=$1 ORDER BY created_at ASC LIMIT 300",[conversationId]);
+   messages=result.rows;await pool.query("UPDATE public.channel_conversations SET unread_count=0 WHERE id=$1",[conversationId]);
+  }
+  return json({conversations:conversations.rows,messages,operators:operators.rows,canManage:workspace.owner});
+ }
+ if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+ let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+ const action=typeof body.action==="string"?body.action:"",conversationId=typeof body.conversationId==="string"?body.conversationId:"";
+ if(!/^[0-9a-f-]{36}$/i.test(conversationId))return json({error:"شناسه مکالمه معتبر نیست."},400);
+ if(action==="assign"){
+  const operatorId=typeof body.operatorId==="string"&&body.operatorId?body.operatorId:null;
+  if(operatorId){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspace.id,operatorId]);if(!member.rowCount)return json({error:"اپراتور انتخاب‌شده عضو این فضای کاری نیست."},404);}
+  if(!workspace.owner&&operatorId!==session.user.id)return json({error:"اپراتور فقط می‌تواند مکالمه را به خودش اختصاص دهد."},403);
+  const saved=await pool.query("UPDATE public.channel_conversations SET assigned_to_user_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,assigned_to_user_id AS assigned_operator_id",[conversationId,workspace.id,operatorId]);
+  if(!saved.rowCount)return json({error:"مکالمه پیدا نشد."},404);return json({success:true,conversation:saved.rows[0]});
+ }
+ if(action==="reply"){
+  const message=typeof body.message==="string"?body.message.trim():"";if(!message||message.length>4000)return json({error:"متن پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد."},400);
+  const row=await pool.query(`SELECT cc.id,ca.channel,cc.external_conversation_id,ca.external_account_id,ca.credentials_ciphertext
+   FROM public.channel_conversations cc JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
+   WHERE cc.id=$1 AND cc.workspace_id=$2 AND ca.status='active' LIMIT 1`,[conversationId,workspace.id]);
+  if(!row.rowCount)return json({error:"مکالمه یا اتصال فعال کانال پیدا نشد."},404);
+  const item=row.rows[0],credential=await decryptCredential(env,item.credentials_ciphertext);let externalId="";
+  try{
+   if(item.channel==="instagram"){
+    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||item.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:item.external_conversation_id},message:{text:message}})});
+    const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"ارسال پیام اینستاگرام ناموفق بود.");externalId=String(result.message_id);
+   }else if(["telegram","bale","rubika"].includes(item.channel)){
+    const endpoint=item.channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(item.channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
+    const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:item.external_conversation_id,text:message})});
+    const result=await response.json() as any;const ok=item.channel==="rubika"?response.ok&&result.status==="OK":response.ok&&result.ok;
+    if(!ok)throw new Error(result.description||result.status_det||"ارسال پیام ناموفق بود.");externalId=String(item.channel==="rubika"?(result.data?.message_id||crypto.randomUUID()):result.result?.message_id);
+   }else return json({error:"ارسال پیام در این کانال پشتیبانی نمی‌شود."},400);
+   const saved=await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','operator',$3,now(),now(),'sent') RETURNING id,direction,sender_type,text_body,occurred_at,delivery_status",[conversationId,externalId,message]);
+   await pool.query("UPDATE public.channel_conversations SET last_message_at=now(),status='open',updated_at=now() WHERE id=$1",[conversationId]);
+   return json({success:true,message:saved.rows[0]});
+  }catch(error){console.error("Inbox reply failed",error);return json({error:error instanceof Error?error.message:"ارسال پیام ناموفق بود."},502);}
+ }
+ return json({error:"عملیات صندوق ورودی پشتیبانی نمی‌شود."},400);
+}
+async function engagementApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+ const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+ const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+ if(request.method==="GET"){
+  const [leads,followups,rules,runs]=await Promise.all([
+   pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name,COALESCE(c.channel,'telegram') AS channel,l.marketing_consent,l.marketing_consent_at
+    FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+    WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 300`,[workspace.id]),
+   pool.query("SELECT id,crm_lead_id,message,scheduled_at,status,sent_at,failure_reason,created_at FROM public.followup_jobs WHERE workspace_id=$1 ORDER BY scheduled_at DESC LIMIT 100",[workspace.id]),
+   pool.query("SELECT id,name,trigger_event,conditions,actions,enabled,created_at,updated_at FROM public.automation_rules WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 100",[workspace.id]),
+   pool.query("SELECT id,rule_id,trigger_event,status,result,created_at,finished_at FROM public.automation_runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 30",[workspace.id])
+  ]);
+  return json({leads:leads.rows,followups:followups.rows,rules:rules.rows,runs:runs.rows,canManage:workspace.owner});
+ }
+ let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+ if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند پیگیری و اتوماسیون را مدیریت کند."},403);
+ const action=typeof body.action==="string"?body.action:"";
+ if(request.method==="POST"&&action==="schedule_followup"){
+  const leadId=typeof body.leadId==="string"?body.leadId:"",message=typeof body.message==="string"?body.message.trim():"",scheduledAt=typeof body.scheduledAt==="string"?body.scheduledAt:"";
+  const time=Date.parse(scheduledAt);
+  if(!/^[0-9a-f-]{36}$/i.test(leadId)||!message||message.length>4000||!Number.isFinite(time)||time<Date.now()+60000||time>Date.now()+365*86400000)return json({error:"مشتری، متن پیام یا زمان‌بندی معتبر نیست."},400);
+  const target=await pool.query(`SELECT l.id,c.external_customer_id,cc.channel_account_id,ca.channel,cc.last_customer_message_at
+   FROM public.crm_leads l JOIN public.channel_contacts c ON c.id=l.contact_id
+   JOIN LATERAL(SELECT channel_account_id,(SELECT max(m.occurred_at) FROM public.channel_messages m WHERE m.conversation_id=channel_conversations.id AND m.direction='inbound') AS last_customer_message_at FROM public.channel_conversations WHERE contact_id=c.id AND workspace_id=l.workspace_id ORDER BY last_message_at DESC LIMIT 1)cc ON true
+   JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id AND ca.status='active'
+   WHERE l.id=$1 AND l.workspace_id=$2 AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL LIMIT 1`,[leadId,workspace.id]);
+  if(!target.rowCount)return json({error:"برای این مشتری رضایت فعال یا اتصال کانال قابل ارسال وجود ندارد."},409);
+  if(target.rows[0].channel==="instagram"&&(!target.rows[0].last_customer_message_at||time>Date.parse(target.rows[0].last_customer_message_at)+24*60*60*1000))return json({error:"محدودیت پیام‌رسانی اینستاگرام اجازه ارسال پیگیری در این زمان را نمی‌دهد؛ زمان را در پنجره مجاز پس از آخرین پیام مشتری انتخاب کن."},409);
+  const saved=await pool.query("INSERT INTO public.followup_jobs(workspace_id,crm_lead_id,channel_account_id,external_customer_id,message,scheduled_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,status,scheduled_at",[workspace.id,leadId,target.rows[0].channel_account_id,target.rows[0].external_customer_id,message,new Date(time).toISOString(),session.user.id]);
+  return json({success:true,followup:saved.rows[0]});
+ }
+ if(request.method==="POST"&&action==="save_rule"){
+  const id=typeof body.id==="string"?body.id:"",name=typeof body.name==="string"?body.name.trim():"",trigger=typeof body.triggerEvent==="string"?body.triggerEvent:"",conditions=Array.isArray(body.conditions)?body.conditions:[],actions=Array.isArray(body.actions)?body.actions:[];
+  if(name.length<2||name.length>120||trigger!=="message_received"||conditions.length>10||actions.length<1||actions.length>5)return json({error:"نام، محرک، شرط‌ها یا اقدامات اتوماسیون معتبر نیست."},400);
+  for(const item of conditions){const x=item as any;if(!["message","channel"].includes(x.field)||!["contains","equals"].includes(x.operator)||typeof x.value!=="string"||!x.value.trim()||x.value.length>200)return json({error:"یکی از شرط‌های اتوماسیون معتبر نیست."},400);}
+  for(const item of actions){const x=item as any;if(!["assign_operator","close_conversation","open_conversation","schedule_followup"].includes(x.type))return json({error:"اقدام اتوماسیون پشتیبانی نمی‌شود."},400);if(x.type==="assign_operator"){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspace.id,x.operatorId]);if(!member.rowCount)return json({error:"اپراتور انتخاب‌شده معتبر نیست."},400);}if(x.type==="schedule_followup"&&(typeof x.message!=="string"||!x.message.trim()||x.message.length>4000||!Number.isInteger(Number(x.delayMinutes))||Number(x.delayMinutes)<1||Number(x.delayMinutes)>525600))return json({error:"متن یا زمان پیگیری خودکار معتبر نیست."},400);}
+  const saved=id?await pool.query(`UPDATE public.automation_rules SET name=$3,trigger_event=$4,conditions=$5::jsonb,actions=$6::jsonb,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,name,trigger_event,conditions,actions,enabled`,[id,workspace.id,name,trigger,JSON.stringify(conditions),JSON.stringify(actions)]):await pool.query(`INSERT INTO public.automation_rules(workspace_id,name,trigger_event,conditions,actions) VALUES($1,$2,$3,$4::jsonb,$5::jsonb) RETURNING id,name,trigger_event,conditions,actions,enabled`,[workspace.id,name,trigger,JSON.stringify(conditions),JSON.stringify(actions)]);
+  if(!saved.rowCount)return json({error:"قانون اتوماسیون پیدا نشد."},404);return json({success:true,rule:saved.rows[0]});
+ }
+ if(request.method==="PUT"&&action==="toggle_rule"){
+  const id=typeof body.id==="string"?body.id:"";if(!/^[0-9a-f-]{36}$/i.test(id)||typeof body.enabled!=="boolean")return json({error:"شناسه یا وضعیت قانون معتبر نیست."},400);
+  const saved=await pool.query("UPDATE public.automation_rules SET enabled=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,enabled",[id,workspace.id,body.enabled]);if(!saved.rowCount)return json({error:"قانون اتوماسیون پیدا نشد."},404);return json({success:true,rule:saved.rows[0]});
+ }
+ if(request.method==="PUT"&&action==="cancel_followup"){
+  const id=typeof body.id==="string"?body.id:"";if(!/^[0-9a-f-]{36}$/i.test(id))return json({error:"شناسه پیگیری معتبر نیست."},400);
+  const saved=await pool.query("UPDATE public.followup_jobs SET status='cancelled',updated_at=now() WHERE id=$1 AND workspace_id=$2 AND status='pending' RETURNING id,status",[id,workspace.id]);if(!saved.rowCount)return json({error:"پیگیری در انتظار پیدا نشد."},404);return json({success:true,followup:saved.rows[0]});
+ }
+ return json({error:"عملیات درخواستی پشتیبانی نمی‌شود."},405);
+}
+async function runMessageAutomations(pool:Pool,workspaceId:string,conversationId:string,channel:string,message:string){
+ const rules=await pool.query("SELECT id,conditions,actions FROM public.automation_rules WHERE workspace_id=$1 AND enabled=true AND trigger_event='message_received' ORDER BY created_at",[workspaceId]);
+ for(const rule of rules.rows){
+  const conditions=Array.isArray(rule.conditions)?rule.conditions:[],actions=Array.isArray(rule.actions)?rule.actions:[];
+  const matched=conditions.every((condition:any)=>{const actual=condition.field==="channel"?channel:message;const expected=String(condition.value||"");return condition.operator==="equals"?actual.toLowerCase()===expected.toLowerCase():actual.toLowerCase().includes(expected.toLowerCase())});
+  let status="skipped",result:Record<string,unknown>={reason:matched?"no_action":"conditions_not_matched"};
+  if(matched){
+   try{
+    for(const action of actions as any[]){
+     if(action.type==="assign_operator"){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspaceId,action.operatorId]);if(member.rowCount)await pool.query("UPDATE public.channel_conversations SET assigned_to_user_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId,action.operatorId]);}
+     else if(action.type==="close_conversation")await pool.query("UPDATE public.channel_conversations SET status='closed',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
+     else if(action.type==="open_conversation")await pool.query("UPDATE public.channel_conversations SET status='open',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
+     else if(action.type==="schedule_followup"){
+      const target=await pool.query(`SELECT l.id AS lead_id,c.external_customer_id,cc.channel_account_id,ca.channel,ccmsg.last_customer_message_at
+       FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id
+       JOIN public.crm_leads l ON l.workspace_id=cc.workspace_id AND l.contact_id=c.id
+       JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id AND ca.status='active'
+       LEFT JOIN LATERAL(SELECT max(m.occurred_at) AS last_customer_message_at FROM public.channel_messages m WHERE m.conversation_id=cc.id AND m.direction='inbound')ccmsg ON true
+       WHERE cc.id=$1 AND cc.workspace_id=$2 AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL LIMIT 1`,[conversationId,workspaceId]);
+      const delay=Number(action.delayMinutes);
+      if(target.rowCount&&!(target.rows[0].channel==="instagram"&&(!target.rows[0].last_customer_message_at||Date.now()+delay*60000>Date.parse(target.rows[0].last_customer_message_at)+24*60*60*1000))){
+       await pool.query("INSERT INTO public.followup_jobs(workspace_id,crm_lead_id,channel_account_id,external_customer_id,message,scheduled_at) VALUES($1,$2,$3,$4,$5,now()+($6::int*interval '1 minute'))",[workspaceId,target.rows[0].lead_id,target.rows[0].channel_account_id,target.rows[0].external_customer_id,String(action.message).trim(),delay]);
+      }
+     }
+    }
+    status="succeeded";result={actionsApplied:actions.length};
+   }catch(error){status="failed";result={reason:error instanceof Error?error.message:"automation_failed"};}
+  }
+  await pool.query("INSERT INTO public.automation_runs(workspace_id,rule_id,trigger_event,status,trigger_payload,result,finished_at) VALUES($1,$2,'message_received',$3,$4::jsonb,$5::jsonb,now())",[workspaceId,rule.id,status,JSON.stringify({conversationId,channel}),JSON.stringify(result)]);
+ }
+}
+async function runDueFollowups(pool:Pool,env:Env){
+ await pool.query("UPDATE public.followup_jobs SET status='pending',updated_at=now() WHERE status='processing' AND updated_at<now()-interval '10 minutes'");
+ await pool.query("UPDATE public.followup_jobs j SET status='cancelled',updated_at=now() FROM public.crm_leads l WHERE l.id=j.crm_lead_id AND j.status='pending' AND (l.marketing_consent=false OR l.marketing_consent_revoked_at IS NOT NULL)");
+ const due=await pool.query(`WITH due AS (SELECT j.id FROM public.followup_jobs j JOIN public.crm_leads l ON l.id=j.crm_lead_id WHERE j.status='pending' AND j.scheduled_at<=now() AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL ORDER BY j.scheduled_at FOR UPDATE OF j SKIP LOCKED LIMIT 25)
+  UPDATE public.followup_jobs j SET status='processing',updated_at=now() FROM due WHERE j.id=due.id RETURNING j.id,j.channel_account_id,j.external_customer_id,j.message,j.crm_lead_id`);
+ for(const job of due.rows){
+  try{
+   const consent=await pool.query("SELECT marketing_consent,marketing_consent_revoked_at FROM public.crm_leads WHERE id=$1",[job.crm_lead_id]);
+   if(!consent.rowCount||consent.rows[0].marketing_consent!==true||consent.rows[0].marketing_consent_revoked_at){await pool.query("UPDATE public.followup_jobs SET status='cancelled',updated_at=now() WHERE id=$1",[job.id]);continue;}
+   const account=await pool.query("SELECT ca.channel,ca.external_account_id,ca.credentials_ciphertext,(SELECT max(m.occurred_at) FROM public.channel_conversations cc JOIN public.channel_messages m ON m.conversation_id=cc.id WHERE cc.channel_account_id=ca.id AND cc.external_conversation_id=$2 AND m.direction='inbound') AS last_customer_message_at FROM public.channel_accounts ca WHERE ca.id=$1 AND ca.status='active'",[job.channel_account_id,job.external_customer_id]);
+   if(!account.rowCount)throw new Error("channel_connection_unavailable");
+   const channel=account.rows[0].channel,credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);let messageId="";
+   if(channel==="instagram"&&(!account.rows[0].last_customer_message_at||Date.now()>Date.parse(account.rows[0].last_customer_message_at)+24*60*60*1000))throw new Error("instagram_messaging_window_expired");
+   if(channel==="instagram"){
+    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||account.rows[0].external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:job.external_customer_id},message:{text:job.message}})});
+    const data=await response.json() as any;if(!response.ok||!data.message_id)throw new Error(data.error?.message||"instagram_send_failed");messageId=String(data.message_id);
+   }else{
+    const endpoint=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
+    const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:job.external_customer_id,text:job.message})});const data=await response.json() as any;
+    const ok=channel==="rubika"?response.ok&&data.status==="OK":response.ok&&data.ok;if(!ok)throw new Error(data.description||data.status_det||"channel_send_failed");messageId=String(channel==="rubika"?(data.data?.message_id||crypto.randomUUID()):data.result?.message_id);
+   }
+   await pool.query("UPDATE public.followup_jobs SET status='sent',sent_at=now(),updated_at=now() WHERE id=$1",[job.id]);
+   await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) SELECT id,$2,'outbound','assistant',$3,now(),now(),'sent' FROM public.channel_conversations WHERE channel_account_id=$1 AND external_conversation_id=$4 ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[job.channel_account_id,messageId,job.message,job.external_customer_id]);
+  }catch(error){await pool.query("UPDATE public.followup_jobs SET status='failed',failure_reason=$2,updated_at=now() WHERE id=$1",[job.id,(error instanceof Error?error.message:"delivery_failed").slice(0,500)]);}
+ }
+}
+async function customerRequestsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+ const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+ const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+ if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند درخواست‌های مشتری را بررسی کند."},403);
+ if(request.method==="GET"){
+  const rows=await pool.query(`SELECT r.id,r.request_type,r.target_order_id,r.target_reservation_id,r.requested_data,r.customer_note,r.status,r.resolution_note,r.created_at,r.updated_at,
+    COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS customer,
+    o.order_number,o.items AS order_items,b.service_name,b.starts_at
+   FROM public.customer_portal_requests r JOIN public.crm_leads l ON l.id=r.crm_lead_id
+   LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+   LEFT JOIN public.business_orders o ON o.id=r.target_order_id LEFT JOIN public.business_reservations b ON b.id=r.target_reservation_id
+   WHERE r.workspace_id=$1 ORDER BY r.created_at DESC LIMIT 200`,[workspace.id]);
+  return json({requests:rows.rows});
+ }
+ if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+ let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+ const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"",note=typeof body.resolutionNote==="string"?body.resolutionNote.trim():"";
+ if(!/^[0-9a-f-]{36}$/i.test(id)||!["approved","rejected"].includes(status)||note.length>1500)return json({error:"وضعیت یا توضیحات بررسی معتبر نیست."},400);
+ const current=await pool.query("SELECT id,request_type,target_order_id,target_reservation_id FROM public.customer_portal_requests WHERE id=$1 AND workspace_id=$2 AND status='pending'",[id,workspace.id]);
+ if(!current.rowCount)return json({error:"درخواست در انتظار بررسی پیدا نشد."},404);
+ const item=current.rows[0];
+ if(status==="approved"&&item.request_type==="cancel_order"&&item.target_order_id)await pool.query("UPDATE public.business_orders SET status='cancelled',updated_at=now() WHERE id=$1 AND workspace_id=$2",[item.target_order_id,workspace.id]);
+ if(status==="approved"&&item.request_type==="cancel_reservation"&&item.target_reservation_id)await pool.query("UPDATE public.business_reservations SET status='cancelled',updated_at=now() WHERE id=$1 AND workspace_id=$2",[item.target_reservation_id,workspace.id]);
+ const saved=await pool.query("UPDATE public.customer_portal_requests SET status=$3,resolution_note=$4,resolved_by=$5,resolved_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,resolution_note,resolved_at",[id,workspace.id,status,note,session.user.id]);
+ return json({success:true,request:saved.rows[0],appliedCancellation:status==="approved"&&(item.request_type==="cancel_order"||item.request_type==="cancel_reservation")});
 }
 async function businessModulesApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
@@ -1336,6 +1572,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const conversationId=conv.rows[0].id;
       await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status) VALUES($1,$2,'inbound','customer',$3,to_timestamp($4/1000.0),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
       await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
+      await runMessageAutomations(pool,workspaceId,conversationId,"instagram",textBody);
       const businessData=await getWorkspaceBusinessData(pool,workspaceId);
       const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData);
       const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
@@ -1418,6 +1655,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     VALUES($1,$2,'inbound','customer',$3,to_timestamp($4),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING`,
     [conversationId,String(message.message_id),message.text,Number(message.date||Date.now()/1000)]);
   await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
+  await runMessageAutomations(pool,workspaceId,conversationId,channel,message.text);
   const businessData=await getWorkspaceBusinessData(pool,workspaceId);
   const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری",message.text,businessData);
   const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
@@ -1578,6 +1816,9 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
 }
 
 export default {
+  async scheduled(_controller: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+    ctx.waitUntil((async () => { const pool=createRequestPool(env); try { await runDueFollowups(pool,env); } finally { await pool.end(); } })());
+  },
   async fetch(request: Request, env: Env, _ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     let requestPool: Pool | undefined;
@@ -1719,6 +1960,9 @@ export default {
 
       if (url.pathname === "/api/business-orders" && ["GET","POST","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessOrdersApi(request, auth, pool); }
       if (url.pathname === "/api/customer-portal" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await customerPortalApi(request, auth, pool); }
+      if (url.pathname === "/api/workspace-inbox" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await workspaceInboxApi(request, auth, pool, env); }
+      if (url.pathname === "/api/engagement" && ["GET","POST","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await engagementApi(request, auth, pool); }
+      if (url.pathname === "/api/customer-requests" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await customerRequestsApi(request, auth, pool); }
       if (url.pathname === "/api/business-modules" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessModulesApi(request, auth, pool); }
 
       if (url.pathname === "/api/crm/leads" && (request.method === "GET" || request.method === "PUT")) {
