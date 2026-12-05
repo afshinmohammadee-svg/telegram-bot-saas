@@ -1022,9 +1022,10 @@ async function runDueFollowups(pool:Pool,env:Env){
   try{
    const consent=await pool.query("SELECT marketing_consent,marketing_consent_revoked_at FROM public.crm_leads WHERE id=$1",[job.crm_lead_id]);
    if(!consent.rowCount||consent.rows[0].marketing_consent!==true||consent.rows[0].marketing_consent_revoked_at){await pool.query("UPDATE public.followup_jobs SET status='cancelled',updated_at=now() WHERE id=$1",[job.id]);continue;}
-   const account=await pool.query("SELECT channel,external_account_id,credentials_ciphertext FROM public.channel_accounts WHERE id=$1 AND status='active'",[job.channel_account_id]);
+   const account=await pool.query("SELECT ca.channel,ca.external_account_id,ca.credentials_ciphertext,(SELECT max(last_message_at) FROM public.channel_conversations WHERE channel_account_id=ca.id AND external_conversation_id=$2) AS last_message_at FROM public.channel_accounts ca WHERE ca.id=$1 AND ca.status='active'",[job.channel_account_id,job.external_customer_id]);
    if(!account.rowCount)throw new Error("channel_connection_unavailable");
    const channel=account.rows[0].channel,credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);let messageId="";
+   if(channel==="instagram"&&(!account.rows[0].last_message_at||Date.now()>Date.parse(account.rows[0].last_message_at)+24*60*60*1000))throw new Error("instagram_messaging_window_expired");
    if(channel==="instagram"){
     const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||account.rows[0].external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:job.external_customer_id},message:{text:job.message}})});
     const data=await response.json() as any;if(!response.ok||!data.message_id)throw new Error(data.error?.message||"instagram_send_failed");messageId=String(data.message_id);
