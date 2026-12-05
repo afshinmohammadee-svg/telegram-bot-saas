@@ -945,6 +945,97 @@ async function workspaceInboxApi(request:Request,auth:ReturnType<typeof createAu
  }
  return json({error:"عملیات صندوق ورودی پشتیبانی نمی‌شود."},400);
 }
+async function engagementApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+ const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+ const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+ if(request.method==="GET"){
+  const [leads,followups,rules,runs]=await Promise.all([
+   pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name,COALESCE(c.channel,'telegram') AS channel,l.marketing_consent,l.marketing_consent_at
+    FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+    WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 300`,[workspace.id]),
+   pool.query("SELECT id,crm_lead_id,message,scheduled_at,status,sent_at,failure_reason,created_at FROM public.followup_jobs WHERE workspace_id=$1 ORDER BY scheduled_at DESC LIMIT 100",[workspace.id]),
+   pool.query("SELECT id,name,trigger_event,conditions,actions,enabled,created_at,updated_at FROM public.automation_rules WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 100",[workspace.id]),
+   pool.query("SELECT id,rule_id,trigger_event,status,result,created_at,finished_at FROM public.automation_runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 30",[workspace.id])
+  ]);
+  return json({leads:leads.rows,followups:followups.rows,rules:rules.rows,runs:runs.rows,canManage:workspace.owner});
+ }
+ let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+ if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند پیگیری و اتوماسیون را مدیریت کند."},403);
+ const action=typeof body.action==="string"?body.action:"";
+ if(request.method==="POST"&&action==="schedule_followup"){
+  const leadId=typeof body.leadId==="string"?body.leadId:"",message=typeof body.message==="string"?body.message.trim():"",scheduledAt=typeof body.scheduledAt==="string"?body.scheduledAt:"";
+  const time=Date.parse(scheduledAt);
+  if(!/^[0-9a-f-]{36}$/i.test(leadId)||!message||message.length>4000||!Number.isFinite(time)||time<Date.now()+60000||time>Date.now()+365*86400000)return json({error:"مشتری، متن پیام یا زمان‌بندی معتبر نیست."},400);
+  const target=await pool.query(`SELECT l.id,c.external_customer_id,cc.channel_account_id
+   FROM public.crm_leads l JOIN public.channel_contacts c ON c.id=l.contact_id
+   JOIN LATERAL(SELECT channel_account_id FROM public.channel_conversations WHERE contact_id=c.id AND workspace_id=l.workspace_id ORDER BY last_message_at DESC LIMIT 1)cc ON true
+   JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id AND ca.status='active'
+   WHERE l.id=$1 AND l.workspace_id=$2 AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL LIMIT 1`,[leadId,workspace.id]);
+  if(!target.rowCount)return json({error:"برای این مشتری رضایت فعال یا اتصال کانال قابل ارسال وجود ندارد."},409);
+  const saved=await pool.query("INSERT INTO public.followup_jobs(workspace_id,crm_lead_id,channel_account_id,external_customer_id,message,scheduled_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,status,scheduled_at",[workspace.id,leadId,target.rows[0].channel_account_id,target.rows[0].external_customer_id,message,new Date(time).toISOString(),session.user.id]);
+  return json({success:true,followup:saved.rows[0]});
+ }
+ if(request.method==="POST"&&action==="save_rule"){
+  const id=typeof body.id==="string"?body.id:"",name=typeof body.name==="string"?body.name.trim():"",trigger=typeof body.triggerEvent==="string"?body.triggerEvent:"",conditions=Array.isArray(body.conditions)?body.conditions:[],actions=Array.isArray(body.actions)?body.actions:[];
+  if(name.length<2||name.length>120||trigger!=="message_received"||conditions.length>10||actions.length<1||actions.length>5)return json({error:"نام، محرک، شرط‌ها یا اقدامات اتوماسیون معتبر نیست."},400);
+  for(const item of conditions){const x=item as any;if(!["message","channel"].includes(x.field)||!["contains","equals"].includes(x.operator)||typeof x.value!=="string"||!x.value.trim()||x.value.length>200)return json({error:"یکی از شرط‌های اتوماسیون معتبر نیست."},400);}
+  for(const item of actions){const x=item as any;if(!["assign_operator","close_conversation","open_conversation"].includes(x.type))return json({error:"اقدام اتوماسیون پشتیبانی نمی‌شود."},400);if(x.type==="assign_operator"){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspace.id,x.operatorId]);if(!member.rowCount)return json({error:"اپراتور انتخاب‌شده معتبر نیست."},400);}}
+  const saved=id?await pool.query(`UPDATE public.automation_rules SET name=$3,trigger_event=$4,conditions=$5::jsonb,actions=$6::jsonb,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,name,trigger_event,conditions,actions,enabled`,[id,workspace.id,name,trigger,JSON.stringify(conditions),JSON.stringify(actions)]):await pool.query(`INSERT INTO public.automation_rules(workspace_id,name,trigger_event,conditions,actions) VALUES($1,$2,$3,$4::jsonb,$5::jsonb) RETURNING id,name,trigger_event,conditions,actions,enabled`,[workspace.id,name,trigger,JSON.stringify(conditions),JSON.stringify(actions)]);
+  if(!saved.rowCount)return json({error:"قانون اتوماسیون پیدا نشد."},404);return json({success:true,rule:saved.rows[0]});
+ }
+ if(request.method==="PUT"&&action==="toggle_rule"){
+  const id=typeof body.id==="string"?body.id:"";if(!/^[0-9a-f-]{36}$/i.test(id)||typeof body.enabled!=="boolean")return json({error:"شناسه یا وضعیت قانون معتبر نیست."},400);
+  const saved=await pool.query("UPDATE public.automation_rules SET enabled=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,enabled",[id,workspace.id,body.enabled]);if(!saved.rowCount)return json({error:"قانون اتوماسیون پیدا نشد."},404);return json({success:true,rule:saved.rows[0]});
+ }
+ if(request.method==="PUT"&&action==="cancel_followup"){
+  const id=typeof body.id==="string"?body.id:"";if(!/^[0-9a-f-]{36}$/i.test(id))return json({error:"شناسه پیگیری معتبر نیست."},400);
+  const saved=await pool.query("UPDATE public.followup_jobs SET status='cancelled',updated_at=now() WHERE id=$1 AND workspace_id=$2 AND status='pending' RETURNING id,status",[id,workspace.id]);if(!saved.rowCount)return json({error:"پیگیری در انتظار پیدا نشد."},404);return json({success:true,followup:saved.rows[0]});
+ }
+ return json({error:"عملیات درخواستی پشتیبانی نمی‌شود."},405);
+}
+async function runMessageAutomations(pool:Pool,workspaceId:string,conversationId:string,channel:string,message:string){
+ const rules=await pool.query("SELECT id,conditions,actions FROM public.automation_rules WHERE workspace_id=$1 AND enabled=true AND trigger_event='message_received' ORDER BY created_at",[workspaceId]);
+ for(const rule of rules.rows){
+  const conditions=Array.isArray(rule.conditions)?rule.conditions:[],actions=Array.isArray(rule.actions)?rule.actions:[];
+  const matched=conditions.every((condition:any)=>{const actual=condition.field==="channel"?channel:message;const expected=String(condition.value||"");return condition.operator==="equals"?actual.toLowerCase()===expected.toLowerCase():actual.toLowerCase().includes(expected.toLowerCase())});
+  let status="skipped",result:Record<string,unknown>={reason:matched?"no_action":"conditions_not_matched"};
+  if(matched){
+   try{
+    for(const action of actions as any[]){
+     if(action.type==="assign_operator"){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspaceId,action.operatorId]);if(member.rowCount)await pool.query("UPDATE public.channel_conversations SET assigned_operator_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId,action.operatorId]);}
+     else if(action.type==="close_conversation")await pool.query("UPDATE public.channel_conversations SET status='closed',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
+     else if(action.type==="open_conversation")await pool.query("UPDATE public.channel_conversations SET status='open',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
+    }
+    status="succeeded";result={actionsApplied:actions.length};
+   }catch(error){status="failed";result={reason:error instanceof Error?error.message:"automation_failed"};}
+  }
+  await pool.query("INSERT INTO public.automation_runs(workspace_id,rule_id,trigger_event,status,trigger_payload,result,finished_at) VALUES($1,$2,'message_received',$3,$4::jsonb,$5::jsonb,now())",[workspaceId,rule.id,status,JSON.stringify({conversationId,channel}),JSON.stringify(result)]);
+ }
+}
+async function runDueFollowups(pool:Pool,env:Env){
+ await pool.query("UPDATE public.followup_jobs j SET status='cancelled',updated_at=now() FROM public.crm_leads l WHERE l.id=j.crm_lead_id AND j.status='pending' AND (l.marketing_consent=false OR l.marketing_consent_revoked_at IS NOT NULL)");
+ const due=await pool.query(`WITH due AS (SELECT j.id FROM public.followup_jobs j JOIN public.crm_leads l ON l.id=j.crm_lead_id WHERE j.status='pending' AND j.scheduled_at<=now() AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL ORDER BY j.scheduled_at FOR UPDATE OF j SKIP LOCKED LIMIT 25)
+  UPDATE public.followup_jobs j SET status='processing',updated_at=now() FROM due WHERE j.id=due.id RETURNING j.id,j.channel_account_id,j.external_customer_id,j.message,j.crm_lead_id`);
+ for(const job of due.rows){
+  try{
+   const consent=await pool.query("SELECT marketing_consent,marketing_consent_revoked_at FROM public.crm_leads WHERE id=$1",[job.crm_lead_id]);
+   if(!consent.rowCount||consent.rows[0].marketing_consent!==true||consent.rows[0].marketing_consent_revoked_at){await pool.query("UPDATE public.followup_jobs SET status='cancelled',updated_at=now() WHERE id=$1",[job.id]);continue;}
+   const account=await pool.query("SELECT channel,external_account_id,credentials_ciphertext FROM public.channel_accounts WHERE id=$1 AND status='active'",[job.channel_account_id]);
+   if(!account.rowCount)throw new Error("channel_connection_unavailable");
+   const channel=account.rows[0].channel,credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);let messageId="";
+   if(channel==="instagram"){
+    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||account.rows[0].external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:job.external_customer_id},message:{text:job.message}})});
+    const data=await response.json() as any;if(!response.ok||!data.message_id)throw new Error(data.error?.message||"instagram_send_failed");messageId=String(data.message_id);
+   }else{
+    const endpoint=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
+    const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:job.external_customer_id,text:job.message})});const data=await response.json() as any;
+    const ok=channel==="rubika"?response.ok&&data.status==="OK":response.ok&&data.ok;if(!ok)throw new Error(data.description||data.status_det||"channel_send_failed");messageId=String(channel==="rubika"?(data.data?.message_id||crypto.randomUUID()):data.result?.message_id);
+   }
+   await pool.query("UPDATE public.followup_jobs SET status='sent',sent_at=now(),updated_at=now() WHERE id=$1",[job.id]);
+   await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) SELECT id,$2,'outbound','assistant',$3,now(),now(),'sent' FROM public.channel_conversations WHERE channel_account_id=$1 AND external_conversation_id=$4 ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[job.channel_account_id,messageId,job.message,job.external_customer_id]);
+  }catch(error){await pool.query("UPDATE public.followup_jobs SET status='failed',failure_reason=$2,updated_at=now() WHERE id=$1",[job.id,(error instanceof Error?error.message:"delivery_failed").slice(0,500)]);}
+ }
+}
 async function businessModulesApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){const [profile,bot]=await Promise.all([pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspace.id])]);return json({templateKey:bot.rows[0]?.template_key||"general",module:profile.rows[0]?.configuration||{},profileType:profile.rows[0]?.profile_type||bot.rows[0]?.template_key||"general",canManage:workspace.owner});}
@@ -1824,6 +1915,7 @@ export default {
       if (url.pathname === "/api/business-orders" && ["GET","POST","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessOrdersApi(request, auth, pool); }
       if (url.pathname === "/api/customer-portal" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await customerPortalApi(request, auth, pool); }
       if (url.pathname === "/api/workspace-inbox" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await workspaceInboxApi(request, auth, pool, env); }
+      if (url.pathname === "/api/engagement" && ["GET","POST","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await engagementApi(request, auth, pool); }
       if (url.pathname === "/api/business-modules" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessModulesApi(request, auth, pool); }
 
       if (url.pathname === "/api/crm/leads" && (request.method === "GET" || request.method === "PUT")) {
