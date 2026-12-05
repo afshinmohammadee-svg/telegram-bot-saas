@@ -823,21 +823,53 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
 async function customerPortalApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const hashToken=async(token:string)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)))).map(x=>x.toString(16).padStart(2,"0")).join("");
  if(request.method==="POST"){
+  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const action=typeof body.action==="string"?body.action:"";
+  if(action==="request"||action==="consent"){
+   const token=typeof body.token==="string"?body.token:"";if(token.length<30||token.length>100)return json({error:"لینک پنل مشتری معتبر نیست."},404);
+   const tokenHash=await hashToken(token);
+   const access=await pool.query(`SELECT a.workspace_id,l.id AS lead_id,l.marketing_consent,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.external_customer_id,v.chat_id::text) AS external_customer_id
+    FROM public.customer_portal_access a JOIN public.crm_leads l ON l.id=a.crm_lead_id
+    LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+    WHERE a.token_hash=$1 AND a.revoked_at IS NULL AND a.expires_at>now() LIMIT 1`,[tokenHash]);
+   if(!access.rowCount)return json({error:"لینک پنل مشتری معتبر نیست یا منقضی شده است."},404);
+   const lead=access.rows[0];
+   if(action==="consent"){
+    if(typeof body.consent!=="boolean")return json({error:"وضعیت رضایت معتبر نیست."},400);
+    await pool.query(`UPDATE public.crm_leads SET marketing_consent=$2,marketing_consent_at=CASE WHEN $2 THEN now() ELSE marketing_consent_at END,marketing_consent_source='customer_portal',marketing_consent_revoked_at=CASE WHEN $2 THEN NULL ELSE now() END,updated_at=now() WHERE id=$1`,[lead.lead_id,body.consent]);
+    if(!body.consent)await pool.query("UPDATE public.followup_jobs SET status='cancelled',updated_at=now() WHERE crm_lead_id=$1 AND status='pending'",[lead.lead_id]);
+    return json({success:true,marketingConsent:body.consent});
+   }
+   const type=typeof body.requestType==="string"?body.requestType:"",orderId=typeof body.orderId==="string"?body.orderId:null,reservationId=typeof body.reservationId==="string"?body.reservationId:null,note=typeof body.note==="string"?body.note.trim():"",requested=body.requestedData&&typeof body.requestedData==="object"&&!Array.isArray(body.requestedData)?body.requestedData:{};
+   if(!["cancel_order","change_order","cancel_reservation","change_reservation"].includes(type)||note.length>1500||JSON.stringify(requested).length>4000)return json({error:"نوع یا توضیحات درخواست معتبر نیست."},400);
+   if(type.endsWith("_order")){
+    if(!orderId||!/^[0-9a-f-]{36}$/i.test(orderId))return json({error:"سفارش انتخاب‌شده معتبر نیست."},400);
+    const own=await pool.query("SELECT id FROM public.business_orders WHERE id=$1 AND crm_lead_id=$2 AND workspace_id=$3",[orderId,lead.lead_id,lead.workspace_id]);
+    if(!own.rowCount)return json({error:"این سفارش متعلق به پنل شما نیست."},404);
+   }else{
+    if(!reservationId||!/^[0-9a-f-]{36}$/i.test(reservationId))return json({error:"نوبت انتخاب‌شده معتبر نیست."},400);
+    const own=await pool.query("SELECT id FROM public.business_reservations WHERE id=$1 AND workspace_id=$2 AND channel=$3 AND external_customer_id=$4",[reservationId,lead.workspace_id,lead.channel,lead.external_customer_id]);
+    if(!own.rowCount)return json({error:"این نوبت متعلق به پنل شما نیست."},404);
+   }
+   const saved=await pool.query(`INSERT INTO public.customer_portal_requests(workspace_id,crm_lead_id,request_type,target_order_id,target_reservation_id,requested_data,customer_note)
+    VALUES($1,$2,$3,$4,$5,$6::jsonb,$7) RETURNING id,status,created_at`,[lead.workspace_id,lead.lead_id,type,orderId,reservationId,JSON.stringify(requested),note]);
+   return json({success:true,request:saved.rows[0]});
+  }
   const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند لینک پنل مشتری بسازد."},403);
-  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}const leadId=typeof body.leadId==="string"?body.leadId:"";if(!/^[0-9a-f-]{36}$/i.test(leadId))return json({error:"شناسه مشتری معتبر نیست."},400);
+  const leadId=typeof body.leadId==="string"?body.leadId:"";if(!/^[0-9a-f-]{36}$/i.test(leadId))return json({error:"شناسه مشتری معتبر نیست."},400);
   const lead=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2",[leadId,workspace.id]);if(!lead.rowCount)return json({error:"مشتری پیدا نشد."},404);
-  const bytes=crypto.getRandomValues(new Uint8Array(32));let binary="";for(const b of bytes)binary+=String.fromCharCode(b);const token=btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),tokenHash=await hashToken(token);
+  const bytes=crypto.getRandomValues(new Uint8Array(32));let binary="";for(const b of bytes)binary+=String.fromCharCode(b);const token=btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,""),tokenHash=await hashToken(token);
   await pool.query("INSERT INTO public.customer_portal_access(workspace_id,crm_lead_id,token_hash,expires_at,revoked_at) VALUES($1,$2,$3,now()+interval '90 days',NULL) ON CONFLICT(crm_lead_id) DO UPDATE SET token_hash=EXCLUDED.token_hash,expires_at=EXCLUDED.expires_at,revoked_at=NULL,created_at=now()",[workspace.id,leadId,tokenHash]);
   return json({success:true,url:new URL("/customer?token="+encodeURIComponent(token),request.url).toString(),expiresInDays:90});
  }
  if(request.method==="GET"){
   const token=new URL(request.url).searchParams.get("token")||"";if(token.length<30||token.length>100)return json({error:"لینک پنل مشتری معتبر نیست یا منقضی شده است."},404);const tokenHash=await hashToken(token);
-  const result=await pool.query(`SELECT a.expires_at,l.id AS lead_id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS customer_name,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.external_customer_id,v.chat_id::text) AS external_customer_id,COALESCE(b.business_name,w.name) AS business_name,COALESCE(b.config->'businessData'->'businessInfo'->>'timezone','Asia/Tehran') AS timezone
+  const result=await pool.query(`SELECT a.expires_at,l.id AS lead_id,l.marketing_consent,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS customer_name,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.external_customer_id,v.chat_id::text) AS external_customer_id,COALESCE(b.business_name,w.name) AS business_name,COALESCE(b.config->'businessData'->'businessInfo'->>'timezone','Asia/Tehran') AS timezone
    FROM public.customer_portal_access a JOIN public.crm_leads l ON l.id=a.crm_lead_id JOIN public.workspaces w ON w.id=a.workspace_id LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id LEFT JOIN LATERAL(SELECT business_name,config FROM public.bots WHERE workspace_id=a.workspace_id ORDER BY updated_at DESC LIMIT 1)b ON true
    WHERE a.token_hash=$1 AND a.revoked_at IS NULL AND a.expires_at>now() LIMIT 1`,[tokenHash]);
   if(!result.rowCount)return json({error:"لینک پنل مشتری معتبر نیست یا منقضی شده است."},404);const lead=result.rows[0];
   const [orders,reservations]=await Promise.all([pool.query("SELECT order_number,items,total_amount,currency,status,created_at FROM public.business_orders WHERE crm_lead_id=$1 ORDER BY created_at DESC LIMIT 50",[lead.lead_id]),pool.query("SELECT service_name,starts_at,ends_at,status,notes,channel FROM public.business_reservations WHERE workspace_id=(SELECT workspace_id FROM public.crm_leads WHERE id=$1) AND channel=$2 AND external_customer_id=$3 ORDER BY starts_at DESC LIMIT 50",[lead.lead_id,lead.channel,lead.external_customer_id])]);
-  return json({customer:{name:lead.customer_name},business:{name:lead.business_name,timezone:lead.timezone},orders:orders.rows,reservations:reservations.rows,expiresAt:lead.expires_at});
+  return json({customer:{name:lead.customer_name},business:{name:lead.business_name,timezone:lead.timezone},orders:orders.rows,reservations:reservations.rows,marketingConsent:lead.marketing_consent===true,expiresAt:lead.expires_at});
  }
  return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
 }
