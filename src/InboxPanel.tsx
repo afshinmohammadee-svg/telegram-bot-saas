@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useMemo,useState} from "react";
-import {MessageCircle,Send,RefreshCw,UserRound,ShoppingBag,CheckCircle2} from "lucide-react";
+import {MessageCircle,Send,RefreshCw,UserRound,ShoppingBag} from "lucide-react";
 type Conversation={id:string;channel:string;status:string;assigned_operator_id:string|null;last_message_at:string|null;unread_count:number;customer:string;external_customer_id:string;last_message:string|null;crm_lead_id:string|null};
 type Message={id:string;direction:string;sender_type:string;text_body:string;occurred_at:string;delivery_status:string};
 type Operator={id:string;name:string};
