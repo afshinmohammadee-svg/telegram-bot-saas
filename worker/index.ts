@@ -1036,6 +1036,32 @@ async function runDueFollowups(pool:Pool,env:Env){
   }catch(error){await pool.query("UPDATE public.followup_jobs SET status='failed',failure_reason=$2,updated_at=now() WHERE id=$1",[job.id,(error instanceof Error?error.message:"delivery_failed").slice(0,500)]);}
  }
 }
+async function customerRequestsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+ const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+ const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+ if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند درخواست‌های مشتری را بررسی کند."},403);
+ if(request.method==="GET"){
+  const rows=await pool.query(`SELECT r.id,r.request_type,r.target_order_id,r.target_reservation_id,r.requested_data,r.customer_note,r.status,r.resolution_note,r.created_at,r.updated_at,
+    COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS customer,
+    o.order_number,o.items AS order_items,b.service_name,b.starts_at
+   FROM public.customer_portal_requests r JOIN public.crm_leads l ON l.id=r.crm_lead_id
+   LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+   LEFT JOIN public.business_orders o ON o.id=r.target_order_id LEFT JOIN public.business_reservations b ON b.id=r.target_reservation_id
+   WHERE r.workspace_id=$1 ORDER BY r.created_at DESC LIMIT 200`,[workspace.id]);
+  return json({requests:rows.rows});
+ }
+ if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+ let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+ const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"",note=typeof body.resolutionNote==="string"?body.resolutionNote.trim():"";
+ if(!/^[0-9a-f-]{36}$/i.test(id)||!["approved","rejected"].includes(status)||note.length>1500)return json({error:"وضعیت یا توضیحات بررسی معتبر نیست."},400);
+ const current=await pool.query("SELECT id,request_type,target_order_id,target_reservation_id FROM public.customer_portal_requests WHERE id=$1 AND workspace_id=$2 AND status='pending'",[id,workspace.id]);
+ if(!current.rowCount)return json({error:"درخواست در انتظار بررسی پیدا نشد."},404);
+ const item=current.rows[0];
+ if(status==="approved"&&item.request_type==="cancel_order"&&item.target_order_id)await pool.query("UPDATE public.business_orders SET status='cancelled',updated_at=now() WHERE id=$1 AND workspace_id=$2",[item.target_order_id,workspace.id]);
+ if(status==="approved"&&item.request_type==="cancel_reservation"&&item.target_reservation_id)await pool.query("UPDATE public.business_reservations SET status='cancelled',updated_at=now() WHERE id=$1 AND workspace_id=$2",[item.target_reservation_id,workspace.id]);
+ const saved=await pool.query("UPDATE public.customer_portal_requests SET status=$3,resolution_note=$4,resolved_by=$5,resolved_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,resolution_note,resolved_at",[id,workspace.id,status,note,session.user.id]);
+ return json({success:true,request:saved.rows[0],appliedCancellation:status==="approved"&&(item.request_type==="cancel_order"||item.request_type==="cancel_reservation")});
+}
 async function businessModulesApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){const [profile,bot]=await Promise.all([pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspace.id])]);return json({templateKey:bot.rows[0]?.template_key||"general",module:profile.rows[0]?.configuration||{},profileType:profile.rows[0]?.profile_type||bot.rows[0]?.template_key||"general",canManage:workspace.owner});}
@@ -1921,6 +1947,7 @@ export default {
       if (url.pathname === "/api/customer-portal" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await customerPortalApi(request, auth, pool); }
       if (url.pathname === "/api/workspace-inbox" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await workspaceInboxApi(request, auth, pool, env); }
       if (url.pathname === "/api/engagement" && ["GET","POST","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await engagementApi(request, auth, pool); }
+      if (url.pathname === "/api/customer-requests" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await customerRequestsApi(request, auth, pool); }
       if (url.pathname === "/api/business-modules" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessModulesApi(request, auth, pool); }
 
       if (url.pathname === "/api/crm/leads" && (request.method === "GET" || request.method === "PUT")) {
