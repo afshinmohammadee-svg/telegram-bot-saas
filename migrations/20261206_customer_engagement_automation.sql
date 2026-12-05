@@ -5,9 +5,6 @@ ALTER TABLE public.crm_leads
   ADD COLUMN IF NOT EXISTS marketing_consent_source text NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS marketing_consent_revoked_at timestamptz;
 
-ALTER TABLE public.channel_conversations
-  ADD COLUMN IF NOT EXISTS assigned_operator_id text;
-
 ALTER TABLE public.conversations
   ADD COLUMN IF NOT EXISTS assigned_operator_id text;
 
