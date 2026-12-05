@@ -814,8 +814,8 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
   const conversationId=typeof body.conversationId==="string"?body.conversationId:"";
   if(conversationId){
    if(!/^[0-9a-f-]{36}$/i.test(conversationId))return json({error:"شناسه مکالمه معتبر نیست."},400);
-   const conversation=await pool.query(`SELECT cc.id,cc.channel,c.id AS contact_id,c.display_name,c.external_customer_id,cc.channel AS conversation_channel
-    FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id
+   const conversation=await pool.query(`SELECT cc.id,ca.channel,c.id AS contact_id,c.display_name,c.external_customer_id,ca.channel AS conversation_channel
+    FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
     WHERE cc.id=$1 AND cc.workspace_id=$2 LIMIT 1`,[conversationId,workspace.id]);
    if(!conversation.rowCount)return json({error:"مکالمه انتخاب‌شده پیدا نشد."},404);
    const item=conversation.rows[0];name=name||item.display_name||"مشتری";phone=phone||item.external_customer_id||"";channel=item.conversation_channel;
