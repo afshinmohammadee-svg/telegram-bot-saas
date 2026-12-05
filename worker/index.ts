@@ -886,6 +886,65 @@ async function customerPortalApi(request:Request,auth:ReturnType<typeof createAu
  }
  return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
 }
+async function workspaceInboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
+ const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+ const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+ if(request.method==="GET"){
+  const url=new URL(request.url),conversationId=url.searchParams.get("conversationId")||"";
+  const [conversations,operators]=await Promise.all([
+   pool.query(`SELECT cc.id,cc.channel,cc.status,cc.assigned_operator_id,cc.last_message_at,cc.unread_count,
+     COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,c.external_customer_id,
+     (SELECT text_body FROM public.channel_messages m WHERE m.conversation_id=cc.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
+     l.id AS crm_lead_id
+    FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id
+    LEFT JOIN public.crm_leads l ON l.workspace_id=cc.workspace_id AND l.contact_id=c.id
+    WHERE cc.workspace_id=$1 ORDER BY cc.last_message_at DESC NULLS LAST LIMIT 200`,[workspace.id]),
+   pool.query("SELECT u.id,u.name FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY u.name",[workspace.id])
+  ]);
+  let messages:any[]=[];
+  if(conversationId){
+   const valid=await pool.query("SELECT id FROM public.channel_conversations WHERE id=$1 AND workspace_id=$2",[conversationId,workspace.id]);
+   if(!valid.rowCount)return json({error:"مکالمه پیدا نشد."},404);
+   const result=await pool.query("SELECT id,direction,sender_type,text_body,occurred_at,delivery_status FROM public.channel_messages WHERE conversation_id=$1 ORDER BY created_at ASC LIMIT 300",[conversationId]);
+   messages=result.rows;await pool.query("UPDATE public.channel_conversations SET unread_count=0 WHERE id=$1",[conversationId]);
+  }
+  return json({conversations:conversations.rows,messages,operators:operators.rows,canManage:workspace.owner});
+ }
+ if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+ let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+ const action=typeof body.action==="string"?body.action:"",conversationId=typeof body.conversationId==="string"?body.conversationId:"";
+ if(!/^[0-9a-f-]{36}$/i.test(conversationId))return json({error:"شناسه مکالمه معتبر نیست."},400);
+ if(action==="assign"){
+  const operatorId=typeof body.operatorId==="string"&&body.operatorId?body.operatorId:null;
+  if(operatorId){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspace.id,operatorId]);if(!member.rowCount)return json({error:"اپراتور انتخاب‌شده عضو این فضای کاری نیست."},404);}
+  if(!workspace.owner&&operatorId!==session.user.id)return json({error:"اپراتور فقط می‌تواند مکالمه را به خودش اختصاص دهد."},403);
+  const saved=await pool.query("UPDATE public.channel_conversations SET assigned_operator_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,assigned_operator_id",[conversationId,workspace.id,operatorId]);
+  if(!saved.rowCount)return json({error:"مکالمه پیدا نشد."},404);return json({success:true,conversation:saved.rows[0]});
+ }
+ if(action==="reply"){
+  const message=typeof body.message==="string"?body.message.trim():"";if(!message||message.length>4000)return json({error:"متن پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد."},400);
+  const row=await pool.query(`SELECT cc.id,cc.channel,cc.external_conversation_id,ca.external_account_id,ca.credentials_ciphertext
+   FROM public.channel_conversations cc JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
+   WHERE cc.id=$1 AND cc.workspace_id=$2 AND ca.status='active' LIMIT 1`,[conversationId,workspace.id]);
+  if(!row.rowCount)return json({error:"مکالمه یا اتصال فعال کانال پیدا نشد."},404);
+  const item=row.rows[0],credential=await decryptCredential(env,item.credentials_ciphertext);let externalId="";
+  try{
+   if(item.channel==="instagram"){
+    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||item.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:item.external_conversation_id},message:{text:message}})});
+    const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"ارسال پیام اینستاگرام ناموفق بود.");externalId=String(result.message_id);
+   }else if(["telegram","bale","rubika"].includes(item.channel)){
+    const endpoint=item.channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(item.channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
+    const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:item.external_conversation_id,text:message})});
+    const result=await response.json() as any;const ok=item.channel==="rubika"?response.ok&&result.status==="OK":response.ok&&result.ok;
+    if(!ok)throw new Error(result.description||result.status_det||"ارسال پیام ناموفق بود.");externalId=String(item.channel==="rubika"?(result.data?.message_id||crypto.randomUUID()):result.result?.message_id);
+   }else return json({error:"ارسال پیام در این کانال پشتیبانی نمی‌شود."},400);
+   const saved=await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','operator',$3,now(),now(),'sent') RETURNING id,direction,sender_type,text_body,occurred_at,delivery_status",[conversationId,externalId,message]);
+   await pool.query("UPDATE public.channel_conversations SET last_message_at=now(),status='open',updated_at=now() WHERE id=$1",[conversationId]);
+   return json({success:true,message:saved.rows[0]});
+  }catch(error){console.error("Inbox reply failed",error);return json({error:error instanceof Error?error.message:"ارسال پیام ناموفق بود."},502);}
+ }
+ return json({error:"عملیات صندوق ورودی پشتیبانی نمی‌شود."},400);
+}
 async function businessModulesApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){const [profile,bot]=await Promise.all([pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspace.id])]);return json({templateKey:bot.rows[0]?.template_key||"general",module:profile.rows[0]?.configuration||{},profileType:profile.rows[0]?.profile_type||bot.rows[0]?.template_key||"general",canManage:workspace.owner});}
@@ -1764,6 +1823,7 @@ export default {
 
       if (url.pathname === "/api/business-orders" && ["GET","POST","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessOrdersApi(request, auth, pool); }
       if (url.pathname === "/api/customer-portal" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await customerPortalApi(request, auth, pool); }
+      if (url.pathname === "/api/workspace-inbox" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await workspaceInboxApi(request, auth, pool, env); }
       if (url.pathname === "/api/business-modules" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessModulesApi(request, auth, pool); }
 
       if (url.pathname === "/api/crm/leads" && (request.method === "GET" || request.method === "PUT")) {
