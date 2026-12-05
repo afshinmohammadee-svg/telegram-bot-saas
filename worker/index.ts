@@ -1007,7 +1007,7 @@ async function runMessageAutomations(pool:Pool,workspaceId:string,conversationId
      else if(action.type==="close_conversation")await pool.query("UPDATE public.channel_conversations SET status='closed',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
      else if(action.type==="open_conversation")await pool.query("UPDATE public.channel_conversations SET status='open',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
      else if(action.type==="schedule_followup"){
-      const target=await pool.query(`SELECT l.id AS lead_id,c.external_customer_id,cc.channel_account_id,ca.channel,cc.last_customer_message_at
+      const target=await pool.query(`SELECT l.id AS lead_id,c.external_customer_id,cc.channel_account_id,ca.channel,ccmsg.last_customer_message_at
        FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id
        JOIN public.crm_leads l ON l.workspace_id=cc.workspace_id AND l.contact_id=c.id
        JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id AND ca.status='active'
