@@ -966,13 +966,13 @@ async function engagementApi(request:Request,auth:ReturnType<typeof createAuth>,
   const leadId=typeof body.leadId==="string"?body.leadId:"",message=typeof body.message==="string"?body.message.trim():"",scheduledAt=typeof body.scheduledAt==="string"?body.scheduledAt:"";
   const time=Date.parse(scheduledAt);
   if(!/^[0-9a-f-]{36}$/i.test(leadId)||!message||message.length>4000||!Number.isFinite(time)||time<Date.now()+60000||time>Date.now()+365*86400000)return json({error:"مشتری، متن پیام یا زمان‌بندی معتبر نیست."},400);
-  const target=await pool.query(`SELECT l.id,c.external_customer_id,cc.channel_account_id,ca.channel,cc.last_message_at
+  const target=await pool.query(`SELECT l.id,c.external_customer_id,cc.channel_account_id,ca.channel,cc.last_customer_message_at
    FROM public.crm_leads l JOIN public.channel_contacts c ON c.id=l.contact_id
-   JOIN LATERAL(SELECT channel_account_id,last_message_at FROM public.channel_conversations WHERE contact_id=c.id AND workspace_id=l.workspace_id ORDER BY last_message_at DESC LIMIT 1)cc ON true
+   JOIN LATERAL(SELECT channel_account_id,(SELECT max(m.occurred_at) FROM public.channel_messages m WHERE m.conversation_id=channel_conversations.id AND m.direction='inbound') AS last_customer_message_at FROM public.channel_conversations WHERE contact_id=c.id AND workspace_id=l.workspace_id ORDER BY last_message_at DESC LIMIT 1)cc ON true
    JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id AND ca.status='active'
    WHERE l.id=$1 AND l.workspace_id=$2 AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL LIMIT 1`,[leadId,workspace.id]);
   if(!target.rowCount)return json({error:"برای این مشتری رضایت فعال یا اتصال کانال قابل ارسال وجود ندارد."},409);
-  if(target.rows[0].channel==="instagram"&&(!target.rows[0].last_message_at||time>Date.parse(target.rows[0].last_message_at)+24*60*60*1000))return json({error:"محدودیت پیام‌رسانی اینستاگرام اجازه ارسال پیگیری در این زمان را نمی‌دهد؛ زمان را در پنجره مجاز پس از آخرین پیام مشتری انتخاب کن."},409);
+  if(target.rows[0].channel==="instagram"&&(!target.rows[0].last_message_at||time>Date.parse(target.rows[0].last_customer_message_at)+24*60*60*1000))return json({error:"محدودیت پیام‌رسانی اینستاگرام اجازه ارسال پیگیری در این زمان را نمی‌دهد؛ زمان را در پنجره مجاز پس از آخرین پیام مشتری انتخاب کن."},409);
   const saved=await pool.query("INSERT INTO public.followup_jobs(workspace_id,crm_lead_id,channel_account_id,external_customer_id,message,scheduled_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,status,scheduled_at",[workspace.id,leadId,target.rows[0].channel_account_id,target.rows[0].external_customer_id,message,new Date(time).toISOString(),session.user.id]);
   return json({success:true,followup:saved.rows[0]});
  }
@@ -1007,13 +1007,14 @@ async function runMessageAutomations(pool:Pool,workspaceId:string,conversationId
      else if(action.type==="close_conversation")await pool.query("UPDATE public.channel_conversations SET status='closed',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
      else if(action.type==="open_conversation")await pool.query("UPDATE public.channel_conversations SET status='open',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
      else if(action.type==="schedule_followup"){
-      const target=await pool.query(`SELECT l.id AS lead_id,c.external_customer_id,cc.channel_account_id,ca.channel,cc.last_message_at
+      const target=await pool.query(`SELECT l.id AS lead_id,c.external_customer_id,cc.channel_account_id,ca.channel,cc.last_customer_message_at
        FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id
        JOIN public.crm_leads l ON l.workspace_id=cc.workspace_id AND l.contact_id=c.id
        JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id AND ca.status='active'
+       LEFT JOIN LATERAL(SELECT max(m.occurred_at) AS last_customer_message_at FROM public.channel_messages m WHERE m.conversation_id=cc.id AND m.direction='inbound')ccmsg ON true
        WHERE cc.id=$1 AND cc.workspace_id=$2 AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL LIMIT 1`,[conversationId,workspaceId]);
       const delay=Number(action.delayMinutes);
-      if(target.rowCount&&!(target.rows[0].channel==="instagram"&&(!target.rows[0].last_message_at||Date.now()+delay*60000>Date.parse(target.rows[0].last_message_at)+24*60*60*1000))){
+      if(target.rowCount&&!(target.rows[0].channel==="instagram"&&(!target.rows[0].last_message_at||Date.now()+delay*60000>Date.parse(target.rows[0].last_customer_message_at)+24*60*60*1000))){
        await pool.query("INSERT INTO public.followup_jobs(workspace_id,crm_lead_id,channel_account_id,external_customer_id,message,scheduled_at) VALUES($1,$2,$3,$4,$5,now()+($6::int*interval '1 minute'))",[workspaceId,target.rows[0].lead_id,target.rows[0].channel_account_id,target.rows[0].external_customer_id,String(action.message).trim(),delay]);
       }
      }
@@ -1033,10 +1034,10 @@ async function runDueFollowups(pool:Pool,env:Env){
   try{
    const consent=await pool.query("SELECT marketing_consent,marketing_consent_revoked_at FROM public.crm_leads WHERE id=$1",[job.crm_lead_id]);
    if(!consent.rowCount||consent.rows[0].marketing_consent!==true||consent.rows[0].marketing_consent_revoked_at){await pool.query("UPDATE public.followup_jobs SET status='cancelled',updated_at=now() WHERE id=$1",[job.id]);continue;}
-   const account=await pool.query("SELECT ca.channel,ca.external_account_id,ca.credentials_ciphertext,(SELECT max(last_message_at) FROM public.channel_conversations WHERE channel_account_id=ca.id AND external_conversation_id=$2) AS last_message_at FROM public.channel_accounts ca WHERE ca.id=$1 AND ca.status='active'",[job.channel_account_id,job.external_customer_id]);
+   const account=await pool.query("SELECT ca.channel,ca.external_account_id,ca.credentials_ciphertext,(SELECT max(m.occurred_at) FROM public.channel_conversations cc JOIN public.channel_messages m ON m.conversation_id=cc.id WHERE cc.channel_account_id=ca.id AND cc.external_conversation_id=$2 AND m.direction='inbound') AS last_customer_message_at FROM public.channel_accounts ca WHERE ca.id=$1 AND ca.status='active'",[job.channel_account_id,job.external_customer_id]);
    if(!account.rowCount)throw new Error("channel_connection_unavailable");
    const channel=account.rows[0].channel,credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);let messageId="";
-   if(channel==="instagram"&&(!account.rows[0].last_message_at||Date.now()>Date.parse(account.rows[0].last_message_at)+24*60*60*1000))throw new Error("instagram_messaging_window_expired");
+   if(channel==="instagram"&&(!account.rows[0].last_customer_message_at||Date.now()>Date.parse(account.rows[0].last_customer_message_at)+24*60*60*1000))throw new Error("instagram_messaging_window_expired");
    if(channel==="instagram"){
     const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||account.rows[0].external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:job.external_customer_id},message:{text:job.message}})});
     const data=await response.json() as any;if(!response.ok||!data.message_id)throw new Error(data.error?.message||"instagram_send_failed");messageId=String(data.message_id);
