@@ -858,7 +858,7 @@ async function customerPortalApi(request:Request,auth:ReturnType<typeof createAu
   const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند لینک پنل مشتری بسازد."},403);
   const leadId=typeof body.leadId==="string"?body.leadId:"";if(!/^[0-9a-f-]{36}$/i.test(leadId))return json({error:"شناسه مشتری معتبر نیست."},400);
   const lead=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2",[leadId,workspace.id]);if(!lead.rowCount)return json({error:"مشتری پیدا نشد."},404);
-  const bytes=crypto.getRandomValues(new Uint8Array(32));let binary="";for(const b of bytes)binary+=String.fromCharCode(b);const token=btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,""),tokenHash=await hashToken(token);
+  const bytes=crypto.getRandomValues(new Uint8Array(32));let binary="";for(const b of bytes)binary+=String.fromCharCode(b);const token=btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),tokenHash=await hashToken(token);
   await pool.query("INSERT INTO public.customer_portal_access(workspace_id,crm_lead_id,token_hash,expires_at,revoked_at) VALUES($1,$2,$3,now()+interval '90 days',NULL) ON CONFLICT(crm_lead_id) DO UPDATE SET token_hash=EXCLUDED.token_hash,expires_at=EXCLUDED.expires_at,revoked_at=NULL,created_at=now()",[workspace.id,leadId,tokenHash]);
   return json({success:true,url:new URL("/customer?token="+encodeURIComponent(token),request.url).toString(),expiresInDays:90});
  }
