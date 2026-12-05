@@ -972,7 +972,7 @@ async function engagementApi(request:Request,auth:ReturnType<typeof createAuth>,
    JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id AND ca.status='active'
    WHERE l.id=$1 AND l.workspace_id=$2 AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL LIMIT 1`,[leadId,workspace.id]);
   if(!target.rowCount)return json({error:"برای این مشتری رضایت فعال یا اتصال کانال قابل ارسال وجود ندارد."},409);
-  if(target.rows[0].channel==="instagram"&&(!target.rows[0].last_message_at||time>Date.parse(target.rows[0].last_customer_message_at)+24*60*60*1000))return json({error:"محدودیت پیام‌رسانی اینستاگرام اجازه ارسال پیگیری در این زمان را نمی‌دهد؛ زمان را در پنجره مجاز پس از آخرین پیام مشتری انتخاب کن."},409);
+  if(target.rows[0].channel==="instagram"&&(!target.rows[0].last_customer_message_at||time>Date.parse(target.rows[0].last_customer_message_at)+24*60*60*1000))return json({error:"محدودیت پیام‌رسانی اینستاگرام اجازه ارسال پیگیری در این زمان را نمی‌دهد؛ زمان را در پنجره مجاز پس از آخرین پیام مشتری انتخاب کن."},409);
   const saved=await pool.query("INSERT INTO public.followup_jobs(workspace_id,crm_lead_id,channel_account_id,external_customer_id,message,scheduled_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,status,scheduled_at",[workspace.id,leadId,target.rows[0].channel_account_id,target.rows[0].external_customer_id,message,new Date(time).toISOString(),session.user.id]);
   return json({success:true,followup:saved.rows[0]});
  }
@@ -1014,7 +1014,7 @@ async function runMessageAutomations(pool:Pool,workspaceId:string,conversationId
        LEFT JOIN LATERAL(SELECT max(m.occurred_at) AS last_customer_message_at FROM public.channel_messages m WHERE m.conversation_id=cc.id AND m.direction='inbound')ccmsg ON true
        WHERE cc.id=$1 AND cc.workspace_id=$2 AND l.marketing_consent=true AND l.marketing_consent_revoked_at IS NULL LIMIT 1`,[conversationId,workspaceId]);
       const delay=Number(action.delayMinutes);
-      if(target.rowCount&&!(target.rows[0].channel==="instagram"&&(!target.rows[0].last_message_at||Date.now()+delay*60000>Date.parse(target.rows[0].last_customer_message_at)+24*60*60*1000))){
+      if(target.rowCount&&!(target.rows[0].channel==="instagram"&&(!target.rows[0].last_customer_message_at||Date.now()+delay*60000>Date.parse(target.rows[0].last_customer_message_at)+24*60*60*1000))){
        await pool.query("INSERT INTO public.followup_jobs(workspace_id,crm_lead_id,channel_account_id,external_customer_id,message,scheduled_at) VALUES($1,$2,$3,$4,$5,now()+($6::int*interval '1 minute'))",[workspaceId,target.rows[0].lead_id,target.rows[0].channel_account_id,target.rows[0].external_customer_id,String(action.message).trim(),delay]);
       }
      }
