@@ -892,7 +892,7 @@ async function workspaceInboxApi(request:Request,auth:ReturnType<typeof createAu
  if(request.method==="GET"){
   const url=new URL(request.url),conversationId=url.searchParams.get("conversationId")||"";
   const [conversations,operators]=await Promise.all([
-   pool.query(`SELECT cc.id,cc.channel,cc.status,cc.assigned_operator_id,cc.last_message_at,cc.unread_count,
+   pool.query(`SELECT cc.id,ca.channel,cc.status,cc.assigned_operator_id,cc.last_message_at,cc.unread_count,
      COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,c.external_customer_id,
      (SELECT text_body FROM public.channel_messages m WHERE m.conversation_id=cc.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
      l.id AS crm_lead_id
@@ -923,7 +923,7 @@ async function workspaceInboxApi(request:Request,auth:ReturnType<typeof createAu
  }
  if(action==="reply"){
   const message=typeof body.message==="string"?body.message.trim():"";if(!message||message.length>4000)return json({error:"متن پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد."},400);
-  const row=await pool.query(`SELECT cc.id,cc.channel,cc.external_conversation_id,ca.external_account_id,ca.credentials_ciphertext
+  const row=await pool.query(`SELECT cc.id,ca.channel,cc.external_conversation_id,ca.external_account_id,ca.credentials_ciphertext
    FROM public.channel_conversations cc JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
    WHERE cc.id=$1 AND cc.workspace_id=$2 AND ca.status='active' LIMIT 1`,[conversationId,workspace.id]);
   if(!row.rowCount)return json({error:"مکالمه یا اتصال فعال کانال پیدا نشد."},404);
