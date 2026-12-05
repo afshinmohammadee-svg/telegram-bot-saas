@@ -1531,6 +1531,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const conversationId=conv.rows[0].id;
       await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status) VALUES($1,$2,'inbound','customer',$3,to_timestamp($4/1000.0),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
       await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
+      await runMessageAutomations(pool,workspaceId,conversationId,"instagram",textBody);
       const businessData=await getWorkspaceBusinessData(pool,workspaceId);
       const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData);
       const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
@@ -1613,6 +1614,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     VALUES($1,$2,'inbound','customer',$3,to_timestamp($4),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING`,
     [conversationId,String(message.message_id),message.text,Number(message.date||Date.now()/1000)]);
   await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
+  await runMessageAutomations(pool,workspaceId,conversationId,channel,message.text);
   const businessData=await getWorkspaceBusinessData(pool,workspaceId);
   const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری",message.text,businessData);
   const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
@@ -1773,6 +1775,9 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
 }
 
 export default {
+  async scheduled(_controller: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+    ctx.waitUntil((async () => { const pool=createRequestPool(env); try { await runDueFollowups(pool,env); } finally { await pool.end(); } })());
+  },
   async fetch(request: Request, env: Env, _ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     let requestPool: Pool | undefined;
