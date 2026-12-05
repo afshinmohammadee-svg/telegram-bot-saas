@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {Activity,ArrowLeft,ArrowUp,ArrowUpLeft,Bell,Bot,Check,CheckCircle2,ChevronLeft,CreditCard,FileText,Headphones,LayoutDashboard,LogOut,MessageCircle,Plus,Search,Settings,ShieldCheck,Sparkles,Users,Wallet,X,Zap,Menu,Save,House,Scissors,ShoppingBag,Stethoscope,GraduationCap,Utensils,BriefcaseBusiness,Star,Clock3,Package} from "lucide-react";
+import {Activity,ArrowLeft,ArrowUp,ArrowUpLeft,Bell,Bot,Check,CheckCircle2,ChevronLeft,CreditCard,FileText,Headphones,LayoutDashboard,LogOut,MessageCircle,Plus,Search,Settings,ShieldCheck,Sparkles,Users,Wallet,X,Zap,Menu,Save,House,Scissors,ShoppingBag,Stethoscope,GraduationCap,Utensils,BriefcaseBusiness,Star,Clock3,Package,Workflow} from "lucide-react";
 import {authClient} from "./lib/auth-client";
 import {IntegrationsPanel,AISettingsPanel} from "./IntegrationsPanel";
 import {BusinessToolsPanel} from "./BusinessToolsPanel";
