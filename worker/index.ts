@@ -892,7 +892,7 @@ async function workspaceInboxApi(request:Request,auth:ReturnType<typeof createAu
  if(request.method==="GET"){
   const url=new URL(request.url),conversationId=url.searchParams.get("conversationId")||"";
   const [conversations,operators]=await Promise.all([
-   pool.query(`SELECT cc.id,ca.channel,cc.status,cc.assigned_operator_id,cc.last_message_at,cc.unread_count,
+   pool.query(`SELECT cc.id,ca.channel,cc.status,cc.assigned_to_user_id AS assigned_operator_id,cc.last_message_at,cc.unread_count,
      COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,c.external_customer_id,
      (SELECT text_body FROM public.channel_messages m WHERE m.conversation_id=cc.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
      l.id AS crm_lead_id
@@ -918,7 +918,7 @@ async function workspaceInboxApi(request:Request,auth:ReturnType<typeof createAu
   const operatorId=typeof body.operatorId==="string"&&body.operatorId?body.operatorId:null;
   if(operatorId){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspace.id,operatorId]);if(!member.rowCount)return json({error:"اپراتور انتخاب‌شده عضو این فضای کاری نیست."},404);}
   if(!workspace.owner&&operatorId!==session.user.id)return json({error:"اپراتور فقط می‌تواند مکالمه را به خودش اختصاص دهد."},403);
-  const saved=await pool.query("UPDATE public.channel_conversations SET assigned_operator_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,assigned_operator_id",[conversationId,workspace.id,operatorId]);
+  const saved=await pool.query("UPDATE public.channel_conversations SET assigned_to_user_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,assigned_operator_id",[conversationId,workspace.id,operatorId]);
   if(!saved.rowCount)return json({error:"مکالمه پیدا نشد."},404);return json({success:true,conversation:saved.rows[0]});
  }
  if(action==="reply"){
@@ -1003,7 +1003,7 @@ async function runMessageAutomations(pool:Pool,workspaceId:string,conversationId
   if(matched){
    try{
     for(const action of actions as any[]){
-     if(action.type==="assign_operator"){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspaceId,action.operatorId]);if(member.rowCount)await pool.query("UPDATE public.channel_conversations SET assigned_operator_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId,action.operatorId]);}
+     if(action.type==="assign_operator"){const member=await pool.query("SELECT user_id FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='operator'",[workspaceId,action.operatorId]);if(member.rowCount)await pool.query("UPDATE public.channel_conversations SET assigned_to_user_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId,action.operatorId]);}
      else if(action.type==="close_conversation")await pool.query("UPDATE public.channel_conversations SET status='closed',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
      else if(action.type==="open_conversation")await pool.query("UPDATE public.channel_conversations SET status='open',updated_at=now() WHERE id=$1 AND workspace_id=$2",[conversationId,workspaceId]);
      else if(action.type==="schedule_followup"){
