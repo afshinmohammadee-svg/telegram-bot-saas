@@ -374,7 +374,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const status = rawInput.startsWith("لغو") ? "cancelled" : "confirmed";
         const result = await db.query(
           `UPDATE business_reservations SET status=$3,updated_at=now()
-            WHERE workspace_id=$1 AND id::text LIKE $2 || '%' AND status='requested' RETURNING id`,
+            WHERE workspace_id=$1 AND id=(
+              SELECT id FROM business_reservations
+               WHERE workspace_id=$1 AND id::text LIKE $2 || '%' AND status='requested'
+               ORDER BY starts_at ASC LIMIT 1
+            ) RETURNING id`,
           [managementWorkspace.id,reservationAction[1].toLowerCase(),status],
         );
         await send(token,chatId,result.rowCount
