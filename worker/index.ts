@@ -1390,6 +1390,90 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
   return json({ok:true});
 }
 
+
+async function saveOrderFlow(pool:Pool,conversationId:string,flow:any|null){
+  if(flow)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{orderFlow}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(flow)]);
+  else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow',updated_at=now() WHERE id=$1",[conversationId]);
+}
+function catalogOrderPrice(item:any){
+  const raw=String(item.price??"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[٬،,\s]/g,"").replace(/[٫]/g,".");
+  const match=raw.match(/\d+(?:\.\d+)?/);
+  if(!match)return null;
+  const amount=Number(match[0]);
+  if(!Number.isFinite(amount)||amount<0||amount>900000000000000)return null;
+  return /تومان/i.test(String(item.priceUnit||""))?Math.round(amount*10):Math.round(amount);
+}
+async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:string,channel:"telegram"|"bale"|"rubika",externalCustomerId:string,defaultCustomerName:string,text:string,data:any){
+  const normalized=normalizeBookingText(text);
+  const current=await pool.query("SELECT metadata->'orderFlow' AS flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
+  let flow=current.rows[0]?.flow||null;
+  const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name&&catalogOrderPrice(x)!==null).slice(0,30);
+  const start=/^(?:سفارش|ثبت سفارش|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛒 سبد خرید)$/.test(normalized);
+  if(!flow&&!start)return null;
+  if(/^(?:لغو سفارش|انصراف از سفارش)$/.test(normalized)){await saveOrderFlow(pool,conversationId,null);return {answer:"فرآیند سفارش لغو شد. هر زمان خواستی «سفارش» را بفرست.",options:["🛍️ سفارش"]};}
+  if(!items.length){await saveOrderFlow(pool,conversationId,null);return {answer:"در حال حاضر محصول یا خدمتِ قیمت‌گذاری‌شده و قابل سفارش ثبت نشده است. لطفاً بعداً دوباره بررسی کن.",options:[]};}
+  if(!flow||start&&!flow.stage){
+    flow={stage:"choose",cart:[],customerName:defaultCustomerName||""};
+    await saveOrderFlow(pool,conversationId,flow);
+    return {answer:"🛍️ برای ثبت سفارش، یکی از محصولات یا خدمات زیر را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,20)),"لغو سفارش"]};
+  }
+  if(flow.stage==="choose"){
+    const selected=items.find((x:any)=>normalizeBookingText(String(x.name))===normalized);
+    if(!selected)return {answer:"یکی از نام‌های فهرست را دقیقاً انتخاب کن تا به سبد اضافه شود.",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,20)),"لغو سفارش"]};
+    const price=catalogOrderPrice(selected);
+    flow={...flow,stage:"quantity",selected:{name:String(selected.name).slice(0,160),quantity:1,unitPrice:price},selectedType:selected.type||"product"};
+    await saveOrderFlow(pool,conversationId,flow);
+    return {answer:"«"+selected.name+"» انتخاب شد.\nقیمت واحد: "+price.toLocaleString("fa-IR")+" ریال\nحالا تعداد موردنظرت را به عدد بفرست.",options:["۱","۲","۳","۵","لغو سفارش"]};
+  }
+  if(flow.stage==="quantity"){
+    const quantity=Number(normalized.replace(/[^\d]/g,""));
+    if(!Number.isInteger(quantity)||quantity<1||quantity>1000)return {answer:"لطفاً تعداد را به‌صورت عددی بین ۱ تا ۱۰۰۰ بفرست.",options:["۱","۲","۳","۵","لغو سفارش"]};
+    const cart=Array.isArray(flow.cart)?flow.cart:[];
+    cart.push({...flow.selected,quantity});
+    flow={...flow,cart,stage:"choose"};
+    await saveOrderFlow(pool,conversationId,flow);
+    const total=cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
+    return {answer:"به سبد خرید اضافه شد.\nتعداد اقلام: "+cart.length+"\nجمع فعلی: "+total.toLocaleString("fa-IR")+" ریال\nمی‌توانی قلم دیگری اضافه کنی یا سفارش را ثبت کنی.",options:["افزودن قلم","ثبت سفارش","لغو سفارش",...items.slice(0,6).map((x:any)=>String(x.name).slice(0,20))]};
+  }
+  if(flow.stage==="customer_name"){
+    const name=text.trim().slice(0,120);
+    if(name.length<2)return {answer:"نام و نام خانوادگی را وارد کن.",options:["لغو سفارش"]};
+    flow={...flow,customerName:name,stage:"customer_phone"};await saveOrderFlow(pool,conversationId,flow);
+    return {answer:"شماره تماس برای پیگیری سفارش را وارد کن.",options:["لغو سفارش"]};
+  }
+  if(flow.stage==="customer_phone"){
+    const phone=text.trim().slice(0,40);
+    if(phone.replace(/\D/g,"").length<7)return {answer:"شماره تماس معتبر وارد کن تا مجموعه بتواند سفارش را پیگیری کند.",options:["لغو سفارش"]};
+    const cart=Array.isArray(flow.cart)?flow.cart:[];
+    if(!cart.length){await saveOrderFlow(pool,conversationId,null);return {answer:"سبد خرید خالی است. برای شروع دوباره «سفارش» را بفرست.",options:["🛍️ سفارش"]};}
+    const total=cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
+    const number="ORD-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,4).toUpperCase();
+    const saved=await pool.query("INSERT INTO public.business_orders(workspace_id,order_number,customer_name,customer_phone,channel,items,total_amount,notes) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8) RETURNING order_number",[workspaceId,number,String(flow.customerName||defaultCustomerName||"مشتری").slice(0,120),phone,channel,JSON.stringify(cart),total,"ثبت‌شده از ربات پیام‌رسان"]);
+    await saveOrderFlow(pool,conversationId,null);
+    return {answer:"✅ سفارش تو با موفقیت ثبت شد.\nشماره سفارش: "+saved.rows[0].order_number+"\nمبلغ نهایی: "+total.toLocaleString("fa-IR")+" ریال\nمجموعه پس از بررسی سفارش با تو تماس می‌گیرد.",options:["🛍️ سفارش جدید","🏠 منوی اصلی"]};
+  }
+  if(normalized==="افزودن قلم"||normalized==="افزودن محصول"){
+    flow={...flow,stage:"choose"};await saveOrderFlow(pool,conversationId,flow);
+    return {answer:"قلم بعدی را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,20)),"ثبت سفارش","لغو سفارش"]};
+  }
+  if(normalized==="ثبت سفارش"){
+    if(!Array.isArray(flow.cart)||!flow.cart.length)return {answer:"سبد خرید خالی است. ابتدا یک محصول یا خدمت انتخاب کن.",options:items.slice(0,10).map((x:any)=>String(x.name).slice(0,20))};
+    flow={...flow,stage:"customer_name"};await saveOrderFlow(pool,conversationId,flow);
+    return {answer:"برای تکمیل سفارش، نام و نام خانوادگی‌ات را وارد کن.",options:["لغو سفارش"]};
+  }
+  if(flow.stage==="choose"&&Array.isArray(flow.cart)&&flow.cart.length){
+    const selected=items.find((x:any)=>normalizeBookingText(String(x.name))===normalized);
+    if(selected){
+      flow={...flow,stage:"quantity",selected:{name:String(selected.name).slice(0,160),quantity:1,unitPrice:catalogOrderPrice(selected)}};
+      await saveOrderFlow(pool,conversationId,flow);
+      return {answer:"تعداد «"+selected.name+"» را وارد کن.",options:["۱","۲","۳","۵","لغو سفارش"]};
+    }
+    const total=flow.cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
+    return {answer:"سبد فعلی: "+flow.cart.map((x:any)=>x.name+" × "+x.quantity).join("، ")+"\nجمع: "+total.toLocaleString("fa-IR")+" ریال\nبرای ادامه «ثبت سفارش» یا برای افزودن کالا «افزودن قلم» را بزن.",options:["افزودن قلم","ثبت سفارش","لغو سفارش"]};
+  }
+  return {answer:"برای ادامه از گزینه‌های زیر استفاده کن.",options:["ثبت سفارش","افزودن قلم","لغو سفارش"]};
+}
+
 async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubika",accountId: string,pool: Pool,env: Env,pathSecret?: string) {
   const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash FROM public.channel_accounts WHERE id=$1 AND channel=$2 AND status='active'",[accountId,channel]);
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
