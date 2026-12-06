@@ -302,7 +302,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const rawInput = (message.text ?? "").trim();
     const workspaceResult = await db.query(
-      `SELECT w.id,w.name FROM workspace_members wm
+      `SELECT w.id,w.name,w.timezone FROM workspace_members wm
          JOIN workspaces w ON w.id=wm.workspace_id
         WHERE wm.user_id=$1 AND w.status='active' AND wm.role IN ('owner','admin','operator')
         ORDER BY CASE wm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,w.created_at
@@ -388,8 +388,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
       if (rawInput === "📊 گزارش امروز") {
         const [orders,reservations] = await Promise.all([
-          db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status='new')::int AS pending,count(*) FILTER(WHERE status='confirmed')::int AS confirmed FROM business_orders WHERE workspace_id=$1 AND created_at>=date_trunc('day',now())`,[managementWorkspace.id]),
-          db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status='requested')::int AS pending,count(*) FILTER(WHERE status='confirmed')::int AS confirmed FROM business_reservations WHERE workspace_id=$1 AND starts_at>=date_trunc('day',now()) AND starts_at<date_trunc('day',now())+interval '1 day'`,[managementWorkspace.id]),
+          db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status='new')::int AS pending,count(*) FILTER(WHERE status='confirmed')::int AS confirmed FROM business_orders WHERE workspace_id=$1
+             AND created_at >= (date_trunc('day',now() AT TIME ZONE $2) AT TIME ZONE $2)
+             AND created_at < ((date_trunc('day',now() AT TIME ZONE $2)+interval '1 day') AT TIME ZONE $2)`,[managementWorkspace.id,managementWorkspace.timezone || "Asia/Tehran"]),
+          db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status='requested')::int AS pending,count(*) FILTER(WHERE status='confirmed')::int AS confirmed FROM business_reservations WHERE workspace_id=$1
+             AND starts_at >= (date_trunc('day',now() AT TIME ZONE $2) AT TIME ZONE $2)
+             AND starts_at < ((date_trunc('day',now() AT TIME ZONE $2)+interval '1 day') AT TIME ZONE $2)`,[managementWorkspace.id,managementWorkspace.timezone || "Asia/Tehran"]),
         ]);
         const o=orders.rows[0], r=reservations.rows[0];
         await send(token,chatId,
