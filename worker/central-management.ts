@@ -242,11 +242,11 @@ async function showOrders(pool: Pool, workspaceId: string) {
   const result = await pool.query("SELECT order_number,customer_name,customer_phone,total_amount,currency,items,created_at FROM public.business_orders WHERE workspace_id=$1 AND status='new' ORDER BY created_at DESC LIMIT 8", [workspaceId]);
   if (!result.rowCount) return "سفارش جدیدی در انتظار تأیید نیست.";
   const rows=result.rows as any[];
-  const text="📦 سفارش‌های در انتظار تأیید:\\n\\n"+rows.map((r:any)=>{
+  const text="📦 سفارش‌های در انتظار تأیید:\n\n"+rows.map((r:any)=>{
     const items=Array.isArray(r.items)?r.items:[];
-    const lines=items.map((item:any)=>`• ${item.name||"قلم سفارش"} × ${Number(item.quantity||1).toLocaleString("fa-IR")}${item.pricePending?" (قیمت نیازمند اعلام)":""}`).join("\\n");
-    return `شماره: ${r.order_number}\\nمشتری: ${r.customer_name||"—"}\\nموبایل: ${r.customer_phone||"—"}\\nاقلام:\\n${lines||"جزئیات ثبت نشده"}\\nمبلغ: ${Number(r.total_amount||0).toLocaleString("fa-IR")} ${String(r.currency||"IRR")}`;
-  }).join("\\n\\n");
+    const lines=items.map((item:any)=>`• ${item.name||"قلم سفارش"} × ${Number(item.quantity||1).toLocaleString("fa-IR")}${item.pricePending?" (قیمت نیازمند اعلام)":""}`).join("\n");
+    return `شماره: ${r.order_number}\nمشتری: ${r.customer_name||"—"}\nموبایل: ${r.customer_phone||"—"}\nاقلام:\n${lines||"جزئیات ثبت نشده"}\nمبلغ: ${Number(r.total_amount||0).toLocaleString("fa-IR")} ${String(r.currency||"IRR")}`;
+  }).join("\n\n");
   const actionRows=rows.map((r:any)=>[{text:`تأیید سفارش ${r.order_number}`},{text:`لغو سفارش ${r.order_number}`}]);
   const photos=rows.flatMap((r:any)=>((Array.isArray(r.items)?r.items:[]).filter((item:any)=>typeof item.image==="string"&&item.image.startsWith("data:image/")).map((item:any)=>({image:item.image,caption:`📦 ${r.order_number} · ${item.name||"تصویر قلم سفارش"}`}))));
   return {text,keyboard:[...actionRows,[{text:"📅 نوبت‌های در انتظار"},{text:"📊 گزارش امروز"}],[{text:"🏠 منوی اصلی"}]],photos};
