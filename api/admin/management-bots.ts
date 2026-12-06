@@ -4,6 +4,16 @@ import { db, decryptToken, encryptToken, encryptionKey, json, requireUser, sha25
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 
 type Platform = "telegram" | "bale" | "rubika";
+type PublicIntegration = {
+  platform: Platform;
+  configured: boolean;
+  bot: { id: string | null; username: string | null; firstName: string | null } | null;
+  status: string;
+  webhookConfigured: boolean;
+  lastError: string | null;
+  connectedAt: string | null;
+  source: string | null;
+};
 const platforms: Platform[] = ["telegram", "bale", "rubika"];
 
 function webhookSecret(platform: Platform, token: string) {
@@ -38,23 +48,23 @@ function identityOf(platform: Platform, raw: Record<string, unknown>) {
   return {
     id: String(value.id ?? value.bot_id ?? ""),
     username: typeof value.username === "string" ? value.username : null,
-    firstName: typeof value.first_name === "string" ? value.first_name : typeof value.name === "string" ? value.name : null,
+    firstName: typeof value.first_name === "string" ? value.first_name : typeof value.name === "string" ? value.name : typeof value.bot_title === "string" ? value.bot_title : null,
   };
 }
 
-function publicIntegration(row: Record<string, unknown>) {
+function publicIntegration(row: Record<string, unknown>): PublicIntegration {
   return {
     platform: row.platform,
     configured: true,
     bot: {
-      id: row.bot_external_id ?? null,
-      username: row.bot_username ?? null,
-      firstName: row.bot_first_name ?? null,
+      id: row.bot_external_id == null ? null : String(row.bot_external_id),
+      username: row.bot_username == null ? null : String(row.bot_username),
+      firstName: row.bot_first_name == null ? null : String(row.bot_first_name),
     },
-    status: row.status,
+    status: String(row.status ?? "connected"),
     webhookConfigured: row.status === "active" && Boolean(row.webhook_url),
-    lastError: row.last_error ?? null,
-    connectedAt: row.connected_at ?? null,
+    lastError: row.last_error == null ? null : String(row.last_error),
+    connectedAt: row.connected_at == null ? null : String(row.connected_at),
     source: "database",
   };
 }
@@ -70,7 +80,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         `SELECT platform,bot_external_id,bot_username,bot_first_name,status,webhook_url,last_error,connected_at
            FROM central_bot_integrations ORDER BY platform`,
       );
-      const byPlatform = new Map<string, ReturnType<typeof publicIntegration>>(result.rows.map((row: Record<string, unknown>) => [String(row.platform), publicIntegration(row)] as const));
+      const byPlatform = new Map<string, PublicIntegration>(result.rows.map((row: Record<string, unknown>) => [String(row.platform), publicIntegration(row)] as const));
       // Keep the existing Cloudflare secret usable until the administrator replaces it from this panel.
       if (!byPlatform.has("telegram")) {
         const legacyToken = runtimeEnv("MANAGEMENT_BOT_TOKEN");
