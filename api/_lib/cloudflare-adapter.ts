@@ -59,6 +59,9 @@ async function resolveHandler(path: string, query: Record<string, string | strin
     return (await import("../workspace-ai/index.js")).default;
   }
   if (path === "/api/admin/management-bot") return (await import("../admin/management-bot.js")).default;
+  if (path === "/api/admin/management-bots") return (await import("../admin/management-bots.js")).default;
+  if (path === "/api/management/link-challenge") return (await import("../management/link-challenge.js")).default;
+  if (path.startsWith("/api/management/webhook/")) return (await import("../management/webhook.js")).default;
   if (path === "/api/admin" || path === "/api/admin/users" || path === "/api/admin/licenses" || path === "/api/admin/license-plans" || path === "/api/admin/trials") {
     if (path.endsWith("/users")) query.resource = "users";
     if (path.endsWith("/licenses")) query.resource = "licenses";
