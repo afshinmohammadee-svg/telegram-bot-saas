@@ -1488,9 +1488,15 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!supplied||await sha256(supplied)!==account.rows[0].webhook_secret_hash) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
   const update=await request.json() as any;
   const ru=update.update||update;
-  const rawMessage=channel==="rubika"?ru.new_message:update.message;
-  const message=channel==="rubika"?{chat:{id:ru.chat_id},from:{id:rawMessage?.sender_id,first_name:"",last_name:"",username:""},text:rawMessage?.text,message_id:rawMessage?.message_id,date:Number(rawMessage?.time||Date.now()/1000)}:rawMessage;
-  if(channel==="rubika"&&rawMessage?.sender_type&&rawMessage.sender_type!=="User")return json({ok:true});
+  const rawMessage=channel==="rubika"?(ru.new_message??ru.message??update.new_message??update.message):update.message;
+  const message=channel==="rubika"?{
+    chat:{id:rawMessage?.chat_id??ru.chat_id??rawMessage?.chat?.id},
+    from:{id:rawMessage?.sender_id??rawMessage?.from?.id??rawMessage?.sender?.id,first_name:rawMessage?.sender?.first_name??"",last_name:rawMessage?.sender?.last_name??"",username:rawMessage?.sender?.username??""},
+    text:rawMessage?.text??rawMessage?.message?.text,
+    message_id:rawMessage?.message_id??rawMessage?.id,
+    date:Number(rawMessage?.time??rawMessage?.date??Date.now()/1000)
+  }:rawMessage;
+  if(channel==="rubika"&&rawMessage?.sender_type&&String(rawMessage.sender_type).toLowerCase()!=="user")return json({ok:true});
   if(!message?.chat?.id||!message?.from?.id||typeof message?.text!=="string") return json({ok:true});
   const eventId=String(channel==="rubika"?message.message_id:(update.update_id??message.message_id));
   const payloadHash=await sha256(JSON.stringify(update));
