@@ -135,7 +135,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [bot, setBot] = useState<BotInfo | null>(null)
   const [centralBots, setCentralBots] = useState<CentralBotIntegration[]>([])
   const [centralBotTokens, setCentralBotTokens] = useState<Record<string,string>>({})
-  const [managementLinkCodes, setManagementLinkCodes] = useState<Record<string,{command:string;url:string|null;expiresInSeconds:number}|undefined>>({})
+  const [managementLinkCodes, setManagementLinkCodes] = useState<Record<string,{command:string;url:string|null;botUsername:string|null;expiresInSeconds:number}|undefined>>({})
   const [showConnect, setShowConnect] = useState(false)
   const [token, setToken] = useState('')
   const [qrImageUrl, setQrImageUrl] = useState('')
@@ -979,8 +979,8 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
           <div className="management-link-grid">
             {(['telegram','bale','rubika'] as const).map(platform => <div className="detail-card" key={platform}>
               <div className="detail-main"><b>{platform==='telegram'?'تلگرام':platform==='bale'?'بله':'روبیکا'}</b><small>کد اتصال یک‌بارمصرف و ۱۰ دقیقه معتبر است.</small></div>
-              <button className="outline-btn" type="button" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{const result=await api<{command:string;url:string|null;expiresInSeconds:number}>('/api/management/link-challenge',{method:'POST',body:JSON.stringify({platform})});setManagementLinkCodes(current=>({...current,[platform]:result}))}catch(e){setError(e instanceof Error?e.message:'ساخت کد اتصال ناموفق بود.')}finally{setBusy(false)}}}>ساخت کد اتصال</button>
-              {managementLinkCodes[platform] && <div className="link-code-result"><code dir="ltr">{managementLinkCodes[platform]?.command}</code>{managementLinkCodes[platform]?.url && <a href={managementLinkCodes[platform]?.url || undefined} target="_blank" rel="noreferrer">باز کردن ربات تلگرام</a>}<small>این دستور را فقط در گفتگوی خصوصی ربات همان پیام‌رسان بفرست.</small></div>}
+              <button className="outline-btn" type="button" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{const result=await api<{command:string;url:string|null;botUsername:string|null;expiresInSeconds:number}>('/api/management/link-challenge',{method:'POST',body:JSON.stringify({platform})});setManagementLinkCodes(current=>({...current,[platform]:result}))}catch(e){setError(e instanceof Error?e.message:'ساخت کد اتصال ناموفق بود.')}finally{setBusy(false)}}}>ساخت کد اتصال</button>
+              {managementLinkCodes[platform] && <div className="link-code-result"><code dir="ltr">{managementLinkCodes[platform]?.command}</code>{managementLinkCodes[platform]?.url && <a href={managementLinkCodes[platform]?.url || undefined} target="_blank" rel="noreferrer">باز کردن ربات تلگرام</a>}<small>{managementLinkCodes[platform]?.botUsername ? 'ربات مقصد: @'+managementLinkCodes[platform]?.botUsername+' — ' : ''}این دستور را فقط در گفتگوی خصوصی ربات همان پیام‌رسان بفرست.</small></div>}
             </div>)}
           </div>
           <div className="instagram-settings">
