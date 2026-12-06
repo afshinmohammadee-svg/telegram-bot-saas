@@ -10,6 +10,7 @@ type WorkspaceInfo = { id: string; name: string; status: string; profile_types: 
 let activeWorkspaceId = ''
 let activeBotId = ''
 type BotInfo = { id: string; username: string | null; display_name: string | null; status: string; last_error?: string | null; connected_at?: string | null }
+type CentralBotIntegration = { platform: 'telegram' | 'bale' | 'rubika'; configured: boolean; bot: { id: string | null; username: string | null; firstName: string | null } | null; status: string; webhookConfigured: boolean; lastError: string | null; connectedAt: string | null; source: string | null }
 type WebhookStatus = { bot: { id: string; username: string | null; status: string }; webhook: { configured: boolean; host: string | null; path: string | null; pending_update_count: number; last_error_date: number | null; last_error_message: string | null; allowed_updates: string[] | null } }
 type Dashboard = { bot: BotInfo | null; visitors: number; openConversations: number; unreadMessages: number; activeAutoReplies: number; subscription: { active: boolean; expiresAt: string | null } }
 type Conversation = { id: string; status: string; unread_count: number; last_message_at: string | null; username: string | null; first_name?: string | null; last_name?: string | null; telegram_user_id?: string; last_message: string | null; channel?: 'telegram' | 'instagram' | 'bale'; source?: 'legacy' | 'canonical'; external_conversation_id?: string; contact_name?: string | null; avatar_url?: string | null; ai_paused?: boolean; assigned_to_user_id?: string | null; handoff_requested_at?: string | null; handoff_reason?: string | null }
@@ -132,7 +133,8 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
   const [notice, setNotice] = useState('')
   const [dashboard, setDashboard] = useState<Dashboard | null>(null)
   const [bot, setBot] = useState<BotInfo | null>(null)
-  const [centralBot, setCentralBot] = useState<{configured:boolean;bot?:{id:number;username:string|null;firstName:string|null};webhookConfigured:boolean;pendingUpdates:number;appUrlConfigured:boolean;canConfigureWebhook?:boolean}|null>(null)
+  const [centralBots, setCentralBots] = useState<CentralBotIntegration[]>([])
+  const [centralBotTokens, setCentralBotTokens] = useState<Record<string,string>>({})
   const [showConnect, setShowConnect] = useState(false)
   const [token, setToken] = useState('')
   const [qrImageUrl, setQrImageUrl] = useState('')
@@ -214,7 +216,7 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
           setCompetitorObservations(comparisonData.observations)
         } else { setCompetitorSources([]); setCompetitorObservations([]) }
       }
-      if (active === 'ربات مرکزی' && isSuperAdmin) { const status = await api<typeof centralBot>('/api/admin/management-bot'); setCentralBot(status) }
+      if (active === 'ربات مرکزی' && isSuperAdmin) { const status = await api<{integrations:CentralBotIntegration[]}>('/api/admin/management-bots'); setCentralBots(status.integrations) }
       if (active === 'مدیریت پلن‌ها' && isSuperAdmin) { const data = await api<{plans:LicensePlan[]}>('/api/admin/license-plans'); setLicensePlans(data.plans) }
       if (active === 'گفتگوها') {
         const [canonicalResult, legacyResult] = await Promise.allSettled([
@@ -928,7 +930,28 @@ export default function App({ isSuperAdmin = false, onCreateUser }: { isSuperAdm
             </div>
           </section>}
 
-          {!loading && active === 'ربات مرکزی' && isSuperAdmin && <section className="panel page-panel"><div className="panel-heading"><div><h2>ربات مرکزی سامانه</h2><p>وضعیت ربات مرکزی از تنظیمات امن Cloudflare خوانده می‌شود؛ توکن در پنل نمایش داده نمی‌شود.</p></div><RadioTower className="muted-icon"/></div>{centralBot ? <><div className="detail-card"><div className="detail-icon"><Bot size={27}/></div><div className="detail-main"><b>{centralBot.bot?.firstName || 'ربات مرکزی'}</b><span dir="ltr">{centralBot.bot?.username ? '@'+centralBot.bot.username : 'نام کاربری در دسترس نیست'}</span><small>شناسه تلگرام: {centralBot.bot?.id ?? '—'}</small></div><span className={centralBot.webhookConfigured?'status-pill good':'status-pill'}>{centralBot.webhookConfigured?'وبهوک فعال':'وبهوک تنظیم نشده'}</span></div><div className="settings-row"><div><b>وضعیت تنظیمات امن</b><p>{centralBot.configured && centralBot.appUrlConfigured ? 'توکن و نشانی محیط اجرا شناسایی شدند.' : 'تنظیمات امن ربات مرکزی کامل نیست؛ متغیرهای امن محیط اجرا را بررسی کن.'}</p></div><ShieldCheck color="#43c99a"/></div><div className="settings-row"><div><b>پیام‌های در انتظار</b><p>{centralBot.pendingUpdates.toLocaleString('fa-IR')}</p></div></div>{centralBot.canConfigureWebhook && <button className="primary-btn" disabled={busy || !centralBot.configured || !centralBot.appUrlConfigured} onClick={async()=>{setBusy(true);setError('');setNotice('');try{const result=await api<{success:boolean;webhookConfigured:boolean}>('/api/admin/management-bot',{method:'POST'});setNotice(result.webhookConfigured?'وبهوک ربات مرکزی روی Cloudflare با موفقیت ثبت شد.':'درخواست ثبت شد؛ وضعیت وبهوک را دوباره بررسی کن.');const status=await api<typeof centralBot>('/api/admin/management-bot');setCentralBot(status)}catch(e){setError(e instanceof Error?e.message:'راه‌اندازی ربات مرکزی ناموفق بود.')}finally{setBusy(false)}}}><RadioTower size={16}/> انتقال وبهوک ربات مرکزی به Cloudflare Production</button>}{!centralBot.canConfigureWebhook && <p className="muted">راه‌اندازی وبهوک در این محیط غیرفعال است.</p>}</> : <div className="empty-inline"><Bot size={30}/><b>وضعیت ربات مرکزی دریافت نشد</b><p>برای مشاهده وضعیت، صفحه را دوباره بارگذاری کن. اگر متغیرهای امن تنظیم نشده باشند، پیام خطا نمایش داده می‌شود.</p></div>}</section>}
+          {!loading && active === 'ربات مرکزی' && isSuperAdmin && <section className="panel page-panel">
+            <div className="panel-heading"><div><h2>ربات مرکزی سامانه</h2><p>توکن ربات‌های تلگرام، بله و روبیکا را از همین‌جا مدیریت کن. توکن‌ها در Neon رمزنگاری می‌شوند و پس از ذخیره قابل مشاهده نیستند.</p></div><RadioTower className="muted-icon"/></div>
+            <div className="settings-row"><div><b>نحوه اتصال</b><p>ابتدا توکن را ذخیره و اعتبارسنجی کن؛ سپس وبهوک همان پیام‌رسان را ثبت کن. تغییر توکن، وبهوک قبلی را غیرفعال می‌کند تا دوباره ثبتش کنی.</p></div><ShieldCheck color="#43c99a"/></div>
+            {(['telegram','bale','rubika'] as const).map(platform => {
+              const integration = centralBots.find(item => item.platform === platform)
+              const title = platform === 'telegram' ? 'تلگرام' : platform === 'bale' ? 'بله' : 'روبیکا'
+              const isBusy = busy
+              return <div key={platform} className="panel page-panel" style={{marginTop:16}}>
+                <div className="panel-heading"><div><h2>{title}</h2><p>{integration?.bot?.username ? '@'+integration.bot.username : integration?.configured ? 'توکن ثبت شده' : 'هنوز متصل نشده'}</p></div><span className={integration?.webhookConfigured ? 'status-pill good' : 'status-pill'}>{integration?.webhookConfigured ? 'وبهوک فعال' : integration?.configured ? 'توکن معتبر؛ وبهوک نیازمند ثبت' : 'قطع'}</span></div>
+                {integration?.bot && <div className="detail-card"><div className="detail-icon"><Bot size={24}/></div><div className="detail-main"><b>{integration.bot.firstName || title}</b><span dir="ltr">{integration.bot.username ? '@'+integration.bot.username : 'نام کاربری در دسترس نیست'}</span><small>شناسه: {integration.bot.id || '—'}</small></div></div>}
+                <label className="wide-field">توکن ربات
+                  <input type="password" autoComplete="new-password" value={centralBotTokens[platform] || ''} onChange={event => setCentralBotTokens(current => ({...current,[platform]:event.target.value}))} placeholder={integration?.configured ? 'برای تغییر، توکن جدید را وارد کن' : 'توکن دریافتی از BotFather را وارد کن'} />
+                </label>
+                <div className="settings-row"><div><b>وضعیت اتصال</b><p>{integration?.status === 'active' ? 'ربات متصل است و وبهوک فعال شده.' : integration?.status === 'connected' ? 'توکن اعتبارسنجی شده؛ وبهوک هنوز ثبت نشده.' : integration?.lastError || 'توکنی برای این پیام‌رسان ثبت نشده است.'}</p></div></div>
+                {integration?.lastError && <p className="error-text">{integration.lastError}</p>}
+                <div className="form-actions">
+                  <button className="primary-btn" disabled={isBusy || !(centralBotTokens[platform] || '').trim()} onClick={async()=>{setBusy(true);setError('');setNotice('');try{await api('/api/admin/management-bots',{method:'PUT',body:JSON.stringify({platform,token:centralBotTokens[platform]})});setCentralBotTokens(current=>({...current,[platform]:''}));const status=await api<{integrations:CentralBotIntegration[]}>('/api/admin/management-bots');setCentralBots(status.integrations);setNotice('توکن '+title+' با موفقیت اعتبارسنجی و ذخیره شد. حالا وبهوک را ثبت کن.')}catch(e){setError(e instanceof Error?e.message:'ذخیره توکن ناموفق بود.')}finally{setBusy(false)}}}><ShieldCheck size={16}/> ذخیره و اعتبارسنجی توکن</button>
+                  <button className="outline-btn" disabled={isBusy || !integration?.configured} onClick={async()=>{setBusy(true);setError('');setNotice('');try{await api('/api/admin/management-bots',{method:'POST',body:JSON.stringify({platform})});const status=await api<{integrations:CentralBotIntegration[]}>('/api/admin/management-bots');setCentralBots(status.integrations);setNotice('وبهوک '+title+' با موفقیت ثبت شد.')}catch(e){setError(e instanceof Error?e.message:'ثبت وبهوک ناموفق بود.')}finally{setBusy(false)}}}><RadioTower size={16}/> ثبت وبهوک</button>
+                </div>
+              </div>
+            })}
+          </section>}
 
           {!loading && active === 'مدیریت لایسنس' && isSuperAdmin && <section className="page-panel">
             <div className="panel rule-form-panel">
