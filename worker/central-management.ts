@@ -195,15 +195,38 @@ function normalizeUpdate(platform: Platform, body: Record<string, any>) {
   const displayName = [from.first_name, from.last_name].filter(Boolean).join(" ") || username;
   return { senderId, chatId, text, updateKey, isPrivate, username, displayName };
 }
-async function sendMessage(platform: Platform, token: string, chatId: string, text: string) {
+async function sendMessage(platform: Platform, token: string, chatId: string, text: string, customKeyboard: {text:string}[][] = keyboard) {
   const payload: Record<string, unknown> = { chat_id: chatId, text };
   if (platform === "rubika") {
     payload.chat_keypad_type = "New";
-    payload.chat_keypad = { rows: keyboard.map(row => ({ buttons: row.map((item, index) => ({ id: `m${index}`, type: "Simple", button_text: item.text })) })), resize_keyboard: true, one_time_keyboard: false };
+    payload.chat_keypad = { rows: customKeyboard.map((row, i) => ({ buttons: row.map((item, index) => ({ id: `m${i}_${index}`, type: "Simple", button_text: item.text })) })), resize_keyboard: true, one_time_keyboard: false };
   } else {
-    payload.reply_markup = { keyboard, resize_keyboard: true, is_persistent: true };
+    payload.reply_markup = { keyboard: customKeyboard, resize_keyboard: true, is_persistent: true };
   }
   await callBot(platform, token, "sendMessage", payload);
+}
+async function sendOrderImage(platform:Platform,token:string,chatId:string,dataUrl:string,caption:string){
+  const match=dataUrl.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if(!match)return;
+  const mime=`image/${match[1]}`;
+  const bytes=Uint8Array.from(atob(match[2]),c=>c.charCodeAt(0));
+  const blob=new Blob([bytes],{type:mime});
+  if(platform==="rubika"){
+    const requested=await callBot(platform,token,"requestSendFile",{type:"Image"});
+    const uploadUrl=String(requested.upload_url||"");
+    if(!uploadUrl)return;
+    const form=new FormData();form.append("file",blob,`order-item.${match[1]==="jpeg"?"jpg":match[1]}`);
+    const uploaded=await fetch(uploadUrl,{method:"POST",body:form});
+    const result=await uploaded.json() as Record<string,any>;
+    if(!uploaded.ok||!result.file_id)throw new Error("بارگذاری تصویر سفارش در روبیکا انجام نشد.");
+    await callBot(platform,token,"sendFile",{chat_id:chatId,file_id:result.file_id,text:caption});
+    return;
+  }
+  const form=new FormData();form.append("chat_id",chatId);form.append("photo",blob,`order-item.${match[1]==="jpeg"?"jpg":match[1]}`);form.append("caption",caption);
+  const base=platform==="telegram"?`https://api.telegram.org/bot${token}`:`https://tapi.bale.ai/bot${token}`;
+  const response=await fetch(base+"/sendPhoto",{method:"POST",body:form});
+  const result=await response.json() as Record<string,any>;
+  if(!response.ok||result.ok!==true)throw new Error("ارسال تصویر سفارش ناموفق بود.");
 }
 function normalizeText(value: string) {
   return value.replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[ي]/g, "ی").replace(/[ك]/g, "ک").replace(/\s+/g, " ").trim().toLowerCase();
@@ -216,9 +239,17 @@ async function workspaceForUser(pool: Pool, userId: string) {
   return result.rows[0] ?? null;
 }
 async function showOrders(pool: Pool, workspaceId: string) {
-  const result = await pool.query("SELECT order_number,customer_name,total_amount,currency,created_at FROM public.business_orders WHERE workspace_id=$1 AND status='new' ORDER BY created_at DESC LIMIT 10", [workspaceId]);
+  const result = await pool.query("SELECT order_number,customer_name,customer_phone,total_amount,currency,items,created_at FROM public.business_orders WHERE workspace_id=$1 AND status='new' ORDER BY created_at DESC LIMIT 8", [workspaceId]);
   if (!result.rowCount) return "سفارش جدیدی در انتظار تأیید نیست.";
-  return "📦 سفارش‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `شماره: ${r.order_number}\nمشتری: ${r.customer_name}\nمبلغ: ${Number(r.total_amount || 0).toLocaleString("fa-IR")} ${String(r.currency || "IRR")}\nبرای تأیید: تایید سفارش ${r.order_number}\nبرای لغو: لغو سفارش ${r.order_number}`).join("\n\n");
+  const rows=result.rows as any[];
+  const text="📦 سفارش‌های در انتظار تأیید:\\n\\n"+rows.map((r:any)=>{
+    const items=Array.isArray(r.items)?r.items:[];
+    const lines=items.map((item:any)=>`• ${item.name||"قلم سفارش"} × ${Number(item.quantity||1).toLocaleString("fa-IR")}${item.pricePending?" (قیمت نیازمند اعلام)":""}`).join("\\n");
+    return `شماره: ${r.order_number}\\nمشتری: ${r.customer_name||"—"}\\nموبایل: ${r.customer_phone||"—"}\\nاقلام:\\n${lines||"جزئیات ثبت نشده"}\\nمبلغ: ${Number(r.total_amount||0).toLocaleString("fa-IR")} ${String(r.currency||"IRR")}`;
+  }).join("\\n\\n");
+  const actionRows=rows.map((r:any)=>[{text:`تأیید سفارش ${r.order_number}`},{text:`لغو سفارش ${r.order_number}`}]);
+  const photos=rows.flatMap((r:any)=>((Array.isArray(r.items)?r.items:[]).filter((item:any)=>typeof item.image==="string"&&item.image.startsWith("data:image/")).map((item:any)=>({image:item.image,caption:`📦 ${r.order_number} · ${item.name||"تصویر قلم سفارش"}`}))));
+  return {text,keyboard:[...actionRows,[{text:"📅 نوبت‌های در انتظار"},{text:"📊 گزارش امروز"}],[{text:"🏠 منوی اصلی"}]],photos};
 }
 async function showReservations(pool: Pool, workspaceId: string) {
   const result = await pool.query("SELECT id,customer_name,service_name,starts_at FROM public.business_reservations WHERE workspace_id=$1 AND status='requested' ORDER BY starts_at LIMIT 10", [workspaceId]);
@@ -312,6 +343,14 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     return json({ ok: true, workspace: false });
   }
   const answer = await handleCommand(pool, String(workspace.id), update.text);
-  await sendMessage(platform, token, update.chatId, answer);
+  if(typeof answer==="string"){
+    await sendMessage(platform,token,update.chatId,answer);
+  }else{
+    await sendMessage(platform,token,update.chatId,answer.text,answer.keyboard);
+    for(const photo of answer.photos||[]){
+      try{await sendOrderImage(platform,token,update.chatId,photo.image,photo.caption);}
+      catch(error){console.error("Central management order image delivery failed",error instanceof Error?error.message:String(error));}
+    }
+  }
   return json({ ok: true });
 }
