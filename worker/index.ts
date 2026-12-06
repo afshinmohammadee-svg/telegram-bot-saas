@@ -1187,6 +1187,7 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   const parent=path[path.length-1]||"";
   let options=items.filter((x:any)=>String(x.parent||"")===parent).slice(0,10).map((x:any)=>String(x.title).slice(0,20));
   if(!path.length&&!options.length)options=["محصولات و خدمات","ساعات کاری","تماس با ما"];
+  if(!path.length&&(data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)&&!options.some((x:string)=>/سفارش/.test(x)))options.push("🛍️ سفارش");
   if(!path.length&&data?.booking?.enabled){if(!options.some((x:string)=>/رزرو وقت|نوبت/.test(x)))options.push("رزرو وقت");if(!options.includes("رزروهای من"))options.push("رزروهای من");}
   if(!answer)answer=path.length?"به این زیرمنو برگشتی. یکی از گزینه‌ها را انتخاب کن.":"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن.";
   return {answer,options:[...options,...(path.length?["↩️ بازگشت"]:[]),"🏠 منوی اصلی"]};
@@ -1409,6 +1410,10 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   let flow=current.rows[0]?.flow||null;
   const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name).slice(0,30);
   const start=/^(?:سفارش|ثبت سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛍️ سفارش جدید|🛒 سبد خرید|ثبت سفارش|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛒 سبد خرید)$/.test(normalized);
+  if(/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized)){
+    if(flow)await saveOrderFlow(pool,conversationId,null);
+    return null;
+  }
   if(!flow&&!start)return null;
   if(/^(?:لغو سفارش|انصراف از سفارش)$/.test(normalized)){await saveOrderFlow(pool,conversationId,null);return {answer:"فرآیند سفارش لغو شد. هر زمان خواستی «سفارش» را بفرست.",options:["🛍️ سفارش"]};}
   if(!items.length){await saveOrderFlow(pool,conversationId,null);return {answer:"در حال حاضر محصول یا خدمتِ قیمت‌گذاری‌شده و قابل سفارش ثبت نشده است. لطفاً بعداً دوباره بررسی کن.",options:[]};}
@@ -1428,7 +1433,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     const selected=items.find((x:any)=>normalizeBookingText(String(x.name)).startsWith(normalized)&&normalized.length>=3);
     if(!selected)return {answer:"یکی از نام‌های فهرست را دقیقاً انتخاب کن تا به سبد اضافه شود.",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"لغو سفارش"]};
     const price=catalogOrderPrice(selected);
-    flow={...flow,stage:"quantity",selected:{name:String(selected.name).slice(0,160),quantity:1,unitPrice:price??0,pricePending:price===null},selectedType:selected.type||"product"};
+    flow={...flow,stage:"quantity",selected:{name:String(selected.name).slice(0,160),quantity:1,unitPrice:price??0,pricePending:price===null,image:typeof selected.image==="string"?selected.image:""},selectedType:selected.type||"product"};
     await saveOrderFlow(pool,conversationId,flow);
     return {answer:"«"+selected.name+"» انتخاب شد.\n"+(price===null?"قیمت پس از بررسی مجموعه اعلام می‌شود.":"قیمت واحد: "+price.toLocaleString("fa-IR")+" ریال")+"\nحالا تعداد موردنظرت را به عدد بفرست.",options:["۱","۲","۳","۵","لغو سفارش"]};
   }
@@ -1446,11 +1451,12 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     const name=text.trim().slice(0,120);
     if(name.length<2)return {answer:"نام و نام خانوادگی را وارد کن.",options:["لغو سفارش"]};
     flow={...flow,customerName:name,stage:"customer_phone"};await saveOrderFlow(pool,conversationId,flow);
-    return {answer:"شماره تماس برای پیگیری سفارش را وارد کن.",options:["لغو سفارش"]};
+    return {answer:"شماره موبایل را با قالب ۰۹۱۲۳۴۵۶۷۸۹ وارد کن (۱۱ رقم، شروع با ۰۹). قالب‌های +۹۸ و ۰۰۹۸ هم پذیرفته می‌شوند.",options:["لغو سفارش"]};
   }
   if(flow.stage==="customer_phone"){
-    const phone=text.trim().slice(0,40);
-    if(phone.replace(/\D/g,"").length<7)return {answer:"شماره تماس معتبر وارد کن تا مجموعه بتواند سفارش را پیگیری کند.",options:["لغو سفارش"]};
+    const phoneDigits=text.replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^\d]/g,"");
+    const phone=phoneDigits.startsWith("0098")?"0"+phoneDigits.slice(4):phoneDigits.startsWith("98")?"0"+phoneDigits.slice(2):phoneDigits;
+    if(!/^09\d{9}$/.test(phone))return {answer:"شماره موبایل را با قالب ۰۹۱۲۳۴۵۶۷۸۹ وارد کن. شماره باید ۱۱ رقم و با ۰۹ شروع شود؛ شماره‌های +۹۸ و ۰۰۹۸ هم پذیرفته می‌شوند.",options:["لغو سفارش"]};
     const cart=Array.isArray(flow.cart)?flow.cart:[];
     if(!cart.length){await saveOrderFlow(pool,conversationId,null);return {answer:"سبد خرید خالی است. برای شروع دوباره «سفارش» را بفرست.",options:["🛍️ سفارش"]};}
     const total=cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
