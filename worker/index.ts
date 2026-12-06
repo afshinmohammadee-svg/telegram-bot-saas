@@ -1562,7 +1562,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   };
   if(channel==="rubika"&&rawMessage?.sender_type&&String(rawMessage.sender_type).toLowerCase()!=="user")return json({ok:true});
   if(!message.chat.id||!message.from.id||typeof message.text!=="string")return json({ok:true});
-  const eventId=String(channel==="rubika"?message.message_id:(update.update_id??message.message_id));
+  const eventId=String(ru.update_id??update.update_id??message.message_id??(String(message.chat.id)+":"+String(message.date)+":"+String(message.text)));
   const payloadHash=await sha256(JSON.stringify(update));
   const inserted=await pool.query("INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash) VALUES($1,$2,$3) ON CONFLICT(channel_account_id,external_event_id) DO NOTHING RETURNING id",[accountId,eventId,payloadHash]);
   if(!inserted.rowCount) return json({ok:true});
@@ -1584,7 +1584,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const orderReply=await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData);
   const bookingReply=orderReply?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
-  const menuReply=orderReply||bookingReply?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
+  const builtInMenuIntent=/^(?:محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizeBookingText(message.text));
+  const menuReply=orderReply||bookingReply||builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
   if((businessData?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)){menuLabels.push("🛍️ سفارش");menuLabels.push("🔎 پیگیری سفارش");}
