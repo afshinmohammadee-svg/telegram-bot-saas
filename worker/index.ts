@@ -1397,6 +1397,19 @@ async function saveOrderFlow(pool:Pool,conversationId:string,flow:any|null){
   if(flow)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{orderFlow}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(flow)]);
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow',updated_at=now() WHERE id=$1",[conversationId]);
 }
+async function saveOrderTrackingFlow(pool:Pool,conversationId:string,flow:any|null){
+  if(flow)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{orderTrackFlow}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(flow)]);
+  else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderTrackFlow',updated_at=now() WHERE id=$1",[conversationId]);
+}
+function normalizeIranMobile(value:string){
+  const digits=String(value||"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"");
+  const phone=digits.startsWith("0098")?"0"+digits.slice(4):digits.startsWith("98")?"0"+digits.slice(2):digits;
+  return /^09\\d{9}$/.test(phone)?phone:"";
+}
+function orderStatusLabel(status:string){
+  const labels:Record<string,string>={new:"در انتظار تأیید مجموعه",confirmed:"تأیید شده",processing:"در حال آماده‌سازی",ready:"آماده تحویل / ارسال",completed:"تحویل یا تکمیل شده",cancelled:"لغو شده"};
+  return labels[status]||"در حال بررسی";
+}
 function catalogOrderPrice(item:any){
   const raw=String(item.price??"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[٬،,\s]/g,"").replace(/[٫]/g,".");
   const match=raw.match(/\d+(?:\.\d+)?/);
@@ -1407,10 +1420,47 @@ function catalogOrderPrice(item:any){
 }
 async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:string,channel:"telegram"|"bale"|"rubika",externalCustomerId:string,defaultCustomerName:string,text:string,data:any){
   const normalized=normalizeBookingText(text);
-  const current=await pool.query("SELECT metadata->'orderFlow' AS flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
+  const current=await pool.query("SELECT metadata->'orderFlow' AS flow,metadata->'orderTrackFlow' AS track_flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
+  let trackFlow=current.rows[0]?.track_flow||null;
   const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name).slice(0,30);
-  const start=/^(?:سفارش|ثبت سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛍️ سفارش جدید|🛒 سبد خرید|ثبت سفارش|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛒 سبد خرید)$/.test(normalized);
+  // «ثبت سفارش» یک اقدام داخل سبد است، نه فرمان شروع مجدد؛ آن را عمداً از start جدا می‌کنیم.
+  const start=/^(?:سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛍️ سفارش جدید|🛒 سبد خرید)$/.test(normalized);
+  const trackStart=/^(?:پیگیری سفارش|پیگیری|🔎 پیگیری سفارش|وضعیت سفارش)$/.test(normalized);
+  if(trackStart){
+    await saveOrderFlow(pool,conversationId,null);
+    await saveOrderTrackingFlow(pool,conversationId,{stage:"order_number"});
+    return {answer:"🔎 برای پیگیری، شماره سفارش را بفرست. (مثلاً ORD-ABC123-ABCD)",options:["لغو پیگیری","🏠 منوی اصلی"]};
+  }
+  if(trackFlow){
+    if(/^(?:لغو پیگیری|لغو سفارش|انصراف|منوی اصلی|🏠 منوی اصلی|خانه|بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized)){
+      await saveOrderTrackingFlow(pool,conversationId,null);
+      if(/^(?:منوی اصلی|🏠 منوی اصلی|خانه)$/.test(normalized))return null;
+      return {answer:"پیگیری لغو شد. هر زمان خواستی «پیگیری سفارش» را بفرست.",options:["🔎 پیگیری سفارش","🏠 منوی اصلی"]};
+    }
+    if(trackFlow.stage==="order_number"){
+      const orderNumber=normalized.toUpperCase().replace(/\\s+/g,"");
+      if(!/^ORD-[A-Z0-9-]{5,60}$/.test(orderNumber))return {answer:"شماره سفارش معتبر نیست. شماره‌ای را که پس از ثبت سفارش دریافت کردی، کامل وارد کن.",options:["لغو پیگیری"]};
+      await saveOrderTrackingFlow(pool,conversationId,{stage:"phone",orderNumber});
+      return {answer:"حالا شماره موبایلی را وارد کن که هنگام ثبت همین سفارش ثبت کرده‌ای.",options:["لغو پیگیری"]};
+    }
+    if(trackFlow.stage==="phone"){
+      const phone=normalizeIranMobile(text);
+      if(!phone)return {answer:"شماره موبایل معتبر نیست. شماره را با قالب ۰۹۱۲۳۴۵۶۷۸۹ یا +۹۸۹۱۲۳۴۵۶۷۸۹ وارد کن.",options:["لغو پیگیری"]};
+      const found=await pool.query(`SELECT order_number,customer_name,items,total_amount,currency,status,created_at,updated_at
+        FROM public.business_orders
+        WHERE workspace_id=$1 AND upper(order_number)=upper($2)
+          AND regexp_replace(translate(COALESCE(customer_phone,''),'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789'),'[^0-9]','','g')=$3
+        LIMIT 1`,[workspaceId,String(trackFlow.orderNumber||""),phone]);
+      if(!found.rowCount)return {answer:"سفارشی با این شماره سفارش و موبایل پیدا نشد. هر دو مورد را بررسی و دوباره وارد کن.",options:["لغو پیگیری"]};
+      const order=found.rows[0],orderItems=Array.isArray(order.items)?order.items:[];
+      const lines=orderItems.map((item:any)=>"• "+String(item.name||"قلم سفارش")+" × "+Number(item.quantity||1).toLocaleString("fa-IR")).join("\\n");
+      const total=Number(order.total_amount||0).toLocaleString("fa-IR")+" "+String(order.currency||"IRR");
+      const date=new Date(order.created_at).toLocaleString("fa-IR",{timeZone:"Asia/Tehran",dateStyle:"short",timeStyle:"short"});
+      await saveOrderTrackingFlow(pool,conversationId,null);
+      return {answer:"📦 وضعیت سفارش شما\\n\\nشماره سفارش: "+order.order_number+"\\nوضعیت: "+orderStatusLabel(String(order.status))+"\\nتاریخ ثبت: "+date+"\\nاقلام:\\n"+(lines||"جزئیات ثبت نشده")+"\\nمبلغ: "+total+"\\n\\nبرای پیگیری دوباره، دکمه پیگیری سفارش را بزن.",options:["🔎 پیگیری سفارش","🛍️ سفارش جدید","🏠 منوی اصلی"]};
+    }
+  }
   if(/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized)){
     if(flow)await saveOrderFlow(pool,conversationId,null);
     return null;
@@ -1531,7 +1581,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const menuReply=orderReply||bookingReply?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
-  if((businessData?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name))menuLabels.push("🛍️ سفارش");
+  if((businessData?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)){menuLabels.push("🛍️ سفارش");menuLabels.push("🔎 پیگیری سفارش");}
   if(businessData?.booking?.enabled){if(!menuLabels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))menuLabels.push("رزرو وقت");if(!menuLabels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))menuLabels.push("رزروهای من");}
   
   const normalizedText=normalizeBookingText(message.text);
