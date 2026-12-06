@@ -88,7 +88,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           try {
             const raw = await callBot("telegram", legacyToken, "getMe");
             const bot = identityOf("telegram", raw);
-            const info = await callBot("telegram", legacyToken, "getWebhookInfo").catch(() => ({}));
+            const info = await callBot("telegram", legacyToken, "getWebhookInfo").catch(() => ({} as Record<string, unknown>)) as Record<string, unknown>;
             byPlatform.set("telegram", {
               platform: "telegram", configured: true, bot,
               status: "connected", webhookConfigured: Boolean(info.url),
