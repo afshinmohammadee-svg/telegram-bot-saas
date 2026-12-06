@@ -1419,15 +1419,18 @@ function catalogOrderPrice(item:any){
   return /تومان/i.test(String(item.priceUnit||""))?Math.round(amount*10):Math.round(amount);
 }
 async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:string,channel:"telegram"|"bale"|"rubika",externalCustomerId:string,defaultCustomerName:string,text:string,data:any){
-  const normalized=normalizeBookingText(text);
+  const normalized=normalizeBookingText(text).replace(/[\u200B-\u200D\uFEFF\uFE0F]/g,"").replace(/[\u{1F6CD}\u{1F6D2}]/gu,"").trim();
   const current=await pool.query("SELECT metadata->'orderFlow' AS flow,metadata->'orderTrackFlow' AS track_flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
   let trackFlow=current.rows[0]?.track_flow||null;
   const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name).slice(0,30);
   // «ثبت سفارش» یک اقدام داخل سبد است، نه فرمان شروع مجدد؛ آن را عمداً از start جدا می‌کنیم.
-  const start=/^(?:سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛍️ سفارش جدید|🛒 سبد خرید)$/.test(normalized);
-  const requestedItem=items.find((item:any)=>{const name=normalizeBookingText(String(item.name));return name.length>=3&&normalized.includes(name)&&/(?:سفارش|خرید|میخوام|می خواهم|می‌خواهم|میخواهم)/.test(normalized);});
+  const start=/^(?:سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|سبد خرید)$/.test(normalized);
+  const requestedItem=items.find((item:any)=>{const name=normalizeBookingText(String(item.name)).replace(/[\u200B-\u200D\uFEFF\uFE0F]/g,"").replace(/[\u{1F6CD}\u{1F6D2}]/gu,"").trim();return name.length>=3&&normalized.includes(name)&&/(?:سفارش|خرید|میخوام|می خواهم|می‌خواهم|میخواهم|میخوامش|می‌خوامش)/.test(normalized);});
   const isSpecificOrderRequest=Boolean(requestedItem);
+  // Natural-language purchase requests enter the shared catalog flow on every channel.
+  // Keep this separate from an active checkout so «ثبت سفارش» never resets the cart.
+  const naturalOrderIntent=!flow&&!trackFlow&&/(?:سفارش|خرید)/.test(normalized)&&!/(?:پیگیری|وضعیت|لغو|کنسل)/.test(normalized);
   const trackStart=/^(?:پیگیری سفارش|پیگیری|🔎 پیگیری سفارش|وضعیت سفارش)$/.test(normalized);
   if(trackStart){
     await saveOrderFlow(pool,conversationId,null);
@@ -1471,7 +1474,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     if(flow)await saveOrderFlow(pool,conversationId,null);
     return null;
   }
-  if(!flow&&!start&&!isSpecificOrderRequest)return null;
+  if(!flow&&!start&&!isSpecificOrderRequest&&!naturalOrderIntent)return null;
   if(/^(?:لغو سفارش|انصراف از سفارش)$/.test(normalized)){await saveOrderFlow(pool,conversationId,null);return {answer:"فرآیند سفارش لغو شد. هر زمان خواستی «سفارش» را بفرست.",options:["🛍️ سفارش"]};}
   if(!flow&&isSpecificOrderRequest){
     const price=catalogOrderPrice(requestedItem);
@@ -1481,7 +1484,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     return {answer:"حتماً. «"+requestedItem.name+"» برای سفارش انتخاب شد.\\n"+(price===null?"قیمت پس از بررسی مجموعه اعلام می‌شود.":"قیمت واحد: "+price.toLocaleString("fa-IR")+" ریال")+"\\nچه تعدادی می‌خواهی؟",options:["۱","۲","۳","۵","لغو سفارش"]};
   }
   if(!items.length){await saveOrderFlow(pool,conversationId,null);return {answer:"در حال حاضر محصول یا خدمتِ قیمت‌گذاری‌شده و قابل سفارش ثبت نشده است. لطفاً بعداً دوباره بررسی کن.",options:[]};}
-  if(!flow||start){
+  if(!flow||start||naturalOrderIntent){
     flow={stage:"choose",cart:[],customerName:defaultCustomerName||""};
     await saveOrderFlow(pool,conversationId,flow);
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
