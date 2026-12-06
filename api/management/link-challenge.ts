@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
-import { currentUser, db, decryptToken, json, sha256 } from "../_lib/server.js";
+import { currentUser, db, json, sha256 } from "../_lib/server.js";
 
 type Platform = "telegram" | "bale" | "rubika";
 const platforms: Platform[] = ["telegram","bale","rubika"];
@@ -14,7 +14,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const platform = String(body.platform ?? "") as Platform;
     if (!platforms.includes(platform)) return json(res,400,{error:"سکوی پیام‌رسان معتبر نیست."});
     const integration = await db.query(
-      "SELECT encrypted_token,bot_username,status FROM central_bot_integrations WHERE platform=$1 AND status IN ('connected','active')",
+      "SELECT bot_username,status FROM central_bot_integrations WHERE platform=$1 AND status IN ('connected','active')",
       [platform],
     );
     if (!integration.rowCount) return json(res,503,{error:`ربات مرکزی ${platform} هنوز توسط مدیر سامانه راه‌اندازی نشده است.`});
