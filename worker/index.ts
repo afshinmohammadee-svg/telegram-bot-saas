@@ -1164,10 +1164,8 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
   }
   return rows;
 }
-function buildBusinessRootMenu(data:any):string[]{
-  const hasCatalog=(data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name&&x.type!=="service");
-  const hasOrders=(data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name);
-  return ["معرفی محصولات",...(hasOrders?["ثبت سفارش"]:[]),"پشتیبانی","پیگیری سفارش"];
+function buildBusinessRootMenu(_data:any):string[]{
+  return ["معرفی محصولات","ثبت سفارش","پشتیبانی","پیگیری سفارش"];
 }
 async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,data:any){
   const normalized=normalizeBookingText(text);
@@ -1430,7 +1428,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   let trackFlow=current.rows[0]?.track_flow||null;
   const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name).slice(0,30);
   // «ثبت سفارش» یک اقدام داخل سبد است، نه فرمان شروع مجدد؛ آن را عمداً از start جدا می‌کنیم.
-  const start=/^(?:سفارش|سفارش جدید|ثبت سفارش|خرید|خرید محصولات|شروع سفارش|سبد خرید)$/.test(normalized);
+  const start=/^(?:سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|سبد خرید)$/.test(normalized);
   const requestedItem=items.find((item:any)=>{const name=normalizeBookingText(String(item.name)).replace(/[\u200B-\u200D\uFEFF\uFE0F]/g,"").replace(/[\u{1F6CD}\u{1F6D2}]/gu,"").trim();return name.length>=3&&normalized.includes(name)&&/(?:سفارش|خرید|میخوام|می خواهم|می‌خواهم|میخواهم|میخوامش|می‌خوامش)/.test(normalized);});
   const isSpecificOrderRequest=Boolean(requestedItem);
   // Natural-language purchase requests enter the shared catalog flow on every channel.
@@ -1483,17 +1481,18 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   if(/^(?:لغو سفارش|انصراف از سفارش)$/.test(normalized)){await saveOrderFlow(pool,conversationId,null);return {answer:"فرآیند سفارش لغو شد. به منوی اصلی برگشتی.",options:buildBusinessRootMenu(data)};}
   if(!flow&&isSpecificOrderRequest){
     const price=catalogOrderPrice(requestedItem);
-    flow={stage:"quantity",cart:[],customerName:defaultCustomerName||"",selected:{name:String(requestedItem.name).slice(0,160),quantity:1,unitPrice:price??0,pricePending:price===null,image:typeof requestedItem.image==="string"?requestedItem.image:""},selectedType:requestedItem.type||"product"};
+    flow={stage:requestedItem.colors?.length?"color":"quantity",cart:[],customerName:defaultCustomerName||"",selected:{id:String(requestedItem.id||""),name:String(requestedItem.name).slice(0,160),quantity:1,unitPrice:price??0,pricePending:price===null,image:typeof requestedItem.image==="string"?requestedItem.image:"",colors:Array.isArray(requestedItem.colors)?requestedItem.colors:[]},selectedType:requestedItem.type||"product"};
     await saveOrderFlow(pool,conversationId,flow);
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
-    return {answer:"حتماً. «"+requestedItem.name+"» برای سفارش انتخاب شد.\\n"+(price===null?"قیمت پس از بررسی مجموعه اعلام می‌شود.":"قیمت واحد: "+price.toLocaleString("fa-IR")+" ریال")+"\\nچه تعدادی می‌خواهی؟",options:["۱","۲","۳","۵","لغو سفارش"]};
+    if(requestedItem.colors?.length)return {answer:"حتماً. «"+requestedItem.name+"» انتخاب شد. رنگ موردنظرت را مشخص کن:",options:[...requestedItem.colors.slice(0,18),"لغو سفارش","🏠 منوی اصلی"]};
+    return {answer:"حتماً. «"+requestedItem.name+"» برای سفارش انتخاب شد.\\n"+(price===null?"قیمت پس از بررسی مجموعه اعلام می‌شود.":"قیمت واحد: "+price.toLocaleString("fa-IR")+" ریال")+"\\nچه تعدادی می‌خواهی؟",options:["۱","۲","۳","۵","لغو سفارش","🏠 منوی اصلی"]};
   }
   if(!items.length){await saveOrderFlow(pool,conversationId,null);return {answer:"در حال حاضر محصول یا خدمتِ قیمت‌گذاری‌شده و قابل سفارش ثبت نشده است. لطفاً بعداً دوباره بررسی کن.",options:[]};}
   if(!flow||start||naturalOrderIntent){
     flow={stage:"choose",cart:[],customerName:defaultCustomerName||""};
     await saveOrderFlow(pool,conversationId,flow);
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
-    return {answer:"🛍️ برای ثبت سفارش، یکی از محصولات یا خدمات زیر را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"لغو سفارش"]};
+    return {answer:"🛍️ برای ثبت سفارش، یکی از محصولات زیر را انتخاب کن:",options:[...items.filter((x:any)=>x.type!=="service").slice(0,20).map((x:any)=>String(x.name).slice(0,48)),"لغو سفارش","🏠 منوی اصلی"]};
   }
   if(flow.stage==="choose"){
     if(normalized==="ثبت سفارش" && (!Array.isArray(flow.cart)||!flow.cart.length)){
@@ -1627,7 +1626,12 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
   }
   const orderReply=isMainMenuCommand?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData);
-  if(orderReply?.options&&!orderReply.options.includes("🏠 منوی اصلی"))orderReply.options.push("🏠 منوی اصلی");
+  if(orderReply?.options){
+    const isCancel=/لغو شد|پیگیری لغو شد/.test(orderReply.answer||"");
+    const isComplete=/با موفقیت ثبت شد/.test(orderReply.answer||"");
+    if(!isCancel&&!isComplete&&!orderReply.options.includes("لغو سفارش"))orderReply.options.push("لغو سفارش");
+    if(!orderReply.options.includes("🏠 منوی اصلی"))orderReply.options.push("🏠 منوی اصلی");
+  }
   const bookingReply=(orderReply||isMainMenuCommand)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
   const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizedIncoming);
   const isMenuNavigation=isMainMenuCommand||/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedIncoming);
