@@ -80,3 +80,5 @@ jobs:
           echo "Preview smoke tests passed: SPA, auth, protected admin, integration and AI APIs, and webhook routing."
 
 # Preview redeploy from the current redesign branch; no runtime configuration changes.
+
+# Trigger Preview validation for formatted prices and catalog-based orders.
