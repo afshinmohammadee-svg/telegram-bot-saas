@@ -1,11 +1,14 @@
 import type { ApiRequest, ApiResponse } from "./_lib/server.js";
-import { bodyOf, db, json, ownedBot, requireUser } from "./_lib/server.js";
+import { bodyOf, db, json, requireUser } from "./_lib/server.js";
+import { ownedWorkspaceBot, requestedBotId, requireWorkspace } from "./_lib/workspace-context.js";
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const user = await requireUser(req, res);
     if (!user) return;
-    const bot = await ownedBot(user.id);
+    const workspace = await requireWorkspace(req, res, user.id);
+    if (!workspace) return;
+    const bot = await ownedWorkspaceBot(user.id, workspace.id, requestedBotId(req));
     if (req.method === "GET") {
       if (!bot) return json(res, 200, { rules: [] });
       const result = await db.query("SELECT id,trigger_text,reply_text,match_type,is_enabled,created_at FROM auto_replies WHERE bot_id=$1 ORDER BY created_at DESC", [bot.id]);

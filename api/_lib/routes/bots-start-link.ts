@@ -1,12 +1,15 @@
 import { randomBytes } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../server.js";
 import { bodyOf, currentUser, db, json, sha256 } from "../server.js";
+import { activeWorkspaceSubscription, requireWorkspace } from "../workspace-context.js";
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
   try {
     const user = await currentUser(req);
     if (!user) return json(res, 401, { error: "ابتدا وارد حساب شو." });
+    const workspace = await requireWorkspace(req, res, user.id);
+    if (!workspace) return;
     const body = bodyOf(req);
     const botId = typeof body.botId === "string" ? body.botId : "";
     const menuId = typeof body.menuId === "string" && body.menuId ? body.menuId : null;
@@ -14,18 +17,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!/^[0-9a-f-]{36}$/i.test(botId)) return json(res, 400, { error: "شناسه ربات معتبر نیست." });
 
     const bot = await db.query(
-      "SELECT id,username,status FROM bots WHERE id=$1 AND owner_id=$2 LIMIT 1",
-      [botId, user.id],
+      "SELECT id,username,status FROM bots WHERE id=$1 AND workspace_id=$2 LIMIT 1",
+      [botId, workspace.id],
     );
     if (!bot.rowCount) return json(res, 404, { error: "ربات متعلق به این حساب پیدا نشد." });
     if (bot.rows[0].status !== "active") return json(res, 409, { error: "ربات غیرفعال است." });
 
-    const license = await db.query(
-      `SELECT 1 FROM licenses WHERE user_id=$1 AND status='active'
-        AND starts_at<=now() AND expires_at>now() LIMIT 1`,
-      [user.id],
-    );
-    if (!license.rowCount) return json(res, 403, { error: "برای ساخت لینک QR به لایسنس فعال نیاز داری." });
+    if (!await activeWorkspaceSubscription(workspace.id)) return json(res, 403, { error: "اشتراک این فضای کاری فعال نیست." });
 
     if (menuId) {
       const menu = await db.query("SELECT id FROM bot_menus WHERE id=$1 AND bot_id=$2 AND is_active=true", [menuId, botId]);

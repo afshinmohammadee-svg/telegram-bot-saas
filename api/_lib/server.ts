@@ -40,7 +40,7 @@ export const db = {
   },
 };
 
-export type ApiRequest = IncomingMessage & { query: Record<string, string | string[] | undefined>; body?: unknown };
+export type ApiRequest = IncomingMessage & { query: Record<string, string | string[] | undefined>; body?: unknown; rawBody?: string };
 export type ApiResponse = ServerResponse & { status?: (code: number) => ApiResponse; json?: (value: unknown) => void };
 
 export function json(res: ApiResponse, status: number, value: unknown) {

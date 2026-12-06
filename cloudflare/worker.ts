@@ -4,6 +4,7 @@ import { handleCloudflareApi } from "../api/_lib/cloudflare-adapter.js";
 interface Env extends Record<string, unknown> {
   ASSETS: { fetch(request: Request): Promise<Response> };
   HYPERDRIVE?: { connectionString: string };
+  AI?: { run(model:string,input:Record<string,unknown>):Promise<unknown> };
 }
 
 const json = (body: unknown, status = 200) =>

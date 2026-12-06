@@ -4,6 +4,7 @@ import { withCloudflareRuntime } from "./cloudflare-context.js";
 
 type Bindings = Record<string, unknown> & {
   HYPERDRIVE?: { connectionString: string };
+  AI?: { run(model:string,input:Record<string,unknown>):Promise<unknown> };
 };
 type LegacyHandler = (req: any, res: any) => unknown;
 
@@ -50,14 +51,26 @@ function runtimeVariables(bindings: Bindings, origin: string) {
 }
 
 async function resolveHandler(path: string, query: Record<string, string | string[]>): Promise<LegacyHandler | null> {
+  if (path === "/api/workspaces") return (await import("../workspaces/index.js")).default;
+  if (path === "/api/workspace-catalog") return (await import("../workspace-catalog/index.js")).default;
+  if (path === "/api/workspace-price-comparisons") return (await import("../workspace-price-comparisons/index.js")).default;
+  if (path === "/api/workspace-ai" || path === "/api/workspace-ai/knowledge") {
+    if (path.endsWith("/knowledge")) query.resource = "knowledge";
+    return (await import("../workspace-ai/index.js")).default;
+  }
   if (path === "/api/admin/management-bot") return (await import("../admin/management-bot.js")).default;
-  if (path === "/api/admin" || path === "/api/admin/users" || path === "/api/admin/licenses" || path === "/api/admin/license-plans") {
+  if (path === "/api/admin/management-bots") return (await import("../admin/management-bots.js")).default;
+  if (path === "/api/management/link-challenge") return (await import("../management/link-challenge.js")).default;
+  if (path.startsWith("/api/management/webhook/")) return (await import("../management/webhook.js")).default;
+  if (path === "/api/admin" || path === "/api/admin/users" || path === "/api/admin/licenses" || path === "/api/admin/license-plans" || path === "/api/admin/trials") {
     if (path.endsWith("/users")) query.resource = "users";
     if (path.endsWith("/licenses")) query.resource = "licenses";
     if (path.endsWith("/license-plans")) query.resource = "license-plans";
+    if (path.endsWith("/trials")) query.resource = "trials";
     return (await import("../admin/index.js")).default;
   }
-  if (path === "/api/bots" || path === "/api/bots/start-link" || /^\/api\/bots\/[^/]+$/.test(path)) {
+  if (path === "/api/bots" || path === "/api/bots/start-link" || path === "/api/bots/legacy" || /^\/api\/bots\/[^/]+$/.test(path)) {
+    if (path === "/api/bots/legacy") query.resource = "legacy";
     if (path === "/api/bots/start-link") query.resource = "start-link";
     const detail = path.match(/^\/api\/bots\/([^/]+)$/);
     if (detail) { query.resource = "detail"; query.botId = decodeURIComponent(detail[1]); }
@@ -77,6 +90,13 @@ async function resolveHandler(path: string, query: Record<string, string | strin
   }
   if (path === "/api/auto-replies") return (await import("../auto-replies.js")).default;
   if (path === "/api/telegram/webhook") return (await import("../telegram/webhook.js")).default;
+  if (path === "/api/instagram/webhook") return (await import("../instagram/webhook.js")).default;
+  if (path === "/api/channels/instagram") return (await import("../channels/instagram.js")).default;
+  if (path === "/api/channel-conversations" || /^\/api\/channel-conversations\/[^/]+\/messages$/.test(path)) {
+    const messages = path.match(/^\/api\/channel-conversations\/([^/]+)\/messages$/);
+    if (messages) { query.resource = "messages"; query.conversationId = decodeURIComponent(messages[1]); }
+    return (await import("../channel-conversations/index.js")).default;
+  }
   if (path === "/api/telegram/management-webhook") return (await import("../telegram/management-webhook.js")).default;
   if (path === "/api/telegram/management-webhook-setup") return (await import("../telegram/management-webhook-setup.js")).default;
   if (path === "/api/telegram/link-challenge") return (await import("../telegram/link-challenge.js")).default;
@@ -90,7 +110,7 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
   if (!variables.DATABASE_URL) return Response.json({ error: "Hyperdrive binding is not configured" }, { status: 503 });
   const databaseUrl = variables.DATABASE_URL;
 
-  return withCloudflareRuntime({ databaseUrl, variables }, async () => {
+  return withCloudflareRuntime({ databaseUrl, variables, ai: bindings.AI }, async () => {
     if (url.pathname === "/api/auth" || url.pathname.startsWith("/api/auth/")) {
       const { auth, pool } = createAuth(variables);
       try { return await auth.handler(request); }
@@ -103,9 +123,10 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
     const client = new Client({ connectionString: databaseUrl });
     try {
       await client.connect();
-      return await withCloudflareRuntime({ databaseUrl, variables, databaseClient: client }, async () => {
+      return await withCloudflareRuntime({ databaseUrl, variables, databaseClient: client, ai: bindings.AI }, async () => {
         const headers = Object.fromEntries(request.headers.entries());
         let body: unknown;
+        let rawBody: string | undefined;
         if (request.method !== "GET" && request.method !== "HEAD") {
           const bytes = await request.arrayBuffer();
           if (bytes.byteLength > 2 * 1024 * 1024) {
@@ -113,6 +134,7 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
           }
           if (bytes.byteLength > 0) {
             const raw = new TextDecoder().decode(bytes);
+            rawBody = raw;
             const contentType = request.headers.get("content-type") || "";
             if (contentType.includes("application/json")) {
               try { body = JSON.parse(raw); }
@@ -122,7 +144,7 @@ export async function handleCloudflareApi(request: Request, bindings: Bindings):
             }
           }
         }
-        const req = { method: request.method, url: request.url, headers, query, body };
+        const req = { method: request.method, url: request.url, headers, query, body, rawBody };
         const res = legacyResponse();
         try {
           await handler(req, res);
