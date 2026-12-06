@@ -1,6 +1,7 @@
+import { createHmac } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
-import { db, decryptToken, json, safeEqualHex, sha256, telegram } from "../_lib/server.js";
+import { db, decryptToken, encryptionKey, json, safeEqualHex, sha256, telegram } from "../_lib/server.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { deleteImage, putImage } from "../_lib/object-storage.js";
 import { exceedsImageQuota, imageSha256, isLegacyTelegramPhoto, newImageKey, validateImage } from "../_lib/image-assets.js";
@@ -131,11 +132,19 @@ function normalizeCommand(value: string) {
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
-  const token = runtimeEnv("MANAGEMENT_BOT_TOKEN");
-  const webhookSecret = runtimeEnv("MANAGEMENT_BOT_WEBHOOK_SECRET");
+  const integration = await db.query(
+    "SELECT encrypted_token,webhook_secret_hash FROM central_bot_integrations WHERE platform='telegram' LIMIT 1",
+  );
+  const stored = integration.rows[0] as { encrypted_token?: string; webhook_secret_hash?: string } | undefined;
+  const legacyToken = runtimeEnv("MANAGEMENT_BOT_TOKEN");
+  const token = stored?.encrypted_token ? decryptToken(stored.encrypted_token) : legacyToken;
+  const webhookSecret = stored?.encrypted_token && token
+    ? createHmac("sha256", encryptionKey()).update("central-management-bot:telegram:" + token).digest("base64url")
+    : runtimeEnv("MANAGEMENT_BOT_WEBHOOK_SECRET");
   if (!token || !webhookSecret) return json(res, 503, { error: "Management bot is not configured" });
   const suppliedSecret = req.headers["x-telegram-bot-api-secret-token"];
-  if (typeof suppliedSecret !== "string" || !safeEqualHex(sha256(suppliedSecret), sha256(webhookSecret))) {
+  const expectedHash = stored?.webhook_secret_hash ?? sha256(webhookSecret);
+  if (typeof suppliedSecret !== "string" || !safeEqualHex(sha256(suppliedSecret), String(expectedHash))) {
     return json(res, 401, { error: "Unauthorized webhook" });
   }
 
