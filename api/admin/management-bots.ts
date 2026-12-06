@@ -54,7 +54,7 @@ function identityOf(platform: Platform, raw: Record<string, unknown>) {
 
 function publicIntegration(row: Record<string, unknown>): PublicIntegration {
   return {
-    platform: row.platform,
+    platform: String(row.platform) as Platform,
     configured: true,
     bot: {
       id: row.bot_external_id == null ? null : String(row.bot_external_id),
