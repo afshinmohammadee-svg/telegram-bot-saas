@@ -1425,7 +1425,9 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   let trackFlow=current.rows[0]?.track_flow||null;
   const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name).slice(0,30);
   // «ثبت سفارش» یک اقدام داخل سبد است، نه فرمان شروع مجدد؛ آن را عمداً از start جدا می‌کنیم.
-  const start=/^(?:سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛍️ سفارش جدید|🛒 سبد خرید)$/.test(normalized);
+  const start=/^(?:سفارش|سفارش جدید|ثبت سفارش|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛍️ سفارش جدید|🛒 سبد خرید)$/.test(normalized);
+  const requestedItem=items.find((item:any)=>{const name=normalizeBookingText(String(item.name));return name.length>=3&&normalized.includes(name)&&/(?:سفارش|خرید|میخوام|می خواهم|می‌خواهم|میخواهم)/.test(normalized);});
+  const isSpecificOrderRequest=Boolean(requestedItem);
   const trackStart=/^(?:پیگیری سفارش|پیگیری|🔎 پیگیری سفارش|وضعیت سفارش)$/.test(normalized);
   if(trackStart){
     await saveOrderFlow(pool,conversationId,null);
@@ -1469,12 +1471,20 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     if(flow)await saveOrderFlow(pool,conversationId,null);
     return null;
   }
-  if(!flow&&!start)return null;
+  if(!flow&&!start&&!isSpecificOrderRequest)return null;
   if(/^(?:لغو سفارش|انصراف از سفارش)$/.test(normalized)){await saveOrderFlow(pool,conversationId,null);return {answer:"فرآیند سفارش لغو شد. هر زمان خواستی «سفارش» را بفرست.",options:["🛍️ سفارش"]};}
+  if(!flow&&isSpecificOrderRequest){
+    const price=catalogOrderPrice(requestedItem);
+    flow={stage:"quantity",cart:[],customerName:defaultCustomerName||"",selected:{name:String(requestedItem.name).slice(0,160),quantity:1,unitPrice:price??0,pricePending:price===null,image:typeof requestedItem.image==="string"?requestedItem.image:""},selectedType:requestedItem.type||"product"};
+    await saveOrderFlow(pool,conversationId,flow);
+    await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
+    return {answer:"حتماً. «"+requestedItem.name+"» برای سفارش انتخاب شد.\\n"+(price===null?"قیمت پس از بررسی مجموعه اعلام می‌شود.":"قیمت واحد: "+price.toLocaleString("fa-IR")+" ریال")+"\\nچه تعدادی می‌خواهی؟",options:["۱","۲","۳","۵","لغو سفارش"]};
+  }
   if(!items.length){await saveOrderFlow(pool,conversationId,null);return {answer:"در حال حاضر محصول یا خدمتِ قیمت‌گذاری‌شده و قابل سفارش ثبت نشده است. لطفاً بعداً دوباره بررسی کن.",options:[]};}
   if(!flow||start){
     flow={stage:"choose",cart:[],customerName:defaultCustomerName||""};
     await saveOrderFlow(pool,conversationId,flow);
+    await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
     return {answer:"🛍️ برای ثبت سفارش، یکی از محصولات یا خدمات زیر را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"لغو سفارش"]};
   }
   if(flow.stage==="choose"){
@@ -1500,7 +1510,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     flow={...flow,cart,stage:"choose"};
     await saveOrderFlow(pool,conversationId,flow);
     const total=cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
-    return {answer:"به سبد خرید اضافه شد.\nتعداد اقلام: "+cart.length+"\nجمع فعلی: "+total.toLocaleString("fa-IR")+" ریال\nمی‌توانی قلم دیگری اضافه کنی یا سفارش را ثبت کنی.",options:["افزودن قلم","ثبت سفارش","لغو سفارش",...items.slice(0,6).map((x:any)=>String(x.name).slice(0,60))]};
+    return {answer:"به سبد خرید اضافه شد.\nتعداد اقلام: "+cart.length+"\nجمع فعلی: "+total.toLocaleString("fa-IR")+" ریال\nمی‌توانی قلم دیگری اضافه کنی یا سفارش را ثبت کنی.",options:["افزودن قلم","ثبت سفارش","لغو سفارش"]};
   }
   if(flow.stage==="customer_name"){
     const name=text.trim().slice(0,120);
@@ -1584,11 +1594,16 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const orderReply=await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData);
   const bookingReply=orderReply?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
-  const builtInMenuIntent=/^(?:محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizeBookingText(message.text));
+  const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizeBookingText(message.text));
   const menuReply=orderReply||bookingReply||builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent).slice(0,12);
-  const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
-  if((businessData?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)){menuLabels.push("🛍️ سفارش");menuLabels.push("🔎 پیگیری سفارش");}
+  const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["معرفی محصولات","ساعات کاری","تماس با ما"];
+  const hasCatalog=(businessData?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name);
+  if(hasCatalog){
+    if(!menuLabels.some((x:string)=>/معرفی محصولات|محصولات و خدمات|محصولات/.test(normalizeBookingText(x))))menuLabels.push("معرفی محصولات");
+    if(!menuLabels.some((x:string)=>/سفارش/.test(x)))menuLabels.push("🛍️ سفارش");
+    if(!menuLabels.some((x:string)=>/پیگیری سفارش/.test(x)))menuLabels.push("🔎 پیگیری سفارش");
+  }
   if(businessData?.booking?.enabled){if(!menuLabels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))menuLabels.push("رزرو وقت");if(!menuLabels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))menuLabels.push("رزروهای من");}
   
   const normalizedText=normalizeBookingText(message.text);
@@ -1602,7 +1617,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     answer=hours.length
       ?"ساعات کاری مجموعه:\n"+hours.map((x:any)=>"• "+x.day+": "+x.open+" تا "+x.close).join("\n")
       :"ساعات کاری هنوز در بخش «منوساز و اطلاعات» ثبت نشده است.";
-  }else if(!bookingReply&&!orderReply&&/محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
+  }else if(!bookingReply&&!orderReply&&/معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
     const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false);
     answer=items.length
       ?"فهرست محصولات و خدمات قابل ارائه:\n"+items.map((x:any,i:number)=>(i+1)+". "+(x.type==="service"?"خدمت":"محصول")+" · "+(x.category?x.category+(x.subcategory?" / "+x.subcategory:"")+" · ":"")+x.name+(x.price?" — "+x.price+" "+(x.priceUnit||""):"")+(x.description?"\n   "+x.description:"")).join("\n")
