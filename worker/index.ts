@@ -1549,17 +1549,19 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
   if(!supplied||await sha256(supplied)!==account.rows[0].webhook_secret_hash) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
   const update=await request.json() as any;
-  const ru=update.update||update;
-  const rawMessage=channel==="rubika"?(ru.new_message??ru.message??update.new_message??update.message):update.message;
-  const message=channel==="rubika"?{
-    chat:{id:rawMessage?.chat_id??ru.chat_id??rawMessage?.chat?.id},
-    from:{id:rawMessage?.sender_id??rawMessage?.from?.id??rawMessage?.sender?.id,first_name:rawMessage?.sender?.first_name??"",last_name:rawMessage?.sender?.last_name??"",username:rawMessage?.sender?.username??""},
-    text:rawMessage?.text??rawMessage?.message?.text,
-    message_id:rawMessage?.message_id??rawMessage?.id,
-    date:Number(rawMessage?.time??rawMessage?.date??Date.now()/1000)
-  }:rawMessage;
+  const ru=update.update&&typeof update.update==="object"?update.update:update;
+  const rawMessage=ru.new_message??ru.message??ru.edited_message??update.new_message??update.message??update.edited_message;
+  const message={
+    chat:{...(rawMessage?.chat||{}),id:rawMessage?.chat?.id??rawMessage?.chat_id??ru.chat_id??update.chat_id},
+    from:{...(rawMessage?.from||rawMessage?.sender||{}),id:rawMessage?.from?.id??rawMessage?.sender?.id??rawMessage?.sender_id??ru.sender_id??update.sender_id,
+      first_name:rawMessage?.from?.first_name??rawMessage?.sender?.first_name??"",last_name:rawMessage?.from?.last_name??rawMessage?.sender?.last_name??"",
+      username:rawMessage?.from?.username??rawMessage?.sender?.username??""},
+    text:rawMessage?.text??rawMessage?.message?.text??ru.text??update.text,
+    message_id:rawMessage?.message_id??rawMessage?.id??ru.message_id??update.message_id,
+    date:Number(rawMessage?.date??rawMessage?.time??ru.time??update.time??Date.now()/1000)
+  };
   if(channel==="rubika"&&rawMessage?.sender_type&&String(rawMessage.sender_type).toLowerCase()!=="user")return json({ok:true});
-  if(!message?.chat?.id||!message?.from?.id||typeof message?.text!=="string") return json({ok:true});
+  if(!message.chat.id||!message.from.id||typeof message.text!=="string")return json({ok:true});
   const eventId=String(channel==="rubika"?message.message_id:(update.update_id??message.message_id));
   const payloadHash=await sha256(JSON.stringify(update));
   const inserted=await pool.query("INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash) VALUES($1,$2,$3) ON CONFLICT(channel_account_id,external_event_id) DO NOTHING RETURNING id",[accountId,eventId,payloadHash]);
@@ -1599,11 +1601,11 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     answer=hours.length
       ?"ساعات کاری مجموعه:\n"+hours.map((x:any)=>"• "+x.day+": "+x.open+" تا "+x.close).join("\n")
       :"ساعات کاری هنوز در بخش «منوساز و اطلاعات» ثبت نشده است.";
-  }else if(!bookingReply&&/محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
-    const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name);
+  }else if(!bookingReply&&!orderReply&&/محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
+    const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false);
     answer=items.length
-      ?"فهرست محصولات و خدمات:\n"+items.map((x:any)=>"• "+(x.category?x.category+(x.subcategory?" / "+x.subcategory:"")+" · ":"")+x.name+(x.price?" — "+x.price+" "+(x.priceUnit||""):"")+(x.available?"":" (فعلاً ارائه نمی‌شود)")).join("\n")
-      :"هنوز محصول یا خدمتی در فهرست ثبت نشده است.";
+      ?"فهرست محصولات و خدمات قابل ارائه:\n"+items.map((x:any,i:number)=>(i+1)+". "+(x.type==="service"?"خدمت":"محصول")+" · "+(x.category?x.category+(x.subcategory?" / "+x.subcategory:"")+" · ":"")+x.name+(x.price?" — "+x.price+" "+(x.priceUnit||""):"")+(x.description?"\n   "+x.description:"")).join("\n")
+      :"هنوز محصول یا خدمت فعالی در فهرست ثبت نشده است.";
   }else if(!bookingReply&&/تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی/.test(normalizedText)){
     const info=businessData?.businessInfo||{};
     const lines=[["تلفن",info.phone],["واتساپ",info.whatsapp],["ایمیل",info.email],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]].filter((x:any)=>typeof x[1]==="string"&&x[1].trim());
@@ -1646,17 +1648,36 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       if(usedAi)await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
         VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
     }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
-    if(channel==="telegram"&&sentData.ok&&/محصولات|فهرست محصولات/.test(normalizedText)){
-      const photoItems=(businessData?.catalogItems||[]).filter((item:any)=>item.type==="product"&&item.available!==false&&item.image&&item.name).slice(0,6);
+    if(sentData.ok&&/محصولات و خدمات|محصولات|خدمات|فهرست محصولات/.test(normalizedText)){
+      const photoItems=(businessData?.catalogItems||[]).filter((item:any)=>item.available!==false&&item.image&&item.name).slice(0,12);
       for(const item of photoItems){
         try{
-          const encoded=String(item.image).split(",")[1]||"";
-          if(!encoded)continue;
-          const bytes=Uint8Array.from(atob(encoded),(character)=>character.charCodeAt(0));
-          const form=new FormData();form.set("chat_id",String(message.chat.id));form.set("photo",new Blob([bytes.buffer as ArrayBuffer],{type:"image/jpeg"}),"product.jpg");form.set("caption",String(item.name).slice(0,900));
-          const photoResponse=await fetch("https://api.telegram.org/bot"+credential.token+"/sendPhoto",{method:"POST",body:form});
-          if(!photoResponse.ok)console.error("Telegram product photo delivery failed",item.id);
-        }catch(error){console.error("Telegram product photo delivery failed",error)}
+          const imageData=String(item.image),match=imageData.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+          if(!match)continue;
+          const bytes=Uint8Array.from(atob(match[2]),character=>character.charCodeAt(0));
+          const blob=new Blob([bytes],{type:"image/"+match[1]});
+          const caption=[item.type==="service"?"🌷 خدمت":"🛍️ محصول",String(item.name),item.price?("قیمت: "+item.price+" "+(item.priceUnit||"")):"",item.description||""].filter(Boolean).join("\n").slice(0,950);
+          if(channel==="rubika"){
+            const requested=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/requestSendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"Image"})});
+            const requestData=await requested.json() as any;
+            const uploadUrl=String(requestData.data?.upload_url||requestData.upload_url||"");
+            if(!requested.ok||requestData.status!=="OK"||!uploadUrl)throw new Error(requestData.status_det||"دریافت نشانی بارگذاری تصویر روبیکا ناموفق بود");
+            const form=new FormData();form.append("file",blob,"catalog."+ (match[1]==="jpeg"?"jpg":match[1]));
+            const uploaded=await fetch(uploadUrl,{method:"POST",body:form});
+            const uploadData=await uploaded.json() as any;
+            const fileId=uploadData.file_id??uploadData.data?.file_id;
+            if(!uploaded.ok||!fileId)throw new Error("بارگذاری تصویر در روبیکا ناموفق بود");
+            const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption})});
+            const fileResult=await sentFile.json() as any;
+            if(!sentFile.ok||fileResult.status!=="OK")throw new Error(fileResult.status_det||"ارسال تصویر در روبیکا ناموفق بود");
+          }else{
+            const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
+            const form=new FormData();form.append("chat_id",String(message.chat.id));form.append("photo",blob,"catalog."+ (match[1]==="jpeg"?"jpg":match[1]));form.append("caption",caption);
+            const photoResponse=await fetch(base+credential.token+"/sendPhoto",{method:"POST",body:form});
+            const photoResult=await photoResponse.json() as any;
+            if(!photoResponse.ok||photoResult.ok!==true)throw new Error(photoResult.description||"ارسال تصویر ناموفق بود");
+          }
+        }catch(error){console.error("Catalog image delivery failed",{channel,itemId:item.id,error:error instanceof Error?error.message:String(error)});}
       }
     }
   }catch(error){console.error("Telegram reply delivery failed",error)}
