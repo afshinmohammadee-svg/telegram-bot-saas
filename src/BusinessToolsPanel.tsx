@@ -2,7 +2,7 @@ import {useEffect,useState} from "react";
 import {BookOpen,CalendarClock,Clock3,Contact,Plus,Save,Trash2,Package,Menu as MenuIcon,RefreshCw} from "lucide-react";
 
 type MenuItem={id:string,title:string,description:string,parent:string,enabled:boolean};
-type CatalogItem={id:string,type:"product"|"service",name:string,description:string,price:string,priceUnit:string,available:boolean,duration:string,capacity:string,category:string,subcategory:string,image:string};
+type CatalogItem={id:string,type:"product"|"service",name:string,description:string,price:string,priceUnit:string,available:boolean,duration:string,capacity:string,category:string,subcategory:string,image:string,colors:string[]};
 type Day={day:string,enabled:boolean,open:string,close:string};
 type Reservation={id:string,customer_name:string,customer_phone:string,service_name:string,starts_at:string,ends_at:string,status:string,channel:string};
 type BusinessData={
@@ -42,7 +42,7 @@ export function BusinessToolsPanel(){
  const updateInfo=(key:string,value:string)=>setData(d=>({...d,businessInfo:{...d.businessInfo,[key]:value}}));
  const save=async()=>{if(data.catalogItems.some(x=>!x.name.trim())){setNotice("برای ذخیره، نام محصول یا خدمت جدید را وارد کن؛ یا مورد خالی را حذف کن.");return}setSaving(true);setNotice("");try{const r=await fetch("/api/business-data",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({businessData:data})});const d=await r.json();if(!r.ok)throw new Error(d.error||"ذخیره اطلاعات انجام نشد.");setNotice("همه اطلاعات ذخیره شد و در پاسخ‌گویی هوش مصنوعی استفاده می‌شود.");}catch(e){setNotice(e instanceof Error?e.message:"ذخیره اطلاعات انجام نشد.")}finally{setSaving(false)}};
  const addMenu=()=>setData(d=>({...d,menuItems:[...d.menuItems,{id:uid(),title:"",description:"",parent:"",enabled:true}]}));
- const addCatalog=(type:"product"|"service")=>{const id=uid();setData(d=>({...d,catalogItems:[...d.catalogItems,{id,type,name:"",description:"",price:"",priceUnit:"تومان",available:true,duration:"",capacity:"",category:"",subcategory:"",image:""}]}));setEditingCatalogId(id);};
+ const addCatalog=(type:"product"|"service")=>{const id=uid();setData(d=>({...d,catalogItems:[...d.catalogItems,{id,type,name:"",description:"",price:"",priceUnit:"تومان",available:true,duration:"",capacity:"",category:"",subcategory:"",image:"",colors:[]}]}));setEditingCatalogId(id);};
  const updateCatalog=(id:string,patch:Partial<CatalogItem>)=>setData(d=>({...d,catalogItems:d.catalogItems.map(x=>x.id===id?{...x,...patch}:x)}));
  const tabs=[{id:"menu",label:"منوساز",icon:MenuIcon},{id:"catalog",label:"سبد محصولات و خدمات",icon:Package},{id:"hours",label:"ساعات کاری و رزرو",icon:CalendarClock},{id:"contact",label:"تماس با ما",icon:Contact},{id:"reservations",label:"درخواست‌های رزرو",icon:CalendarClock}];const visibleTabs=canManage?tabs:tabs.filter(x=>x.id==="reservations");
  if(loading)return <section className="portal-panel portal-empty-inline"><RefreshCw size={24}/>در حال دریافت اطلاعات کسب‌وکار…</section>;
@@ -70,6 +70,7 @@ export function BusinessToolsPanel(){
 <label>زیرشاخه<input value={item.subcategory} onChange={e=>updateCatalog(item.id,{subcategory:e.target.value})} placeholder="در صورت نیاز"/></label>
 <label>مدت ارائه / جلسه<input value={item.duration} onChange={e=>updateCatalog(item.id,{duration:e.target.value})} placeholder="مثلاً ۴۵ دقیقه"/></label>
 <label>موجودی / ظرفیت<input value={item.capacity} onChange={e=>updateCatalog(item.id,{capacity:e.target.value})} placeholder="مثلاً ۱۰ عدد یا ۸ نفر"/></label>
+<label className="full">رنگ‌بندی محصول (اختیاری)<input value={(item.colors||[]).join("، ")} onChange={e=>updateCatalog(item.id,{colors:e.target.value.split(/[،,]/).map(x=>x.trim()).filter(Boolean).slice(0,30)})} placeholder="مثلاً مشکی، سفید، سرمه‌ای، قرمز"/><small>اگر رنگ‌ها را وارد کنی، مشتری هنگام ثبت سفارش باید یک رنگ را انتخاب کند.</small></label>
 <label className="full">تصویر<input type="file" accept="image/*" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{updateCatalog(item.id,{image:await optimizeCatalogImage(file)});setNotice("تصویر آماده ذخیره است.")}catch(error){setNotice(error instanceof Error?error.message:"بارگذاری تصویر انجام نشد.")}e.target.value=""}}/>{item.image&&<span className="business-image-preview"><img src={item.image} alt="پیش‌نمایش"/><button type="button" className="business-delete" onClick={()=>updateCatalog(item.id,{image:""})}>حذف تصویر</button></span>}</label>
 </div></details>
 </div><div className="business-editor-footer"><span>تغییرات پس از انتخاب «ذخیره همه اطلاعات» ثبت می‌شوند.</span><button className="business-add" onClick={()=>setEditingCatalogId(null)}>بستن و ادامه</button></div></div>})()}
