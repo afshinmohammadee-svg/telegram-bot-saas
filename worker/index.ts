@@ -1425,7 +1425,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   let trackFlow=current.rows[0]?.track_flow||null;
   const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name).slice(0,30);
   // «ثبت سفارش» یک اقدام داخل سبد است، نه فرمان شروع مجدد؛ آن را عمداً از start جدا می‌کنیم.
-  const start=/^(?:سفارش|سفارش جدید|ثبت سفارش|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛍️ سفارش جدید|🛒 سبد خرید)$/.test(normalized);
+  const start=/^(?:سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛍️ سفارش جدید|🛒 سبد خرید)$/.test(normalized);
   const requestedItem=items.find((item:any)=>{const name=normalizeBookingText(String(item.name));return name.length>=3&&normalized.includes(name)&&/(?:سفارش|خرید|میخوام|می خواهم|می‌خواهم|میخواهم)/.test(normalized);});
   const isSpecificOrderRequest=Boolean(requestedItem);
   const trackStart=/^(?:پیگیری سفارش|پیگیری|🔎 پیگیری سفارش|وضعیت سفارش)$/.test(normalized);
