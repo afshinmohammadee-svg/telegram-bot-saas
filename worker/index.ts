@@ -1439,7 +1439,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
       return {answer:"پیگیری لغو شد. هر زمان خواستی «پیگیری سفارش» را بفرست.",options:["🔎 پیگیری سفارش","🏠 منوی اصلی"]};
     }
     if(trackFlow.stage==="order_number"){
-      const orderNumber=normalized.toUpperCase().replace(/\\s+/g,"");
+      const orderNumber=normalized.toUpperCase().replace(/\s+/g,"");
       if(!/^ORD-[A-Z0-9-]{5,60}$/.test(orderNumber))return {answer:"شماره سفارش معتبر نیست. شماره‌ای را که پس از ثبت سفارش دریافت کردی، کامل وارد کن.",options:["لغو پیگیری"]};
       await saveOrderTrackingFlow(pool,conversationId,{stage:"phone",orderNumber});
       return {answer:"حالا شماره موبایلی را وارد کن که هنگام ثبت همین سفارش ثبت کرده‌ای.",options:["لغو پیگیری"]};
@@ -1454,11 +1454,11 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
         LIMIT 1`,[workspaceId,String(trackFlow.orderNumber||""),phone]);
       if(!found.rowCount)return {answer:"سفارشی با این شماره سفارش و موبایل پیدا نشد. هر دو مورد را بررسی و دوباره وارد کن.",options:["لغو پیگیری"]};
       const order=found.rows[0],orderItems=Array.isArray(order.items)?order.items:[];
-      const lines=orderItems.map((item:any)=>"• "+String(item.name||"قلم سفارش")+" × "+Number(item.quantity||1).toLocaleString("fa-IR")).join("\\n");
+      const lines=orderItems.map((item:any)=>"• "+String(item.name||"قلم سفارش")+" × "+Number(item.quantity||1).toLocaleString("fa-IR")).join("\n");
       const total=Number(order.total_amount||0).toLocaleString("fa-IR")+" "+String(order.currency||"IRR");
       const date=new Date(order.created_at).toLocaleString("fa-IR",{timeZone:"Asia/Tehran",dateStyle:"short",timeStyle:"short"});
       await saveOrderTrackingFlow(pool,conversationId,null);
-      return {answer:"📦 وضعیت سفارش شما\\n\\nشماره سفارش: "+order.order_number+"\\nوضعیت: "+orderStatusLabel(String(order.status))+"\\nتاریخ ثبت: "+date+"\\nاقلام:\\n"+(lines||"جزئیات ثبت نشده")+"\\nمبلغ: "+total+"\\n\\nبرای پیگیری دوباره، دکمه پیگیری سفارش را بزن.",options:["🔎 پیگیری سفارش","🛍️ سفارش جدید","🏠 منوی اصلی"]};
+      return {answer:"📦 وضعیت سفارش شما\n\nشماره سفارش: "+order.order_number+"\nوضعیت: "+orderStatusLabel(String(order.status))+"\nتاریخ ثبت: "+date+"\nاقلام:\n"+(lines||"جزئیات ثبت نشده")+"\nمبلغ: "+total+"\n\nبرای پیگیری دوباره، دکمه پیگیری سفارش را بزن.",options:["🔎 پیگیری سفارش","🛍️ سفارش جدید","🏠 منوی اصلی"]};
     }
   }
   if(/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized)){
