@@ -199,7 +199,7 @@ async function sendMessage(platform: Platform, token: string, chatId: string, te
   const payload: Record<string, unknown> = { chat_id: chatId, text };
   if (platform === "rubika") {
     payload.chat_keypad_type = "New";
-    payload.chat_keypad = { rows: customKeyboard.map((row, i) => ({ buttons: row.map((item, index) => ({ id: `m${i}_${index}`, type: "Simple", button_text: item.text })) })), resize_keyboard: true, one_time_keyboard: false };
+    payload.chat_keypad = { rows: customKeyboard.map((row, i) => ({ buttons: row.map((item, index) => ({ id: `m${i}_${index}`, type: "Simple", button_text: item.text })) })), resize_keyboard: true, on_time_keyboard: false };
   } else {
     payload.reply_markup = { keyboard: customKeyboard, resize_keyboard: true, is_persistent: true };
   }
@@ -238,7 +238,28 @@ async function workspaceForUser(pool: Pool, userId: string) {
     ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at LIMIT 1`, [userId]);
   return result.rows[0] ?? null;
 }
-async function showOrders(pool: Pool, workspaceId: string) {
+function managementKeyboard(profileType: string): {text:string}[][] {
+  if (profileType === "shop") return [
+    [{ text: "📦 سفارش‌های جدید" }],
+    [{ text: "📊 گزارش فروش امروز" }, { text: "ℹ️ راهنما" }],
+    [{ text: "🏠 منوی اصلی" }],
+  ];
+  if (profileType === "beauty") return [
+    [{ text: "📅 نوبت‌های در انتظار" }],
+    [{ text: "📊 گزارش نوبت‌های امروز" }, { text: "ℹ️ راهنما" }],
+    [{ text: "🏠 منوی اصلی" }],
+  ];
+  return keyboard;
+}
+async function workspaceProfileType(pool: Pool, workspaceId: string): Promise<string> {
+  const result = await pool.query(`SELECT COALESCE(
+    (SELECT profile_type FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1),
+    (SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1),
+    'general'
+  ) AS profile_type`, [workspaceId]);
+  return String(result.rows[0]?.profile_type || "general");
+}
+async function showOrders(pool: Pool, workspaceId: string, profileType: string) {
   const result = await pool.query("SELECT order_number,customer_name,customer_phone,total_amount,currency,items,created_at FROM public.business_orders WHERE workspace_id=$1 AND status='new' ORDER BY created_at DESC LIMIT 8", [workspaceId]);
   if (!result.rowCount) return "سفارش جدیدی در انتظار تأیید نیست.";
   const rows=result.rows as any[];
@@ -249,14 +270,68 @@ async function showOrders(pool: Pool, workspaceId: string) {
   }).join("\n\n");
   const actionRows=rows.map((r:any)=>[{text:`تأیید سفارش ${r.order_number}`},{text:`لغو سفارش ${r.order_number}`}]);
   const photos=rows.flatMap((r:any)=>((Array.isArray(r.items)?r.items:[]).filter((item:any)=>typeof item.image==="string"&&item.image.startsWith("data:image/")).map((item:any)=>({image:item.image,caption:`📦 ${r.order_number} · ${item.name||"تصویر قلم سفارش"}`}))));
-  return {text,keyboard:[...actionRows,[{text:"📅 نوبت‌های در انتظار"},{text:"📊 گزارش امروز"}],[{text:"🏠 منوی اصلی"}]],photos};
+  return {text,keyboard:[...actionRows,...managementKeyboard(profileType)],photos};
 }
 async function showReservations(pool: Pool, workspaceId: string) {
   const result = await pool.query("SELECT id,customer_name,service_name,starts_at FROM public.business_reservations WHERE workspace_id=$1 AND status='requested' ORDER BY starts_at LIMIT 10", [workspaceId]);
   if (!result.rowCount) return "نوبت در انتظار تأیید وجود ندارد.";
   return "📅 نوبت‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `کد: ${r.id}\nمشتری: ${r.customer_name}\nخدمت: ${r.service_name}\nزمان: ${new Date(r.starts_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}\nتأیید: تایید نوبت ${r.id}\nلغو: لغو نوبت ${r.id}`).join("\n\n");
 }
-async function dailySummary(pool: Pool, workspaceId: string) {
+async function dailySummary(pool: Pool, workspaceId: string, profileType: string) {
+  if (profileType === "shop") {
+    const [orders, amounts] = await Promise.all([
+      pool.query(`SELECT count(*)::int AS total,
+        count(*) FILTER(WHERE status='new')::int AS pending,
+        count(*) FILTER(WHERE status='confirmed')::int AS confirmed,
+        count(*) FILTER(WHERE status IN ('processing','ready'))::int AS processing,
+        count(*) FILTER(WHERE status='completed')::int AS completed,
+        count(*) FILTER(WHERE status='cancelled')::int AS cancelled
+        FROM public.business_orders WHERE workspace_id=$1 AND created_at>=date_trunc('day',now())`, [workspaceId]),
+      pool.query(`SELECT currency,COALESCE(sum(total_amount) FILTER(WHERE status IN ('confirmed','processing','ready','completed')),0)::numeric AS amount
+        FROM public.business_orders WHERE workspace_id=$1 AND created_at>=date_trunc('day',now())
+        GROUP BY currency ORDER BY currency`, [workspaceId]),
+    ]);
+    const o = orders.rows[0] || {};
+    const amountText = amounts.rows.length ? amounts.rows.map((row:any) => Number(row.amount).toLocaleString("fa-IR") + " " + row.currency).join("، ") : "۰";
+    return `📊 گزارش فروش امروز
+
+سفارش‌های ثبت‌شده: ${Number(o.total||0).toLocaleString("fa-IR")}
+در انتظار تأیید: ${Number(o.pending||0).toLocaleString("fa-IR")}
+تأییدشده: ${Number(o.confirmed||0).toLocaleString("fa-IR")}
+در حال آماده‌سازی: ${Number(o.processing||0).toLocaleString("fa-IR")}
+تکمیل‌شده: ${Number(o.completed||0).toLocaleString("fa-IR")}
+لغوشده: ${Number(o.cancelled||0).toLocaleString("fa-IR")}
+
+مجموع فروش سفارش‌های تأییدشده و تکمیل‌شده: ${amountText}`;
+  }
+  if (profileType === "beauty") {
+    const [counts, upcoming] = await Promise.all([
+      pool.query(`SELECT count(*)::int AS total,
+        count(*) FILTER(WHERE status='requested')::int AS pending,
+        count(*) FILTER(WHERE status='confirmed')::int AS confirmed,
+        count(*) FILTER(WHERE status='completed')::int AS completed,
+        count(*) FILTER(WHERE status='cancelled')::int AS cancelled
+        FROM public.business_reservations WHERE workspace_id=$1 AND starts_at>=date_trunc('day',now())
+          AND starts_at<date_trunc('day',now())+interval '1 day'`, [workspaceId]),
+      pool.query(`SELECT customer_name,service_name,starts_at,status FROM public.business_reservations
+        WHERE workspace_id=$1 AND starts_at>=now() AND status IN ('requested','confirmed')
+        ORDER BY starts_at LIMIT 5`, [workspaceId]),
+    ]);
+    const r = counts.rows[0] || {};
+    const next = upcoming.rows.length ? upcoming.rows.map((x:any) =>
+      `• ${x.customer_name||"مشتری"} — ${x.service_name||"خدمت"} — ${new Date(x.starts_at).toLocaleString("fa-IR",{timeZone:"Asia/Tehran",dateStyle:"short",timeStyle:"short"})} (${x.status==="requested"?"در انتظار تأیید":"تأییدشده"})`
+    ).join("\\n") : "نوبت آینده‌ای ثبت نشده است.";
+    return `📊 گزارش نوبت‌های امروز
+
+کل نوبت‌های امروز: ${Number(r.total||0).toLocaleString("fa-IR")}
+در انتظار تأیید: ${Number(r.pending||0).toLocaleString("fa-IR")}
+تأییدشده: ${Number(r.confirmed||0).toLocaleString("fa-IR")}
+انجام‌شده: ${Number(r.completed||0).toLocaleString("fa-IR")}
+لغوشده: ${Number(r.cancelled||0).toLocaleString("fa-IR")}
+
+نوبت‌های پیش‌رو:
+${next}`;
+  }
   const [orders, amounts, reservations] = await Promise.all([
     pool.query("SELECT count(*)::int AS total,count(*) FILTER(WHERE status='new')::int AS pending FROM public.business_orders WHERE workspace_id=$1 AND created_at>=date_trunc('day',now())", [workspaceId]),
     pool.query("SELECT currency,COALESCE(sum(total_amount) FILTER(WHERE status<>'cancelled'),0)::numeric AS amount FROM public.business_orders WHERE workspace_id=$1 AND created_at>=date_trunc('day',now()) GROUP BY currency ORDER BY currency", [workspaceId]),
@@ -266,12 +341,24 @@ async function dailySummary(pool: Pool, workspaceId: string) {
   const amountText = amounts.rows.length ? amounts.rows.map((row: any) => Number(row.amount).toLocaleString("fa-IR") + " " + row.currency).join("، ") : "۰";
   return `📊 گزارش امروز\n\nسفارش‌های ثبت‌شده: ${Number(o.total).toLocaleString("fa-IR")}\nدر انتظار تأیید: ${Number(o.pending).toLocaleString("fa-IR")}\nمجموع مبالغ غیرلغوشده: ${amountText}\n\nنوبت‌های امروز: ${Number(r.total).toLocaleString("fa-IR")}\nدر انتظار تأیید: ${Number(r.pending).toLocaleString("fa-IR")}\nتأییدشده: ${Number(r.confirmed).toLocaleString("fa-IR")}`;
 }
-async function handleCommand(pool: Pool, workspaceId: string, text: string) {
+async function handleCommand(pool: Pool, workspaceId: string, text: string, profileType: string) {
   const normalized = normalizeText(text);
-  if (/^(?:\/start|شروع|منو|منوی اصلی)$/.test(normalized)) return "ربات مدیریت کسب‌وکار فعال است. یکی از گزینه‌ها را انتخاب کن:\n📦 سفارش‌های جدید\n📅 نوبت‌های در انتظار\n📊 گزارش امروز";
-  if (/^(?:📦\s*)?سفارش(?:‌|\s*)های جدید$/.test(normalized)) return showOrders(pool, workspaceId);
+  if (/^(?:\\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalized)) {
+    const options = profileType === "shop" ? ["📦 سفارش‌های جدید","📊 گزارش فروش امروز","ℹ️ راهنما"] :
+      profileType === "beauty" ? ["📅 نوبت‌های در انتظار","📊 گزارش نوبت‌های امروز","ℹ️ راهنما"] :
+      ["📦 سفارش‌های جدید","📅 نوبت‌های در انتظار","📊 گزارش امروز","ℹ️ راهنما"];
+    return "ربات مدیریت کسب‌وکار فعال است.\\nاز دکمه‌های زیر استفاده کن:\\n" + options.join("\\n");
+  }
+  if (/^(?:راهنما|کمک|\\/help|ℹ️ راهنما)$/.test(normalized)) {
+    return profileType === "shop"
+      ? "راهنمای ربات فروشگاه\\n\\n• سفارش‌های جدید: مشاهده سفارش‌ها و تأیید یا لغو هر سفارش\\n• گزارش فروش امروز: تعداد سفارش‌ها، وضعیت پردازش و مجموع فروش\\n• منوی اصلی: بازگشت به گزینه‌های اصلی\\n\\nبرای تأیید یا لغو، از دکمه کنار هر سفارش استفاده کن."
+      : profileType === "beauty"
+        ? "راهنمای ربات سالن زیبایی\\n\\n• نوبت‌های در انتظار: مشاهده درخواست‌ها و بررسی آن‌ها\\n• گزارش نوبت‌های امروز: آمار نوبت‌ها و فهرست نوبت‌های پیش‌رو\\n• منوی اصلی: بازگشت به گزینه‌های اصلی\\n\\nبرای تأیید یا لغو نوبت، دستور نمایش‌داده‌شده کنار هر نوبت را ارسال کن."
+        : "راهنمای ربات مدیریت\\n\\n• سفارش‌های جدید: مشاهده، تأیید یا لغو سفارش‌ها\\n• نوبت‌های در انتظار: بررسی درخواست‌های رزرو\\n• گزارش امروز: خلاصه سفارش‌ها و نوبت‌ها\\n• منوی اصلی: بازگشت به گزینه‌های اصلی";
+  }
+  if (/^(?:📦\s*)?سفارش(?:‌|\s*)های جدید$/.test(normalized)) return showOrders(pool, workspaceId, profileType);
   if (/^(?:📅\s*)?نوبت(?:‌|\s*)های در انتظار$/.test(normalized)) return showReservations(pool, workspaceId);
-  if (/^(?:📊\s*)?گزارش امروز$/.test(normalized)) return dailySummary(pool, workspaceId);
+  if (/^(?:📊\\s*)?(?:گزارش امروز|گزارش فروش امروز|گزارش نوبت‌های امروز|گزارش نوبت های امروز)$/.test(normalized)) return dailySummary(pool, workspaceId, profileType);
   const orderMatch = normalized.match(/^(تایید|تأیید|لغو) سفارش\s+(.+)$/);
   if (orderMatch) {
     const status = orderMatch[1] === "لغو" ? "cancelled" : "confirmed";
@@ -342,11 +429,12 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     await sendMessage(platform, token, update.chatId, "برای حساب متصل‌شده فضای کاری مدیریتی پیدا نشد. دسترسی مدیر فضای کاری را بررسی کن.");
     return json({ ok: true, workspace: false });
   }
-  const answer = await handleCommand(pool, String(workspace.id), update.text);
+  const profileType = await workspaceProfileType(pool, String(workspace.id));
+  const answer = await handleCommand(pool, String(workspace.id), update.text, profileType);
   if(typeof answer==="string"){
-    await sendMessage(platform,token,update.chatId,answer);
+    await sendMessage(platform,token,update.chatId,answer,managementKeyboard(profileType));
   }else{
-    await sendMessage(platform,token,update.chatId,answer.text,answer.keyboard);
+    await sendMessage(platform,token,update.chatId,answer.text,answer.keyboard||managementKeyboard(profileType));
     for(const photo of answer.photos||[]){
       try{await sendOrderImage(platform,token,update.chatId,photo.image,photo.caption);}
       catch(error){console.error("Central management order image delivery failed",error instanceof Error?error.message:String(error));}
