@@ -366,7 +366,7 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
   if (/^(?:📦\s*)?سفارش(?:‌|\s*)های جدید$/.test(normalized)) return showOrders(pool, workspaceId, profileType);
   if (/^(?:📅\s*)?نوبت(?:‌|\s*)های در انتظار$/.test(normalized)) return showReservations(pool, workspaceId);
   if (/^(?:📊\s*)?(?:گزارش امروز|گزارش فروش امروز|گزارش نوبت‌های امروز|گزارش نوبت های امروز)$/.test(normalized)) return dailySummary(pool, workspaceId, profileType);
-  const orderMatch = normalized.match(/^(تایید|تأیید|لغو|شروع آماده(?:‌| )سازی|آماده تحویل|تکمیل) سفارش\\s+(.+)$/);
+  const orderMatch = normalized.match(/^(تایید|تأیید|لغو|شروع آماده(?:‌| )سازی|آماده تحویل|تکمیل) سفارش\s+(.+)$/);
   if (orderMatch) {
     const action=orderMatch[1],orderNumber=orderMatch[2].trim();
     const transition:Record<string,{status:string;allowed:string[];label:string}>={
