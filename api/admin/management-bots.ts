@@ -141,11 +141,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (appUrl.protocol !== "https:" || !appUrl.hostname.endsWith(".workers.dev")) {
         return json(res, 503, { error: "نشانی امن Cloudflare Worker برای وبهوک تنظیم نشده است." });
       }
-      const webhookUrl = new URL(`/api/management/webhook/${platform}/${secret}`, appUrl).toString();
+      const webhookUrl = new URL(
+        platform === "telegram"
+          ? "/api/telegram/management-webhook"
+          : `/api/management/webhook/${platform}/${secret}`,
+        appUrl,
+      ).toString();
       if (platform === "telegram") {
         await callBot(platform, token, "setWebhook", {
           url: webhookUrl, secret_token: secret,
-          allowed_updates: ["message", "callback_query"],
+          allowed_updates: ["message"],
           drop_pending_updates: false,
         });
       } else if (platform === "bale") {
