@@ -1538,6 +1538,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   let answer=orderReply?.answer||bookingReply?.answer||menuReply?.answer||"";
   let usedAi=false;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
+  if(menuReply?.answer)answer=menuReply.answer;
   if(!bookingReply&&/^(بازگشت|برگشت|منوی اصلی|↩️ منوی اصلی)$/.test(normalizedText)){
     answer="به منوی اصلی برگشتی. از گزینه‌های زیر برای ادامه استفاده کن.";
   }else if(!bookingReply&&/ساعت|ساعات|چه موقع باز|چه ساعتی باز/.test(normalizedText)){
@@ -1557,7 +1558,6 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const selected=menuItems.find((x:any)=>normalizedText===String(x.title).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").trim().toLowerCase());
     if(selected)answer=selected.description||("گزینه «"+selected.title+"» انتخاب شد.");
   }
-  if(menuReply?.answer)answer=menuReply.answer;
   const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
@@ -1581,7 +1581,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
-    const rubikaKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string,j:number)=>({id:"menu_"+(i*2+j),type:"Simple",button_text:label}))})),resize_keyboard:true,one_time_keyboard:false};
+    const rubikaKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string,j:number)=>({id:"menu_"+(i*2+j),type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
     const sendBody=channel==="rubika"?{chat_id:String(message.chat.id),text:formattedAnswer,chat_keypad_type:"New",chat_keypad:rubikaKeypad}:{chat_id:message.chat.id,text:formattedAnswer,reply_markup:{keyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     const sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     const rawSent=await sent.json() as any;
