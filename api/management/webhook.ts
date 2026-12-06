@@ -211,7 +211,11 @@ async function handleText(platform: Platform, token: string, chatId: string, sen
     const prefix = reservationAction[2].toLowerCase();
     const result = await db.query(
       `UPDATE business_reservations SET status=$3,updated_at=now()
-        WHERE workspace_id=$1 AND id::text LIKE $2 || '%' AND status='requested'
+        WHERE workspace_id=$1 AND id=(
+          SELECT id FROM business_reservations
+           WHERE workspace_id=$1 AND id::text LIKE $2 || '%' AND status='requested'
+           ORDER BY starts_at ASC LIMIT 1
+        )
         RETURNING id`,
       [workspace.id,prefix,status],
     );
