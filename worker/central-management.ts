@@ -168,8 +168,17 @@ export async function managementLinkChallengeApi(request: Request, env: Env, poo
   const token = randomBytes(24).toString("base64url");
   await pool.query("INSERT INTO public.telegram_link_challenges(user_id,platform,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '10 minutes')", [session.user.id, platform, sha256(token)]);
   const username = typeof integration.rows[0].bot_username === "string" ? integration.rows[0].bot_username.replace(/^@/, "") : "";
-  const url = platform === "telegram" && /^[A-Za-z0-9_]{5,32}$/.test(username) ? `https://t.me/${username}?start=${token}` : null;
-  return json({ platform, botUsername: username || null, token, command: `/link ${token}`, url, expiresInSeconds: 600, instructions: url ? "لینک را فقط در حساب تلگرام خودت باز کن و Start را بزن." : "ربات مرکزی را در پیام‌رسان باز کن و دستور نمایش‌داده‌شده را در گفتگوی خصوصی آن بفرست." }, 201);
+  const url = platform === "telegram" && /^[A-Za-z0-9_]{5,32}$/.test(username)
+    ? `https://t.me/${username}?start=${token}`
+    : platform === "rubika" && /^[A-Za-z0-9_]{3,64}$/.test(username)
+      ? `https://rubika.ir/${username}`
+      : null;
+  const instructions = platform === "telegram" && url
+    ? "لینک را فقط در حساب تلگرام خودت باز کن و Start را بزن."
+    : platform === "rubika" && url
+      ? "لینک ربات روبیکا را باز کن و دستور اتصال نمایش‌داده‌شده را در گفتگوی خصوصی ربات بفرست."
+      : "ربات مرکزی را در پیام‌رسان باز کن و دستور نمایش‌داده‌شده را در گفتگوی خصوصی آن بفرست.";
+  return json({ platform, botUsername: username || null, token, command: `/link ${token}`, url, expiresInSeconds: 600, instructions }, 201);
 }
 
 function normalizeUpdate(platform: Platform, body: Record<string, any>) {
