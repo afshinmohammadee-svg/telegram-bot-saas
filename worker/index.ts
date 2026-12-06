@@ -1173,7 +1173,7 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   let path=Array.isArray(state.rows[0]?.menu_path)?state.rows[0].menu_path.filter((x:any)=>typeof x==="string").slice(0,8):[];
   let answer="";
   if(main)path=[];
-  else if(back){if(!path.length)return null;path.pop();}
+  else if(back){if(path.length)path.pop();}
   else{
     const parent=path[path.length-1]||"";
     const selected=items.find((x:any)=>String(x.parent||"")===parent&&normalizeBookingText(String(x.title))===normalized);
@@ -1417,7 +1417,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   if(!flow&&!start)return null;
   if(/^(?:لغو سفارش|انصراف از سفارش)$/.test(normalized)){await saveOrderFlow(pool,conversationId,null);return {answer:"فرآیند سفارش لغو شد. هر زمان خواستی «سفارش» را بفرست.",options:["🛍️ سفارش"]};}
   if(!items.length){await saveOrderFlow(pool,conversationId,null);return {answer:"در حال حاضر محصول یا خدمتِ قیمت‌گذاری‌شده و قابل سفارش ثبت نشده است. لطفاً بعداً دوباره بررسی کن.",options:[]};}
-  if(!flow||start&&!flow.stage){
+  if(!flow||start){
     flow={stage:"choose",cart:[],customerName:defaultCustomerName||""};
     await saveOrderFlow(pool,conversationId,flow);
     return {answer:"🛍️ برای ثبت سفارش، یکی از محصولات یا خدمات زیر را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"لغو سفارش"]};
@@ -1477,7 +1477,8 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   if(flow.stage==="choose"&&Array.isArray(flow.cart)&&flow.cart.length){
     const selected=items.find((x:any)=>normalizeBookingText(String(x.name))===normalized);
     if(selected){
-      flow={...flow,stage:"quantity",selected:{name:String(selected.name).slice(0,160),quantity:1,unitPrice:catalogOrderPrice(selected)??0,pricePending:catalogOrderPrice(selected)===null}};
+      const selectedPrice=catalogOrderPrice(selected);
+      flow={...flow,stage:"quantity",selected:{name:String(selected.name).slice(0,160),quantity:1,unitPrice:selectedPrice??0,pricePending:selectedPrice===null,image:typeof selected.image==="string"?selected.image:""}};
       await saveOrderFlow(pool,conversationId,flow);
       return {answer:"تعداد «"+selected.name+"» را وارد کن.",options:["۱","۲","۳","۵","لغو سفارش"]};
     }
