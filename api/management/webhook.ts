@@ -274,9 +274,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (/^\/?(?:link|start)\s+[A-Za-z0-9_-]{20,64}$/i.test(event.text)) {
       const result = await linkAccount(platform,event.senderId,event.chatId,event.text,event.username,event.displayName);
       if (result === false) return json(res,200,{ok:true});
-      await send(platform,token,event.chatId,result.linked
+      const linkMessage = result.linked
         ? `حساب کاربری با موفقیت به ربات ${labels[platform]} متصل شد.\nاکنون می‌توانی سفارش‌ها و نوبت‌ها را مدیریت کنی.`
-        : result.message, result.linked ? mainKeyboard() : []);
+        : String(result.message ?? "کد اتصال نامعتبر است.");
+      await send(platform,token,event.chatId,linkMessage,result.linked ? mainKeyboard() : []);
     } else {
       await handleText(platform,token,event.chatId,event.senderId,event.text,event.buttonId);
     }
