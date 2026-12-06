@@ -1408,18 +1408,18 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   const current=await pool.query("SELECT metadata->'orderFlow' AS flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
   const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name&&catalogOrderPrice(x)!==null).slice(0,30);
-  const start=/^(?:سفارش|ثبت سفارش|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛒 سبد خرید)$/.test(normalized);
+  const start=/^(?:سفارش|ثبت سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛍️ سفارش جدید|🛒 سبد خرید|ثبت سفارش|خرید|خرید محصولات|شروع سفارش|🛍️ سفارش|🛒 سبد خرید)$/.test(normalized);
   if(!flow&&!start)return null;
   if(/^(?:لغو سفارش|انصراف از سفارش)$/.test(normalized)){await saveOrderFlow(pool,conversationId,null);return {answer:"فرآیند سفارش لغو شد. هر زمان خواستی «سفارش» را بفرست.",options:["🛍️ سفارش"]};}
   if(!items.length){await saveOrderFlow(pool,conversationId,null);return {answer:"در حال حاضر محصول یا خدمتِ قیمت‌گذاری‌شده و قابل سفارش ثبت نشده است. لطفاً بعداً دوباره بررسی کن.",options:[]};}
   if(!flow||start&&!flow.stage){
     flow={stage:"choose",cart:[],customerName:defaultCustomerName||""};
     await saveOrderFlow(pool,conversationId,flow);
-    return {answer:"🛍️ برای ثبت سفارش، یکی از محصولات یا خدمات زیر را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,20)),"لغو سفارش"]};
+    return {answer:"🛍️ برای ثبت سفارش، یکی از محصولات یا خدمات زیر را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"لغو سفارش"]};
   }
   if(flow.stage==="choose"){
-    const selected=items.find((x:any)=>normalizeBookingText(String(x.name))===normalized);
-    if(!selected)return {answer:"یکی از نام‌های فهرست را دقیقاً انتخاب کن تا به سبد اضافه شود.",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,20)),"لغو سفارش"]};
+    const selected=items.find((x:any)=>normalizeBookingText(String(x.name)).startsWith(normalized)&&normalized.length>=3);
+    if(!selected)return {answer:"یکی از نام‌های فهرست را دقیقاً انتخاب کن تا به سبد اضافه شود.",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"لغو سفارش"]};
     const price=catalogOrderPrice(selected);
     flow={...flow,stage:"quantity",selected:{name:String(selected.name).slice(0,160),quantity:1,unitPrice:price},selectedType:selected.type||"product"};
     await saveOrderFlow(pool,conversationId,flow);
@@ -1433,7 +1433,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     flow={...flow,cart,stage:"choose"};
     await saveOrderFlow(pool,conversationId,flow);
     const total=cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
-    return {answer:"به سبد خرید اضافه شد.\nتعداد اقلام: "+cart.length+"\nجمع فعلی: "+total.toLocaleString("fa-IR")+" ریال\nمی‌توانی قلم دیگری اضافه کنی یا سفارش را ثبت کنی.",options:["افزودن قلم","ثبت سفارش","لغو سفارش",...items.slice(0,6).map((x:any)=>String(x.name).slice(0,20))]};
+    return {answer:"به سبد خرید اضافه شد.\nتعداد اقلام: "+cart.length+"\nجمع فعلی: "+total.toLocaleString("fa-IR")+" ریال\nمی‌توانی قلم دیگری اضافه کنی یا سفارش را ثبت کنی.",options:["افزودن قلم","ثبت سفارش","لغو سفارش",...items.slice(0,6).map((x:any)=>String(x.name).slice(0,60))]};
   }
   if(flow.stage==="customer_name"){
     const name=text.trim().slice(0,120);
@@ -1454,10 +1454,10 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   }
   if(normalized==="افزودن قلم"||normalized==="افزودن محصول"){
     flow={...flow,stage:"choose"};await saveOrderFlow(pool,conversationId,flow);
-    return {answer:"قلم بعدی را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,20)),"ثبت سفارش","لغو سفارش"]};
+    return {answer:"قلم بعدی را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"ثبت سفارش","لغو سفارش"]};
   }
   if(normalized==="ثبت سفارش"){
-    if(!Array.isArray(flow.cart)||!flow.cart.length)return {answer:"سبد خرید خالی است. ابتدا یک محصول یا خدمت انتخاب کن.",options:items.slice(0,10).map((x:any)=>String(x.name).slice(0,20))};
+    if(!Array.isArray(flow.cart)||!flow.cart.length)return {answer:"سبد خرید خالی است. ابتدا یک محصول یا خدمت انتخاب کن.",options:items.slice(0,10).map((x:any)=>String(x.name).slice(0,60))};
     flow={...flow,stage:"customer_name"};await saveOrderFlow(pool,conversationId,flow);
     return {answer:"برای تکمیل سفارش، نام و نام خانوادگی‌ات را وارد کن.",options:["لغو سفارش"]};
   }
