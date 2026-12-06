@@ -260,15 +260,22 @@ async function workspaceProfileType(pool: Pool, workspaceId: string): Promise<st
   return String(result.rows[0]?.profile_type || "general");
 }
 async function showOrders(pool: Pool, workspaceId: string, profileType: string) {
-  const result = await pool.query("SELECT order_number,customer_name,customer_phone,total_amount,currency,items,created_at FROM public.business_orders WHERE workspace_id=$1 AND status='new' ORDER BY created_at DESC LIMIT 8", [workspaceId]);
-  if (!result.rowCount) return "سفارش جدیدی در انتظار تأیید نیست.";
+  const result = await pool.query("SELECT order_number,customer_name,customer_phone,total_amount,currency,items,status,created_at FROM public.business_orders WHERE workspace_id=$1 AND status IN ('new','confirmed','processing','ready') ORDER BY created_at DESC LIMIT 12", [workspaceId]);
+  if (!result.rowCount) return "سفارش فعال یا در انتظار اقدامی وجود ندارد.";
   const rows=result.rows as any[];
-  const text="📦 سفارش‌های در انتظار تأیید:\n\n"+rows.map((r:any)=>{
+  const text="📦 سفارش‌های فعال و در انتظار اقدام:\n\n"+rows.map((r:any)=>{
     const items=Array.isArray(r.items)?r.items:[];
     const lines=items.map((item:any)=>`• ${item.name||"قلم سفارش"} × ${Number(item.quantity||1).toLocaleString("fa-IR")}${item.pricePending?" (قیمت نیازمند اعلام)":""}`).join("\n");
-    return `شماره: ${r.order_number}\nمشتری: ${r.customer_name||"—"}\nموبایل: ${r.customer_phone||"—"}\nاقلام:\n${lines||"جزئیات ثبت نشده"}\nمبلغ: ${Number(r.total_amount||0).toLocaleString("fa-IR")} ${String(r.currency||"IRR")}`;
+    const statusLabel=({new:"در انتظار تأیید",confirmed:"تأیید شده",processing:"در حال آماده‌سازی",ready:"آماده تحویل"} as Record<string,string>)[r.status]||r.status;
+    return `شماره: ${r.order_number}\nوضعیت: ${statusLabel}\nمشتری: ${r.customer_name||"—"}\nموبایل: ${r.customer_phone||"—"}\nاقلام:\n${lines||"جزئیات ثبت نشده"}\nمبلغ: ${Number(r.total_amount||0).toLocaleString("fa-IR")} ${String(r.currency||"IRR")}`;
   }).join("\n\n");
-  const actionRows=rows.map((r:any)=>[{text:`تأیید سفارش ${r.order_number}`},{text:`لغو سفارش ${r.order_number}`}]);
+  const actionRows=rows.flatMap((r:any)=>{
+    if(r.status==="new")return [[{text:`تأیید سفارش ${r.order_number}`},{text:`لغو سفارش ${r.order_number}`}]];
+    if(r.status==="confirmed")return [[{text:`شروع آماده‌سازی سفارش ${r.order_number}`},{text:`لغو سفارش ${r.order_number}`}]];
+    if(r.status==="processing")return [[{text:`آماده تحویل سفارش ${r.order_number}`}]];
+    if(r.status==="ready")return [[{text:`تکمیل سفارش ${r.order_number}`}]];
+    return [];
+  });
   const photos=rows.flatMap((r:any)=>((Array.isArray(r.items)?r.items:[]).filter((item:any)=>typeof item.image==="string"&&item.image.startsWith("data:image/")).map((item:any)=>({image:item.image,caption:`📦 ${r.order_number} · ${item.name||"تصویر قلم سفارش"}`}))));
   return {text,keyboard:[...actionRows,...managementKeyboard(profileType)],photos};
 }
@@ -359,11 +366,21 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
   if (/^(?:📦\s*)?سفارش(?:‌|\s*)های جدید$/.test(normalized)) return showOrders(pool, workspaceId, profileType);
   if (/^(?:📅\s*)?نوبت(?:‌|\s*)های در انتظار$/.test(normalized)) return showReservations(pool, workspaceId);
   if (/^(?:📊\s*)?(?:گزارش امروز|گزارش فروش امروز|گزارش نوبت‌های امروز|گزارش نوبت های امروز)$/.test(normalized)) return dailySummary(pool, workspaceId, profileType);
-  const orderMatch = normalized.match(/^(تایید|تأیید|لغو) سفارش\s+(.+)$/);
+  const orderMatch = normalized.match(/^(تایید|تأیید|لغو|شروع آماده(?:‌| )سازی|آماده تحویل|تکمیل) سفارش\\s+(.+)$/);
   if (orderMatch) {
-    const status = orderMatch[1] === "لغو" ? "cancelled" : "confirmed";
-    const updated = await pool.query("UPDATE public.business_orders SET status=$3,updated_at=now() WHERE workspace_id=$1 AND order_number=$2 AND status='new' RETURNING order_number", [workspaceId, orderMatch[2].trim(), status]);
-    return updated.rowCount ? `سفارش ${updated.rows[0].order_number} با موفقیت ${status === "confirmed" ? "تأیید" : "لغو"} شد.` : "سفارش پیدا نشد یا قبلاً تعیین‌تکلیف شده است.";
+    const action=orderMatch[1],orderNumber=orderMatch[2].trim();
+    const transition:Record<string,{status:string;allowed:string[];label:string}>={
+      "تایید":{status:"confirmed",allowed:["new"],label:"تأیید شد"},
+      "تأیید":{status:"confirmed",allowed:["new"],label:"تأیید شد"},
+      "لغو":{status:"cancelled",allowed:["new","confirmed","processing","ready"],label:"لغو شد"},
+      "شروع آماده سازی":{status:"processing",allowed:["confirmed"],label:"وارد مرحله آماده‌سازی شد"},
+      "شروع آماده‌سازی":{status:"processing",allowed:["confirmed"],label:"وارد مرحله آماده‌سازی شد"},
+      "آماده تحویل":{status:"ready",allowed:["processing"],label:"آماده تحویل شد"},
+      "تکمیل":{status:"completed",allowed:["ready"],label:"تکمیل شد"},
+    };
+    const next=transition[action];
+    const updated = await pool.query("UPDATE public.business_orders SET status=$3,updated_at=now() WHERE workspace_id=$1 AND upper(order_number)=upper($2) AND status=ANY($4::text[]) RETURNING order_number", [workspaceId, orderNumber, next.status, next.allowed]);
+    return updated.rowCount ? `سفارش ${updated.rows[0].order_number} ${next.label}.` : "سفارش پیدا نشد یا مرحله قبلی آن با این اقدام سازگار نیست.";
   }
   const reservationMatch = normalized.match(/^(تایید|تأیید|لغو) نوبت\s+([0-9a-f-]{36})$/i);
   if (reservationMatch) {
