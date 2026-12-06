@@ -1236,6 +1236,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     }
     await saveBookingFlow(pool,conversationId,null);
     const menu=(data?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,10).map((x:any)=>x.title);
+    if((data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)&&!menu.some((x:string)=>/سفارش/.test(x)))menu.push("🛍️ سفارش");
     if(data?.booking?.enabled)menu.push("رزرو وقت","رزروهای من");
     return {answer:"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن:",options:menu.length?menu:["محصولات و خدمات","ساعات کاری","تماس با ما"]};
   }
