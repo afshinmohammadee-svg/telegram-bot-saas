@@ -1164,6 +1164,22 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
   }
   return rows;
 }
+function buildBusinessRootMenu(data:any):string[]{
+  const items=(data?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&!x.parent&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title))));
+  const options=items.map((x:any)=>String(x.title).slice(0,60));
+  if(!options.length)options.push("معرفی محصولات","ساعات کاری","تماس با ما");
+  const hasCatalog=(data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name);
+  if(hasCatalog){
+    if(!options.some((x:string)=>/معرفی محصولات|محصولات و خدمات|محصولات/.test(normalizeBookingText(x))))options.push("معرفی محصولات");
+    if(!options.some((x:string)=>/سفارش/.test(normalizeBookingText(x))))options.push("🛍️ سفارش");
+    if(!options.some((x:string)=>/پیگیری سفارش/.test(normalizeBookingText(x))))options.push("🔎 پیگیری سفارش");
+  }
+  if(data?.booking?.enabled){
+    if(!options.some((x:string)=>/رزرو وقت|نوبت/.test(normalizeBookingText(x))))options.push("رزرو وقت");
+    if(!options.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(normalizeBookingText(x))))options.push("رزروهای من");
+  }
+  return [...new Set(options)].slice(0,18);
+}
 async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,data:any){
   const normalized=normalizeBookingText(text);
   const main=/^(منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalized);
@@ -1185,13 +1201,12 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   if(path.length)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{menuPath}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(path)]);
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
   const parent=path[path.length-1]||"";
-  let options=items.filter((x:any)=>String(x.parent||"")===parent).slice(0,10).map((x:any)=>String(x.title).slice(0,20));
-  if(!path.length&&!options.length)options=["معرفی محصولات","ساعات کاری","تماس با ما"];
-  if(!path.length&&(data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)&&!options.some((x:string)=>/سفارش/.test(normalizeBookingText(x))))options.push("🛍️ سفارش");
-  if(!path.length&&(data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)&&!options.some((x:string)=>/پیگیری سفارش/.test(normalizeBookingText(x))))options.push("🔎 پیگیری سفارش");
-  if(!path.length&&data?.booking?.enabled){if(!options.some((x:string)=>/رزرو وقت|نوبت/.test(x)))options.push("رزرو وقت");if(!options.includes("رزروهای من"))options.push("رزروهای من");}
+  const options=path.length
+    ?items.filter((x:any)=>String(x.parent||"")===parent).slice(0,10).map((x:any)=>String(x.title).slice(0,20))
+    :buildBusinessRootMenu(data);
   if(!answer)answer=path.length?"به این زیرمنو برگشتی. یکی از گزینه‌ها را انتخاب کن.":"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن.";
-  return {answer,options:[...options,...(path.length?["↩️ بازگشت"]:[]),"🏠 منوی اصلی"]};
+  // The root has no navigation buttons; submenus expose both Back and Home.
+  return {answer,options:[...options,...(path.length?["↩️ بازگشت","🏠 منوی اصلی"]:[])]};
 }
 async function saveBookingFlow(pool:Pool,conversationId:string,flow:any|null){
   if(flow)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{bookingFlow}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(flow)]);
@@ -1476,7 +1491,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     return null;
   }
   if(!flow&&!start&&!isSpecificOrderRequest&&!naturalOrderIntent)return null;
-  if(/^(?:لغو سفارش|انصراف از سفارش)$/.test(normalized)){await saveOrderFlow(pool,conversationId,null);return {answer:"فرآیند سفارش لغو شد. هر زمان خواستی «سفارش» را بفرست.",options:["🛍️ سفارش"]};}
+  if(/^(?:لغو سفارش|انصراف از سفارش)$/.test(normalized)){await saveOrderFlow(pool,conversationId,null);return {answer:"فرآیند سفارش لغو شد. به منوی اصلی برگشتی.",options:buildBusinessRootMenu(data)};}
   if(!flow&&isSpecificOrderRequest){
     const price=catalogOrderPrice(requestedItem);
     flow={stage:"quantity",cart:[],customerName:defaultCustomerName||"",selected:{name:String(requestedItem.name).slice(0,160),quantity:1,unitPrice:price??0,pricePending:price===null,image:typeof requestedItem.image==="string"?requestedItem.image:""},selectedType:requestedItem.type||"product"};
@@ -1596,19 +1611,20 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
   const businessData=await getWorkspaceBusinessData(pool,workspaceId);
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
-  const orderReply=await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData);
-  const bookingReply=orderReply?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
-  const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizeBookingText(message.text));
-  const menuReply=orderReply||bookingReply||builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
-  const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title)))).slice(0,12);
-  const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["معرفی محصولات","ساعات کاری","تماس با ما"];
-  const hasCatalog=(businessData?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name);
-  if(hasCatalog){
-    if(!menuLabels.some((x:string)=>/معرفی محصولات|محصولات و خدمات|محصولات/.test(normalizeBookingText(x))))menuLabels.push("معرفی محصولات");
-    if(!menuLabels.some((x:string)=>/سفارش/.test(x)))menuLabels.push("🛍️ سفارش");
-    if(!menuLabels.some((x:string)=>/پیگیری سفارش/.test(x)))menuLabels.push("🔎 پیگیری سفارش");
+  const normalizedIncoming=normalizeBookingText(message.text);
+  const isMainMenuCommand=/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalizedIncoming);
+  // Home is a global navigation action: clear every active flow and stale submenu path atomically.
+  if(isMainMenuCommand){
+    await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
   }
-  if(businessData?.booking?.enabled){if(!menuLabels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))menuLabels.push("رزرو وقت");if(!menuLabels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))menuLabels.push("رزروهای من");}
+  const orderReply=isMainMenuCommand?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData);
+  if(orderReply?.options&&!orderReply.options.includes("🏠 منوی اصلی"))orderReply.options.push("🏠 منوی اصلی");
+  const bookingReply=(orderReply||isMainMenuCommand)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
+  const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizedIncoming);
+  const isMenuNavigation=isMainMenuCommand||/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedIncoming);
+  const menuReply=orderReply||bookingReply?null:(isMenuNavigation?await handleBusinessMenu(pool,conversationId,message.text,businessData):builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData));
+  const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&!x.parent&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title)))).slice(0,12);
+  const menuLabels=buildBusinessRootMenu(businessData);
   
   const normalizedText=normalizeBookingText(message.text);
   let answer=orderReply?.answer||bookingReply?.answer||menuReply?.answer||"";
