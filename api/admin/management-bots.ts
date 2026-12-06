@@ -70,7 +70,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         `SELECT platform,bot_external_id,bot_username,bot_first_name,status,webhook_url,last_error,connected_at
            FROM central_bot_integrations ORDER BY platform`,
       );
-      const byPlatform = new Map(result.rows.map((row: Record<string, unknown>) => [String(row.platform), publicIntegration(row)]));
+      const byPlatform = new Map<string, ReturnType<typeof publicIntegration>>(result.rows.map((row: Record<string, unknown>) => [String(row.platform), publicIntegration(row)] as const));
       // Keep the existing Cloudflare secret usable until the administrator replaces it from this panel.
       if (!byPlatform.has("telegram")) {
         const legacyToken = runtimeEnv("MANAGEMENT_BOT_TOKEN");
