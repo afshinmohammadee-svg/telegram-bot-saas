@@ -125,10 +125,6 @@ function mainKeyboard() {
 
 async function handleText(platform: Platform, token: string, chatId: string, senderId: string, text: string, buttonId: string | null) {
   const input = buttonId || text;
-  if (input === "/start" || input === "🔄 منوی اصلی" || input === "منوی اصلی") {
-    await send(platform,token,chatId,"به ربات مدیریت خوش آمدی. از منوی زیر بخش موردنظرت را انتخاب کن.",mainKeyboard());
-    return;
-  }
   const account = await db.query(
     `SELECT user_id FROM management_channel_accounts
       WHERE platform=$1 AND external_user_id=$2`,
@@ -136,6 +132,10 @@ async function handleText(platform: Platform, token: string, chatId: string, sen
   );
   if (!account.rowCount) {
     await send(platform,token,chatId,"برای استفاده از امکانات مدیریتی، ابتدا حساب پنلت را متصل کن. از داخل پنل کد اتصال بگیر و اینجا بفرست:\n/link کد-اتصال");
+    return;
+  }
+  if (input === "/start" || input === "🔄 منوی اصلی" || input === "منوی اصلی") {
+    await send(platform,token,chatId,"به ربات مدیریت خوش آمدی. از منوی زیر بخش موردنظرت را انتخاب کن.",mainKeyboard());
     return;
   }
   await db.query(
