@@ -346,7 +346,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         } else {
           for (const item of reservations.rows) {
             const shortId = String(item.id).slice(0,8);
-            const when = new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(item.starts_at));
+            const when = new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:workspace.timezone || "Asia/Tehran"}).format(new Date(item.starts_at));
             await send(token,chatId,
               `📅 نوبت #${shortId}\nمشتری: ${item.customer_name}\nخدمت: ${item.service_name}\nزمان: ${when}\nتلفن: ${item.customer_phone || "ثبت نشده"}`,
               { keyboard: [[{text:`تأیید نوبت #${shortId}`},{text:`لغو نوبت #${shortId}`}]], resize_keyboard:true, is_persistent:true },
