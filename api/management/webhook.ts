@@ -260,6 +260,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const body = req.body && typeof req.body === "object" ? req.body as Record<string,unknown> : {};
     const event = normalize(body);
     if (!event.senderId || !event.chatId || !event.isPrivate) return json(res,200,{ok:true});
+    if (platform === "rubika") {
+      const chatResult = await callBot(platform,token,"getChat",{chat_id:event.chatId}) as Record<string,unknown>;
+      const chat = chatResult.chat && typeof chatResult.chat === "object" ? chatResult.chat as Record<string,unknown> : chatResult;
+      if (chat.chat_type !== "User") return json(res,200,{ok:true});
+    }
     claimedKey = event.updateKey;
     const claim = await db.query(
       "INSERT INTO management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_key",
