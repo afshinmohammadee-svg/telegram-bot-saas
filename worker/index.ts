@@ -1418,6 +1418,13 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     return {answer:"🛍️ برای ثبت سفارش، یکی از محصولات یا خدمات زیر را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"لغو سفارش"]};
   }
   if(flow.stage==="choose"){
+    if(normalized==="ثبت سفارش"&&Array.isArray(flow.cart)&&flow.cart.length){
+      flow={...flow,stage:"customer_name"};await saveOrderFlow(pool,conversationId,flow);
+      return {answer:"برای تکمیل سفارش، نام و نام خانوادگی‌ات را وارد کن.",options:["لغو سفارش"]};
+    }
+    if((normalized==="افزودن قلم"||normalized==="افزودن محصول")&&Array.isArray(flow.cart)&&flow.cart.length){
+      return {answer:"قلم بعدی را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"ثبت سفارش","لغو سفارش"]};
+    }
     const selected=items.find((x:any)=>normalizeBookingText(String(x.name)).startsWith(normalized)&&normalized.length>=3);
     if(!selected)return {answer:"یکی از نام‌های فهرست را دقیقاً انتخاب کن تا به سبد اضافه شود.",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"لغو سفارش"]};
     const price=catalogOrderPrice(selected);
