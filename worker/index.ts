@@ -1404,7 +1404,7 @@ async function saveOrderTrackingFlow(pool:Pool,conversationId:string,flow:any|nu
 function normalizeIranMobile(value:string){
   const digits=String(value||"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"");
   const phone=digits.startsWith("0098")?"0"+digits.slice(4):digits.startsWith("98")?"0"+digits.slice(2):digits;
-  return /^09\\d{9}$/.test(phone)?phone:"";
+  return /^09\d{9}$/.test(phone)?phone:"";
 }
 function orderStatusLabel(status:string){
   const labels:Record<string,string>={new:"در انتظار تأیید مجموعه",confirmed:"تأیید شده",processing:"در حال آماده‌سازی",ready:"آماده تحویل / ارسال",completed:"تحویل یا تکمیل شده",cancelled:"لغو شده"};
