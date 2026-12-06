@@ -1,0 +1,308 @@
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { Pool } from "pg";
+
+type Platform = "telegram" | "bale" | "rubika";
+type Env = { APP_URL: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
+
+const platforms: Platform[] = ["telegram", "bale", "rubika"];
+const keyboard = [
+  [{ text: "📦 سفارش‌های جدید" }, { text: "📅 نوبت‌های در انتظار" }],
+  [{ text: "📊 گزارش امروز" }, { text: "ℹ️ راهنما" }],
+];
+
+function encryptionKey(env: Env): Buffer {
+  const raw = env.BOT_TOKEN_ENCRYPTION_KEY || env.CREDENTIALS_ENCRYPTION_KEY;
+  if (!raw) throw new Error("CREDENTIALS_ENCRYPTION_KEY is not configured");
+  if (/^[a-f0-9]{64}$/i.test(raw)) return Buffer.from(raw, "hex");
+  const decoded = Buffer.from(raw, "base64");
+  return decoded.length === 32 ? decoded : createHash("sha256").update(raw, "utf8").digest();
+}
+function encryptToken(token: string, env: Env): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(env), iv);
+  const encrypted = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+  return ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), encrypted.toString("base64url")].join(".");
+}
+function decryptToken(payload: string, env: Env): string {
+  const [version, iv, tag, data] = payload.split(".");
+  if (version !== "v1" || !iv || !tag || !data) throw new Error("Unsupported encrypted token format");
+  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(env), Buffer.from(iv, "base64url"));
+  decipher.setAuthTag(Buffer.from(tag, "base64url"));
+  return Buffer.concat([decipher.update(Buffer.from(data, "base64url")), decipher.final()]).toString("utf8");
+}
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+function webhookSecret(platform: Platform, token: string, env: Env) {
+  return createHmac("sha256", encryptionKey(env)).update("central-management-bot:" + platform + ":" + token).digest("base64url");
+}
+function safeEqualHex(a: string, b: string) {
+  if (!/^[a-f0-9]{64}$/i.test(a) || !/^[a-f0-9]{64}$/i.test(b)) return false;
+  return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+}
+function json(body: unknown, status = 200) {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+async function callBot(platform: Platform, token: string, method: string, payload: Record<string, unknown> = {}) {
+  const url = platform === "telegram"
+    ? `https://api.telegram.org/bot${token}/${method}`
+    : platform === "bale"
+      ? `https://tapi.bale.ai/bot${token}/${method}`
+      : `https://botapi.rubika.ir/v3/${token}/${method}`;
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+  const data = await response.json() as Record<string, any>;
+  if (!response.ok) throw new Error(`پاسخ سرویس ${platform} ناموفق بود (${response.status}).`);
+  if (platform === "rubika") {
+    if (data.status !== "OK") throw new Error(String(data.status_det ?? data.status ?? "توکن ربات معتبر نیست."));
+    return data.data as Record<string, any>;
+  }
+  if (data.ok !== true) throw new Error(String(data.description ?? "توکن ربات معتبر نیست."));
+  return data.result as Record<string, any>;
+}
+function botIdentity(platform: Platform, raw: Record<string, any>) {
+  const value = platform === "rubika" && raw.bot && typeof raw.bot === "object" ? raw.bot : raw;
+  return {
+    id: String(value.id ?? value.bot_id ?? ""),
+    username: typeof value.username === "string" ? value.username : null,
+    firstName: typeof value.first_name === "string" ? value.first_name : typeof value.name === "string" ? value.name : typeof value.bot_title === "string" ? value.bot_title : null,
+  };
+}
+function publicIntegration(row: Record<string, any>) {
+  return {
+    platform: row.platform,
+    configured: true,
+    bot: { id: row.bot_external_id ?? null, username: row.bot_username ?? null, firstName: row.bot_first_name ?? null },
+    status: row.status,
+    webhookConfigured: row.status === "active" && Boolean(row.webhook_url),
+    webhookUrl: row.webhook_url ?? null,
+    lastError: row.last_error ?? null,
+    connectedAt: row.connected_at ?? null,
+  };
+}
+
+async function requireSuperAdmin(request: Request, auth: any, pool: Pool) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session?.user?.id) return { error: json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401) };
+  const result = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
+  if (result.rows[0]?.role !== "super_admin") return { error: json({ error: "دسترسی مدیر کل لازم است." }, 403) };
+  return { userId: String(session.user.id) };
+}
+
+export async function managementBotsApi(request: Request, env: Env, pool: Pool, auth: any): Promise<Response> {
+  const access = await requireSuperAdmin(request, auth, pool);
+  if ("error" in access) return access.error;
+  if (request.method === "GET") {
+    const result = await pool.query("SELECT platform,bot_external_id,bot_username,bot_first_name,status,webhook_url,last_error,connected_at FROM public.central_bot_integrations ORDER BY platform");
+    const byPlatform = new Map(result.rows.map((row: any) => [row.platform, publicIntegration(row)]));
+    return json({ integrations: platforms.map(platform => byPlatform.get(platform) ?? {
+      platform, configured: false, bot: null, status: "not_configured", webhookConfigured: false, webhookUrl: null, lastError: null, connectedAt: null,
+    }) });
+  }
+  if (request.method !== "POST") return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; } catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
+  const platform = String(body.platform ?? "") as Platform;
+  const action = String(body.action ?? "connect");
+  if (!platforms.includes(platform)) return json({ error: "سکوی پیام‌رسان معتبر نیست." }, 400);
+  if (action === "connect") {
+    const token = typeof body.token === "string" ? body.token.trim() : "";
+    if (!token || token.length > 500) return json({ error: "توکن ربات را وارد کن." }, 400);
+    try {
+      const identity = botIdentity(platform, await callBot(platform, token, "getMe"));
+      if (!identity.id) return json({ error: "سرویس پیام‌رسان شناسه ربات را برنگرداند." }, 502);
+      const secret = webhookSecret(platform, token, env);
+      const saved = await pool.query(`INSERT INTO public.central_bot_integrations
+        (platform,encrypted_token,bot_external_id,bot_username,bot_first_name,webhook_secret_hash,webhook_url,status,last_error,connected_at,updated_at)
+        VALUES($1,$2,$3,$4,$5,$6,NULL,'connected',NULL,now(),now())
+        ON CONFLICT(platform) DO UPDATE SET encrypted_token=EXCLUDED.encrypted_token,bot_external_id=EXCLUDED.bot_external_id,
+        bot_username=EXCLUDED.bot_username,bot_first_name=EXCLUDED.bot_first_name,webhook_secret_hash=EXCLUDED.webhook_secret_hash,
+        webhook_url=NULL,status='connected',last_error=NULL,connected_at=now(),updated_at=now()
+        RETURNING platform,bot_external_id,bot_username,bot_first_name,status,webhook_url,last_error,connected_at`,
+        [platform, encryptToken(token, env), identity.id, identity.username, identity.firstName, sha256(secret)]);
+      return json({ success: true, integration: publicIntegration(saved.rows[0]) });
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "اعتبارسنجی توکن ناموفق بود." }, 502);
+    }
+  }
+  if (action === "webhook") {
+    const stored = await pool.query("SELECT encrypted_token FROM public.central_bot_integrations WHERE platform=$1", [platform]);
+    if (!stored.rowCount) return json({ error: "ابتدا توکن این ربات را ذخیره و اعتبارسنجی کن." }, 404);
+    try {
+      const token = decryptToken(String(stored.rows[0].encrypted_token), env);
+      const secret = webhookSecret(platform, token, env);
+      const appUrl = new URL(env.APP_URL || "");
+      if (appUrl.protocol !== "https:" || appUrl.hostname !== "telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev") {
+        return json({ error: "نشانی امن Worker پیش‌نمایش تنظیم نشده است." }, 403);
+      }
+      const webhookUrl = new URL(platform === "telegram" ? "/api/telegram/management-webhook" : `/api/management/webhook/${platform}/${secret}`, appUrl).toString();
+      if (platform === "rubika") {
+        await callBot(platform, token, "updateBotEndpoints", { url: webhookUrl, type: "ReceiveUpdate" });
+      } else {
+        await callBot(platform, token, "setWebhook", {
+          url: webhookUrl,
+          ...(platform === "telegram" ? { secret_token: secret, allowed_updates: ["message"] } : {}),
+          drop_pending_updates: false,
+        });
+      }
+      const saved = await pool.query("UPDATE public.central_bot_integrations SET webhook_url=$2,status='active',last_error=NULL,updated_at=now() WHERE platform=$1 RETURNING platform,bot_external_id,bot_username,bot_first_name,status,webhook_url,last_error,connected_at", [platform, webhookUrl]);
+      return json({ success: true, integration: publicIntegration(saved.rows[0]) });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "ثبت وبهوک ناموفق بود.";
+      await pool.query("UPDATE public.central_bot_integrations SET status='error',last_error=$2,updated_at=now() WHERE platform=$1", [platform, message.slice(0, 500)]).catch(() => undefined);
+      return json({ error: message }, 502);
+    }
+  }
+  return json({ error: "عملیات درخواستی معتبر نیست." }, 400);
+}
+
+export async function managementLinkChallengeApi(request: Request, env: Env, pool: Pool, auth: any): Promise<Response> {
+  if (request.method !== "POST") return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session?.user?.id) return json({ error: "برای ساخت کد اتصال ابتدا وارد حساب شو." }, 401);
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; } catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
+  const platform = String(body.platform ?? "") as Platform;
+  if (!platforms.includes(platform)) return json({ error: "سکوی پیام‌رسان معتبر نیست." }, 400);
+  const integration = await pool.query("SELECT bot_username,status FROM public.central_bot_integrations WHERE platform=$1 AND status='active'", [platform]);
+  if (!integration.rowCount) return json({ error: "ربات مرکزی این پیام‌رسان هنوز راه‌اندازی نشده است." }, 503);
+  const recent = await pool.query("SELECT count(*)::int AS total FROM public.telegram_link_challenges WHERE user_id=$1 AND created_at>now()-interval '10 minutes'", [session.user.id]);
+  if (Number(recent.rows[0]?.total ?? 0) >= 5) return json({ error: "تعداد درخواست کد اتصال زیاد است؛ چند دقیقه دیگر دوباره تلاش کن." }, 429);
+  const token = randomBytes(24).toString("base64url");
+  await pool.query("INSERT INTO public.telegram_link_challenges(user_id,platform,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '10 minutes')", [session.user.id, platform, sha256(token)]);
+  const username = typeof integration.rows[0].bot_username === "string" ? integration.rows[0].bot_username.replace(/^@/, "") : "";
+  const url = platform === "telegram" && /^[A-Za-z0-9_]{5,32}$/.test(username) ? `https://t.me/${username}?start=${token}` : null;
+  return json({ platform, botUsername: username || null, token, command: `/link ${token}`, url, expiresInSeconds: 600, instructions: url ? "لینک را فقط در حساب تلگرام خودت باز کن و Start را بزن." : "ربات مرکزی را در پیام‌رسان باز کن و دستور نمایش‌داده‌شده را در گفتگوی خصوصی آن بفرست." }, 201);
+}
+
+function normalizeUpdate(platform: Platform, body: Record<string, any>) {
+  const update = body.update && typeof body.update === "object" ? body.update : body;
+  const message = platform === "rubika" ? (update.new_message ?? update.message) : (update.message ?? update.edited_message ?? update.new_message);
+  const from = message?.from ?? message?.sender ?? {};
+  const chat = message?.chat ?? {};
+  const senderId = String(from.id ?? message?.sender_id ?? update.sender_id ?? "");
+  const chatId = String(chat.id ?? message?.chat_id ?? update.chat_id ?? "");
+  const text = String(message?.text ?? update.text ?? "").trim();
+  const updateKey = String(update.update_id ?? message?.message_id ?? message?.id ?? update.message_id ?? `${chatId}:${message?.time ?? Date.now()}`);
+  const isPrivate = chat.type === undefined || chat.type === "private";
+  const username = typeof from.username === "string" ? from.username : null;
+  const displayName = [from.first_name, from.last_name].filter(Boolean).join(" ") || username;
+  return { senderId, chatId, text, updateKey, isPrivate, username, displayName };
+}
+async function sendMessage(platform: Platform, token: string, chatId: string, text: string) {
+  const payload: Record<string, unknown> = { chat_id: chatId, text };
+  if (platform === "rubika") {
+    payload.chat_keypad_type = "New";
+    payload.chat_keypad = { rows: keyboard.map(row => ({ buttons: row.map((item, index) => ({ id: `m${index}`, type: "Simple", button_text: item.text })) })), resize_keyboard: true, one_time_keyboard: false };
+  } else {
+    payload.reply_markup = { keyboard, resize_keyboard: true, is_persistent: true };
+  }
+  await callBot(platform, token, "sendMessage", payload);
+}
+function normalizeText(value: string) {
+  return value.replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[ي]/g, "ی").replace(/[ك]/g, "ک").replace(/\s+/g, " ").trim().toLowerCase();
+}
+async function workspaceForUser(pool: Pool, userId: string) {
+  const result = await pool.query(`SELECT w.id,w.name FROM public.workspaces w
+    LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
+    WHERE w.owner_user_id=$1 OR (m.user_id=$1 AND m.role IN ('owner','admin','manager'))
+    ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at LIMIT 1`, [userId]);
+  return result.rows[0] ?? null;
+}
+async function showOrders(pool: Pool, workspaceId: string) {
+  const result = await pool.query("SELECT order_number,customer_name,total_amount,currency,created_at FROM public.business_orders WHERE workspace_id=$1 AND status='new' ORDER BY created_at DESC LIMIT 10", [workspaceId]);
+  if (!result.rowCount) return "سفارش جدیدی در انتظار تأیید نیست.";
+  return "📦 سفارش‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `شماره: ${r.order_number}\nمشتری: ${r.customer_name}\nمبلغ: ${Number(r.total_amount || 0).toLocaleString("fa-IR")} ${String(r.currency || "IRR")}\nبرای تأیید: تایید سفارش ${r.order_number}\nبرای لغو: لغو سفارش ${r.order_number}`).join("\n\n");
+}
+async function showReservations(pool: Pool, workspaceId: string) {
+  const result = await pool.query("SELECT id,customer_name,service_name,starts_at FROM public.business_reservations WHERE workspace_id=$1 AND status='requested' ORDER BY starts_at LIMIT 10", [workspaceId]);
+  if (!result.rowCount) return "نوبت در انتظار تأیید وجود ندارد.";
+  return "📅 نوبت‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `کد: ${r.id}\nمشتری: ${r.customer_name}\nخدمت: ${r.service_name}\nزمان: ${new Date(r.starts_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}\nتأیید: تایید نوبت ${r.id}\nلغو: لغو نوبت ${r.id}`).join("\n\n");
+}
+async function dailySummary(pool: Pool, workspaceId: string) {
+  const [orders, amounts, reservations] = await Promise.all([
+    pool.query("SELECT count(*)::int AS total,count(*) FILTER(WHERE status='new')::int AS pending FROM public.business_orders WHERE workspace_id=$1 AND created_at>=date_trunc('day',now())", [workspaceId]),
+    pool.query("SELECT currency,COALESCE(sum(total_amount) FILTER(WHERE status<>'cancelled'),0)::numeric AS amount FROM public.business_orders WHERE workspace_id=$1 AND created_at>=date_trunc('day',now()) GROUP BY currency ORDER BY currency", [workspaceId]),
+    pool.query("SELECT count(*)::int AS total,count(*) FILTER(WHERE status='requested')::int AS pending,count(*) FILTER(WHERE status='confirmed')::int AS confirmed FROM public.business_reservations WHERE workspace_id=$1 AND starts_at>=date_trunc('day',now()) AND starts_at<date_trunc('day',now())+interval '1 day'", [workspaceId]),
+  ]);
+  const o = orders.rows[0] ?? { total: 0, pending: 0 }, r = reservations.rows[0];
+  const amountText = amounts.rows.length ? amounts.rows.map((row: any) => Number(row.amount).toLocaleString("fa-IR") + " " + row.currency).join("، ") : "۰";
+  return `📊 گزارش امروز\n\nسفارش‌های ثبت‌شده: ${Number(o.total).toLocaleString("fa-IR")}\nدر انتظار تأیید: ${Number(o.pending).toLocaleString("fa-IR")}\nمجموع مبالغ غیرلغوشده: ${amountText}\n\nنوبت‌های امروز: ${Number(r.total).toLocaleString("fa-IR")}\nدر انتظار تأیید: ${Number(r.pending).toLocaleString("fa-IR")}\nتأییدشده: ${Number(r.confirmed).toLocaleString("fa-IR")}`;
+}
+async function handleCommand(pool: Pool, workspaceId: string, text: string) {
+  const normalized = normalizeText(text);
+  if (/^(?:\/start|شروع|منو|منوی اصلی)$/.test(normalized)) return "ربات مدیریت کسب‌وکار فعال است. یکی از گزینه‌ها را انتخاب کن:\n📦 سفارش‌های جدید\n📅 نوبت‌های در انتظار\n📊 گزارش امروز";
+  if (/^(?:📦\s*)?سفارش(?:‌|\s*)های جدید$/.test(normalized)) return showOrders(pool, workspaceId);
+  if (/^(?:📅\s*)?نوبت(?:‌|\s*)های در انتظار$/.test(normalized)) return showReservations(pool, workspaceId);
+  if (/^(?:📊\s*)?گزارش امروز$/.test(normalized)) return dailySummary(pool, workspaceId);
+  const orderMatch = normalized.match(/^(تایید|تأیید|لغو) سفارش\s+(.+)$/);
+  if (orderMatch) {
+    const status = orderMatch[1] === "لغو" ? "cancelled" : "confirmed";
+    const updated = await pool.query("UPDATE public.business_orders SET status=$3,updated_at=now() WHERE workspace_id=$1 AND order_number=$2 AND status='new' RETURNING order_number", [workspaceId, orderMatch[2].trim(), status]);
+    return updated.rowCount ? `سفارش ${updated.rows[0].order_number} با موفقیت ${status === "confirmed" ? "تأیید" : "لغو"} شد.` : "سفارش پیدا نشد یا قبلاً تعیین‌تکلیف شده است.";
+  }
+  const reservationMatch = normalized.match(/^(تایید|تأیید|لغو) نوبت\s+([0-9a-f-]{36})$/i);
+  if (reservationMatch) {
+    const status = reservationMatch[1] === "لغو" ? "cancelled" : "confirmed";
+    const updated = await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2::uuid AND status='requested' RETURNING service_name", [workspaceId, reservationMatch[2], status]);
+    return updated.rowCount ? `نوبت «${updated.rows[0].service_name}» با موفقیت ${status === "confirmed" ? "تأیید" : "لغو"} شد.` : "نوبت پیدا نشد یا قبلاً تعیین‌تکلیف شده است.";
+  }
+  return "دستور را متوجه نشدم. از دکمه‌های منو استفاده کن یا «راهنما» را بفرست.";
+}
+
+export async function managementWebhook(request: Request, platform: Platform, pathSecret: string | undefined, env: Env, pool: Pool): Promise<Response> {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const stored = await pool.query("SELECT encrypted_token,webhook_secret_hash FROM public.central_bot_integrations WHERE platform=$1 AND status='active' LIMIT 1", [platform]);
+  if (!stored.rowCount) return json({ error: "Management bot is not configured" }, 404);
+  const token = decryptToken(String(stored.rows[0].encrypted_token), env);
+  const supplied = platform === "telegram" ? request.headers.get("x-telegram-bot-api-secret-token") || "" : pathSecret || "";
+  if (!safeEqualHex(sha256(supplied), String(stored.rows[0].webhook_secret_hash))) return json({ error: "Unauthorized" }, 401);
+  let body: Record<string, any>;
+  try { body = await request.json() as Record<string, any>; } catch { return json({ error: "Invalid update" }, 400); }
+  const update = normalizeUpdate(platform, body);
+  if (!update.senderId || !update.chatId || !update.isPrivate) return json({ ok: true });
+  const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_key", [platform, update.updateKey]);
+  if (!dedupe.rowCount) return json({ ok: true, duplicate: true });
+  const linkMatch = update.text.match(/^(?:\/start|\/link|link)\s+([A-Za-z0-9_-]{20,100})$/i);
+  if (linkMatch) {
+    const tokenHash = sha256(linkMatch[1]);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const challenge = await client.query("SELECT id,user_id FROM public.telegram_link_challenges WHERE token_hash=$1 AND platform=$2 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE", [tokenHash, platform]);
+      if (!challenge.rowCount) { await client.query("ROLLBACK"); await sendMessage(platform, token, update.chatId, "کد اتصال معتبر نیست یا منقضی شده است. از پنل یک کد تازه بساز."); return json({ ok: true }); }
+      const userId = String(challenge.rows[0].user_id);
+      const existing = await client.query("SELECT user_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2 FOR UPDATE", [platform, update.senderId]);
+      if (existing.rowCount && String(existing.rows[0].user_id) !== userId) { await client.query("ROLLBACK"); await sendMessage(platform, token, update.chatId, "این حساب پیام‌رسان قبلاً به حساب دیگری متصل شده است."); return json({ ok: true }); }
+      await client.query("UPDATE public.telegram_link_challenges SET consumed_at=now() WHERE id=$1", [challenge.rows[0].id]);
+      await client.query(`INSERT INTO public.management_channel_accounts(platform,external_user_id,external_chat_id,user_id,username,display_name)
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(platform,external_user_id) DO UPDATE SET external_chat_id=EXCLUDED.external_chat_id,username=EXCLUDED.username,display_name=EXCLUDED.display_name,last_seen_at=now()`,
+        [platform, update.senderId, update.chatId, userId, update.username, update.displayName]);
+      if (platform === "telegram" && /^\d+$/.test(update.senderId)) {
+        const legacy = await client.query("SELECT user_id FROM public.customer_telegram_accounts WHERE telegram_user_id=$1 FOR UPDATE", [update.senderId]);
+        if (!legacy.rowCount || String(legacy.rows[0].user_id) === userId) {
+          await client.query(`INSERT INTO public.customer_telegram_accounts(user_id,telegram_user_id,telegram_username,linked_at,last_seen_at)
+            VALUES($1,$2::bigint,$3,now(),now()) ON CONFLICT(telegram_user_id) DO UPDATE SET telegram_username=EXCLUDED.telegram_username,last_seen_at=now()`,
+            [userId, update.senderId, update.username]);
+        }
+      }
+      await client.query("COMMIT");
+      await sendMessage(platform, token, update.chatId, "اتصال حساب با موفقیت انجام شد. از این پس می‌توانی سفارش‌ها و نوبت‌های فضای کاری خودت را از همین ربات مدیریت کنی.");
+      return json({ ok: true, linked: true });
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally { client.release(); }
+  }
+  const linked = await pool.query("SELECT user_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
+  if (!linked.rowCount) {
+    await sendMessage(platform, token, update.chatId, "برای اتصال، ابتدا وارد پنل شو و از بخش اتصال ربات مدیریت، کد یک‌بارمصرف بساز؛ سپس دستور /link کد را همین‌جا بفرست.");
+    return json({ ok: true, linked: false });
+  }
+  await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
+  const workspace = await workspaceForUser(pool, String(linked.rows[0].user_id));
+  if (!workspace) {
+    await sendMessage(platform, token, update.chatId, "برای حساب متصل‌شده فضای کاری مدیریتی پیدا نشد. دسترسی مدیر فضای کاری را بررسی کن.");
+    return json({ ok: true, workspace: false });
+  }
+  const answer = await handleCommand(pool, String(workspace.id), update.text);
+  await sendMessage(platform, token, update.chatId, answer);
+  return json({ ok: true });
+}

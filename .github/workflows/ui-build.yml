@@ -57,11 +57,14 @@ jobs:
           curl --fail --silent --show-error "$PREVIEW_URL/api/auth/get-session" -o /tmp/session.json
           status=$(curl --silent --show-error -o /tmp/bots.json -w '%{http_code}' "$PREVIEW_URL/api/bots")
           test "$status" = "401"
-          for endpoint in /api/admin/users /api/admin/stats /api/admin/plans /api/admin/subscriptions /api/admin/audit /api/admin/reports /api/integrations /api/ai/settings /api/business-data /api/business-reservations /api/business-team; do
+          for endpoint in /api/admin/users /api/admin/stats /api/admin/plans /api/admin/subscriptions /api/admin/audit /api/admin/reports /api/integrations /api/ai/settings /api/business-data /api/business-reservations /api/business-team /api/admin/management-bots; do
             status=$(curl --silent --show-error -o /tmp/protected.json -w '%{http_code}' "$PREVIEW_URL$endpoint")
             echo "$endpoint -> $status"
             test "$status" = "401"
           done
+          status=$(curl --silent --show-error -o /tmp/management-link.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"platform":"telegram"}' "$PREVIEW_URL/api/management/link-challenge")
+          echo "Management link challenge -> $status"
+          test "$status" = "401"
           status=$(curl --silent --show-error -o /tmp/subscription-action.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$PREVIEW_URL/api/admin/subscriptions/action")
           echo "Subscription action -> $status"
           test "$status" = "401"

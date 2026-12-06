@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import { createAuth } from "../src/lib/auth-core";
+import { managementBotsApi, managementLinkChallengeApi, managementWebhook } from "./central-management";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -1665,6 +1666,22 @@ export default {
         return await adminStats(request, auth, pool);
       }
 
+
+      if (url.pathname === "/api/admin/management-bots" && ["GET","POST"].includes(request.method)) {
+        const { auth, pool } = runtime();
+        return await managementBotsApi(request, env, pool, auth);
+      }
+      if (url.pathname === "/api/management/link-challenge" && request.method === "POST") {
+        const { auth, pool } = runtime();
+        return await managementLinkChallengeApi(request, env, pool, auth);
+      }
+      if (url.pathname === "/api/telegram/management-webhook" && request.method === "POST") {
+        return await managementWebhook(request, "telegram", undefined, env, dbPool());
+      }
+      const centralWebhookMatch = url.pathname.match(/^\/api\/management\/webhook\/(bale|rubika)\/([A-Za-z0-9_-]{20,200})$/);
+      if (centralWebhookMatch && request.method === "POST") {
+        return await managementWebhook(request, centralWebhookMatch[1] as "bale" | "rubika", centralWebhookMatch[2], env, dbPool());
+      }
 
       if(url.pathname==="/api/integrations/instagram/oauth/start"&&request.method==="GET"){
         const {auth,pool}=runtime();
