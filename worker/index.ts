@@ -1631,7 +1631,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   let usedAi=false;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
   if(menuReply?.answer)answer=menuReply.answer;
-  if(!bookingReply&&/^(بازگشت|برگشت|منوی اصلی|↩️ منوی اصلی)$/.test(normalizedText)){
+  if(!bookingReply&&!menuReply?.answer&&!/^(بازگشت|برگشت|منوی اصلی|↩️ منوی اصلی)$/.test(normalizedText)){
     answer="به منوی اصلی برگشتی. از گزینه‌های زیر برای ادامه استفاده کن.";
   }else if(!bookingReply&&/ساعت|ساعات|چه موقع باز|چه ساعتی باز/.test(normalizedText)){
     answer=hours.length
