@@ -33,10 +33,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       ? `https://t.me/${username}?start=${token}`
       : null;
     return json(res,201,{
-      platform,token,command:`/link ${token}`,url,expiresInSeconds:600,
+      platform,botUsername:username || null,token,command:`/link ${token}`,url,expiresInSeconds:600,
       instructions:url
         ? "لینک را فقط در حساب تلگرام خودت باز کن و Start را بزن."
-        : "ربات را در پیام‌رسان انتخاب کن و دستور نمایش‌داده‌شده را در گفتگوی خصوصی آن بفرست.",
+        : `ربات ${username ? "@"+username : "مرکزی"} را در پیام‌رسان باز کن و دستور نمایش‌داده‌شده را در گفتگوی خصوصی آن بفرست.`,
     });
   } catch (error) {
     console.error("management_link_challenge_error",error);
