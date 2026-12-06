@@ -1,7 +1,7 @@
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { randomBytes } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
-import { currentUser, db, json, sha256, telegram } from "../_lib/server.js";
+import { currentUser, db, decryptToken, json, sha256, telegram } from "../_lib/server.js";
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
@@ -10,9 +10,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!user) return json(res, 401, { error: "برای اتصال تلگرام ابتدا وارد حساب شو." });
     // Verify the exact central bot identity before creating a challenge. If Telegram
     // is temporarily unavailable, do not invalidate links that users already received.
-    const managementToken = runtimeEnv("MANAGEMENT_BOT_TOKEN");
+    const configured = await db.query(
+      "SELECT encrypted_token FROM central_bot_integrations WHERE platform='telegram' AND status IN ('connected','active') LIMIT 1",
+    );
+    const managementToken = configured.rows[0]?.encrypted_token
+      ? decryptToken(String(configured.rows[0].encrypted_token))
+      : runtimeEnv("MANAGEMENT_BOT_TOKEN");
     if (!managementToken) {
-      return json(res, 503, { error: "ربات مرکزی این محیط هنوز پیکربندی نشده است." });
+      return json(res, 503, { error: "ربات مرکزی تلگرام هنوز پیکربندی نشده است." });
     }
     const identity = await telegram<{ id: number; username?: string }>(managementToken, "getMe");
     const username = (identity.username ?? "").replace(/^@/, "");
