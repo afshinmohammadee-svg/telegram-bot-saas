@@ -79,6 +79,12 @@ async function serveApi(req: ApiRequest, res: ApiResponse, url: URL) {
     handler = (await import("./api/workspaces/index.js")).default;
   } else if (path === "/api/admin/management-bot") {
     handler = (await import("./api/admin/management-bot.js")).default;
+  } else if (path === "/api/admin/management-bots") {
+    handler = (await import("./api/admin/management-bots.js")).default;
+  } else if (path === "/api/management/link-challenge") {
+    handler = (await import("./api/management/link-challenge.js")).default;
+  } else if (path.startsWith("/api/management/webhook/")) {
+    handler = (await import("./api/management/webhook.js")).default;
   } else if (path === "/api/admin" || path === "/api/admin/users" || path === "/api/admin/licenses" || path === "/api/admin/license-plans" || path === "/api/admin/trials") {
     if (path.endsWith("/users")) query.resource = "users";
     if (path.endsWith("/licenses")) query.resource = "licenses";

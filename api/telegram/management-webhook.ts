@@ -1,6 +1,7 @@
+import { createHmac } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { ApiRequest, ApiResponse } from "../_lib/server.js";
-import { db, decryptToken, json, safeEqualHex, sha256, telegram } from "../_lib/server.js";
+import { db, decryptToken, encryptionKey, json, safeEqualHex, sha256, telegram } from "../_lib/server.js";
 import { runtimeEnv } from "../_lib/cloudflare-context.js";
 import { deleteImage, putImage } from "../_lib/object-storage.js";
 import { exceedsImageQuota, imageSha256, isLegacyTelegramPhoto, newImageKey, validateImage } from "../_lib/image-assets.js";
@@ -12,6 +13,8 @@ type TgUpdate = { update_id: number; message?: TgMessage };
 const adminKeyboard = {
   keyboard: [
     [{ text: "👥 مشتریان" }, { text: "📄 لایسنس‌ها" }],
+    [{ text: "📦 سفارش‌های جدید" }, { text: "📅 نوبت‌های در انتظار" }],
+    [{ text: "📊 گزارش امروز" }],
     [{ text: "➕ راهنمای مدیر" }, { text: "ℹ️ راهنما" }],
   ],
   resize_keyboard: true,
@@ -21,6 +24,8 @@ const adminKeyboard = {
 const customerKeyboard = {
   keyboard: [
     [{ text: "📊 وضعیت لایسنس" }, { text: "🤖 ربات‌های من" }],
+    [{ text: "📦 سفارش‌های جدید" }, { text: "📅 نوبت‌های در انتظار" }],
+    [{ text: "📊 گزارش امروز" }],
     [{ text: "🧩 مدیریت منو" }],
     [{ text: "⏸ توقف ربات" }, { text: "▶️ فعال‌سازی ربات" }],
     [{ text: "📱 تأیید شماره موبایل", request_contact: true }],
@@ -131,11 +136,19 @@ function normalizeCommand(value: string) {
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
-  const token = runtimeEnv("MANAGEMENT_BOT_TOKEN");
-  const webhookSecret = runtimeEnv("MANAGEMENT_BOT_WEBHOOK_SECRET");
+  const integration = await db.query(
+    "SELECT encrypted_token,webhook_secret_hash FROM central_bot_integrations WHERE platform='telegram' LIMIT 1",
+  );
+  const stored = integration.rows[0] as { encrypted_token?: string; webhook_secret_hash?: string } | undefined;
+  const legacyToken = runtimeEnv("MANAGEMENT_BOT_TOKEN");
+  const token = stored?.encrypted_token ? decryptToken(stored.encrypted_token) : legacyToken;
+  const webhookSecret = stored?.encrypted_token && token
+    ? createHmac("sha256", encryptionKey()).update("central-management-bot:telegram:" + token).digest("base64url")
+    : runtimeEnv("MANAGEMENT_BOT_WEBHOOK_SECRET");
   if (!token || !webhookSecret) return json(res, 503, { error: "Management bot is not configured" });
   const suppliedSecret = req.headers["x-telegram-bot-api-secret-token"];
-  if (typeof suppliedSecret !== "string" || !safeEqualHex(sha256(suppliedSecret), sha256(webhookSecret))) {
+  const expectedHash = stored?.webhook_secret_hash ?? sha256(webhookSecret);
+  if (typeof suppliedSecret !== "string" || !safeEqualHex(sha256(suppliedSecret), String(expectedHash))) {
     return json(res, 401, { error: "Unauthorized webhook" });
   }
 
@@ -190,9 +203,29 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             identityConflict = true;
             await client.query("ROLLBACK");
           } else {
-            await client.query("UPDATE telegram_link_challenges SET consumed_at=now() WHERE id=$1", [challenge.rows[0].id]);
-            await client.query("COMMIT");
-            linked = true;
+            // Keep the canonical cross-platform account table in sync with the
+            // legacy Telegram account table used by existing customer features.
+            const channelAccount = await client.query(
+              `INSERT INTO management_channel_accounts
+                (platform,external_user_id,external_chat_id,user_id,username,display_name,linked_at,last_seen_at)
+               VALUES ('telegram',$1,$2,$3,$4,$5,now(),now())
+               ON CONFLICT(platform,external_user_id) DO UPDATE SET
+                 external_chat_id=EXCLUDED.external_chat_id,
+                 username=EXCLUDED.username,
+                 display_name=EXCLUDED.display_name,
+                 last_seen_at=now()
+               WHERE management_channel_accounts.user_id=EXCLUDED.user_id
+               RETURNING user_id`,
+              [telegramId, String(chatId), String(challenge.rows[0].user_id), from.username ?? null, from.first_name ?? null],
+            );
+            if (!channelAccount.rowCount) {
+              identityConflict = true;
+              await client.query("ROLLBACK");
+            } else {
+              await client.query("UPDATE telegram_link_challenges SET consumed_at=now() WHERE id=$1", [challenge.rows[0].id]);
+              await client.query("COMMIT");
+              linked = true;
+            }
           }
         } else {
           await client.query("ROLLBACK");
@@ -213,7 +246,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return json(res, 200, { ok: true });
     }
 
-    if (admin) {
+    // Let linked platform admins reach workspace order/reservation actions too.
+    // Only consume commands that belong to the global platform-admin menu here.
+    if (admin && ["/start", "/admin", "👥 مشتریان", "/customers", "📄 لایسنس‌ها", "/licenses", "➕ راهنمای مدیر", "ℹ️ راهنما", "/help"].includes(command)) {
       if (["/start", "/admin", "👥 مشتریان", "/customers"].includes(command)) {
         if (["👥 مشتریان", "/customers"].includes(command)) {
           const result = await db.query(`SELECT count(*)::int AS total FROM "user" WHERE role<>'super_admin'`);
@@ -290,6 +325,108 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     const rawInput = (message.text ?? "").trim();
+    const workspaceResult = await db.query(
+      `SELECT w.id,w.name,w.timezone FROM workspace_members wm
+         JOIN workspaces w ON w.id=wm.workspace_id
+        WHERE wm.user_id=$1 AND w.status='active' AND wm.role IN ('owner','admin','operator')
+        ORDER BY CASE wm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,w.created_at
+        LIMIT 1`,
+      [account.rows[0].id],
+    );
+    const managementWorkspace = workspaceResult.rows[0] ?? null;
+    if (managementWorkspace) {
+      if (rawInput === "📦 سفارش‌های جدید") {
+        const orders = await db.query(
+          `SELECT order_number,customer_name,customer_phone,items,total_amount,currency
+             FROM business_orders WHERE workspace_id=$1 AND status='new'
+             ORDER BY created_at ASC LIMIT 8`,
+          [managementWorkspace.id],
+        );
+        if (!orders.rowCount) {
+          await send(token,chatId,"سفارش جدیدی برای بررسی وجود ندارد.",customerKeyboard);
+        } else {
+          for (const order of orders.rows) {
+            const names = Array.isArray(order.items)
+              ? order.items.map((item:Record<string,unknown>)=>String(item.name ?? item.title ?? "")).filter(Boolean).slice(0,4).join("، ")
+              : "";
+            await send(token,chatId,
+              `📦 سفارش #${order.order_number}\nمشتری: ${order.customer_name}\nتلفن: ${order.customer_phone || "ثبت نشده"}\nمبلغ: ${Number(order.total_amount ?? 0).toLocaleString("fa-IR")} ${order.currency}${names ? "\nاقلام: "+names : ""}`,
+              { keyboard: [[{text:`تأیید سفارش #${order.order_number}`},{text:`لغو سفارش #${order.order_number}`}]], resize_keyboard:true, is_persistent:true },
+            );
+          }
+          await send(token,chatId,"برای تغییر وضعیت، دکمه مربوط به هر سفارش را بزن.",customerKeyboard);
+        }
+        return json(res,200,{ok:true});
+      }
+      if (rawInput === "📅 نوبت‌های در انتظار") {
+        const reservations = await db.query(
+          `SELECT id,customer_name,customer_phone,service_name,starts_at
+             FROM business_reservations WHERE workspace_id=$1 AND status='requested'
+             ORDER BY starts_at ASC LIMIT 8`,
+          [managementWorkspace.id],
+        );
+        if (!reservations.rowCount) {
+          await send(token,chatId,"نوبت در انتظار تأیید وجود ندارد.",customerKeyboard);
+        } else {
+          for (const item of reservations.rows) {
+            const shortId = String(item.id).slice(0,8);
+            const when = new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:managementWorkspace.timezone || "Asia/Tehran"}).format(new Date(item.starts_at));
+            await send(token,chatId,
+              `📅 نوبت #${shortId}\nمشتری: ${item.customer_name}\nخدمت: ${item.service_name}\nزمان: ${when}\nتلفن: ${item.customer_phone || "ثبت نشده"}`,
+              { keyboard: [[{text:`تأیید نوبت #${shortId}`},{text:`لغو نوبت #${shortId}`}]], resize_keyboard:true, is_persistent:true },
+            );
+          }
+          await send(token,chatId,"برای تأیید یا لغو هر نوبت، دکمه مربوط به آن را بزن.",customerKeyboard);
+        }
+        return json(res,200,{ok:true});
+      }
+      const orderAction = rawInput.match(/^(?:تأیید|تایید|لغو) سفارش #(.+)$/);
+      if (orderAction) {
+        const status = rawInput.startsWith("لغو") ? "cancelled" : "confirmed";
+        const result = await db.query(
+          `UPDATE business_orders SET status=$3,updated_at=now()
+            WHERE workspace_id=$1 AND order_number=$2 AND status='new' RETURNING order_number`,
+          [managementWorkspace.id,orderAction[1].trim(),status],
+        );
+        await send(token,chatId,result.rowCount
+          ? `سفارش #${result.rows[0].order_number} ${status==="confirmed"?"تأیید شد":"لغو شد"}.`
+          : "این سفارش پیدا نشد یا قبلاً تعیین تکلیف شده است.",customerKeyboard);
+        return json(res,200,{ok:true});
+      }
+      const reservationAction = rawInput.match(/^(?:تأیید|تایید|لغو) نوبت #([a-f0-9-]{4,36})$/i);
+      if (reservationAction) {
+        const status = rawInput.startsWith("لغو") ? "cancelled" : "confirmed";
+        const result = await db.query(
+          `UPDATE business_reservations SET status=$3,updated_at=now()
+            WHERE workspace_id=$1 AND id=(
+              SELECT id FROM business_reservations
+               WHERE workspace_id=$1 AND id::text LIKE $2 || '%' AND status='requested'
+               ORDER BY starts_at ASC LIMIT 1
+            ) RETURNING id`,
+          [managementWorkspace.id,reservationAction[1].toLowerCase(),status],
+        );
+        await send(token,chatId,result.rowCount
+          ? `نوبت #${reservationAction[1]} ${status==="confirmed"?"تأیید شد":"لغو شد"}.`
+          : "این نوبت پیدا نشد یا قبلاً تعیین تکلیف شده است.",customerKeyboard);
+        return json(res,200,{ok:true});
+      }
+      if (rawInput === "📊 گزارش امروز") {
+        const [orders,reservations] = await Promise.all([
+          db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status='new')::int AS pending,count(*) FILTER(WHERE status='confirmed')::int AS confirmed FROM business_orders WHERE workspace_id=$1
+             AND created_at >= (date_trunc('day',now() AT TIME ZONE $2) AT TIME ZONE $2)
+             AND created_at < ((date_trunc('day',now() AT TIME ZONE $2)+interval '1 day') AT TIME ZONE $2)`,[managementWorkspace.id,managementWorkspace.timezone || "Asia/Tehran"]),
+          db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status='requested')::int AS pending,count(*) FILTER(WHERE status='confirmed')::int AS confirmed FROM business_reservations WHERE workspace_id=$1
+             AND starts_at >= (date_trunc('day',now() AT TIME ZONE $2) AT TIME ZONE $2)
+             AND starts_at < ((date_trunc('day',now() AT TIME ZONE $2)+interval '1 day') AT TIME ZONE $2)`,[managementWorkspace.id,managementWorkspace.timezone || "Asia/Tehran"]),
+        ]);
+        const o=orders.rows[0], r=reservations.rows[0];
+        await send(token,chatId,
+          `📊 گزارش امروز | ${managementWorkspace.name}\n\nسفارش‌ها: ${o.total}\nدر انتظار: ${o.pending}\nتأییدشده: ${o.confirmed}\n\nنوبت‌ها: ${r.total}\nدر انتظار: ${r.pending}\nتأییدشده: ${r.confirmed}`,
+          customerKeyboard,
+        );
+        return json(res,200,{ok:true});
+      }
+    }
     const photoSizes = message.photo ?? [];
     const photoFileId = [...photoSizes].reverse().find((photo) => photo.file_size !== undefined && photo.file_size <= 300 * 1024)?.file_id ?? photoSizes[0]?.file_id ?? null;
     const getPhotoBytes = async () => {

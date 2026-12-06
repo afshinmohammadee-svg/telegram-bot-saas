@@ -556,3 +556,25 @@ test("catalog onboarding uses progressive disclosure and safe occupation templat
   assert.match(styles,/onboarding-profile/);
   assert.match(styles,/@media\(max-width:560px\)/);
 });
+
+
+const centralBotAdminRoute = await readFile(new URL("../api/admin/management-bots.ts", import.meta.url), "utf8");
+const centralBotWebhookRoute = await readFile(new URL("../api/management/webhook.ts", import.meta.url), "utf8");
+const centralBotTelegramWebhookRoute = await readFile(new URL("../api/telegram/management-webhook.ts", import.meta.url), "utf8");
+const centralBotLinkRoute = await readFile(new URL("../api/management/link-challenge.ts", import.meta.url), "utf8");
+
+test("central bot setup keeps Telegram on its legacy-compatible webhook and shares account linking", () => {
+  assert.match(centralBotAdminRoute, /\/api\/telegram\/management-webhook/);
+  assert.match(centralBotAdminRoute, /secret_token: secret/);
+  assert.match(centralBotTelegramWebhookRoute, /INSERT INTO management_channel_accounts/);
+  assert.match(centralBotTelegramWebhookRoute, /WHERE management_channel_accounts\.user_id=EXCLUDED\.user_id/);
+  assert.match(centralBotLinkRoute, /expires_at/);
+  assert.match(centralBotWebhookRoute, /management_channel_updates/);
+});
+
+test("linked platform superadmins can reach workspace order and reservation actions", () => {
+  assert.match(centralBotTelegramWebhookRoute, /if \(admin && \[/);
+  assert.match(centralBotTelegramWebhookRoute, /📦 سفارش‌های جدید/);
+  assert.match(centralBotTelegramWebhookRoute, /📅 نوبت‌های در انتظار/);
+  assert.match(centralBotTelegramWebhookRoute, /📊 گزارش امروز/);
+});
