@@ -1168,7 +1168,7 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   const normalized=normalizeBookingText(text);
   const main=/^(منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalized);
   const back=/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized);
-  const items=(data?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title);
+  const items=(data?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title))));
   const state=await pool.query("SELECT metadata->'menuPath' AS menu_path FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let path=Array.isArray(state.rows[0]?.menu_path)?state.rows[0].menu_path.filter((x:any)=>typeof x==="string").slice(0,8):[];
   let answer="";
@@ -1186,8 +1186,9 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
   const parent=path[path.length-1]||"";
   let options=items.filter((x:any)=>String(x.parent||"")===parent).slice(0,10).map((x:any)=>String(x.title).slice(0,20));
-  if(!path.length&&!options.length)options=["محصولات و خدمات","ساعات کاری","تماس با ما"];
-  if(!path.length&&(data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)&&!options.some((x:string)=>/سفارش/.test(x)))options.push("🛍️ سفارش");
+  if(!path.length&&!options.length)options=["معرفی محصولات","ساعات کاری","تماس با ما"];
+  if(!path.length&&(data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)&&!options.some((x:string)=>/سفارش/.test(normalizeBookingText(x))))options.push("🛍️ سفارش");
+  if(!path.length&&(data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)&&!options.some((x:string)=>/پیگیری سفارش/.test(normalizeBookingText(x))))options.push("🔎 پیگیری سفارش");
   if(!path.length&&data?.booking?.enabled){if(!options.some((x:string)=>/رزرو وقت|نوبت/.test(x)))options.push("رزرو وقت");if(!options.includes("رزروهای من"))options.push("رزروهای من");}
   if(!answer)answer=path.length?"به این زیرمنو برگشتی. یکی از گزینه‌ها را انتخاب کن.":"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن.";
   return {answer,options:[...options,...(path.length?["↩️ بازگشت"]:[]),"🏠 منوی اصلی"]};
@@ -1599,7 +1600,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const bookingReply=orderReply?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
   const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizeBookingText(message.text));
   const menuReply=orderReply||bookingReply||builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
-  const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent).slice(0,12);
+  const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title)))).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["معرفی محصولات","ساعات کاری","تماس با ما"];
   const hasCatalog=(businessData?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name);
   if(hasCatalog){
@@ -1650,7 +1651,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   }
   if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
   const activeReply=orderReply||bookingReply;
-  const replyLabels=activeReply?.options?.length?[...activeReply.options.filter((x:string)=>x!=="↩️ بازگشت"&&x!=="🏠 منوی اصلی"),"↩️ بازگشت","🏠 منوی اصلی"]:menuReply?.options||[...menuLabels,"↩️ بازگشت","🏠 منوی اصلی"];
+  // One keyboard contract for all channels: flow options stay exact; root menus never show Back.
+  const replyLabels=activeReply?.options?.length?activeReply.options:menuReply?.options||menuLabels;
   const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
