@@ -1429,7 +1429,8 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name).slice(0,30);
   // «ثبت سفارش» یک اقدام داخل سبد است، نه فرمان شروع مجدد؛ آن را عمداً از start جدا می‌کنیم.
   const start=/^(?:سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|سبد خرید)$/.test(normalized);
-  const requestedItem=items.find((item:any)=>{const name=normalizeBookingText(String(item.name)).replace(/[\u200B-\u200D\uFEFF\uFE0F]/g,"").replace(/[\u{1F6CD}\u{1F6D2}]/gu,"").trim();return name.length>=3&&normalized.includes(name)&&/(?:سفارش|خرید|میخوام|می خواهم|می‌خواهم|میخواهم|میخوامش|می‌خوامش)/.test(normalized);});
+  const explicitChoice=normalized.startsWith("انتخاب:")?normalized.slice("انتخاب:".length).trim():"";
+  const requestedItem=items.find((item:any)=>{const name=normalizeBookingText(String(item.name)).replace(/[\u200B-\u200D\uFEFF\uFE0F]/g,"").replace(/[\u{1F6CD}\u{1F6D2}]/gu,"").trim();return explicitChoice?name===explicitChoice:name.length>=3&&normalized.includes(name)&&/(?:سفارش|خرید|میخوام|می خواهم|می‌خواهم|میخواهم|میخوامش|می‌خوامش)/.test(normalized);});
   const isSpecificOrderRequest=Boolean(requestedItem);
   // Natural-language purchase requests enter the shared catalog flow on every channel.
   // Keep this separate from an active checkout so «ثبت سفارش» never resets the cart.
@@ -1651,10 +1652,10 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       ?"ساعات کاری مجموعه:\n"+hours.map((x:any)=>"• "+x.day+": "+x.open+" تا "+x.close).join("\n")
       :"ساعات کاری هنوز در بخش «منوساز و اطلاعات» ثبت نشده است.";
   }else if(!bookingReply&&!orderReply&&/معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
-    const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false);
+    const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false&&x.type!=="service");
     answer=items.length
-      ?"فهرست محصولات و خدمات قابل ارائه:\n"+items.map((x:any,i:number)=>(i+1)+". "+(x.type==="service"?"خدمت":"محصول")+" · "+(x.category?x.category+(x.subcategory?" / "+x.subcategory:"")+" · ":"")+x.name+(x.price?" — "+x.price+" "+(x.priceUnit||""):"")+(x.description?"\n   "+x.description:"")).join("\n")
-      :"هنوز محصول یا خدمت فعالی در فهرست ثبت نشده است.";
+      ?"فهرست محصولات قابل ارائه:\n"+items.map((x:any,i:number)=>(i+1)+". "+(x.category?x.category+" · ":"")+x.name+(x.price?" — "+x.price+" "+(x.priceUnit||""):"")+(x.colors?.length?"\n   رنگ‌ها: "+x.colors.join("، "):"")+(x.description?"\n   "+x.description:"")).join("\n")+"\n\nبرای سفارش، دکمه «انتخاب» محصول را بزن."
+      :"هنوز محصول فعالی در فهرست ثبت نشده است.";
   }else if(!bookingReply&&/پشتیبانی|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی/.test(normalizedText)){
     const info=businessData?.businessInfo||{};
     const lines=[["تلفن",info.phone],["واتساپ",info.whatsapp],["ایمیل",info.email],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]].filter((x:any)=>typeof x[1]==="string"&&x[1].trim());
