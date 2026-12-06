@@ -1504,14 +1504,17 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     [conversationId,String(message.message_id),message.text,Number(message.date||Date.now()/1000)]);
   await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
   const businessData=await getWorkspaceBusinessData(pool,workspaceId);
-  const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری",message.text,businessData);
-  const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
+  const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
+  const orderReply=await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData);
+  const bookingReply=orderReply?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
+  const menuReply=orderReply||bookingReply?null:await handleBusinessMenu(pool,conversationId,message.text,businessData);
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent).slice(0,12);
   const menuLabels=menuItems.length?menuItems.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"];
+  if((businessData?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name&&catalogOrderPrice(x)!==null))menuLabels.push("🛍️ سفارش");
   if(businessData?.booking?.enabled){if(!menuLabels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))menuLabels.push("رزرو وقت");if(!menuLabels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))menuLabels.push("رزروهای من");}
   
   const normalizedText=normalizeBookingText(message.text);
-  let answer=bookingReply?.answer||menuReply?.answer||"";
+  let answer=orderReply?.answer||bookingReply?.answer||menuReply?.answer||"";
   let usedAi=false;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
   if(!bookingReply&&/^(بازگشت|برگشت|منوی اصلی|↩️ منوی اصلی)$/.test(normalizedText)){
@@ -1550,7 +1553,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     }catch(error){console.error("Channel AI reply failed",{channel,model:ai.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)})}
   }
   if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
-  const replyLabels=bookingReply?.options?.length?[...bookingReply.options.filter((x:string)=>x!=="↩️ بازگشت"&&x!=="🏠 منوی اصلی"),"↩️ بازگشت","🏠 منوی اصلی"]:menuReply?.options||[...menuLabels,"↩️ بازگشت","🏠 منوی اصلی"];
+  const activeReply=orderReply||bookingReply;
+  const replyLabels=activeReply?.options?.length?[...activeReply.options.filter((x:string)=>x!=="↩️ بازگشت"&&x!=="🏠 منوی اصلی"),"↩️ بازگشت","🏠 منوی اصلی"]:menuReply?.options||[...menuLabels,"↩️ بازگشت","🏠 منوی اصلی"];
   const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
