@@ -1432,6 +1432,10 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     await saveOrderTrackingFlow(pool,conversationId,{stage:"order_number"});
     return {answer:"🔎 برای پیگیری، شماره سفارش را بفرست. (مثلاً ORD-ABC123-ABCD)",options:["لغو پیگیری","🏠 منوی اصلی"]};
   }
+  if(trackFlow&&start){
+    await saveOrderTrackingFlow(pool,conversationId,null);
+    trackFlow=null;
+  }
   if(trackFlow){
     if(/^(?:لغو پیگیری|لغو سفارش|انصراف|منوی اصلی|🏠 منوی اصلی|خانه|بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized)){
       await saveOrderTrackingFlow(pool,conversationId,null);
