@@ -22,7 +22,6 @@ const emptyData=():BusinessData=>({
 const uid=()=>Math.random().toString(36).slice(2,10);
 const priceDigits=(value:string)=>String(value??"").replace(/[۰-۹٠-٩]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)>=0?"۰۱۲۳۴۵۶۷۸۹".indexOf(d):"٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"");
 const formatPrice=(value:string)=>{const digits=priceDigits(value);return digits?Number(digits).toLocaleString("fa-IR"):String(value||"").trim()};
-const numericPrice=(value:string)=>{const digits=priceDigits(value);return digits?Number(digits):null};
 async function optimizeCatalogImage(file:File):Promise<string>{
  if(!file.type.startsWith("image/"))throw new Error("فقط فایل تصویری انتخاب کن.");
  const source=await createImageBitmap(file);
