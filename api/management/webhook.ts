@@ -182,7 +182,7 @@ async function handleText(platform: Platform, token: string, chatId: string, sen
       return;
     }
     for (const item of reservations.rows) {
-      const when = new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(item.starts_at));
+      const when = new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:workspace.timezone || "Asia/Tehran"}).format(new Date(item.starts_at));
       const shortId = String(item.id).slice(0,8);
       await send(platform,token,chatId,`📅 نوبت #${shortId}\nمشتری: ${item.customer_name}\nخدمت: ${item.service_name}\nزمان: ${when}\nتلفن: ${item.customer_phone || "ثبت نشده"}`,[[`تأیید نوبت #${shortId}`,`لغو نوبت #${shortId}`]]);
     }
