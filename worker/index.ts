@@ -1647,6 +1647,16 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   let usedAi=false;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
   if(menuReply?.answer)answer=menuReply.answer;
+  if(isMainMenuCommand){
+    const products=(businessData?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false&&x.type!=="service");
+    const card=(x:any,i:number)=>(i+1)+". 🛍️ "+String(x.name)+(x.price?"\n   "+x.price+" "+(x.priceUnit||"تومان"):"")+(x.colors?.length?"\n   رنگ‌ها: "+x.colors.join("، "):"");
+    const rows:string[]=[];
+    for(let i=0;i<products.length;i+=2){
+      const left=card(products[i],i),right=products[i+1]?card(products[i+1],i+1):"";
+      rows.push(right?left+"     │     "+right:left);
+    }
+    if(products.length)answer="خوش آمدی! از محصولات زیر می‌توانی مستقیم انتخاب و سفارش ثبت کنی.\n\n"+rows.join("\n\n")+"\n\nبرای انتخاب، دکمه محصول را بزن؛ یا از گزینه‌های منو استفاده کن.";
+  }
   if(!bookingReply&&!menuReply?.answer&&/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی|خانه|شروع|↩️ منوی اصلی)$/.test(normalizedText)){
     answer="به منوی اصلی برگشتی. از گزینه‌های زیر برای ادامه استفاده کن.";
   }else if(!bookingReply&&/ساعت|ساعات|چه موقع باز|چه ساعتی باز/.test(normalizedText)){
@@ -1691,8 +1701,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const activeReply=orderReply||bookingReply;
   // One keyboard contract for all channels: flow options stay exact; root menus never show Back.
   const isCatalogIntro=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات|محصولات و خدمات)$/.test(normalizedText);
-  const catalogSelectionLabels=isCatalogIntro?(businessData?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name&&x.type!=="service").slice(0,20).map((x:any)=>"انتخاب: "+String(x.name).slice(0,48)):null;
-  const replyLabels=activeReply?.options?.length?activeReply.options:(catalogSelectionLabels?.length?[...catalogSelectionLabels,"🏠 منوی اصلی"]:menuReply?.options||menuLabels);
+  const catalogSelectionLabels=(isCatalogIntro||isMainMenuCommand)?(businessData?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name&&x.type!=="service").slice(0,20).map((x:any)=>"انتخاب: "+String(x.name).slice(0,48)):null;
+  const replyLabels=activeReply?.options?.length?activeReply.options:(catalogSelectionLabels?.length?[...catalogSelectionLabels,...(isMainMenuCommand?menuLabels:["🏠 منوی اصلی"])]:menuReply?.options||menuLabels);
   const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
@@ -1709,8 +1719,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       if(usedAi)await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
         VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
     }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
-    if(sentData.ok&&/معرفی محصولات|معرفی محصول|محصولات و خدمات|محصولات|خدمات|فهرست محصولات/.test(normalizedText)){
-      const photoItems=(businessData?.catalogItems||[]).filter((item:any)=>item.available!==false&&item.image&&item.name).slice(0,12);
+    if(sentData.ok&&(isMainMenuCommand||/معرفی محصولات|معرفی محصول|محصولات و خدمات|محصولات|خدمات|فهرست محصولات/.test(normalizedText))){
+      const photoItems=(businessData?.catalogItems||[]).filter((item:any)=>item.available!==false&&item.image&&item.name&&item.type!=="service").slice(0,8);
       for(const item of photoItems){
         try{
           const imageData=String(item.image),match=imageData.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
