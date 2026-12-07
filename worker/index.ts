@@ -1013,8 +1013,9 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   const allowed=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen1.5-14b-chat-awq","@cf/qwen/qwen3.8-27b"];
   const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-  if(!entitlement.rowCount)return json({error:"برای استفاده از هوش مصنوعی ابتدا پلن فعال کن."},402);
-  if(entitlement.rows[0].features?.aiReplies===false)return json({error:"پاسخ هوشمند در پلن فعلی فعال نیست."},403);
+  // Group/comment replies have a limited free allowance; other AI features remain plan-gated.
+  if(!entitlement.rowCount&&!autoReplyGroupMessages)return json({error:"برای استفاده از هوش مصنوعی ابتدا پلن فعال کن."},402);
+  if(entitlement.rowCount&&entitlement.rows[0].features?.aiReplies===false&&!autoReplyGroupMessages)return json({error:"پاسخ هوشمند در پلن فعلی فعال نیست."},403);
   const requestedModel=typeof body.model==="string"?body.model:"";
   const model=requestedModel==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(allowed.includes(requestedModel)?requestedModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   const prompt=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):"";
@@ -1045,12 +1046,6 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const system=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):(config.rows[0]?.system_prompt||"") as string;
   try{
     const sources=await retrieveInsuranceSources(prompt);
-    const isGroupConversation=Boolean((message.chat.type&&String(message.chat.type).toLowerCase()!=="private")||String(message.chat.id)!==String(message.from.id));
-  const aiGate=await pool.query("SELECT auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-  if((channel==="bale"||channel==="rubika")&&isGroupConversation&&aiGate.rows[0]?.auto_reply_group_messages!==true){
-    await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
-    return json({ok:true,stored:true,auto_reply_skipped:"group_replies_disabled"});
-  }
   const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
     const aiInput:Record<string,unknown>={messages:insuranceMessages(system,prompt,sources,businessData),max_tokens:1400};
     if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
@@ -1852,6 +1847,16 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!inserted.rowCount) return json({ok:true});
   const workspaceId=account.rows[0].workspace_id as string;
   const from=message.from;
+  const isGroupConversation=Boolean(
+    (message.chat.type&&String(message.chat.type).toLowerCase()!=="private") ||
+    String(message.chat.id)!==String(message.from.id)
+  );
+  const aiSettingsForGate=await pool.query("SELECT auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  const groupRepliesEnabled=(channel==="bale"||channel==="rubika")&&isGroupConversation&&aiSettingsForGate.rows[0]?.auto_reply_group_messages===true;
+  if((channel==="bale"||channel==="rubika")&&isGroupConversation&&!groupRepliesEnabled){
+    await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
+    return json({ok:true,stored:true,auto_reply_skipped:"group_replies_disabled"});
+  }
   const contact=await pool.query(`INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,username,display_name,first_name,last_name,language_code)
     VALUES($1,$8,$2,$3,$4,$5,$6,$7)
     ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET username=EXCLUDED.username,display_name=EXCLUDED.display_name,last_seen_at=now()
@@ -1924,11 +1929,24 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const selected=menuItems.find((x:any)=>normalizedText===String(x.title).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").trim().toLowerCase());
     if(selected)answer=selected.description||("گزینه «"+selected.title+"» انتخاب شد.");
   }
-  const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-  if(!answer&&ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
-    try{
+  const hasAiEntitlement=Boolean(aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false);
+  const freeGroupReply=Boolean(groupRepliesEnabled&&!hasAiEntitlement);
+  const shouldUseAi=Boolean(ai.rows[0]?.enabled||groupRepliesEnabled);
+  let freeGroupQuotaReserved=false;
+  if(!answer&&shouldUseAi&&(hasAiEntitlement||freeGroupReply)){
+    if(freeGroupReply){
+      const quota=await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters,output_characters)
+        VALUES($1,current_date,1,$2,0)
+        ON CONFLICT(workspace_id,usage_date) DO UPDATE SET model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,updated_at=now()
+        WHERE workspace_ai_usage_daily.model_requests<20
+        RETURNING model_requests`,[workspaceId,message.text.length]);
+      freeGroupQuotaReserved=Boolean(quota.rowCount);
+      if(!freeGroupQuotaReserved)console.warn("Free group reply daily limit reached",{workspaceId,channel});
+    }
+    if(!freeGroupReply||freeGroupQuotaReserved)try{
       const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
       const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
       const sources=await retrieveInsuranceSources(message.text);
