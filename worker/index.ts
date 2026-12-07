@@ -1044,7 +1044,7 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     const sources=await retrieveInsuranceSources(prompt);
     const isGroupConversation=Boolean((message.chat.type&&String(message.chat.type).toLowerCase()!=="private")||String(message.chat.id)!==String(message.from.id));
   const aiGate=await pool.query("SELECT auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-  if(isGroupConversation&&aiGate.rows[0]?.auto_reply_group_messages!==true){
+  if((channel==="bale"||channel==="rubika")&&isGroupConversation&&aiGate.rows[0]?.auto_reply_group_messages!==true){
     await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
     return json({ok:true,stored:true,auto_reply_skipped:"group_replies_disabled"});
   }
