@@ -1766,11 +1766,18 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const inlineRows=(labels:string[])=>Array.from({length:Math.ceil(labels.length/2)},(_,i)=>labels.slice(i*2,i*2+2).map((label:string)=>({text:label,callback_data:buttonIds[label]})));
   const inlineKeyboard={inline_keyboard:inlineRows(replyLabels)};
   const rubikaInlineKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:buttonIds[label],type:"Simple",button_text:label}))}))};
+  // Keep the four-item home menu as a normal persistent keyboard.
+  // Inline callbacks are reserved for product selection and active checkout/tracking steps.
+  const useInlineKeyboard=Boolean(activeReply?.options?.length||catalogSelectionLabels?.length);
+  const regularKeyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((label:string)=>({text:label})));
+  const rubikaRegularKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string,j:number)=>({id:"home_"+(i*2+j),type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
-    const sendBody=channel==="rubika"?{chat_id:String(message.chat.id),text:formattedAnswer,inline_keypad:rubikaInlineKeypad}:{chat_id:message.chat.id,text:formattedAnswer,reply_markup:inlineKeyboard};
+    const sendBody=channel==="rubika"
+      ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad})
+      :{chat_id:message.chat.id,text:formattedAnswer,reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     const sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     const rawSent=await sent.json() as any;
     const sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
