@@ -859,10 +859,10 @@ async function storefrontRequestsApi(request:Request,auth:ReturnType<typeof crea
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
  const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
  if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"شناسه یا وضعیت درخواست معتبر نیست."},400);
- const current=await pool.query("SELECT request_number,request_type,item_name,customer_name,status FROM public.public_storefront_requests WHERE id=$1 AND workspace_id=$2",[id,workspace.id]);
+ const current=await pool.query("SELECT request_number,request_type,item_name,customer_name,customer_phone,status FROM public.public_storefront_requests WHERE id=$1 AND workspace_id=$2",[id,workspace.id]);
  if(!current.rowCount)return json({error:"درخواست پیدا نشد."},404);
  const saved=await pool.query("UPDATE public.public_storefront_requests SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,updated_at",[id,workspace.id,status]);
- if(current.rows[0].status!==status)await notifyManagementWorkspace(pool,env,workspace.id,"به‌روزرسانی درخواست صفحه عمومی\nکد: "+current.rows[0].request_number+"\nمشتری: "+current.rows[0].customer_name+"\nمورد: "+current.rows[0].item_name+"\nوضعیت جدید: "+status);
+ if(current.rows[0].status!==status){const message="وضعیت درخواست شما به‌روزرسانی شد 🌷\nکد پیگیری: "+current.rows[0].request_number+"\nمورد: "+current.rows[0].item_name+"\nوضعیت: "+({confirmed:"تأیید شد",cancelled:"لغو شد",completed:"تکمیل شد"} as Record<string,string>)[status];await notifyManagementWorkspace(pool,env,workspace.id,"به‌روزرسانی درخواست صفحه عمومی\nکد: "+current.rows[0].request_number+"\nمشتری: "+current.rows[0].customer_name+"\nمورد: "+current.rows[0].item_name+"\nوضعیت جدید: "+status);await notifyCustomerByPhone(pool,env,workspace.id,String(current.rows[0].customer_phone),message);}
  return json({success:true,request:saved.rows[0]});
 }
 async function customerPortalApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
