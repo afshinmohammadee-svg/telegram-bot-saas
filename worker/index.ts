@@ -1011,6 +1011,7 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const allowed=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen1.5-14b-chat-awq","@cf/qwen/qwen3.8-27b"];
+  const autoReplyGroupMessages=body.autoReplyGroupMessages===true;
   const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
   // Group/comment replies have a limited free allowance; other AI features remain plan-gated.
@@ -1020,7 +1021,6 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   const model=requestedModel==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(allowed.includes(requestedModel)?requestedModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   const prompt=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):"";
   const enabled=body.enabled===true;
-  const autoReplyGroupMessages=body.autoReplyGroupMessages===true;
   await pool.query(`INSERT INTO public.workspace_ai_settings(workspace_id,enabled,auto_reply_group_messages,provider,model,system_prompt,updated_by,updated_at)
     VALUES($1,$2,$3,'workers_ai',$4,$5,$6,now())
     ON CONFLICT(workspace_id) DO UPDATE SET enabled=EXCLUDED.enabled,auto_reply_group_messages=EXCLUDED.auto_reply_group_messages,provider='workers_ai',model=EXCLUDED.model,system_prompt=EXCLUDED.system_prompt,updated_by=EXCLUDED.updated_by,updated_at=now()`,
