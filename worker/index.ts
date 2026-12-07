@@ -714,7 +714,7 @@ function normalizeBusinessData(input:unknown){
   const text=(v:unknown,max=1200)=>typeof v==="string"?v.trim().slice(0,max):"";
   const list=(v:unknown,max:number)=>Array.isArray(v)?v.slice(0,max):[];
   return {
-    botBanner:typeof value.botBanner==="string"&&/^data:image\\/(jpeg|png|webp);base64,/.test(value.botBanner)?value.botBanner:"",
+    botBanner:typeof value.botBanner==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(value.botBanner)?value.botBanner:"",
     menuItems:list(value.menuItems,100).map((x:any)=>({id:text(x?.id,40),title:text(x?.title,100),description:text(x?.description,1000),parent:text(x?.parent,100),enabled:x?.enabled!==false})),
     catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})),
     catalogCategories:list(value.catalogCategories,100).map((x:any)=>({id:text(x?.id,40),name:text(x?.name,100),icon:text(x?.icon,16)||"📦",image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})).filter((x:any)=>x.id&&x.name),
@@ -1780,7 +1780,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const businessData=await getWorkspaceBusinessData(pool,workspaceId);
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const normalizedIncoming=normalizeBookingText(message.text);
-  const isMainMenuCommand=/^(?:\\/start|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalizedIncoming);
+  const isMainMenuCommand=/^(?:\/start|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalizedIncoming);
   // Home is a global navigation action: clear every active flow and stale submenu path atomically.
   if(isMainMenuCommand){
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath'-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
