@@ -1012,6 +1012,7 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const allowed=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen1.5-14b-chat-awq","@cf/qwen/qwen3.8-27b"];
   const autoReplyGroupMessages=body.autoReplyGroupMessages===true;
+  const autoReplyGroupMessages=body.autoReplyGroupMessages===true;
   const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
   // Group/comment replies have a limited free allowance; other AI features remain plan-gated.
