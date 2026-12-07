@@ -1780,7 +1780,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const businessData=await getWorkspaceBusinessData(pool,workspaceId);
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const normalizedIncoming=normalizeBookingText(message.text);
-  const isMainMenuCommand=/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalizedIncoming);
+  const isMainMenuCommand=/^(?:\\/start|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalizedIncoming);
   // Home is a global navigation action: clear every active flow and stale submenu path atomically.
   if(isMainMenuCommand){
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath'-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
