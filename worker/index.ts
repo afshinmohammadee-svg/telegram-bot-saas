@@ -793,7 +793,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(!updated.rowCount)return json({error:"به‌روزرسانی وضعیت رزرو انجام نشد."},409);
   return json({success:true,reservation:updated.rows[0],notificationSent:["confirmed","cancelled"].includes(status)});
 }
-async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){const [result,customers]=await Promise.all([pool.query("SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]),pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500`,[workspace.id])]);return json({orders:result.rows,customers:customers.rows,canManage:workspace.owner});}
@@ -2151,7 +2151,7 @@ export default {
         return await businessReservationsApi(request, auth, pool, env);
       }
 
-      if (url.pathname === "/api/business-orders" && ["GET","POST","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessOrdersApi(request, auth, pool); }
+      if (url.pathname === "/api/business-orders" && ["GET","POST","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessOrdersApi(request, auth, pool, env); }
       if (url.pathname === "/api/customer-portal" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await customerPortalApi(request, auth, pool); }
       if (url.pathname === "/api/business-modules" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessModulesApi(request, auth, pool); }
 
