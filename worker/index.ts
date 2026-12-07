@@ -1995,8 +1995,12 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(sentData.ok&&sentData.result){
       await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,String(sentData.result.message_id),formattedAnswer,Number(sentData.result.date)]);
       await pool.query("UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1",[conversationId]);
-      if(usedAi)await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
-        VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
+      if(usedAi&&freeGroupReply){
+        await pool.query(`UPDATE public.workspace_ai_usage_daily SET inbound_messages=inbound_messages+1,output_characters=output_characters+$2,updated_at=now() WHERE workspace_id=$1 AND usage_date=current_date`,[workspaceId,answer.length]);
+      }else if(usedAi){
+        await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
+          VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
+      }
     }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
     if(sentData.ok&&isMainMenuCommand&&typeof businessData?.botBanner==="string"&&businessData.botBanner){
       try{
