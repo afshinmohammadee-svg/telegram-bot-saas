@@ -1519,8 +1519,9 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   const lines=noPhoto.map((x:any)=>String(x.name)+(x.price?" — "+x.price+" "+(x.priceUnit||"تومان"):" — قیمت توافقی/ثبت نشده"));
   const answer=filtered.length
     ?"🛍️ "+title+"\nصفحه "+(state.page+1)+" از "+pageCount+" · "+filtered.length+" محصول"
-      +(photos.length?"\n\nمحصولات تصویردار در پیام‌های جداگانه نمایش داده می‌شوند؛ برای هرکدام از دکمه «مشاهده و سفارش» زیر تصویر استفاده کن.":"\n\n"+lines.join("\n"))
-      +(noPhoto.length&&photos.length?"\n\nمحصولات بدون تصویر:\n"+lines.join("\n"):"")
+      +(photos.length
+        ?(noPhoto.length?"\n\nمحصولات بدون تصویر:\n"+lines.join("\n"):"\n\nبرای سفارش، دکمه «مشاهده و سفارش» زیر تصویر هر محصول را بزن.")
+        :"\n\n"+lines.join("\n"))
     :"برای «"+(state.query||state.category||"محصولات")+"» محصولی پیدا نکردم. نام دیگری جستجو کن یا به دسته‌بندی‌ها برگرد.";
   if(!filtered.length){options.splice(0,options.length,"جستجوی محصولات","دسته‌بندی‌ها","🏠 منوی اصلی");}
   await save(state);
