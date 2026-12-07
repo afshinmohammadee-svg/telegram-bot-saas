@@ -384,6 +384,35 @@ export async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,ki
   }
   return true;
 }
+export async function notifyCustomerByPhone(pool:Pool,env:Env,workspaceId:string,phone:string,message:string){
+  const digits=phone.replace(/\\D/g,"");
+  if(digits.length<7)return false;
+  const matches=await pool.query(`SELECT c.channel,c.external_customer_id,COALESCE(conv.external_conversation_id,c.external_customer_id) AS target,a.credentials_ciphertext,a.external_account_id
+    FROM public.channel_contacts c
+    JOIN public.channel_accounts a ON a.workspace_id=c.workspace_id AND a.channel=c.channel AND a.status='active'
+    LEFT JOIN LATERAL(SELECT external_conversation_id FROM public.channel_conversations WHERE contact_id=c.id AND channel_account_id=a.id ORDER BY last_message_at DESC NULLS LAST LIMIT 1)conv ON true
+    WHERE c.workspace_id=$1 AND regexp_replace(COALESCE(c.metadata->>'phone',c.metadata->>'phone_number',c.metadata->>'shared_phone',''),'\\D','','g')=$2
+    ORDER BY c.last_seen_at DESC LIMIT 3`,[workspaceId,digits]);
+  for(const row of matches.rows){
+    try{
+      const credential=await decryptChannelCredentials(String(row.credentials_ciphertext),env),channel=String(row.channel),target=String(row.target||"");
+      if(!target)continue;
+      if(channel==="telegram"||channel==="bale"){
+        const base=channel==="telegram"?"https://api.telegram.org/bot":"https://tapi.bale.ai/bot";
+        const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
+        const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"Customer message failed");
+      }else if(channel==="rubika"){
+        const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
+        const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
+      }else if(channel==="instagram"){
+        const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text}})});
+        const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"Customer message failed");
+      }
+      return true;
+    }catch(error){console.error("Storefront customer notification failed",error instanceof Error?error.message:String(error))}
+  }
+  return false;
+}
 export async function notifyManagementWorkspace(pool:Pool,env:Env,workspaceId:string,message:string){
   try{
     const recipients=await pool.query("SELECT DISTINCT m.platform,m.external_chat_id,i.encrypted_token FROM public.workspaces w JOIN (SELECT w.owner_user_id AS user_id FROM public.workspaces w WHERE w.id=$1 UNION SELECT wm.user_id FROM public.workspace_members wm WHERE wm.workspace_id=$1 AND wm.role IN ('owner','admin','manager')) users ON true JOIN public.management_channel_accounts m ON m.user_id=users.user_id JOIN public.central_bot_integrations i ON i.platform=m.platform AND i.status='active' WHERE w.id=$1",[workspaceId]);
