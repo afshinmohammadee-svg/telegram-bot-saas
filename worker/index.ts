@@ -1615,10 +1615,31 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
 }
 
 async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubika",accountId: string,pool: Pool,env: Env,pathSecret?: string) {
-  const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash FROM public.channel_accounts WHERE id=$1 AND channel=$2 AND status='active'",[accountId,channel]);
+  const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash,updated_at FROM public.channel_accounts WHERE id=$1 AND channel=$2 AND status='active'",[accountId,channel]);
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
   const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
   if(!supplied||await sha256(supplied)!==account.rows[0].webhook_secret_hash) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
+  // One-time refresh for already-connected accounts so they receive inline button callbacks too.
+  if(new Date(account.rows[0].updated_at).getTime()<Date.parse("2026-12-07T05:27:04Z")){
+    try{
+      const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
+      const webhookUrl=env.APP_URL.replace(/\/$/,"")+(channel==="telegram"?"/api/webhooks/telegram/"+accountId:"/api/webhooks/"+channel+"/"+accountId+"/"+supplied);
+      if(channel==="telegram"||channel==="bale"){
+        const base=channel==="telegram"?"https://api.telegram.org/bot":"https://tapi.bale.ai/bot";
+        const response=await fetch(base+credential.token+"/setWebhook",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:webhookUrl,...(channel==="telegram"?{secret_token:supplied}:{}),allowed_updates:["message","callback_query"]})});
+        const result=await response.json() as any;
+        if(!response.ok||result.ok!==true)throw new Error(result.description||"به‌روزرسانی وب‌هوک ناموفق بود.");
+      }else{
+        const base="https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token);
+        for(const type of ["ReceiveUpdate","ReceiveInlineMessage"]){
+          const response=await fetch(base+"/updateBotEndpoints",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:webhookUrl,type})});
+          const result=await response.json() as any;
+          if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"به‌روزرسانی مسیر وب‌هوک روبیکا ناموفق بود.");
+        }
+      }
+      await pool.query("UPDATE public.channel_accounts SET updated_at=now() WHERE id=$1",[accountId]);
+    }catch(error){console.error("Interactive webhook refresh failed",{channel,error:error instanceof Error?error.message:String(error)});}
+  }
   const update=await request.json() as any;
   const ru=update.update&&typeof update.update==="object"?update.update:update;
   const callback=channel==="rubika"?null:(ru.callback_query??update.callback_query);
