@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 import { createAuth } from "../src/lib/auth-core";
-import { managementBotsApi, managementLinkChallengeApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, sendCustomerStatus } from "./central-management";
+import { managementBotsApi, managementLinkChallengeApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus } from "./central-management";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -812,12 +812,35 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
  if(request.method==="PUT"){const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"",notes=typeof body.notes==="string"?body.notes.trim():null;if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","confirmed","processing","ready","completed","cancelled"].includes(status)||(notes!==null&&notes.length>3000))return json({error:"شناسه یا وضعیت سفارش معتبر نیست."},400);const before=await pool.query("SELECT status FROM public.business_orders WHERE id=$1 AND workspace_id=$2",[id,workspace.id]);if(!before.rowCount)return json({error:"سفارش پیدا نشد."},404);if(before.rows[0].status!==status&&["confirmed","cancelled","processing","ready","completed"].includes(status)){try{await sendCustomerStatus(pool,env,workspace.id,"order",id,status);}catch(error){console.error("Order notification failed",error);return json({error:"وضعیت سفارش تغییر نکرد؛ ارسال پیام به مشتری ناموفق بود."},502);}}const saved=await pool.query("UPDATE public.business_orders SET status=$3,notes=COALESCE($4,notes),updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,notes,updated_at",[id,workspace.id,status,notes]);if(!saved.rowCount)return json({error:"سفارش پیدا نشد."},404);return json({success:true,order:saved.rows[0]});}
  return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
 }
+function storefrontBase64Url(bytes:Uint8Array){
+ let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);
+ return btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+}
+async function storefrontHmacKey(env:Env){
+ return crypto.subtle.importKey("raw",new TextEncoder().encode(env.CREDENTIALS_ENCRYPTION_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+}
+async function createStorefrontVisitorToken(env:Env,payload:Record<string,unknown>){
+ const encoded=storefrontBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
+ const signature=await crypto.subtle.sign("HMAC",await storefrontHmacKey(env),new TextEncoder().encode(encoded));
+ return encoded+"."+storefrontBase64Url(new Uint8Array(signature));
+}
+async function verifyStorefrontVisitorToken(env:Env,token:string,workspaceId:string){
+ try{
+  const [encoded,signature]=token.split(".");if(!encoded||!signature||token.length>3000)return null;
+  const bytes=Uint8Array.from(atob(signature.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-signature.length%4)%4)),c=>c.charCodeAt(0));
+  const valid=await crypto.subtle.verify("HMAC",await storefrontHmacKey(env),bytes,new TextEncoder().encode(encoded));if(!valid)return null;
+  const jsonBytes=Uint8Array.from(atob(encoded.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-encoded.length%4)%4)),c=>c.charCodeAt(0));
+  const payload=JSON.parse(new TextDecoder().decode(jsonBytes)) as Record<string,unknown>;
+  if(payload.workspaceId!==workspaceId||typeof payload.expiresAt!=="number"||payload.expiresAt<Date.now())return null;
+  if(typeof payload.conversationId!=="string"||typeof payload.channelAccountId!=="string"||typeof payload.externalCustomerId!=="string"||!["telegram","bale","rubika","instagram"].includes(String(payload.channel)))return null;
+  return payload;
+ }catch{return null}
+}
 async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const url=new URL(request.url),slug=url.searchParams.get("slug")||"";
  if(request.method==="GET"){
   if(!/^[a-z0-9-]{3,80}$/i.test(slug))return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
-  const result=await pool.query(`SELECT w.id AS workspace_id,w.name AS workspace_name,b.business_name,b.template_key,b.config,
-    p.configuration AS module
+  const result=await pool.query(`SELECT w.id AS workspace_id,w.name AS workspace_name,b.business_name,b.template_key,b.config,p.configuration AS module
    FROM public.workspaces w
    JOIN LATERAL(SELECT business_name,template_key,config FROM public.bots WHERE workspace_id=w.id ORDER BY updated_at DESC LIMIT 1)b ON true
    LEFT JOIN LATERAL(SELECT configuration FROM public.business_profiles WHERE workspace_id=w.id AND is_active=true ORDER BY updated_at DESC LIMIT 1)p ON true
@@ -830,26 +853,30 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  }
  if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
- const pageSlug=typeof body.slug==="string"?body.slug:"",name=typeof body.customerName==="string"?body.customerName.trim():"",phone=typeof body.customerPhone==="string"?body.customerPhone.trim():"",note=typeof body.note==="string"?body.note.trim():"",itemId=typeof body.itemId==="string"?body.itemId:"",requestType=typeof body.requestType==="string"?body.requestType:"inquiry",preferredAt=typeof body.preferredAt==="string"&&body.preferredAt?new Date(body.preferredAt):null;
+ const pageSlug=typeof body.slug==="string"?body.slug:"",name=typeof body.customerName==="string"?body.customerName.trim():"",phone=typeof body.customerPhone==="string"?body.customerPhone.trim():"",note=typeof body.note==="string"?body.note.trim():"",itemId=typeof body.itemId==="string"?body.itemId:"",requestType=typeof body.requestType==="string"?body.requestType:"inquiry",preferredAt=typeof body.preferredAt==="string"&&body.preferredAt?new Date(body.preferredAt):null,visitorToken=typeof body.visitorToken==="string"?body.visitorToken:"";
  if(!/^[a-z0-9-]{3,80}$/i.test(pageSlug)||name.length<2||name.length>120||phone.length<7||phone.length>40||note.length>2000||!["order","appointment","property_visit","inquiry"].includes(requestType)||(preferredAt&&!Number.isFinite(preferredAt.getTime())))return json({error:"نام، شماره تماس یا اطلاعات درخواست معتبر نیست."},400);
  const workspace=await pool.query("SELECT id FROM public.workspaces WHERE slug=$1",[pageSlug]);if(!workspace.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
- const wsId=String(workspace.rows[0].id);
+ const wsId=String(workspace.rows[0].id),visitor=visitorToken?await verifyStorefrontVisitorToken(env,visitorToken,wsId):null;
+ if(visitorToken&&!visitor)return json({error:"پیوند اتصال به ربات معتبر نیست؛ صفحه را از داخل ربات دوباره باز کن."},401);
+ if(visitor){const validConversation=await pool.query("SELECT id FROM public.channel_conversations WHERE id=$1 AND workspace_id=$2 AND channel_account_id=$3 AND external_conversation_id=$4",[visitor.conversationId,wsId,visitor.channelAccountId,visitor.externalCustomerId]);if(!validConversation.rowCount)return json({error:"ارتباط این صفحه با گفت‌وگوی ربات تأیید نشد."},401)}
  const catalog=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[wsId]);
  const data=catalog.rows[0]?.data||{},items=Array.isArray(data.catalogItems)?data.catalogItems:[];
  const module=await pool.query("SELECT configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[wsId]);
  const records=Array.isArray(module.rows[0]?.configuration?.records)?module.rows[0].configuration.records:[];
  const item=[...items,...records].find((x:any)=>String(x?.id||"")===itemId);
  if(itemId&&!item)return json({error:"مورد انتخاب‌شده دیگر در دسترس نیست."},404);
- const itemName=String(item?.name||item?.title||"درخواست عمومی").slice(0,180);
- const number="REQ-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,5).toUpperCase();
- const saved=await pool.query(`INSERT INTO public.public_storefront_requests(workspace_id,request_number,request_type,item_id,item_name,customer_name,customer_phone,customer_note,preferred_at)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,request_number,request_type,item_name,customer_name,created_at`,[wsId,number,requestType,itemId||null,itemName,name,phone,note,preferredAt]);
- const labels:Record<string,string>={order:"سفارش جدید",appointment:"درخواست نوبت جدید",property_visit:"درخواست بازدید ملک",inquiry:"درخواست اطلاعات"};
- const when=preferredAt?new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:"Asia/Tehran"}).format(preferredAt):"ثبت نشده";
+ const itemName=String(item?.name||item?.title||"درخواست عمومی").slice(0,180),number="REQ-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,5).toUpperCase();
+ const saved=await pool.query(`INSERT INTO public.public_storefront_requests(workspace_id,request_number,request_type,item_id,item_name,customer_name,customer_phone,customer_note,preferred_at,conversation_id,channel_account_id,external_customer_id,channel)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id,request_number,request_type,item_name,customer_name,created_at`,[wsId,number,requestType,itemId||null,itemName,name,phone,note,preferredAt,visitor?.conversationId||null,visitor?.channelAccountId||null,visitor?.externalCustomerId||null,visitor?.channel||null]);
+ const labels:Record<string,string>={order:"سفارش جدید",appointment:"درخواست نوبت جدید",property_visit:"درخواست بازدید ملک",inquiry:"درخواست اطلاعات"},when=preferredAt?new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:"Asia/Tehran"}).format(preferredAt):"ثبت نشده";
  await notifyManagementWorkspace(pool,env,wsId,"🔔 "+labels[requestType]+" از صفحه عمومی\nکد: "+number+"\nمشتری: "+name+"\nتماس: "+phone+"\nمورد: "+itemName+"\nزمان پیشنهادی: "+when+"\nتوضیحات: "+(note||"—"));
- const customerNotified=await notifyCustomerByPhone(pool,env,wsId,phone,"سلام "+name+" 🌷\nدرخواست شما ثبت شد.\nکد پیگیری: "+number+"\nمورد: "+itemName+"\nهمکاران مجموعه برای هماهنگی با شما تماس می‌گیرند.");
+ const confirmation="سلام "+name+" 🌷\nدرخواست شما ثبت شد.\nکد پیگیری: "+number+"\nمورد: "+itemName+"\nهمکاران مجموعه برای هماهنگی با شما تماس می‌گیرند.";
+ let customerNotified=false;
+ if(visitor){try{customerNotified=await notifyCustomerConversation(pool,env,wsId,String(visitor.conversationId),confirmation)}catch(error){console.error("Storefront visitor confirmation failed",error)}}
+ else customerNotified=await notifyCustomerByPhone(pool,env,wsId,phone,confirmation);
  return json({success:true,customerNotified,request:saved.rows[0],message:"درخواستت ثبت شد. همکاران مجموعه برای هماهنگی با تو تماس می‌گیرند."},201);
 }
+
 async function storefrontRequestsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
