@@ -20,12 +20,20 @@ export default function AuthGate(){
    if(mode==="signup"){
     const result=await authClient.signUp.email({name:name.trim(),email:email.trim(),password});
     if(result.error)throw new Error(result.error.message||"ثبت‌نام انجام نشد.");
-    const bootstrap=await fetch("/api/account/bootstrap",{method:"POST",credentials:"same-origin"});
-    if(bootstrap.ok)setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه فعال است.");
-    else {setSuccess("حساب ساخته شد و ورود آزاد است؛ فقط فعال‌سازی پلن کامل نشد. دوباره وارد شو یا با پشتیبانی تماس بگیر.");}
    }else{
     const result=await authClient.signIn.email({email:email.trim(),password});
     if(result.error){const status=Number((result.error as any).status||0);const code=String((result.error as any).code||"");if(status===401||code==="INVALID_EMAIL_OR_PASSWORD")throw new Error("ایمیل یا رمز عبور درست نیست. دوباره بررسی کن.");throw new Error("سرویس ورود موقتاً پاسخ‌گو نیست؛ چند لحظه بعد دوباره تلاش کن.");}
+   }
+   // Retry the idempotent workspace bootstrap after login too. This repairs accounts
+   // whose initial signup completed but whose trial provisioning did not.
+   try{
+    const bootstrap=await fetch("/api/account/bootstrap",{method:"POST",credentials:"same-origin"});
+    if(mode==="signup"){
+     if(bootstrap.ok)setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه فعال است.");
+     else setSuccess("حساب ساخته شد و ورود آزاد است؛ فقط فعال‌سازی پلن کامل نشد. دوباره تلاش کن یا با پشتیبانی تماس بگیر.");
+    }
+   }catch{
+    if(mode==="signup")setSuccess("حساب ساخته شد؛ فعال‌سازی پلن آزمایشی کامل نشد. پس از ورود دوباره تلاش کن.");
    }
    await refetch();
   }catch(cause){const message=cause instanceof Error?cause.message:"";setError(message.includes("already")||message.includes("unique")?"این ایمیل قبلاً ثبت شده است.":message.includes("password")?"رمز عبور باید حداقل ۸ نویسه باشد.":message||"ارتباط با سامانه برقرار نشد؛ دوباره تلاش کن.");}
