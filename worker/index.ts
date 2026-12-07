@@ -1516,9 +1516,11 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   if(state.page<pageCount-1)options.push("صفحه بعد");
   options.push("دسته‌بندی‌ها","جستجوی محصولات","🏠 منوی اصلی");
   const title=state.query?"نتایج جستجو برای «"+state.query+"»":state.category?"دسته «"+state.category+"»":"همه محصولات";
-  const lines=visible.map((x:any,i:number)=>(state.page*pageSize+i+1)+". "+String(x.name)+(x.price?" — "+x.price+" "+(x.priceUnit||"تومان"):" — قیمت توافقی/ثبت نشده"));
+  const lines=noPhoto.map((x:any)=>String(x.name)+(x.price?" — "+x.price+" "+(x.priceUnit||"تومان"):" — قیمت توافقی/ثبت نشده"));
   const answer=filtered.length
-    ?"🛍️ "+title+"\nصفحه "+(state.page+1)+" از "+pageCount+" · "+filtered.length+" محصول\n\n"+lines.join("\n")+"\n\nبرای انتخاب، دکمه روی تصویر محصول یا نام محصول را بزن."
+    ?"🛍️ "+title+"\nصفحه "+(state.page+1)+" از "+pageCount+" · "+filtered.length+" محصول"
+      +(photos.length?"\n\nمحصولات تصویردار در پیام‌های جداگانه نمایش داده می‌شوند؛ برای هرکدام از دکمه «مشاهده و سفارش» زیر تصویر استفاده کن.":"\n\n"+lines.join("\n"))
+      +(noPhoto.length&&photos.length?"\n\nمحصولات بدون تصویر:\n"+lines.join("\n"):"")
     :"برای «"+(state.query||state.category||"محصولات")+"» محصولی پیدا نکردم. نام دیگری جستجو کن یا به دسته‌بندی‌ها برگرد.";
   if(!filtered.length){options.splice(0,options.length,"جستجوی محصولات","دسته‌بندی‌ها","🏠 منوی اصلی");}
   await save(state);
@@ -1906,14 +1908,14 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             const fileId=uploadData.file_id??uploadData.data?.file_id;
             if(!uploaded.ok||!fileId)throw new Error("بارگذاری تصویر در روبیکا ناموفق بود");
             const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];
-            const photoInlineKeypad={rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"🛒 انتخاب این محصول"}]}]};
+            const photoInlineKeypad={rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"مشاهده و سفارش"}]}]};
             const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption,inline_keypad:photoInlineKeypad})});
             const fileResult=await sentFile.json() as any;
             if(!sentFile.ok||fileResult.status!=="OK")throw new Error(fileResult.status_det||"ارسال تصویر در روبیکا ناموفق بود");
           }else{
             const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
             const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];
-            const productInlineKeyboard={inline_keyboard:[[{text:"🛒 انتخاب این محصول",callback_data:productButtonId}]]};
+            const productInlineKeyboard={inline_keyboard:[[{text:"مشاهده و سفارش",callback_data:productButtonId}]]};
             const form=new FormData();form.append("chat_id",String(message.chat.id));form.append("photo",blob,"catalog."+ (match[1]==="jpeg"?"jpg":match[1]));form.append("caption",caption);form.append("reply_markup",JSON.stringify(productInlineKeyboard));
             const photoResponse=await fetch(base+credential.token+"/sendPhoto",{method:"POST",body:form});
             const photoResult=await photoResponse.json() as any;
