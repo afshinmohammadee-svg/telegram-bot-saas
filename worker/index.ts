@@ -1002,8 +1002,8 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(request.method==="GET"){
-    const result=await pool.query("SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-    return json({settings:result.rows[0]||{enabled:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75}});
+    const result=await pool.query("SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+    return json({settings:result.rows[0]||{enabled:false,auto_reply_group_messages:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75}});
   }
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
@@ -1016,10 +1016,11 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   const model=requestedModel==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(allowed.includes(requestedModel)?requestedModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   const prompt=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):"";
   const enabled=body.enabled===true;
-  await pool.query(`INSERT INTO public.workspace_ai_settings(workspace_id,enabled,provider,model,system_prompt,updated_by,updated_at)
-    VALUES($1,$2,'workers_ai',$3,$4,$5,now())
-    ON CONFLICT(workspace_id) DO UPDATE SET enabled=EXCLUDED.enabled,provider='workers_ai',model=EXCLUDED.model,system_prompt=EXCLUDED.system_prompt,updated_by=EXCLUDED.updated_by,updated_at=now()`,
-    [workspaceId,enabled,model,prompt,session.user.id]);
+  const autoReplyGroupMessages=body.autoReplyGroupMessages===true;
+  await pool.query(`INSERT INTO public.workspace_ai_settings(workspace_id,enabled,auto_reply_group_messages,provider,model,system_prompt,updated_by,updated_at)
+    VALUES($1,$2,$3,'workers_ai',$4,$5,$6,now())
+    ON CONFLICT(workspace_id) DO UPDATE SET enabled=EXCLUDED.enabled,auto_reply_group_messages=EXCLUDED.auto_reply_group_messages,provider='workers_ai',model=EXCLUDED.model,system_prompt=EXCLUDED.system_prompt,updated_by=EXCLUDED.updated_by,updated_at=now()`,
+    [workspaceId,enabled,autoReplyGroupMessages,model,prompt,session.user.id]);
   return json({success:true,message:"تنظیمات هوش مصنوعی ذخیره شد."});
 }
 async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool,env: Env) {
