@@ -1428,12 +1428,103 @@ function catalogOrderPrice(item:any){
   if(!Number.isFinite(amount)||amount<0||amount>900000000000000)return null;
   return /تومان/i.test(String(item.priceUnit||""))?Math.round(amount*10):Math.round(amount);
 }
+
+async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string,data:any){
+  const normalized=normalizeBookingText(text);
+  const isHome=/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalized);
+  const isIntro=/^(?:معرفی محصولات|معرفی محصول|محصولات)$/.test(normalized);
+  const clear=async()=>pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
+  const save=async(state:any)=>pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{catalogBrowse}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(state)]);
+  if(isHome){await clear();return null;}
+  const products=(data?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false&&x.type!=="service");
+  const categories=Array.from(new Set(products.map((x:any)=>String(x.category||"").trim()).filter(Boolean))).sort((a:string,b:string)=>a.localeCompare(b,"fa"));
+  const stateResult=await pool.query("SELECT metadata->'catalogBrowse' AS browse FROM public.channel_conversations WHERE id=$1",[conversationId]);
+  let state=stateResult.rows[0]?.browse||null;
+  if(isIntro){
+    state={category:null,page:0,query:"",searching:false,categoryPage:0};
+    await save(state);
+  }else if(!state)return null;
+  const isProductChoice=normalized.startsWith("انتخاب:");
+  const isOrderAction=/^(?:ثبت سفارش|سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|سبد خرید|لغو سفارش|انصراف از سفارش)$/.test(normalized);
+  if(!isIntro&&(isProductChoice||isOrderAction)){await clear();return null;}
+  const renderCategories=async()=>{
+    const pageSize=12;
+    const start=Math.max(0,Number(state.categoryPage||0))*pageSize;
+    const visible=categories.slice(start,start+pageSize);
+    const lines=visible.map((category:string,i:number)=>(start+i+1)+". "+category+" ("+products.filter((x:any)=>String(x.category||"").trim()===category).length+")");
+    const options=visible.map((_:string,i:number)=>"دسته "+(i+1));
+    if(start+pageSize<categories.length)options.push("دسته‌های بعدی");
+    options.push("همه محصولات","جستجوی محصولات","🏠 منوی اصلی");
+    await save(state);
+    return {answer:"📚 دسته‌بندی محصولات\n\n"+(lines.length?lines.join("\n"):"هنوز دسته‌بندی ثبت نشده است.")+"\n\nیک دسته را انتخاب کن یا همه محصولات را ببین.",options,photoItems:[]};
+  };
+  if(isIntro)return await renderCategories();
+  if(normalized==="دسته‌های بعدی"){
+    state.categoryPage=Number(state.categoryPage||0)+1;
+    return await renderCategories();
+  }
+  if(normalized==="دسته‌بندی‌ها"||normalized==="بازگشت به دسته‌ها"){
+    state={category:null,page:0,query:"",searching:false,categoryPage:0};
+    return await renderCategories();
+  }
+  if(normalized==="جستجوی محصولات"){
+    state.searching=true;
+    await save(state);
+    return {answer:"🔎 نام محصول یا بخشی از توضیحاتش را بفرست تا در کل محصولات جستجو کنم.",options:["بازگشت به دسته‌ها","🏠 منوی اصلی"],photoItems:[]};
+  }
+  if(state.searching){
+    state.query=String(text||"").trim().slice(0,100);
+    state.category=null;
+    state.page=0;
+    state.searching=false;
+  }else if(/^دسته\s+\d+$/.test(normalized)){
+    const index=Number(normalized.match(/\d+/)?.[0]||0)-1;
+    const category=categories[Math.max(0,Number(state.categoryPage||0))*12+index];
+    if(category){state.category=category;state.query="";state.page=0;}
+  }else if(normalized==="همه محصولات"){
+    state.category=null;state.query="";state.page=0;
+  }else if(normalized==="صفحه بعد"){
+    state.page=Number(state.page||0)+1;
+  }else if(normalized==="صفحه قبل"){
+    state.page=Math.max(0,Number(state.page||0)-1);
+  }else if(normalized&&!/^(?:🏠 منوی اصلی|منوی اصلی)$/.test(normalized)){
+    state.query=String(text||"").trim().slice(0,100);
+    state.category=null;
+    state.page=0;
+  }
+  let filtered=products;
+  if(state.query){
+    const q=normalizeBookingText(String(state.query));
+    filtered=filtered.filter((x:any)=>normalizeBookingText([x.name,x.category,x.subcategory,x.description].filter(Boolean).join(" ")).includes(q));
+  }else if(state.category){
+    filtered=filtered.filter((x:any)=>String(x.category||"").trim()===String(state.category));
+  }
+  const pageSize=4;
+  const pageCount=Math.max(1,Math.ceil(filtered.length/pageSize));
+  state.page=Math.min(Math.max(0,Number(state.page||0)),pageCount-1);
+  const visible=filtered.slice(state.page*pageSize,(state.page+1)*pageSize);
+  const photos=visible.filter((x:any)=>typeof x.image==="string"&&/^data:image\/(?:png|jpeg|webp);base64,/.test(x.image)).slice(0,4);
+  const noPhoto=visible.filter((x:any)=>!photos.includes(x));
+  const options=noPhoto.map((x:any)=>"انتخاب: "+String(x.name).slice(0,48));
+  if(state.page>0)options.push("صفحه قبل");
+  if(state.page<pageCount-1)options.push("صفحه بعد");
+  options.push("دسته‌بندی‌ها","جستجوی محصولات","🏠 منوی اصلی");
+  const title=state.query?"نتایج جستجو برای «"+state.query+"»":state.category?"دسته «"+state.category+"»":"همه محصولات";
+  const lines=visible.map((x:any,i:number)=>(state.page*pageSize+i+1)+". "+String(x.name)+(x.price?" — "+x.price+" "+(x.priceUnit||"تومان"):" — قیمت توافقی/ثبت نشده"));
+  const answer=filtered.length
+    ?"🛍️ "+title+"\nصفحه "+(state.page+1)+" از "+pageCount+" · "+filtered.length+" محصول\n\n"+lines.join("\n")+"\n\nبرای انتخاب، دکمه روی تصویر محصول یا نام محصول را بزن."
+    :"برای «"+(state.query||state.category||"محصولات")+"» محصولی پیدا نکردم. نام دیگری جستجو کن یا به دسته‌بندی‌ها برگرد.";
+  if(!filtered.length){options.splice(0,options.length,"جستجوی محصولات","دسته‌بندی‌ها","🏠 منوی اصلی");}
+  await save(state);
+  return {answer,options,photoItems:photos};
+}
+
 async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:string,channel:"telegram"|"bale"|"rubika",externalCustomerId:string,defaultCustomerName:string,text:string,data:any){
   const normalized=normalizeBookingText(text).replace(/[\u200B-\u200D\uFEFF\uFE0F]/g,"").replace(/[\u{1F6CD}\u{1F6D2}]/gu,"").trim();
   const current=await pool.query("SELECT metadata->'orderFlow' AS flow,metadata->'orderTrackFlow' AS track_flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
   let trackFlow=current.rows[0]?.track_flow||null;
-  const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name).slice(0,30);
+  const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name);
   // «ثبت سفارش» یک اقدام داخل سبد است، نه فرمان شروع مجدد؛ آن را عمداً از start جدا می‌کنیم.
   const start=/^(?:سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|سبد خرید)$/.test(normalized);
   const explicitChoice=normalized.startsWith("انتخاب:")?normalized.slice("انتخاب:".length).trim():"";
@@ -1691,9 +1782,10 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const isMainMenuCommand=/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalizedIncoming);
   // Home is a global navigation action: clear every active flow and stale submenu path atomically.
   if(isMainMenuCommand){
-    await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
+    await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath'-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
   }
-  const orderReply=isMainMenuCommand?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData);
+  const catalogReply=isMainMenuCommand?null:await handleBusinessCatalog(pool,conversationId,message.text,businessData);
+  const orderReply=(isMainMenuCommand||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData);
   if(orderReply?.options){
     const isCancel=/لغو شد|پیگیری لغو شد/.test(orderReply.answer||"");
     const isComplete=/با موفقیت ثبت شد/.test(orderReply.answer||"");
@@ -1701,7 +1793,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(!isCancel&&!isComplete&&!isTracking&&!orderReply.options.includes("لغو سفارش"))orderReply.options.push("لغو سفارش");
     if(!orderReply.options.includes("🏠 منوی اصلی"))orderReply.options.push("🏠 منوی اصلی");
   }
-  const bookingReply=(orderReply||isMainMenuCommand)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
+  const bookingReply=(orderReply||catalogReply||isMainMenuCommand)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
   const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizedIncoming);
   const isMenuNavigation=isMainMenuCommand||/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedIncoming);
   const menuReply=orderReply||bookingReply?null:(isMenuNavigation?await handleBusinessMenu(pool,conversationId,message.text,businessData):builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData));
@@ -1709,7 +1801,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const menuLabels=buildBusinessRootMenu(businessData);
   
   const normalizedText=normalizeBookingText(message.text);
-  let answer=orderReply?.answer||bookingReply?.answer||menuReply?.answer||"";
+  let answer=catalogReply?.answer||orderReply?.answer||bookingReply?.answer||menuReply?.answer||"";
   let usedAi=false;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
   if(menuReply?.answer)answer=menuReply.answer;
@@ -1720,7 +1812,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     answer=hours.length
       ?"ساعات کاری مجموعه:\n"+hours.map((x:any)=>"• "+x.day+": "+x.open+" تا "+x.close).join("\n")
       :"ساعات کاری هنوز در بخش «منوساز و اطلاعات» ثبت نشده است.";
-  }else if(!bookingReply&&!orderReply&&/معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
+  }else if(!catalogReply&&!bookingReply&&!orderReply&&/معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
     const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false&&x.type!=="service");
     answer=items.length
       ?"🛍️ فهرست محصولات\n\n"+items.map((x:any,i:number)=>(i+1)+". "+String(x.name)+(x.price?" — "+x.price+" "+(x.priceUnit||"تومان"):"")+(x.colors?.length?"\n   رنگ‌بندی: "+x.colors.join("، "):"")+(x.description?"\n   "+String(x.description).slice(0,180):"")).join("\n\n")+"\n\nبرای انتخاب محصول، دکمه نام آن را از پایین انتخاب کن."
@@ -1751,11 +1843,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
   const activeReply=orderReply||bookingReply;
   // One keyboard contract for all channels: flow options stay exact; root menus never show Back.
-  const isCatalogIntro=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات|محصولات و خدمات)$/.test(normalizedText);
-  const catalogSelectionLabels=isCatalogIntro?(businessData?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name&&x.type!=="service").slice(0,20).map((x:any)=>"انتخاب: "+String(x.name).slice(0,48)):null;
-  const replyLabels=activeReply?.options?.length?activeReply.options:(catalogSelectionLabels?.length?[...catalogSelectionLabels,"🏠 منوی اصلی"]:menuReply?.options||menuLabels);
-  const photoItemsForButtons=/معرفی محصولات|معرفی محصول|محصولات و خدمات|محصولات|خدمات|فهرست محصولات/.test(normalizedText)
-    ?(businessData?.catalogItems||[]).filter((item:any)=>item.available!==false&&item.image&&item.name&&item.type!=="service").slice(0,8):[];
+  const replyLabels=activeReply?.options?.length?activeReply.options:(catalogReply?.options?.length?catalogReply.options:menuReply?.options||menuLabels);
+  const photoItemsForButtons=(catalogReply?.photoItems||[]).slice(0,4);
   const allButtonLabels=Array.from(new Set([...replyLabels,...photoItemsForButtons.map((item:any)=>"انتخاب: "+String(item.name).slice(0,48))]));
   const buttonMap:Record<string,string>={},buttonIds:Record<string,string>={};
   allButtonLabels.forEach((label:string)=>{const id="b"+crypto.randomUUID().replace(/-/g,"").slice(0,10);buttonMap[id]=label;buttonIds[label]=id;});
@@ -1768,7 +1857,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const rubikaInlineKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:buttonIds[label],type:"Simple",button_text:label}))}))};
   // Keep the four-item home menu as a normal persistent keyboard.
   // Inline callbacks are reserved for product selection and active checkout/tracking steps.
-  const useInlineKeyboard=Boolean(activeReply?.options?.length||catalogSelectionLabels?.length);
+  const useInlineKeyboard=Boolean(activeReply?.options?.length||catalogReply?.options?.length);
   const regularKeyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((label:string)=>({text:label})));
   const rubikaRegularKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string,j:number)=>({id:"home_"+(i*2+j),type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
   try{
@@ -1791,7 +1880,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       if(usedAi)await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
         VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
     }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
-    if(sentData.ok&&/معرفی محصولات|معرفی محصول|محصولات و خدمات|محصولات|خدمات|فهرست محصولات/.test(normalizedText)){
+    if(sentData.ok&&photoItemsForButtons.length){
       const photoItems=photoItemsForButtons;
       for(const item of photoItems){
         try{
