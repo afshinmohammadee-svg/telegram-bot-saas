@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 import { createAuth } from "../src/lib/auth-core";
-import { managementBotsApi, managementLinkChallengeApi, managementWebhook } from "./central-management";
+import { managementBotsApi, managementLinkChallengeApi, managementWebhook, notifyManagementWorkspace } from "./central-management";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -1206,7 +1206,7 @@ async function saveBookingFlow(pool:Pool,conversationId:string,flow:any|null){
   if(flow)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{bookingFlow}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(flow)]);
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'bookingFlow',updated_at=now() WHERE id=$1",[conversationId]);
 }
-async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId:string,channelAccountId:string,channel:"telegram"|"instagram"|"bale"|"rubika",externalCustomerId:string,customerName:string,text:string,data:any){
+async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId:string,channelAccountId:string,channel:"telegram"|"instagram"|"bale"|"rubika",externalCustomerId:string,customerName:string,text:string,data:any,env:Env){
   const normalized=normalizeBookingText(text);
   const current=await pool.query("SELECT metadata->'bookingFlow' AS flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
@@ -1310,6 +1310,8 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       if(Number(overlap.rows[0]?.used||0)>=capacity){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"این زمان همین الان رزرو شد. دوباره پیام «رزرو» را بفرست تا زمان‌های آزاد نزدیک را ببینی.",options:[]};}
       await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,service_id,service_name,starts_at,ends_at,status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11)",[workspaceId,channelAccountId,conversationId,channel,externalCustomerId,customerName||"مشتری",flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||"")]);
       await client.query("COMMIT");
+      const bookingTime=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:data?.businessInfo?.timezone||"Asia/Tehran"}).format(new Date(slot.startsAt));
+      await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید\nمشتری: "+(customerName||"مشتری")+"\nخدمت: "+flow.serviceName+"\nزمان: "+bookingTime+"\nوضعیت: در انتظار تأیید");
       await saveBookingFlow(pool,conversationId,null);
       return {answer:"درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:[]};
     }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
@@ -1350,7 +1352,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status) VALUES($1,$2,'inbound','customer',$3,to_timestamp($4/1000.0),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
       await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
       const businessData=await getWorkspaceBusinessData(pool,workspaceId);
-      const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData);
+      const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData,env);
       const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
       const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
       const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
@@ -1528,7 +1530,7 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   return {answer,options,photoItems:photos};
 }
 
-async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:string,channel:"telegram"|"bale"|"rubika",externalCustomerId:string,defaultCustomerName:string,text:string,data:any){
+async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:string,channel:"telegram"|"bale"|"rubika",externalCustomerId:string,defaultCustomerName:string,text:string,data:any,env:Env){
   const normalized=normalizeBookingText(text).replace(/[\u200B-\u200D\uFEFF\uFE0F]/g,"").replace(/[\u{1F6CD}\u{1F6D2}]/gu,"").trim();
   const current=await pool.query("SELECT metadata->'orderFlow' AS flow,metadata->'orderTrackFlow' AS track_flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
@@ -1687,7 +1689,9 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     if(!cart.length){await saveOrderFlow(pool,conversationId,null);return {answer:"سبد خرید خالی است. از منوی اصلی دوباره شروع کن.",options:buildBusinessRootMenu(data)};}
     const total=cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
     const number="ORD-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,4).toUpperCase();
-    const saved=await pool.query("INSERT INTO public.business_orders(workspace_id,order_number,customer_name,customer_phone,channel,items,total_amount,notes) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8) RETURNING order_number",[workspaceId,number,String(flow.customerName||defaultCustomerName||"مشتری").slice(0,120),String(flow.customerPhone||""),channel,JSON.stringify(cart),total,cart.some((x:any)=>x.pricePending)?"ثبت‌شده از ربات پیام‌رسان؛ قیمت یک یا چند قلم نیازمند اعلام مجموعه است.":"ثبت‌شده از ربات پیام‌رسان"]);
+    const saved=await pool.query("INSERT INTO public.business_orders(workspace_id,conversation_id,order_number,customer_name,customer_phone,channel,items,total_amount,notes) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id,order_number",[workspaceId,conversationId,number,String(flow.customerName||defaultCustomerName||"مشتری").slice(0,120),String(flow.customerPhone||""),channel,JSON.stringify(cart),total,cart.some((x:any)=>x.pricePending)?"ثبت‌شده از ربات پیام‌رسان؛ قیمت یک یا چند قلم نیازمند اعلام مجموعه است.":"ثبت‌شده از ربات پیام‌رسان"]);
+    const itemLines=cart.map((x:any)=>"• "+x.name+" × "+x.quantity).join("\n");
+    await notifyManagementWorkspace(pool,env,workspaceId,"🛒 سفارش جدید ثبت شد\nشماره: "+saved.rows[0].order_number+"\nمشتری: "+String(flow.customerName||defaultCustomerName||"مشتری")+"\nموبایل: "+String(flow.customerPhone||"")+"\nاقلام:\n"+itemLines+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال");
     await saveOrderFlow(pool,conversationId,null);
     return {answer:"✅ سفارش با موفقیت ثبت شد.\nشماره سفارش: "+saved.rows[0].order_number+"\nمبلغ نهایی: "+total.toLocaleString("fa-IR")+" ریال\nمجموعه پس از بررسی سفارش با تو تماس می‌گیرد.",options:["ثبت سفارش","پیگیری سفارش","🏠 منوی اصلی"]};
   }
@@ -1794,7 +1798,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath'-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
   }
   const catalogReply=isMainMenuCommand?null:await handleBusinessCatalog(pool,conversationId,message.text,businessData);
-  const orderReply=(isMainMenuCommand||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData);
+  const orderReply=(isMainMenuCommand||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData,env);
   if(orderReply?.options){
     const isCancel=/لغو شد|پیگیری لغو شد/.test(orderReply.answer||"");
     const isComplete=/با موفقیت ثبت شد/.test(orderReply.answer||"");
@@ -1802,7 +1806,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(!isCancel&&!isComplete&&!isTracking&&!orderReply.options.includes("لغو سفارش"))orderReply.options.push("لغو سفارش");
     if(!orderReply.options.includes("🏠 منوی اصلی"))orderReply.options.push("🏠 منوی اصلی");
   }
-  const bookingReply=(orderReply||catalogReply||isMainMenuCommand)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
+  const bookingReply=(orderReply||catalogReply||isMainMenuCommand)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData,env);
   const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizedIncoming);
   const isMenuNavigation=isMainMenuCommand||/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedIncoming);
   const menuReply=orderReply||bookingReply||catalogReply?null:(isMenuNavigation?await handleBusinessMenu(pool,conversationId,message.text,businessData):builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData));
