@@ -858,7 +858,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const workspace=await pool.query("SELECT id FROM public.workspaces WHERE slug=$1",[pageSlug]);if(!workspace.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
  const wsId=String(workspace.rows[0].id),visitor=visitorToken?await verifyStorefrontVisitorToken(env,visitorToken,wsId):null;
  if(visitorToken&&!visitor)return json({error:"پیوند اتصال به ربات معتبر نیست؛ صفحه را از داخل ربات دوباره باز کن."},401);
- if(visitor){const validConversation=await pool.query("SELECT id FROM public.channel_conversations WHERE id=$1 AND workspace_id=$2 AND channel_account_id=$3 AND external_conversation_id=$4",[visitor.conversationId,wsId,visitor.channelAccountId,visitor.externalCustomerId]);if(!validConversation.rowCount)return json({error:"ارتباط این صفحه با گفت‌وگوی ربات تأیید نشد."},401)}
+ if(visitor){const validConversation=await pool.query("SELECT cc.id FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE cc.id=$1 AND cc.workspace_id=$2 AND cc.channel_account_id=$3 AND c.external_customer_id=$4",[visitor.conversationId,wsId,visitor.channelAccountId,visitor.externalCustomerId]);if(!validConversation.rowCount)return json({error:"ارتباط این صفحه با گفت‌وگوی ربات تأیید نشد."},401)}
  const catalog=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[wsId]);
  const data=catalog.rows[0]?.data||{},items=Array.isArray(data.catalogItems)?data.catalogItems:[];
  const module=await pool.query("SELECT configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[wsId]);
