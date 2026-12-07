@@ -814,7 +814,7 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
 }
 function storefrontBase64Url(bytes:Uint8Array){
  let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);
- return btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+ return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
 }
 async function storefrontHmacKey(env:Env){
  return crypto.subtle.importKey("raw",new TextEncoder().encode(env.CREDENTIALS_ENCRYPTION_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
