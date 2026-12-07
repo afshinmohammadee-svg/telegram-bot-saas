@@ -1041,7 +1041,13 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const system=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):(config.rows[0]?.system_prompt||"") as string;
   try{
     const sources=await retrieveInsuranceSources(prompt);
-    const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
+    const isGroupConversation=Boolean((message.chat.type&&String(message.chat.type).toLowerCase()!=="private")||String(message.chat.id)!==String(message.from.id));
+  const aiGate=await pool.query("SELECT auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  if(isGroupConversation&&aiGate.rows[0]?.auto_reply_group_messages!==true){
+    await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
+    return json({ok:true,stored:true,auto_reply_skipped:"group_replies_disabled"});
+  }
+  const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
     const aiInput:Record<string,unknown>={messages:insuranceMessages(system,prompt,sources,businessData),max_tokens:1400};
     if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
     const result=await env.AI.run(model,aiInput);
@@ -1426,7 +1432,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
       const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData,env);
       const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
-      const ai=await pool.query("SELECT enabled,model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+      const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
       const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
         WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
       let answer=bookingReply?.answer||menuReply?.answer||"";
@@ -1955,8 +1961,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const formattedAnswer=formatChannelAnswer(answer);
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
     const sendBody=channel==="rubika"
-      ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad})
-      :{chat_id:message.chat.id,text:formattedAnswer,reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
+      ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad})
+      :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:String(message.message_id)}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     const sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     const rawSent=await sent.json() as any;
     const sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
