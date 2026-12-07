@@ -1881,6 +1881,36 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       if(usedAi)await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
         VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
     }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
+    if(sentData.ok&&isMainMenuCommand&&typeof businessData?.botBanner==="string"&&businessData.botBanner){
+      try{
+        const match=businessData.botBanner.match(/^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+        if(match&&(match[2].length*3/4)<=102400){
+          const bytes=Uint8Array.from(atob(match[2]),character=>character.charCodeAt(0));
+          const blob=new Blob([bytes],{type:"image/"+match[1]});
+          const caption=String(businessData?.businessInfo?.name||"به مجموعه ما خوش آمدید").slice(0,900);
+          if(channel==="rubika"){
+            const requested=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/requestSendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"Image"})});
+            const requestData=await requested.json() as any;
+            const uploadUrl=String(requestData.data?.upload_url||requestData.upload_url||"");
+            if(!requested.ok||requestData.status!=="OK"||!uploadUrl)throw new Error(requestData.status_det||"دریافت نشانی بارگذاری بنر روبیکا ناموفق بود");
+            const form=new FormData();form.append("file",blob,"bot-banner."+(match[1]==="jpeg"?"jpg":match[1]));
+            const uploaded=await fetch(uploadUrl,{method:"POST",body:form});
+            const uploadData=await uploaded.json() as any;
+            const fileId=uploadData.file_id??uploadData.data?.file_id;
+            if(!uploaded.ok||!fileId)throw new Error("بارگذاری بنر در روبیکا ناموفق بود");
+            const sentBanner=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption})});
+            const bannerResult=await sentBanner.json() as any;
+            if(!sentBanner.ok||bannerResult.status!=="OK")throw new Error(bannerResult.status_det||"ارسال بنر روبیکا ناموفق بود");
+          }else{
+            const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
+            const form=new FormData();form.append("chat_id",String(message.chat.id));form.append("photo",blob,"bot-banner."+(match[1]==="jpeg"?"jpg":match[1]));form.append("caption",caption);
+            const bannerResponse=await fetch(base+credential.token+"/sendPhoto",{method:"POST",body:form});
+            const bannerResult=await bannerResponse.json() as any;
+            if(!bannerResponse.ok||bannerResult.ok!==true)throw new Error(bannerResult.description||"ارسال بنر ناموفق بود");
+          }
+        }
+      }catch(error){console.error("Bot banner delivery failed",{channel,error:error instanceof Error?error.message:String(error)});}
+    }
     if(sentData.ok&&photoItemsForButtons.length){
       const photoItems=photoItemsForButtons;
       for(const item of photoItems){
