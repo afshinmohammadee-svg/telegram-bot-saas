@@ -1456,12 +1456,11 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     if(trackFlow.stage==="phone"){
       const phone=normalizeIranMobile(text);
       if(!phone)return {answer:"شماره موبایل معتبر نیست. شماره را با قالب ۰۹۱۲۳۴۵۶۷۸۹ یا +۹۸۹۱۲۳۴۵۶۷۸۹ وارد کن.",options:["لغو پیگیری","🏠 منوی اصلی"]};
-      const local="۰۱۲۳۴۵۶۷۸۹",arabic="٠١٢٣٤٥٦٧٨٩";
       const found=await pool.query(`SELECT order_number,customer_name,customer_phone,items,total_amount,currency,status,created_at,updated_at
         FROM public.business_orders
         WHERE workspace_id=$1
-          AND regexp_replace(translate(COALESCE(customer_phone,''),$4,$5),'[^0-9]','','g') IN ($2,'98'||substr($2,2),'0098'||substr($2,2))
-        ORDER BY created_at DESC LIMIT 10`,[workspaceId,phone,local+arabic,"012345678901234567890123456789"]);
+          AND regexp_replace(translate(COALESCE(customer_phone,''),'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789'),'[^0-9]','','g') IN ($2,'98'||substr($2,2),'0098'||substr($2,2))
+        ORDER BY created_at DESC LIMIT 10`,[workspaceId,phone]);
       if(!found.rowCount){
         await saveOrderTrackingFlow(pool,conversationId,null);
         return {answer:"هیچ سفارشی با این شماره موبایل پیدا نشد. شماره را بررسی کن یا بعداً دوباره تلاش کن.",options:["🔎 پیگیری سفارش","🏠 منوی اصلی"]};
