@@ -239,15 +239,14 @@ async function workspaceForUser(pool: Pool, userId: string) {
   return result.rows[0] ?? null;
 }
 function managementKeyboard(profileType: string): {text:string}[][] {
+  // Root keyboard: do not show a Home button inside the Home menu itself.
   if (profileType === "shop") return [
     [{ text: "📦 سفارش‌های جدید" }],
     [{ text: "📊 گزارش فروش امروز" }, { text: "ℹ️ راهنما" }],
-    [{ text: "🏠 منوی اصلی" }],
   ];
   if (profileType === "beauty") return [
     [{ text: "📅 نوبت‌های در انتظار" }],
     [{ text: "📊 گزارش نوبت‌های امروز" }, { text: "ℹ️ راهنما" }],
-    [{ text: "🏠 منوی اصلی" }],
   ];
   return keyboard;
 }
