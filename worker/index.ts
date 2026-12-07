@@ -87,7 +87,10 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
       let workspace = await client.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1 FOR UPDATE", [userId]);
       if (!workspace.rowCount) workspace = await client.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) RETURNING id", [userId, (user.rows[0].name || "فضای کاری").slice(0,160)]);
       const workspaceId = workspace.rows[0].id as string;
-      let subscription = await client.query("SELECT status,current_period_ends_at FROM public.workspace_subscriptions WHERE workspace_id=$1 AND status IN ('trialing','active','pending','past_due','suspended') ORDER BY created_at DESC LIMIT 1", [workspaceId]);
+      // Any existing subscription record means this workspace has already
+      // received its trial/plan lifecycle. Do not mint duplicate expired trials
+      // every time the owner signs in.
+      let subscription = await client.query("SELECT status,current_period_ends_at FROM public.workspace_subscriptions WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 1", [workspaceId]);
       if (!subscription.rowCount) {
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId));
         const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
