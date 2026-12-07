@@ -666,7 +666,7 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
       RETURNING id`,[workspaceId,String(info.result.id),info.result.username?"@"+info.result.username:info.result.first_name||"ربات تلگرام",encrypted,await sha256(webhookSecret)]);
     const accountId=saved.rows[0].id as string;
     const webhookUrl=env.APP_URL.replace(/\/$/,"")+"/api/webhooks/telegram/"+accountId;
-    const set=await fetch("https://api.telegram.org/bot"+token+"/setWebhook",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:webhookUrl,secret_token:webhookSecret,allowed_updates:["message"]})});
+    const set=await fetch("https://api.telegram.org/bot"+token+"/setWebhook",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:webhookUrl,secret_token:webhookSecret,allowed_updates:["message","callback_query"]})});
     const webhookResult=await set.json() as {ok?:boolean;description?:string};
     if(!set.ok||!webhookResult.ok){await pool.query("UPDATE public.channel_accounts SET status='error',last_error=$2 WHERE id=$1",[accountId,webhookResult.description||"تنظیم وب‌هوک ناموفق بود"]);return json({error:webhookResult.description||"اتصال انجام شد اما تنظیم وب‌هوک تلگرام ناموفق بود."},502)}
     await pool.query("UPDATE public.channel_accounts SET status='active',connected_at=now(),last_error=NULL WHERE id=$1",[accountId]);
@@ -693,11 +693,16 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
     const id=saved.rows[0].id as string;
     const webhook=env.APP_URL.replace(/\/$/,"")+"/api/webhooks/"+channel+"/"+id+"/"+secret;
     const method=rubika?"updateBotEndpoints":"setWebhook";
-    const payload=rubika?{url:webhook,type:"ReceiveUpdate"}:{url:webhook};
+    const payload=rubika?{url:webhook,type:"ReceiveUpdate"}:{url:webhook,allowed_updates:["message","callback_query"]};
     try{
       const response=await fetch(base+"/"+method,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
       const result=await response.json() as any;
       if(!response.ok||(rubika?result.status!=="OK":result.ok!==true))throw new Error(result.description||result.status_det||"ثبت وب‌هوک ناموفق بود.");
+      if(rubika){
+        const inlineResponse=await fetch(base+"/updateBotEndpoints",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:webhook,type:"ReceiveInlineMessage"})});
+        const inlineResult=await inlineResponse.json() as any;
+        if(!inlineResponse.ok||inlineResult.status!=="OK")throw new Error(inlineResult.status_det||"ثبت مسیر کلیک دکمه‌های اینلاین روبیکا ناموفق بود.");
+      }
     }catch(error){const reason=error instanceof Error?error.message:"ثبت وب‌هوک ناموفق بود.";await pool.query("UPDATE public.channel_accounts SET status='error',last_error=$2 WHERE id=$1",[id,reason.slice(0,500)]);return json({error:reason},502)}
     await pool.query("UPDATE public.channel_accounts SET status='active',connected_at=now(),last_error=NULL WHERE id=$1",[id]);
     return json({success:true,message:"ربات "+(rubika?"روبیکا":"بله")+" متصل شد.",integration:{id,channel,display_name:displayName,status:"active"}},201);
@@ -1616,19 +1621,25 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!supplied||await sha256(supplied)!==account.rows[0].webhook_secret_hash) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
   const update=await request.json() as any;
   const ru=update.update&&typeof update.update==="object"?update.update:update;
-  const rawMessage=ru.new_message??ru.message??ru.edited_message??update.new_message??update.message??update.edited_message;
+  const callback=channel==="rubika"?null:(ru.callback_query??update.callback_query);
+  const inline=ru.inline_message??update.inline_message;
+  const rawMessage=callback?.message??inline??ru.new_message??ru.message??ru.edited_message??update.new_message??update.message??update.edited_message;
+  const buttonId=String(callback?.data??inline?.aux_data?.button_id??"");
+  const isButtonEvent=Boolean(callback||inline?.aux_data?.button_id);
   const message={
-    chat:{...(rawMessage?.chat||{}),id:rawMessage?.chat?.id??rawMessage?.chat_id??ru.chat_id??update.chat_id},
-    from:{...(rawMessage?.from||rawMessage?.sender||{}),id:rawMessage?.from?.id??rawMessage?.sender?.id??rawMessage?.sender_id??ru.sender_id??update.sender_id,
-      first_name:rawMessage?.from?.first_name??rawMessage?.sender?.first_name??"",last_name:rawMessage?.from?.last_name??rawMessage?.sender?.last_name??"",
-      username:rawMessage?.from?.username??rawMessage?.sender?.username??""},
-    text:rawMessage?.text??rawMessage?.message?.text??ru.text??update.text,
-    message_id:rawMessage?.message_id??rawMessage?.id??ru.message_id??update.message_id,
-    date:Number(rawMessage?.date??rawMessage?.time??ru.time??update.time??Date.now()/1000)
+    chat:{...(rawMessage?.chat||{}),id:rawMessage?.chat?.id??rawMessage?.chat_id??inline?.chat_id??ru.chat_id??update.chat_id},
+    from:{...(rawMessage?.from||rawMessage?.sender||{}),id:callback?.from?.id??rawMessage?.from?.id??rawMessage?.sender?.id??rawMessage?.sender_id??inline?.sender_id??ru.sender_id??update.sender_id,
+      first_name:callback?.from?.first_name??rawMessage?.from?.first_name??rawMessage?.sender?.first_name??"",last_name:callback?.from?.last_name??rawMessage?.from?.last_name??rawMessage?.sender?.last_name??"",
+      username:callback?.from?.username??rawMessage?.from?.username??rawMessage?.sender?.username??""},
+    text:isButtonEvent?"__button__":(rawMessage?.text??rawMessage?.message?.text??ru.text??update.text),
+    message_id:callback?.message?.message_id??rawMessage?.message_id??rawMessage?.id??inline?.message_id??ru.message_id??update.message_id,
+    date:Number(rawMessage?.date??rawMessage?.time??ru.time??update.time??Date.now()/1000),
+    callbackQueryId:callback?.id??"",
+    buttonId
   };
   if(channel==="rubika"&&rawMessage?.sender_type&&String(rawMessage.sender_type).toLowerCase()!=="user")return json({ok:true});
   if(!message.chat.id||!message.from.id||typeof message.text!=="string")return json({ok:true});
-  const eventId=String(ru.update_id??update.update_id??message.message_id??(String(message.chat.id)+":"+String(message.date)+":"+String(message.text)));
+  const eventId=String(ru.update_id??update.update_id??message.callbackQueryId??(isButtonEvent?String(message.message_id)+":"+buttonId:message.message_id)??(String(message.chat.id)+":"+String(message.date)+":"+String(message.text)));
   const payloadHash=await sha256(JSON.stringify(update));
   const inserted=await pool.query("INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash) VALUES($1,$2,$3) ON CONFLICT(channel_account_id,external_event_id) DO NOTHING RETURNING id",[accountId,eventId,payloadHash]);
   if(!inserted.rowCount) return json({ok:true});
@@ -1642,6 +1653,13 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status='open',updated_at=now() RETURNING id`,
     [workspaceId,accountId,contact.rows[0].id,String(message.chat.id)]);
   const conversationId=conversation.rows[0].id;
+  if(isButtonEvent){
+    const stored=await pool.query("SELECT metadata->'interactiveButtons' AS buttons FROM public.channel_conversations WHERE id=$1",[conversationId]);
+    const buttonMap=stored.rows[0]?.buttons||{};
+    const selectedLabel=buttonMap[buttonId];
+    if(typeof selectedLabel!=="string")return json({ok:true});
+    message.text=selectedLabel;
+  }
   await pool.query(`INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
     VALUES($1,$2,'inbound','customer',$3,to_timestamp($4),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING`,
     [conversationId,String(message.message_id),message.text,Number(message.date||Date.now()/1000)]);
@@ -1715,16 +1733,28 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const isCatalogIntro=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات|محصولات و خدمات)$/.test(normalizedText);
   const catalogSelectionLabels=isCatalogIntro?(businessData?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name&&x.type!=="service").slice(0,20).map((x:any)=>"انتخاب: "+String(x.name).slice(0,48)):null;
   const replyLabels=activeReply?.options?.length?activeReply.options:(catalogSelectionLabels?.length?[...catalogSelectionLabels,"🏠 منوی اصلی"]:menuReply?.options||menuLabels);
-  const keyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((text:string)=>({text})));
+  const photoItemsForButtons=/معرفی محصولات|معرفی محصول|محصولات و خدمات|محصولات|خدمات|فهرست محصولات/.test(normalizedText)
+    ?(businessData?.catalogItems||[]).filter((item:any)=>item.available!==false&&item.image&&item.name&&item.type!=="service").slice(0,8):[];
+  const allButtonLabels=Array.from(new Set([...replyLabels,...photoItemsForButtons.map((item:any)=>"انتخاب: "+String(item.name).slice(0,48))]));
+  const buttonMap:Record<string,string>={};
+  allButtonLabels.forEach((label:string,index:number)=>{buttonMap["b"+index]=label;});
+  await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(buttonMap)]);
+  const inlineRows=(labels:string[])=>Array.from({length:Math.ceil(labels.length/2)},(_,i)=>labels.slice(i*2,i*2+2).map((label:string)=>({text:label,callback_data:"b"+allButtonLabels.indexOf(label)})));
+  const inlineKeyboard={inline_keyboard:inlineRows(replyLabels)};
+  const rubikaInlineKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:"b"+allButtonLabels.indexOf(label),type:"Simple",button_text:label}))}))};
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
     const rubikaKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string,j:number)=>({id:"menu_"+(i*2+j),type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
-    const sendBody=channel==="rubika"?{chat_id:String(message.chat.id),text:formattedAnswer,chat_keypad_type:"New",chat_keypad:rubikaKeypad}:{chat_id:message.chat.id,text:formattedAnswer,reply_markup:{keyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
+    const sendBody=channel==="rubika"?{chat_id:String(message.chat.id),text:formattedAnswer,inline_keypad:rubikaInlineKeypad}:{chat_id:message.chat.id,text:formattedAnswer,reply_markup:inlineKeyboard};
     const sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     const rawSent=await sent.json() as any;
     const sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
+    if(message.callbackQueryId){
+      const callbackBase=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
+      await fetch(callbackBase+credential.token+"/answerCallbackQuery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callback_query_id:message.callbackQueryId})}).catch(()=>undefined);
+    }
     if(sentData.ok&&sentData.result){
       await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,String(sentData.result.message_id),formattedAnswer,Number(sentData.result.date)]);
       await pool.query("UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1",[conversationId]);
@@ -1732,7 +1762,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
         VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
     }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
     if(sentData.ok&&/معرفی محصولات|معرفی محصول|محصولات و خدمات|محصولات|خدمات|فهرست محصولات/.test(normalizedText)){
-      const photoItems=(businessData?.catalogItems||[]).filter((item:any)=>item.available!==false&&item.image&&item.name&&item.type!=="service").slice(0,8);
+      const photoItems=photoItemsForButtons;
       for(const item of photoItems){
         try{
           const imageData=String(item.image),match=imageData.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
@@ -1750,12 +1780,16 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             const uploadData=await uploaded.json() as any;
             const fileId=uploadData.file_id??uploadData.data?.file_id;
             if(!uploaded.ok||!fileId)throw new Error("بارگذاری تصویر در روبیکا ناموفق بود");
-            const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption})});
+            const productButtonId="b"+allButtonLabels.indexOf("انتخاب: "+String(item.name).slice(0,48));
+            const photoInlineKeypad={rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"🛒 انتخاب این محصول"}]}]};
+            const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption,inline_keypad:photoInlineKeypad})});
             const fileResult=await sentFile.json() as any;
             if(!sentFile.ok||fileResult.status!=="OK")throw new Error(fileResult.status_det||"ارسال تصویر در روبیکا ناموفق بود");
           }else{
             const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
-            const form=new FormData();form.append("chat_id",String(message.chat.id));form.append("photo",blob,"catalog."+ (match[1]==="jpeg"?"jpg":match[1]));form.append("caption",caption);
+            const productButtonId="b"+allButtonLabels.indexOf("انتخاب: "+String(item.name).slice(0,48));
+            const productInlineKeyboard={inline_keyboard:[[{text:"🛒 انتخاب این محصول",callback_data:productButtonId}]]};
+            const form=new FormData();form.append("chat_id",String(message.chat.id));form.append("photo",blob,"catalog."+ (match[1]==="jpeg"?"jpg":match[1]));form.append("caption",caption);form.append("reply_markup",JSON.stringify(productInlineKeyboard));
             const photoResponse=await fetch(base+credential.token+"/sendPhoto",{method:"POST",body:form});
             const photoResult=await photoResponse.json() as any;
             if(!photoResponse.ok||photoResult.ok!==true)throw new Error(photoResult.description||"ارسال تصویر ناموفق بود");
