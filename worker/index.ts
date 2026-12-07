@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 import { createAuth } from "../src/lib/auth-core";
-import { managementBotsApi, managementLinkChallengeApi, managementWebhook, notifyManagementWorkspace, sendCustomerStatus } from "./central-management";
+import { managementBotsApi, managementLinkChallengeApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, sendCustomerStatus } from "./central-management";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -847,7 +847,8 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const labels:Record<string,string>={order:"سفارش جدید",appointment:"درخواست نوبت جدید",property_visit:"درخواست بازدید ملک",inquiry:"درخواست اطلاعات"};
  const when=preferredAt?new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:"Asia/Tehran"}).format(preferredAt):"ثبت نشده";
  await notifyManagementWorkspace(pool,env,wsId,"🔔 "+labels[requestType]+" از صفحه عمومی\nکد: "+number+"\nمشتری: "+name+"\nتماس: "+phone+"\nمورد: "+itemName+"\nزمان پیشنهادی: "+when+"\nتوضیحات: "+(note||"—"));
- return json({success:true,request:saved.rows[0],message:"درخواستت ثبت شد. همکاران مجموعه برای هماهنگی با تو تماس می‌گیرند."},201);
+ const customerNotified=await notifyCustomerByPhone(pool,env,wsId,phone,"سلام "+name+" 🌷\\nدرخواست شما ثبت شد.\\nکد پیگیری: "+number+"\\nمورد: "+itemName+"\\nهمکاران مجموعه برای هماهنگی با شما تماس می‌گیرند.");
+ return json({success:true,customerNotified,request:saved.rows[0],message:"درخواستت ثبت شد. همکاران مجموعه برای هماهنگی با تو تماس می‌گیرند."},201);
 }
 async function storefrontRequestsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
