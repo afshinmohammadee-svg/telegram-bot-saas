@@ -881,7 +881,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const serialized=JSON.stringify(data);
   const imageTooLarge=(value:any)=>typeof value==="string"&&value.startsWith("data:image/")&&((value.split(",")[1]?.length||0)*3/4)>102400;
   if((data.catalogItems||[]).some((item:any)=>imageTooLarge(item.image))||(data.catalogCategories||[]).some((category:any)=>imageTooLarge(category.image)))return json({error:"حجم هر تصویر نباید بیشتر از ۱۰۰ کیلوبایت باشد."},413);
-  if(serialized.length>3_000_000)return json({error:"حجم اطلاعات بیش از ۳ مگابایت است؛ تعداد تصاویر را کمتر کن."},413);
+  if(serialized.length>24_000_000)return json({error:"حجم کل اطلاعات بیش از حد مجاز است؛ تعداد تصاویر را کمتر کن."},413);
   const saved=await pool.query(`UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),workspace_id=$2,updated_at=now()
     WHERE workspace_id=$2 RETURNING id`,[serialized,workspaceId]);
   if(!saved.rowCount)return json({error:"ابتدا از بخش «دستیار من» یک دستیار بساز."},404);
