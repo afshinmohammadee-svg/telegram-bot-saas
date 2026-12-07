@@ -749,3 +749,9 @@ select option{
 .business-upload-button{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:9px 16px;border-radius:10px;background:var(--accent,#6d5bd0);color:white;cursor:pointer;font-size:12px;font-weight:700;overflow:hidden}
 .business-upload-button input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 @media(max-width:600px){.business-modal-backdrop{padding:10px;align-items:flex-end}.business-wizard-modal{max-height:90vh;border-radius:18px 18px 12px 12px;padding:17px}.business-wizard-footer{position:sticky;bottom:-17px;background:var(--panel,#fff);padding:13px 0 2px}}
+
+/* Clear category cards with explicit edit/delete actions */
+.business-category-card{padding:10px;gap:8px}
+.business-category-select{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-width:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.business-category-actions{display:flex;justify-content:center;gap:7px;width:100%;padding-top:8px;border-top:1px solid var(--line,#e3ebe5)}
+.business-category-actions button{min-height:30px;padding:5px 9px;font-size:10px}
