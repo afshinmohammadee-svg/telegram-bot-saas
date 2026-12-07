@@ -849,6 +849,21 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  await notifyManagementWorkspace(pool,env,wsId,"🔔 "+labels[requestType]+" از صفحه عمومی\nکد: "+number+"\nمشتری: "+name+"\nتماس: "+phone+"\nمورد: "+itemName+"\nزمان پیشنهادی: "+when+"\nتوضیحات: "+(note||"—"));
  return json({success:true,request:saved.rows[0],message:"درخواستت ثبت شد. همکاران مجموعه برای هماهنگی با تو تماس می‌گیرند."},201);
 }
+async function storefrontRequestsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
+ const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+ const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+ if(request.method==="GET"){const result=await pool.query("SELECT id,request_number,request_type,item_name,customer_name,customer_phone,customer_note,preferred_at,status,created_at,updated_at FROM public.public_storefront_requests WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]);return json({requests:result.rows,canManage:workspace.owner})}
+ if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+ if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند وضعیت درخواست‌ها را تغییر دهد."},403);
+ let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+ const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
+ if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"شناسه یا وضعیت درخواست معتبر نیست."},400);
+ const current=await pool.query("SELECT request_number,request_type,item_name,customer_name,status FROM public.public_storefront_requests WHERE id=$1 AND workspace_id=$2",[id,workspace.id]);
+ if(!current.rowCount)return json({error:"درخواست پیدا نشد."},404);
+ const saved=await pool.query("UPDATE public.public_storefront_requests SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,updated_at",[id,workspace.id,status]);
+ if(current.rows[0].status!==status)await notifyManagementWorkspace(pool,env,workspace.id,"به‌روزرسانی درخواست صفحه عمومی\nکد: "+current.rows[0].request_number+"\nمشتری: "+current.rows[0].customer_name+"\nمورد: "+current.rows[0].item_name+"\nوضعیت جدید: "+status);
+ return json({success:true,request:saved.rows[0]});
+}
 async function customerPortalApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const hashToken=async(token:string)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)))).map(x=>x.toString(16).padStart(2,"0")).join("");
  if(request.method==="POST"){
@@ -2228,6 +2243,7 @@ export default {
 
       if (url.pathname === "/api/business-orders" && ["GET","POST","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessOrdersApi(request, auth, pool, env); }
       if (url.pathname === "/api/storefront" && ["GET","POST"].includes(request.method)) { const { pool } = runtime(); return await publicStorefrontApi(request,pool,env); }
+      if (url.pathname === "/api/storefront/requests" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await storefrontRequestsApi(request,auth,pool,env); }
       if (url.pathname === "/api/customer-portal" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await customerPortalApi(request, auth, pool); }
       if (url.pathname === "/api/business-modules" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessModulesApi(request, auth, pool); }
 
