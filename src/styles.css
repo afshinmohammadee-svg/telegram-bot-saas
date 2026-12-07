@@ -671,5 +671,38 @@
 .management-link-copy-row>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 11px;border:1px solid #7568ed66;border-radius:8px;background:#7568ed18;color:#d8d3ff;font-size:11px;cursor:pointer}
 .management-link-copy-row>button:hover{background:#7568ed30}
 
-/* Keep the completion mark at the leading edge of each RTL setup step. */
-.portal-step>span{order:0;flex-shrink:0}.portal-step>div{order:1;min-width:0}
+
+
+/* Consistent Persian typography and native select styling across all panels. */
+.redesign,.redesign button,.redesign input,.redesign textarea,.redesign select,.redesign option,
+.app,.app button,.app input,.app textarea,.app select,.app option,
+button,input,textarea,select,option{
+  font-family:'Vazirmatn',Tahoma,sans-serif;
+}
+select{
+  min-height:40px;
+  max-width:100%;
+  border:1px solid var(--line,#dce8df);
+  border-radius:10px;
+  background-color:var(--panel,#fff);
+  color:var(--text,#29483b);
+  padding:8px 12px;
+  font-size:13px;
+  line-height:1.6;
+  direction:rtl;
+  text-align:right;
+  outline:none;
+}
+select:focus{
+  border-color:var(--accent,#6d5bd0);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#6d5bd0) 16%,transparent);
+}
+select option{
+  font-family:'Vazirmatn',Tahoma,sans-serif;
+  background:#fff;
+  color:#24251f;
+  direction:rtl;
+}
+.portal-step{direction:rtl;display:flex;align-items:center;gap:12px}
+.portal-step>div{flex:1;min-width:0}
+.portal-step>span{order:0;flex:0 0 27px;width:27px;height:27px;border-radius:8px;display:grid;place-items:center}
