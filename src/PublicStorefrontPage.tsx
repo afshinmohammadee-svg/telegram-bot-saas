@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from "react";
-import {ArrowRight,CalendarClock,CheckCircle2,MapPin,Phone,Send,Store} from "lucide-react";
+import {ArrowRight,CheckCircle2,MapPin,Phone,Send,Store} from "lucide-react";
 type Item={id:string;type?:string;name?:string;title?:string;description?:string;price?:string;priceUnit?:string;image?:string;address?:string;details?:Record<string,any>;[key:string]:any};
 type StoreData={business:{name:string;phone:string;address:string;intro:string;website:string;banner:string;templateKey:string};catalog:Item[];records:Item[];module:Record<string,any>};
 export default function PublicStorefrontPage(){
