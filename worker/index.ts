@@ -1057,7 +1057,9 @@ function safePersianAnswer(value:string){
 }
 
 function formatChannelAnswer(value:string){
-  const lines=value.split(/\r?\n/),output:string[]=[];
+  // Normalize escaped line breaks returned by older channel reply branches.
+  const normalizedValue=String(value||"").replace(/\\r\\n/g,"\n").replace(/\\n/g,"\n").replace(/\\r/g,"\n");
+  const lines=normalizedValue.split(/\r?\n/),output:string[]=[];
   for(let i=0;i<lines.length;){
     const line=lines[i].trim();
     if(line.startsWith("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])){
@@ -1460,13 +1462,12 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     if(trackFlow.stage==="phone"){
       const phone=normalizeIranMobile(text);
       if(!phone)return {answer:"شماره موبایل معتبر نیست. شماره را با قالب ۰۹۱۲۳۴۵۶۷۸۹ یا +۹۸۹۱۲۳۴۵۶۷۸۹ وارد کن.",options:["لغو پیگیری"]};
-      const found=await pool.query(`SELECT order_number,customer_name,items,total_amount,currency,status,created_at,updated_at
-        FROM public.business_orders
-        WHERE workspace_id=$1 AND upper(order_number)=upper($2)
-          AND regexp_replace(translate(COALESCE(customer_phone,''),'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789'),'[^0-9]','','g')=$3
-        LIMIT 1`,[workspaceId,String(trackFlow.orderNumber||""),phone]);
-      if(!found.rowCount)return {answer:"سفارشی با این شماره سفارش و موبایل پیدا نشد. هر دو مورد را بررسی و دوباره وارد کن.",options:["لغو پیگیری"]};
-      const order=found.rows[0],orderItems=Array.isArray(order.items)?order.items:[];
+      // Normalize stored and submitted phone numbers through the same application helper.
+      const found=await pool.query(`SELECT order_number,customer_name,customer_phone,items,total_amount,currency,status,created_at,updated_at
+        FROM public.business_orders WHERE workspace_id=$1 AND upper(order_number)=upper($2) LIMIT 1`,[workspaceId,String(trackFlow.orderNumber||"")]);
+      const order=found.rows.find((row:any)=>normalizeIranMobile(String(row.customer_phone||""))===phone);
+      if(!order)return {answer:"سفارشی با این شماره سفارش و موبایل پیدا نشد. هر دو مورد را بررسی و دوباره وارد کن.",options:["لغو پیگیری","🏠 منوی اصلی"]};
+      const orderItems=Array.isArray(order.items)?order.items:[];
       const lines=orderItems.map((item:any)=>"• "+String(item.name||"قلم سفارش")+" × "+Number(item.quantity||1).toLocaleString("fa-IR")).join("\n");
       const total=Number(order.total_amount||0).toLocaleString("fa-IR")+" "+String(order.currency||"IRR");
       const date=new Date(order.created_at).toLocaleString("fa-IR",{timeZone:"Asia/Tehran",dateStyle:"short",timeStyle:"short"});
@@ -1630,7 +1631,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(orderReply?.options){
     const isCancel=/لغو شد|پیگیری لغو شد/.test(orderReply.answer||"");
     const isComplete=/با موفقیت ثبت شد/.test(orderReply.answer||"");
-    if(!isCancel&&!isComplete&&!orderReply.options.includes("لغو سفارش"))orderReply.options.push("لغو سفارش");
+    const isTracking=orderReply.options.includes("لغو پیگیری");
+    if(!isCancel&&!isComplete&&!isTracking&&!orderReply.options.includes("لغو سفارش"))orderReply.options.push("لغو سفارش");
     if(!orderReply.options.includes("🏠 منوی اصلی"))orderReply.options.push("🏠 منوی اصلی");
   }
   const bookingReply=(orderReply||isMainMenuCommand)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
@@ -1653,8 +1655,14 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       :"ساعات کاری هنوز در بخش «منوساز و اطلاعات» ثبت نشده است.";
   }else if(!bookingReply&&!orderReply&&/معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات/.test(normalizedText)){
     const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false&&x.type!=="service");
+    const card=(x:any,i:number)=>(i+1)+". 🛍️ "+String(x.name)+(x.price?"\n   "+x.price+" "+(x.priceUnit||"تومان"):"")+(x.colors?.length?"\n   رنگ‌ها: "+x.colors.join("، "):"");
+    const gridRows:string[]=[];
+    for(let i=0;i<items.length;i+=2){
+      const left=card(items[i],i),right=items[i+1]?card(items[i+1],i+1):"";
+      gridRows.push(right?left+"     │     "+right:left);
+    }
     answer=items.length
-      ?"فهرست محصولات قابل ارائه:\n"+items.map((x:any,i:number)=>(i+1)+". "+(x.category?x.category+" · ":"")+x.name+(x.price?" — "+x.price+" "+(x.priceUnit||""):"")+(x.colors?.length?"\n   رنگ‌ها: "+x.colors.join("، "):"")+(x.description?"\n   "+x.description:"")).join("\n")+"\n\nبرای سفارش، دکمه «انتخاب» محصول را بزن."
+      ?"🛍️ محصولات قابل ارائه\n\n"+gridRows.join("\n\n")+"\n\nبرای انتخاب هر محصول، دکمه مربوط به آن را از ردیف دکمه‌های زیر بزن."
       :"هنوز محصول فعالی در فهرست ثبت نشده است.";
   }else if(!bookingReply&&/پشتیبانی|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی/.test(normalizedText)){
     const info=businessData?.businessInfo||{};
