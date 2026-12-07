@@ -384,6 +384,28 @@ export async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,ki
   }
   return true;
 }
+export async function notifyCustomerConversation(pool:Pool,env:Env,workspaceId:string,conversationId:string,message:string){
+  const row=(await pool.query(`SELECT c.channel,cc.external_conversation_id,a.credentials_ciphertext,a.external_account_id
+    FROM public.channel_conversations cc
+    JOIN public.channel_accounts a ON a.id=cc.channel_account_id AND a.status='active'
+    JOIN public.channel_contacts c ON c.id=cc.contact_id
+    WHERE cc.id=$1 AND cc.workspace_id=$2 LIMIT 1`,[conversationId,workspaceId])).rows[0];
+  if(!row)return false;
+  const credential=await decryptChannelCredentials(String(row.credentials_ciphertext),env),channel=String(row.channel),target=String(row.external_conversation_id||"");
+  if(!target)return false;
+  if(channel==="telegram"||channel==="bale"){
+    const base=channel==="telegram"?"https://api.telegram.org/bot":"https://tapi.bale.ai/bot";
+    const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
+    const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"Customer message failed");
+  }else if(channel==="rubika"){
+    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
+    const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
+  }else if(channel==="instagram"){
+    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text}})});
+    const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"Customer message failed");
+  }
+  return true;
+}
 export async function notifyCustomerByPhone(pool:Pool,env:Env,workspaceId:string,phone:string,message:string){
   const digits=phone.replace(/\D/g,"");
   if(digits.length<7)return false;
