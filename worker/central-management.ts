@@ -385,13 +385,13 @@ export async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,ki
   return true;
 }
 export async function notifyCustomerConversation(pool:Pool,env:Env,workspaceId:string,conversationId:string,message:string){
-  const row=(await pool.query(`SELECT c.channel,cc.external_conversation_id,a.credentials_ciphertext,a.external_account_id
+  const row=(await pool.query(`SELECT c.channel,COALESCE(cc.external_conversation_id,c.external_customer_id) AS target,a.credentials_ciphertext,a.external_account_id
     FROM public.channel_conversations cc
     JOIN public.channel_accounts a ON a.id=cc.channel_account_id AND a.status='active'
     JOIN public.channel_contacts c ON c.id=cc.contact_id
     WHERE cc.id=$1 AND cc.workspace_id=$2 LIMIT 1`,[conversationId,workspaceId])).rows[0];
   if(!row)return false;
-  const credential=await decryptChannelCredentials(String(row.credentials_ciphertext),env),channel=String(row.channel),target=String(row.external_conversation_id||"");
+  const credential=await decryptChannelCredentials(String(row.credentials_ciphertext),env),channel=String(row.channel),target=String(row.target||"");
   if(!target)return false;
   if(channel==="telegram"||channel==="bale"){
     const base=channel==="telegram"?"https://api.telegram.org/bot":"https://tapi.bale.ai/bot";
