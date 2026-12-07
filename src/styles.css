@@ -670,3 +670,6 @@
 .management-link-copy-row>code{flex:1;min-width:160px}
 .management-link-copy-row>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 11px;border:1px solid #7568ed66;border-radius:8px;background:#7568ed18;color:#d8d3ff;font-size:11px;cursor:pointer}
 .management-link-copy-row>button:hover{background:#7568ed30}
+
+/* Keep the completion mark at the leading edge of each RTL setup step. */
+.portal-step>span{order:0;flex-shrink:0}.portal-step>div{order:1;min-width:0}
