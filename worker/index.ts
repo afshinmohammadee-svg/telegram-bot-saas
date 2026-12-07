@@ -1432,7 +1432,7 @@ function catalogOrderPrice(item:any){
 async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string,data:any){
   const normalized=normalizeBookingText(text);
   const isHome=/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalized);
-  const isIntro=/^(?:معرفی محصولات|معرفی محصول|محصولات)$/.test(normalized);
+  const isIntro=/^(?:معرفی محصولات|معرفی محصول|محصولات|محصولات و خدمات)$/.test(normalized);
   const clear=async()=>pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
   const save=async(state:any)=>pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{catalogBrowse}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(state)]);
   if(isHome){await clear();return null;}
@@ -1445,7 +1445,7 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
     await save(state);
   }else if(!state)return null;
   const isProductChoice=normalized.startsWith("انتخاب:");
-  const isOrderAction=/^(?:ثبت سفارش|سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|سبد خرید|لغو سفارش|انصراف از سفارش)$/.test(normalized);
+  const isOrderAction=/^(?:ثبت سفارش|سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|سبد خرید|لغو سفارش|انصراف از سفارش|پیگیری سفارش|پیگیری|وضعیت سفارش|رزرو|رزرو وقت|پشتیبانی|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|ساعات کاری|ساعت کاری)$/.test(normalized);
   if(!isIntro&&(isProductChoice||isOrderAction)){await clear();return null;}
   const renderCategories=async()=>{
     const pageSize=12;
@@ -1453,6 +1453,7 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
     const visible=categories.slice(start,start+pageSize);
     const lines=visible.map((category:string,i:number)=>(start+i+1)+". "+category+" ("+products.filter((x:any)=>String(x.category||"").trim()===category).length+")");
     const options=visible.map((_:string,i:number)=>"دسته "+(i+1));
+    if(start>0)options.push("دسته‌های قبلی");
     if(start+pageSize<categories.length)options.push("دسته‌های بعدی");
     options.push("همه محصولات","جستجوی محصولات","🏠 منوی اصلی");
     await save(state);
@@ -1461,6 +1462,10 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   if(isIntro)return await renderCategories();
   if(normalized==="دسته‌های بعدی"){
     state.categoryPage=Number(state.categoryPage||0)+1;
+    return await renderCategories();
+  }
+  if(normalized==="دسته‌های قبلی"){
+    state.categoryPage=Math.max(0,Number(state.categoryPage||0)-1);
     return await renderCategories();
   }
   if(normalized==="دسته‌بندی‌ها"||normalized==="بازگشت به دسته‌ها"){
@@ -1796,7 +1801,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const bookingReply=(orderReply||catalogReply||isMainMenuCommand)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,message.text,businessData);
   const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizedIncoming);
   const isMenuNavigation=isMainMenuCommand||/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedIncoming);
-  const menuReply=orderReply||bookingReply?null:(isMenuNavigation?await handleBusinessMenu(pool,conversationId,message.text,businessData):builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData));
+  const menuReply=orderReply||bookingReply||catalogReply?null:(isMenuNavigation?await handleBusinessMenu(pool,conversationId,message.text,businessData):builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData));
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&!x.parent&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title)))).slice(0,12);
   const menuLabels=buildBusinessRootMenu(businessData);
   
