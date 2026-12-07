@@ -1865,6 +1865,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const normalizedIncoming=normalizeBookingText(message.text);
   const isMainMenuCommand=/^(?:\/start|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalizedIncoming);
+  const visitorStorefrontUrl=businessData?.storefrontUrl?new URL(businessData.storefrontUrl):null;
+  if(visitorStorefrontUrl){const visitorToken=await createStorefrontVisitorToken(env,{workspaceId,channel,channelAccountId:accountId,conversationId,externalCustomerId:String(from.id),expiresAt:Date.now()+7*24*60*60*1000});visitorStorefrontUrl.searchParams.set("v",visitorToken)}
   // Home is a global navigation action: clear every active flow and stale submenu path atomically.
   if(isMainMenuCommand){
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath'-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
@@ -1903,7 +1905,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       ?"🛍️ فهرست محصولات\n\n"+items.map((x:any,i:number)=>(i+1)+". "+String(x.name)+(x.price?" — "+x.price+" "+(x.priceUnit||"تومان"):"")+(x.colors?.length?"\n   رنگ‌بندی: "+x.colors.join("، "):"")+(x.description?"\n   "+String(x.description).slice(0,180):"")).join("\n\n")+"\n\nبرای انتخاب محصول، دکمه نام آن را از پایین انتخاب کن."
       :"هنوز محصول فعالی در فهرست ثبت نشده است.";
   }else if(!bookingReply&&/صفحه عمومی|صفحه خدمات و سفارش/.test(normalizedText)){
-    answer=businessData?.storefrontUrl?"🌐 صفحه عمومی کسب‌وکار و ثبت درخواست:\\n"+businessData.storefrontUrl:"لینک صفحه عمومی هنوز آماده نشده است.";
+    answer=(visitorStorefrontUrl?.toString()||businessData?.storefrontUrl)?"🌐 صفحه عمومی کسب‌وکار و ثبت درخواست:\\n"+(visitorStorefrontUrl?.toString()||businessData.storefrontUrl):"لینک صفحه عمومی هنوز آماده نشده است.";
   }else if(!bookingReply&&/پشتیبانی|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی/.test(normalizedText)){
     const info=businessData?.businessInfo||{};
     const lines=[["تلفن",info.phone],["واتساپ",info.whatsapp],["ایمیل",info.email],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]].filter((x:any)=>typeof x[1]==="string"&&x[1].trim());
@@ -1931,7 +1933,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const activeReply=orderReply||bookingReply;
   // One keyboard contract for all channels: flow options stay exact; root menus never show Back.
   const replyLabels=activeReply?.options?.length?activeReply.options:(catalogReply?.options?.length?catalogReply.options:menuReply?.options||menuLabels);
-  if(isMainMenuCommand&&businessData?.storefrontUrl&&!replyLabels.includes("🌐 صفحه خدمات و سفارش"))replyLabels.push("🌐 صفحه خدمات و سفارش");
+  if(isMainMenuCommand&&visitorStorefrontUrl&&!replyLabels.includes("🌐 صفحه خدمات و سفارش"))replyLabels.push("🌐 صفحه خدمات و سفارش");
   const photoItemsForButtons=(catalogReply?.photoItems||[]).slice(0,4);
   const allButtonLabels=Array.from(new Set([...replyLabels,...photoItemsForButtons.map((item:any)=>"انتخاب: "+String(item.name).slice(0,48))]));
   const buttonMap:Record<string,string>={},buttonIds:Record<string,string>={};
