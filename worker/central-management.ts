@@ -360,11 +360,11 @@ async function decryptChannelCredentials(payload:string,env:Env):Promise<Record<
   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12)},await channelCredentialKey(env),bytes.slice(12));
   return JSON.parse(new TextDecoder().decode(plain));
 }
-async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,kind:"order"|"reservation",id:string,status:string){
+export async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,kind:"order"|"reservation",id:string,status:string){
   const row=kind==="order"
     ?(await pool.query("SELECT o.order_number,o.customer_name,o.channel,c.external_conversation_id,a.credentials_ciphertext,a.external_account_id FROM public.business_orders o JOIN public.channel_conversations c ON c.id=o.conversation_id JOIN public.channel_accounts a ON a.id=c.channel_account_id WHERE o.id=$1 AND o.workspace_id=$2 AND a.status='active'",[id,workspaceId])).rows[0]
-    :(await pool.query("SELECT r.service_name,r.customer_name,r.channel,r.starts_at,c.external_conversation_id,a.credentials_ciphertext,a.external_account_id FROM public.business_reservations r JOIN public.channel_conversations c ON c.id=r.conversation_id JOIN public.channel_accounts a ON a.id=c.channel_account_id WHERE r.id=$1 AND r.workspace_id=$2 AND a.status='active'",[id,workspaceId])).rows[0];
-  if(!row||!row.external_conversation_id)return false;
+    :(await pool.query("SELECT r.service_name,r.customer_name,r.channel,r.starts_at,r.external_customer_id,c.external_conversation_id,a.credentials_ciphertext,a.external_account_id FROM public.business_reservations r JOIN public.channel_conversations c ON c.id=r.conversation_id JOIN public.channel_accounts a ON a.id=c.channel_account_id WHERE r.id=$1 AND r.workspace_id=$2 AND a.status='active'",[id,workspaceId])).rows[0];
+  if(!row||!(row.external_conversation_id||row.external_customer_id))return false;
   const labels:Record<string,string>={confirmed:"تأیید شد",cancelled:"لغو شد",processing:"وارد مرحله آماده‌سازی شد",ready:"آماده تحویل است",completed:"تکمیل شد"};
   const title=kind==="order"?"سفارش":"رزرو";
   const detail=kind==="order"?"شماره سفارش: "+row.order_number:"خدمت: "+row.service_name+"\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(row.starts_at));
@@ -373,13 +373,13 @@ async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,kind:"ord
   const channel=String(row.channel);
   if(channel==="telegram"||channel==="bale"){
     const base=channel==="telegram"?"https://api.telegram.org/bot":"https://tapi.bale.ai/bot";
-    const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:row.external_conversation_id,text:message})});
+    const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:(row.external_conversation_id||row.external_customer_id),text:message})});
     const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"ارسال پیام مشتری ناموفق بود.");
   }else if(channel==="rubika"){
     const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:row.external_conversation_id,text:message})});
     const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"ارسال پیام روبیکا ناموفق بود.");
   }else if(channel==="instagram"){
-    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:row.external_conversation_id},message:{text:message}})});
+    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:(row.external_conversation_id||row.external_customer_id)},message:{text:message}})});
     const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"ارسال پیام اینستاگرام ناموفق بود.");
   }
   return true;
