@@ -5,6 +5,7 @@ import { Bot, LogIn, ShieldCheck, UserPlus, Sparkles, Eye, EyeOff } from "lucide
 import App from "./App";
 import SuperAdminPanel from "./SuperAdminPanel";
 import CustomerPortalPage from "./CustomerPortalPage";
+import PublicStorefrontPage from "./PublicStorefrontPage";
 type AuthUser={id:string;name:string;email:string;role?:string};
 export default function AuthGate(){
  const {data:session,isPending,refetch}=authClient.useSession();
@@ -32,6 +33,7 @@ export default function AuthGate(){
  }
  async function signOut(){try{const result=await authClient.signOut();if(result?.error)throw new Error(result.error.message||"خروج از حساب انجام نشد.");}catch(error){console.error("Sign out failed",error);setError("خروج از حساب انجام نشد؛ اتصال را بررسی کن و دوباره بزن.");return;}try{await refetch()}catch(error){console.error("Session refresh after sign out failed",error)}window.location.replace("/") }
  if(window.location.pathname==="/customer")return <CustomerPortalPage/>;
+ if(window.location.pathname.startsWith("/s/"))return <PublicStorefrontPage/>;
  if(isPending)return <div className="auth-screen auth-screen-animated" dir="rtl"><div className="auth-card"><Bot/><p>در حال بررسی نشست امن…</p></div></div>;
  if(!user)return <div className="auth-screen" dir="rtl"><form className="auth-card auth-card-vivid auth-card-enter" onSubmit={submit}>
   <div className="auth-brand"><span><Bot size={25}/></span><div><b>تلگرام‌یار</b><small>دستیار هوشمند کسب‌وکار</small></div></div>
