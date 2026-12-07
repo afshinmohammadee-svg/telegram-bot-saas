@@ -347,7 +347,55 @@ ${next}`;
   const amountText = amounts.rows.length ? amounts.rows.map((row: any) => Number(row.amount).toLocaleString("fa-IR") + " " + row.currency).join("، ") : "۰";
   return `📊 گزارش امروز\n\nسفارش‌های ثبت‌شده: ${Number(o.total).toLocaleString("fa-IR")}\nدر انتظار تأیید: ${Number(o.pending).toLocaleString("fa-IR")}\nمجموع مبالغ غیرلغوشده: ${amountText}\n\nنوبت‌های امروز: ${Number(r.total).toLocaleString("fa-IR")}\nدر انتظار تأیید: ${Number(r.pending).toLocaleString("fa-IR")}\nتأییدشده: ${Number(r.confirmed).toLocaleString("fa-IR")}`;
 }
-async function handleCommand(pool: Pool, workspaceId: string, text: string, profileType: string) {
+
+function channelCredentialKey(env: Env): Promise<CryptoKey> {
+  const raw=env.CREDENTIALS_ENCRYPTION_KEY||env.BOT_TOKEN_ENCRYPTION_KEY;
+  if(!raw)throw new Error("CREDENTIALS_ENCRYPTION_KEY is not configured");
+  const bytes=/^[a-f0-9]{64}$/i.test(raw)?Uint8Array.from(raw.match(/../g)!.map(x=>parseInt(x,16))):Uint8Array.from(atob(raw),x=>x.charCodeAt(0));
+  const keyBytes=bytes.length===32?bytes:new Uint8Array(createHash("sha256").update(raw,"utf8").digest());
+  return crypto.subtle.importKey("raw",keyBytes,{name:"AES-GCM"},false,["decrypt"]);
+}
+async function decryptChannelCredentials(payload:string,env:Env):Promise<Record<string,string>>{
+  const bytes=Uint8Array.from(Buffer.from(payload,"base64"));
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12)},await channelCredentialKey(env),bytes.slice(12));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,kind:"order"|"reservation",id:string,status:string){
+  const row=kind==="order"
+    ?(await pool.query("SELECT o.order_number,o.customer_name,o.channel,c.external_conversation_id,a.credentials_ciphertext,a.external_account_id FROM public.business_orders o JOIN public.channel_conversations c ON c.id=o.conversation_id JOIN public.channel_accounts a ON a.id=c.channel_account_id WHERE o.id=$1 AND o.workspace_id=$2 AND a.status='active'",[id,workspaceId])).rows[0]
+    :(await pool.query("SELECT r.service_name,r.customer_name,r.channel,r.starts_at,c.external_conversation_id,a.credentials_ciphertext,a.external_account_id FROM public.business_reservations r JOIN public.channel_conversations c ON c.id=r.conversation_id JOIN public.channel_accounts a ON a.id=c.channel_account_id WHERE r.id=$1 AND r.workspace_id=$2 AND a.status='active'",[id,workspaceId])).rows[0];
+  if(!row||!row.external_conversation_id)return false;
+  const labels:Record<string,string>={confirmed:"تأیید شد",cancelled:"لغو شد",processing:"وارد مرحله آماده‌سازی شد",ready:"آماده تحویل است",completed:"تکمیل شد"};
+  const title=kind==="order"?"سفارش":"رزرو";
+  const detail=kind==="order"?"شماره سفارش: "+row.order_number:"خدمت: "+row.service_name+"\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(row.starts_at));
+  const message="سلام "+(row.customer_name||"")+" 🌷\nوضعیت "+title+" شما: "+(labels[status]||status)+"\n"+detail;
+  const credential=await decryptChannelCredentials(String(row.credentials_ciphertext),env);
+  const channel=String(row.channel);
+  if(channel==="telegram"||channel==="bale"){
+    const base=channel==="telegram"?"https://api.telegram.org/bot":"https://tapi.bale.ai/bot";
+    const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:row.external_conversation_id,text:message})});
+    const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"ارسال پیام مشتری ناموفق بود.");
+  }else if(channel==="rubika"){
+    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:row.external_conversation_id,text:message})});
+    const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"ارسال پیام روبیکا ناموفق بود.");
+  }else if(channel==="instagram"){
+    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:row.external_conversation_id},message:{text:message}})});
+    const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"ارسال پیام اینستاگرام ناموفق بود.");
+  }
+  return true;
+}
+export async function notifyManagementWorkspace(pool:Pool,env:Env,workspaceId:string,message:string){
+  try{
+    const recipients=await pool.query("SELECT DISTINCT m.platform,m.external_chat_id,i.encrypted_token FROM public.workspaces w JOIN (SELECT w.owner_user_id AS user_id FROM public.workspaces w WHERE w.id=$1 UNION SELECT wm.user_id FROM public.workspace_members wm WHERE wm.workspace_id=$1 AND wm.role IN ('owner','admin','manager')) users ON true JOIN public.management_channel_accounts m ON m.user_id=users.user_id JOIN public.central_bot_integrations i ON i.platform=m.platform AND i.status='active' WHERE w.id=$1",[workspaceId]);
+    for(const recipient of recipients.rows){
+      try{const platform=recipient.platform as Platform;await sendMessage(platform,decryptToken(String(recipient.encrypted_token),env),String(recipient.external_chat_id),message);}
+      catch(error){console.error("Central management notification failed",recipient.platform,error instanceof Error?error.message:String(error));}
+    }
+    return recipients.rowCount||0;
+  }catch(error){console.error("Central management recipient lookup failed",error instanceof Error?error.message:String(error));return 0;}
+}
+
+async function handleCommand(pool: Pool, workspaceId: string, text: string, profileType: string, env:Env) {
   const normalized = normalizeText(text);
   if (/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalized)) {
     const options = profileType === "shop" ? ["📦 سفارش‌های جدید","📊 گزارش فروش امروز","ℹ️ راهنما"] :
@@ -378,13 +426,15 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
       "تکمیل":{status:"completed",allowed:["ready"],label:"تکمیل شد"},
     };
     const next=transition[action];
-    const updated = await pool.query("UPDATE public.business_orders SET status=$3,updated_at=now() WHERE workspace_id=$1 AND upper(order_number)=upper($2) AND status=ANY($4::text[]) RETURNING order_number", [workspaceId, orderNumber, next.status, next.allowed]);
+    const updated = await pool.query("UPDATE public.business_orders SET status=$3,updated_at=now() WHERE workspace_id=$1 AND upper(order_number)=upper($2) AND status=ANY($4::text[]) RETURNING id,order_number", [workspaceId, orderNumber, next.status, next.allowed]);
+    if(updated.rowCount&&["confirmed","cancelled","processing","ready","completed"].includes(next.status)){try{await sendCustomerStatus(pool,env,workspaceId,"order",String(updated.rows[0].id),next.status);}catch(error){console.error("Order customer notification failed",error instanceof Error?error.message:String(error));}}
     return updated.rowCount ? `سفارش ${updated.rows[0].order_number} ${next.label}.` : "سفارش پیدا نشد یا مرحله قبلی آن با این اقدام سازگار نیست.";
   }
   const reservationMatch = normalized.match(/^(تایید|تأیید|لغو) نوبت\s+([0-9a-f-]{36})$/i);
   if (reservationMatch) {
     const status = reservationMatch[1] === "لغو" ? "cancelled" : "confirmed";
-    const updated = await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2::uuid AND status='requested' RETURNING service_name", [workspaceId, reservationMatch[2], status]);
+    const updated = await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2::uuid AND status='requested' RETURNING id,service_name", [workspaceId, reservationMatch[2], status]);
+    if(updated.rowCount){try{await sendCustomerStatus(pool,env,workspaceId,"reservation",String(updated.rows[0].id),status);}catch(error){console.error("Reservation customer notification failed",error instanceof Error?error.message:String(error));}}
     return updated.rowCount ? `نوبت «${updated.rows[0].service_name}» با موفقیت ${status === "confirmed" ? "تأیید" : "لغو"} شد.` : "نوبت پیدا نشد یا قبلاً تعیین‌تکلیف شده است.";
   }
   return "دستور را متوجه نشدم. از دکمه‌های منو استفاده کن یا «راهنما» را بفرست.";
@@ -446,7 +496,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     return json({ ok: true, workspace: false });
   }
   const profileType = await workspaceProfileType(pool, String(workspace.id));
-  const answer = await handleCommand(pool, String(workspace.id), update.text, profileType);
+  const answer = await handleCommand(pool, String(workspace.id), update.text, profileType, env);
   const isRootMenu=/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalizeText(update.text));
   const addHome=(source:{text:string}[][])=> {
     const rows=source.map(row=>row.map(item=>({...item})));
