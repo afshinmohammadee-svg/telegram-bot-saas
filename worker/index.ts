@@ -1437,7 +1437,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   // «ثبت سفارش» یک اقدام داخل سبد است، نه فرمان شروع مجدد؛ آن را عمداً از start جدا می‌کنیم.
   const start=/^(?:سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|سبد خرید)$/.test(normalized);
   const explicitChoice=normalized.startsWith("انتخاب:")?normalized.slice("انتخاب:".length).trim():"";
-  const requestedItem=items.find((item:any)=>{const name=normalizeBookingText(String(item.name)).replace(/[\u200B-\u200D\uFEFF\uFE0F]/g,"").replace(/[\u{1F6CD}\u{1F6D2}]/gu,"").trim();return explicitChoice?name===explicitChoice:name.length>=3&&normalized.includes(name)&&/(?:سفارش|خرید|میخوام|می خواهم|می‌خواهم|میخواهم|میخوامش|می‌خوامش)/.test(normalized);});
+  const requestedItem=items.find((item:any)=>{const name=normalizeBookingText(String(item.name)).replace(/[\u200B-\u200D\uFEFF\uFE0F]/g,"").replace(/[\u{1F6CD}\u{1F6D2}]/gu,"").trim();return explicitChoice?name.slice(0,48)===explicitChoice:name.length>=3&&normalized.includes(name)&&/(?:سفارش|خرید|میخوام|می خواهم|می‌خواهم|میخواهم|میخوامش|می‌خوامش)/.test(normalized);});
   const isSpecificOrderRequest=Boolean(requestedItem);
   // Natural-language purchase requests enter the shared catalog flow on every channel.
   // Keep this separate from an active checkout so «ثبت سفارش» never resets the cart.
@@ -1540,7 +1540,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
       return {answer:"قلم بعدی را انتخاب کن:",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"ثبت سفارش","لغو سفارش"]};
     }
     const requestedName=normalized.startsWith("انتخاب:")?normalized.slice("انتخاب:".length).trim():normalized;
-    const selected=items.find((x:any)=>normalizeBookingText(String(x.name))===requestedName&&requestedName.length>=2);
+    const selected=items.find((x:any)=>normalizeBookingText(String(x.name)).slice(0,48)===requestedName&&requestedName.length>=2);
     if(!selected)return {answer:"یکی از نام‌های فهرست را دقیقاً انتخاب کن تا به سبد اضافه شود.",options:[...items.slice(0,10).map((x:any)=>String(x.name).slice(0,60)),"لغو سفارش"]};
     const price=catalogOrderPrice(selected);
     flow={...flow,stage:selected.colors?.length?"color":"quantity",selected:{id:String(selected.id||""),name:String(selected.name).slice(0,160),quantity:1,unitPrice:price??0,pricePending:price===null,image:typeof selected.image==="string"?selected.image:"",colors:Array.isArray(selected.colors)?selected.colors:[]},selectedType:selected.type||"product"};
