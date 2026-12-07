@@ -385,7 +385,7 @@ export async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,ki
   return true;
 }
 export async function notifyCustomerByPhone(pool:Pool,env:Env,workspaceId:string,phone:string,message:string){
-  const digits=phone.replace(/\\D/g,"");
+  const digits=phone.replace(/\D/g,"");
   if(digits.length<7)return false;
   const matches=await pool.query(`SELECT c.channel,c.external_customer_id,COALESCE(conv.external_conversation_id,c.external_customer_id) AS target,a.credentials_ciphertext,a.external_account_id
     FROM public.channel_contacts c
