@@ -825,7 +825,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   if(!result.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
   const row=result.rows[0],config=row.config||{},data=config.businessData||{},info=data.businessInfo||{};
   const catalog=Array.isArray(data.catalogItems)?data.catalogItems.filter((x:any)=>x&&x.available!==false&&x.name).map((x:any)=>({id:String(x.id||""),type:x.type==="service"?"service":"product",name:String(x.name),description:String(x.description||""),price:String(x.price||""),priceUnit:String(x.priceUnit||""),image:String(x.image||""),category:String(x.category||""),details:x.details&&typeof x.details==="object"?x.details:{}})):[];
-  const records=Array.isArray(row.module?.records)?row.module.records.filter((x:any)=>x&&typeof x==="object").slice(0,200):[];
+  const records=Array.isArray(row.module?.records)?row.module.records.filter((x:any)=>x&&typeof x==="object").slice(0,200).map((x:any)=>({...x,description:x.description||[x.transaction,x.propertyType,x.area&&String(x.area)+" متر",x.rooms&&String(x.rooms)+" اتاق",x.specialty,x.doctor&&"پزشک: "+x.doctor,x.duration,x.schedule,x.address].filter(Boolean).join(" · ")})):[];
   return json({business:{name:info.name||row.business_name||row.workspace_name,phone:info.phone||"",address:info.address||"",intro:info.intro||"",website:info.website||"",banner:data.botBanner||"",timezone:info.timezone||"Asia/Tehran",templateKey:row.template_key},catalog,records,module:row.module||{}});
  }
  if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
