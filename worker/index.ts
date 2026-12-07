@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 import { createAuth } from "../src/lib/auth-core";
-import { managementBotsApi, managementLinkChallengeApi, managementWebhook, notifyManagementWorkspace } from "./central-management";
+import { managementBotsApi, managementLinkChallengeApi, managementWebhook, notifyManagementWorkspace, sendCustomerStatus } from "./central-management";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -785,27 +785,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     WHERE r.id=$1 AND r.workspace_id=$2 LIMIT 1`,[id,workspaceId]);
   if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
   const reservation=current.rows[0];
-  if(status==="confirmed"&&reservation.status!=="confirmed"){
-    const dateLabel=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:reservation.timezone||"Asia/Tehran"}).format(new Date(reservation.starts_at));
-    const message="خبر خوب! وقتت تأیید شد 🌷\nخدمت: "+reservation.service_name+"\nزمان: "+dateLabel+"\nمنتظرت هستیم.";
-    try{
-      const credential=await decryptCredential(env,reservation.credentials_ciphertext);
-      let sentId="";
-      if(reservation.channel==="telegram"){
-        const response=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:reservation.external_customer_id,text:message})});
-        const result=await response.json() as {ok?:boolean;description?:string;result?:{message_id:number}};
-        if(!response.ok||!result.ok||!result.result?.message_id)throw new Error(result.description||"ارسال پیام تلگرام ناموفق بود.");
-        sentId=String(result.result.message_id);
-      }else if(reservation.channel==="instagram"){
-        const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||reservation.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:reservation.external_customer_id},message:{text:message}})});
-        const result=await response.json() as {message_id?:string;error?:{message?:string}};
-        if(!response.ok||!result.message_id)throw new Error(result.error?.message||"ارسال پیام اینستاگرام ناموفق بود.");
-        sentId=result.message_id;
-      }else throw new Error("کانال این رزرو برای ارسال پیام پشتیبانی نمی‌شود.");
-      await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) SELECT conversation_id,$2,'outbound','assistant',$3,now(),now(),'sent' FROM public.business_reservations WHERE id=$1 ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[id,sentId,message]);
-    }catch(error){console.error("Reservation confirmation notification failed",error);return json({error:"رزرو هنوز تأیید نشد؛ ارسال پیام به مشتری ناموفق بود. اتصال کانال را بررسی و دوباره تلاش کن."},502);}
-  }
-  const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status",[id,workspaceId,status]);
+  if(["confirmed","cancelled"].includes(status)&&reservation.status!==status){\n    try{await sendCustomerStatus(pool,env,workspaceId,"reservation",id,status);}\n    catch(error){console.error("Reservation notification failed",error);return json({error:"وضعیت رزرو تغییر نکرد؛ ارسال پیام به مشتری ناموفق بود. اتصال کانال را بررسی و دوباره تلاش کن."},502);}\n  }\n  const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status",[id,workspaceId,status]);
   if(!updated.rowCount)return json({error:"به‌روزرسانی وضعیت رزرو انجام نشد."},409);
   return json({success:true,reservation:updated.rows[0],notificationSent:status==="confirmed"});
 }
@@ -823,7 +803,7 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
   const number="ORD-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,4).toUpperCase();
   const saved=await pool.query("INSERT INTO public.business_orders(workspace_id,crm_lead_id,order_number,customer_name,customer_phone,channel,items,total_amount,notes) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at",[workspace.id,leadId,number,name,phone,channel,JSON.stringify(items),total,notes]);return json({success:true,order:saved.rows[0]});
  }
- if(request.method==="PUT"){const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"",notes=typeof body.notes==="string"?body.notes.trim():null;if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","confirmed","processing","ready","completed","cancelled"].includes(status)||(notes!==null&&notes.length>3000))return json({error:"شناسه یا وضعیت سفارش معتبر نیست."},400);const saved=await pool.query("UPDATE public.business_orders SET status=$3,notes=COALESCE($4,notes),updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,notes,updated_at",[id,workspace.id,status,notes]);if(!saved.rowCount)return json({error:"سفارش پیدا نشد."},404);return json({success:true,order:saved.rows[0]});}
+ if(request.method==="PUT"){const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"",notes=typeof body.notes==="string"?body.notes.trim():null;if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","confirmed","processing","ready","completed","cancelled"].includes(status)||(notes!==null&&notes.length>3000))return json({error:"شناسه یا وضعیت سفارش معتبر نیست."},400);const before=await pool.query("SELECT status FROM public.business_orders WHERE id=$1 AND workspace_id=$2",[id,workspace.id]);if(!before.rowCount)return json({error:"سفارش پیدا نشد."},404);if(before.rows[0].status!==status&&["confirmed","cancelled","processing","ready","completed"].includes(status)){try{await sendCustomerStatus(pool,env,workspace.id,"order",id,status);}catch(error){console.error("Order notification failed",error);return json({error:"وضعیت سفارش تغییر نکرد؛ ارسال پیام به مشتری ناموفق بود."},502);}}const saved=await pool.query("UPDATE public.business_orders SET status=$3,notes=COALESCE($4,notes),updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,notes,updated_at",[id,workspace.id,status,notes]);if(!saved.rowCount)return json({error:"سفارش پیدا نشد."},404);return json({success:true,order:saved.rows[0]});}
  return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
 }
 async function customerPortalApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
