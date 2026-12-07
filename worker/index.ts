@@ -1012,11 +1012,8 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const allowed=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen1.5-14b-chat-awq","@cf/qwen/qwen3.8-27b"];
   const autoReplyGroupMessages=body.autoReplyGroupMessages===true;
-  const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
-    WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-  // Group/comment replies have a limited free allowance; other AI features remain plan-gated.
-  if(!entitlement.rowCount&&!autoReplyGroupMessages)return json({error:"برای استفاده از هوش مصنوعی ابتدا پلن فعال کن."},402);
-  if(entitlement.rowCount&&entitlement.rows[0].features?.aiReplies===false&&!autoReplyGroupMessages)return json({error:"پاسخ هوشمند در پلن فعلی فعال نیست."},403);
+  // Saving preferences is always allowed. Runtime entitlement checks still protect
+  // private AI replies; group/comment replies have their own 20/day free quota.
   const requestedModel=typeof body.model==="string"?body.model:"";
   const model=requestedModel==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(allowed.includes(requestedModel)?requestedModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   const prompt=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):"";
