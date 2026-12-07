@@ -447,10 +447,16 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   }
   const profileType = await workspaceProfileType(pool, String(workspace.id));
   const answer = await handleCommand(pool, String(workspace.id), update.text, profileType);
+  const isRootMenu=/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalizeText(update.text));
+  const addHome=(source:{text:string}[][])=> {
+    const rows=source.map(row=>row.map(item=>({...item})));
+    if(!isRootMenu&&!rows.some(row=>row.some(item=>normalizeText(item.text)==="🏠 منوی اصلی")))rows.push([{text:"🏠 منوی اصلی"}]);
+    return rows;
+  };
   if(typeof answer==="string"){
-    await sendMessage(platform,token,update.chatId,answer,managementKeyboard(profileType));
+    await sendMessage(platform,token,update.chatId,answer,addHome(managementKeyboard(profileType)));
   }else{
-    await sendMessage(platform,token,update.chatId,answer.text,answer.keyboard||managementKeyboard(profileType));
+    await sendMessage(platform,token,update.chatId,answer.text,addHome(answer.keyboard||managementKeyboard(profileType)));
     for(const photo of answer.photos||[]){
       try{await sendOrderImage(platform,token,update.chatId,photo.image,photo.caption);}
       catch(error){console.error("Central management order image delivery failed",error instanceof Error?error.message:String(error));}
