@@ -1943,7 +1943,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
     if(sentData.ok&&isMainMenuCommand&&typeof businessData?.botBanner==="string"&&businessData.botBanner){
       try{
-        const match=businessData.botBanner.match(/^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+        const match=businessData.botBanner.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
         if(match&&(match[2].length*3/4)<=102400){
           const bytes=Uint8Array.from(atob(match[2]),character=>character.charCodeAt(0));
           const blob=new Blob([bytes],{type:"image/"+match[1]});
