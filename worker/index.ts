@@ -785,9 +785,13 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     WHERE r.id=$1 AND r.workspace_id=$2 LIMIT 1`,[id,workspaceId]);
   if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
   const reservation=current.rows[0];
-  if(["confirmed","cancelled"].includes(status)&&reservation.status!==status){\n    try{await sendCustomerStatus(pool,env,workspaceId,"reservation",id,status);}\n    catch(error){console.error("Reservation notification failed",error);return json({error:"وضعیت رزرو تغییر نکرد؛ ارسال پیام به مشتری ناموفق بود. اتصال کانال را بررسی و دوباره تلاش کن."},502);}\n  }\n  const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status",[id,workspaceId,status]);
+  if(["confirmed","cancelled"].includes(status)&&reservation.status!==status){
+    try{await sendCustomerStatus(pool,env,workspaceId,"reservation",id,status);}
+    catch(error){console.error("Reservation notification failed",error);return json({error:"وضعیت رزرو تغییر نکرد؛ ارسال پیام به مشتری ناموفق بود. اتصال کانال را بررسی و دوباره تلاش کن."},502);}
+  }
+  const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status",[id,workspaceId,status]);
   if(!updated.rowCount)return json({error:"به‌روزرسانی وضعیت رزرو انجام نشد."},409);
-  return json({success:true,reservation:updated.rows[0],notificationSent:status==="confirmed"});
+  return json({success:true,reservation:updated.rows[0],notificationSent:["confirmed","cancelled"].includes(status)});
 }
 async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
