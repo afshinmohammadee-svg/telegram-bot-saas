@@ -714,6 +714,7 @@ function normalizeBusinessData(input:unknown){
   const text=(v:unknown,max=1200)=>typeof v==="string"?v.trim().slice(0,max):"";
   const list=(v:unknown,max:number)=>Array.isArray(v)?v.slice(0,max):[];
   return {
+    botBanner:typeof value.botBanner==="string"&&/^data:image\\/(jpeg|png|webp);base64,/.test(value.botBanner)?value.botBanner:"",
     menuItems:list(value.menuItems,100).map((x:any)=>({id:text(x?.id,40),title:text(x?.title,100),description:text(x?.description,1000),parent:text(x?.parent,100),enabled:x?.enabled!==false})),
     catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})),
     catalogCategories:list(value.catalogCategories,100).map((x:any)=>({id:text(x?.id,40),name:text(x?.name,100),icon:text(x?.icon,16)||"📦",image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})).filter((x:any)=>x.id&&x.name),
@@ -880,7 +881,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const data=normalizeBusinessData(body.businessData);
   const serialized=JSON.stringify(data);
   const imageTooLarge=(value:any)=>typeof value==="string"&&value.startsWith("data:image/")&&((value.split(",")[1]?.length||0)*3/4)>102400;
-  if((data.catalogItems||[]).some((item:any)=>imageTooLarge(item.image))||(data.catalogCategories||[]).some((category:any)=>imageTooLarge(category.image)))return json({error:"حجم هر تصویر نباید بیشتر از ۱۰۰ کیلوبایت باشد."},413);
+  if((data.catalogItems||[]).some((item:any)=>imageTooLarge(item.image))||(data.catalogCategories||[]).some((category:any)=>imageTooLarge(category.image))||imageTooLarge(data.botBanner))return json({error:"حجم هر تصویر نباید بیشتر از ۱۰۰ کیلوبایت باشد."},413);
   if(serialized.length>24_000_000)return json({error:"حجم کل اطلاعات بیش از حد مجاز است؛ تعداد تصاویر را کمتر کن."},413);
   const saved=await pool.query(`UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),workspace_id=$2,updated_at=now()
     WHERE workspace_id=$2 RETURNING id`,[serialized,workspaceId]);
