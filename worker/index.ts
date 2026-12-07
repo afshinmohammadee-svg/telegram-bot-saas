@@ -1438,6 +1438,7 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   if(isHome){await clear();return null;}
   const products=(data?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false&&x.type!=="service");
   const categories=Array.from(new Set(products.map((x:any)=>String(x.category||"").trim()).filter(Boolean))).sort((a:string,b:string)=>a.localeCompare(b,"fa"));
+  if(products.some((x:any)=>!String(x.category||"").trim()))categories.push("سایر محصولات");
   const stateResult=await pool.query("SELECT metadata->'catalogBrowse' AS browse FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let state=stateResult.rows[0]?.browse||null;
   if(isIntro){
@@ -1451,7 +1452,7 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
     const pageSize=12;
     const start=Math.max(0,Number(state.categoryPage||0))*pageSize;
     const visible=categories.slice(start,start+pageSize);
-    const lines=visible.map((category:string,i:number)=>(start+i+1)+". "+category+" ("+products.filter((x:any)=>String(x.category||"").trim()===category).length+")");
+    const lines=visible.map((category:string,i:number)=>(start+i+1)+". "+category+" ("+(category==="سایر محصولات"?products.filter((x:any)=>!String(x.category||"").trim()).length:products.filter((x:any)=>String(x.category||"").trim()===category).length)+")");
     const options=visible.map((_:string,i:number)=>"دسته "+(i+1));
     if(start>0)options.push("دسته‌های قبلی");
     if(start+pageSize<categories.length)options.push("دسته‌های بعدی");
@@ -1502,7 +1503,7 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
     const q=normalizeBookingText(String(state.query));
     filtered=filtered.filter((x:any)=>normalizeBookingText([x.name,x.category,x.subcategory,x.description].filter(Boolean).join(" ")).includes(q));
   }else if(state.category){
-    filtered=filtered.filter((x:any)=>String(x.category||"").trim()===String(state.category));
+    filtered=state.category==="سایر محصولات"?filtered.filter((x:any)=>!String(x.category||"").trim()):filtered.filter((x:any)=>String(x.category||"").trim()===String(state.category));
   }
   const pageSize=4;
   const pageCount=Math.max(1,Math.ceil(filtered.length/pageSize));
