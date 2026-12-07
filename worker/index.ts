@@ -1634,7 +1634,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     text:isButtonEvent?"__button__":(rawMessage?.text??rawMessage?.message?.text??ru.text??update.text),
     message_id:callback?.message?.message_id??rawMessage?.message_id??rawMessage?.id??inline?.message_id??ru.message_id??update.message_id,
     date:Number(rawMessage?.date??rawMessage?.time??ru.time??update.time??Date.now()/1000),
-    callbackQueryId:callback?.id??"",
+    callbackQueryId:callback?.id??null,
     buttonId
   };
   if(channel==="rubika"&&rawMessage?.sender_type&&String(rawMessage.sender_type).toLowerCase()!=="user")return json({ok:true});
@@ -1736,12 +1736,15 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const photoItemsForButtons=/معرفی محصولات|معرفی محصول|محصولات و خدمات|محصولات|خدمات|فهرست محصولات/.test(normalizedText)
     ?(businessData?.catalogItems||[]).filter((item:any)=>item.available!==false&&item.image&&item.name&&item.type!=="service").slice(0,8):[];
   const allButtonLabels=Array.from(new Set([...replyLabels,...photoItemsForButtons.map((item:any)=>"انتخاب: "+String(item.name).slice(0,48))]));
-  const buttonMap:Record<string,string>={};
-  allButtonLabels.forEach((label:string,index:number)=>{buttonMap["b"+index]=label;});
-  await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(buttonMap)]);
-  const inlineRows=(labels:string[])=>Array.from({length:Math.ceil(labels.length/2)},(_,i)=>labels.slice(i*2,i*2+2).map((label:string)=>({text:label,callback_data:"b"+allButtonLabels.indexOf(label)})));
+  const buttonMap:Record<string,string>={},buttonIds:Record<string,string>={};
+  allButtonLabels.forEach((label:string)=>{const id="b"+crypto.randomUUID().replace(/-/g,"").slice(0,10);buttonMap[id]=label;buttonIds[label]=id;});
+  const previousButtons=await pool.query("SELECT metadata->'interactiveButtons' AS buttons FROM public.channel_conversations WHERE id=$1",[conversationId]);
+  const mergedButtons={...(previousButtons.rows[0]?.buttons||{}),...buttonMap};
+  const retainedButtons=Object.fromEntries(Object.entries(mergedButtons).slice(-120));
+  await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
+  const inlineRows=(labels:string[])=>Array.from({length:Math.ceil(labels.length/2)},(_,i)=>labels.slice(i*2,i*2+2).map((label:string)=>({text:label,callback_data:buttonIds[label]})));
   const inlineKeyboard={inline_keyboard:inlineRows(replyLabels)};
-  const rubikaInlineKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:"b"+allButtonLabels.indexOf(label),type:"Simple",button_text:label}))}))};
+  const rubikaInlineKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:buttonIds[label],type:"Simple",button_text:label}))}))};
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
@@ -1780,14 +1783,14 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             const uploadData=await uploaded.json() as any;
             const fileId=uploadData.file_id??uploadData.data?.file_id;
             if(!uploaded.ok||!fileId)throw new Error("بارگذاری تصویر در روبیکا ناموفق بود");
-            const productButtonId="b"+allButtonLabels.indexOf("انتخاب: "+String(item.name).slice(0,48));
+            const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];
             const photoInlineKeypad={rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"🛒 انتخاب این محصول"}]}]};
             const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption,inline_keypad:photoInlineKeypad})});
             const fileResult=await sentFile.json() as any;
             if(!sentFile.ok||fileResult.status!=="OK")throw new Error(fileResult.status_det||"ارسال تصویر در روبیکا ناموفق بود");
           }else{
             const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
-            const productButtonId="b"+allButtonLabels.indexOf("انتخاب: "+String(item.name).slice(0,48));
+            const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];
             const productInlineKeyboard={inline_keyboard:[[{text:"🛒 انتخاب این محصول",callback_data:productButtonId}]]};
             const form=new FormData();form.append("chat_id",String(message.chat.id));form.append("photo",blob,"catalog."+ (match[1]==="jpeg"?"jpg":match[1]));form.append("caption",caption);form.append("reply_markup",JSON.stringify(productInlineKeyboard));
             const photoResponse=await fetch(base+credential.token+"/sendPhoto",{method:"POST",body:form});
