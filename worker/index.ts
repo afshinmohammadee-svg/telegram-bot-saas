@@ -1864,9 +1864,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const inlineRows=(labels:string[])=>Array.from({length:Math.ceil(labels.length/2)},(_,i)=>labels.slice(i*2,i*2+2).map((label:string)=>({text:label,callback_data:buttonIds[label]})));
   const inlineKeyboard={inline_keyboard:inlineRows(replyLabels)};
   const rubikaInlineKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:buttonIds[label],type:"Simple",button_text:label}))}))};
-  // Keep the four-item home menu as a normal persistent keyboard.
-  // Inline callbacks are reserved for product selection and active checkout/tracking steps.
-  const useInlineKeyboard=Boolean(activeReply?.options?.length||catalogReply?.options?.length);
+  // All navigation and flow options use the regular reply keyboard.
+  // The only inline buttons are attached separately to each catalog product photo below.
+  const useInlineKeyboard=false;
   const regularKeyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((label:string)=>({text:label})));
   const rubikaRegularKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string,j:number)=>({id:"home_"+(i*2+j),type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
   try{
