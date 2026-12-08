@@ -4,8 +4,9 @@ type Item={id:string;type?:string;name?:string;title?:string;description?:string
 type Order={order_number:string;items:any[];total_amount:string;status:string;created_at:string};
 type StoreData={business:{name:string;phone:string;address:string;intro:string;website:string;banner:string;templateKey:string};catalog:Item[];records:Item[];module:Record<string,any>;visitor?:{authenticated:boolean;name:string;channel:string}|null;customer?:{authenticated:boolean;name:string;phone:string;orders:Order[];requests:any[]}|null};
 const digits=(v:any)=>String(v??"").replace(/[۰-۹٠-٩]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)>=0?String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)):String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
-const amount=(item:Item)=>{const n=Number(digits(item.price).replace(/[^0-9]/g,""));return Number.isFinite(n)?n:0};
-const itemPriceLabel=(item:Item)=>{const raw=item.price??(item as any).priceAmount??item.details?.price??"";const value=String(raw).trim(),unit=String(item.priceUnit??(item as any).price_unit??"").trim();if(value)return [value,unit].filter(Boolean).join(" ");return unit==="توافقی"?"قیمت توافقی":"قیمت ثبت نشده";};
+const rawItemPrice=(item:Item)=>item.price??(item as any).priceAmount??(item as any).price_amount??item.details?.price??item.details?.priceAmount??item.details?.price_amount??"";
+const amount=(item:Item)=>{const raw=String(rawItemPrice(item)??"").trim(),normalized=digits(raw).replace(/[^0-9]/g,"");const n=Number(normalized);return normalized&&Number.isFinite(n)?n:0};
+const itemPriceLabel=(item:Item)=>{const raw=String(rawItemPrice(item)??"").trim(),unit=String(item.priceUnit??(item as any).price_unit??item.details?.priceUnit??item.details?.price_unit??"").trim();if(!raw)return unit==="توافقی"?"قیمت توافقی":"قیمت ثبت نشده";const normalized=digits(raw).replace(/[^0-9]/g,"");const numeric=Boolean(normalized)&&/^[\d\s۰-۹٠-٩٬,٫.]+$/.test(raw);const value=numeric?Number(normalized).toLocaleString("fa-IR"):raw;return [value,unit].filter(Boolean).join(" ")};
 const money=(n:number)=>Math.round(n).toLocaleString("fa-IR");
 const statusLabels:Record<string,string>={new:"در انتظار تأیید",confirmed:"تأییدشده",processing:"در حال آماده‌سازی",ready:"آماده تحویل",completed:"تکمیل‌شده",cancelled:"لغوشده"};
 export default function PublicStorefrontPage(){
