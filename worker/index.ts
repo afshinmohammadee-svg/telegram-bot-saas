@@ -521,7 +521,7 @@ async function instagramOAuthStart(request:Request,auth:ReturnType<typeof create
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   if(!env.META_APP_ID||!env.META_APP_SECRET)return json({error:"اتصال اینستاگرام هنوز توسط مدیر سامانه پیکربندی نشده است."},503);
-  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const workspaceId=workspace.id;
   const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
     ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
@@ -638,12 +638,12 @@ async function instagramOAuthComplete(request:Request,auth:ReturnType<typeof cre
 async function integrationsApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool,env: Env) {
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(request.method==="GET") {
-    const ws=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[session.user.id]);
-    if(!ws.rowCount) return json({integrations:[]});
-    const result=await pool.query("SELECT id,channel,external_account_id,display_name,status,last_error,connected_at,created_at FROM public.channel_accounts WHERE workspace_id=$1 ORDER BY created_at DESC",[ws.rows[0].id]);
-    return json({integrations:result.rows});
+    const result=await pool.query("SELECT id,channel,external_account_id,display_name,status,last_error,connected_at,created_at FROM public.channel_accounts WHERE workspace_id=$1 ORDER BY created_at DESC",[workspace.id]);
+    return json({integrations:result.rows,canManage:workspace.owner});
   }
+  if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند کانال‌ها را متصل یا مدیریت کند."},403);
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const channel=typeof body.channel==="string"?body.channel:"";
@@ -824,6 +824,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     return json({reservations:result.rows});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+  if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند وضعیت رزرو را تغییر دهد."},403);
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
@@ -1098,6 +1099,7 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
   return json({leads:result.rows,canManage:workspace.owner});
  }
  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+ if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند پرونده مشتریان را ویرایش کند."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
  const id=typeof body.id==="string"?body.id:"",stage=typeof body.stage==="string"?body.stage:"new",notes=typeof body.notes==="string"?body.notes.trim():"",followup=typeof body.nextFollowupAt==="string"&&body.nextFollowupAt.trim()?body.nextFollowupAt:null,raw=body.estimatedValue,value=raw===null||raw===""||raw===undefined?null:Number(raw);
  if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","contacted","qualified","proposal","won","lost"].includes(stage))return json({error:"شناسه یا مرحله مشتری معتبر نیست."},400);
