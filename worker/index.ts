@@ -850,9 +850,19 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    WHERE w.slug=$1 LIMIT 1`,[slug]);
   if(!result.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
   const row=result.rows[0],config=row.config||{},data=config.businessData||{},info=data.businessInfo||{};
+  const visitorToken=url.searchParams.get("v")||"";
+  const visitor=visitorToken?await verifyStorefrontVisitorToken(env,visitorToken,String(row.workspace_id)):null;
+  let visitorProfile:any=null;
+  if(visitor){
+   const linked=await pool.query(`SELECT c.display_name,c.first_name,c.last_name,c.username
+    FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id
+    WHERE cc.id=$1 AND cc.workspace_id=$2 AND cc.channel_account_id=$3 AND c.external_customer_id=$4 LIMIT 1`,
+    [visitor.conversationId,row.workspace_id,visitor.channelAccountId,visitor.externalCustomerId]);
+   if(linked.rowCount)visitorProfile={authenticated:true,name:String(linked.rows[0].display_name||[linked.rows[0].first_name,linked.rows[0].last_name].filter(Boolean).join(" ")||linked.rows[0].username||"مشتری"),channel:String(visitor.channel)};
+  }
   const catalog=Array.isArray(data.catalogItems)?data.catalogItems.filter((x:any)=>x&&x.available!==false&&x.name).map((x:any)=>({id:String(x.id||""),type:x.type==="service"?"service":"product",name:String(x.name),description:String(x.description||""),price:String(x.price||""),priceUnit:String(x.priceUnit||""),image:String(x.image||""),category:String(x.category||""),details:x.details&&typeof x.details==="object"?x.details:{}})):[];
   const records=Array.isArray(row.module?.records)?row.module.records.filter((x:any)=>x&&typeof x==="object").slice(0,200).map((x:any)=>({...x,description:x.description||[x.transaction,x.propertyType,x.area&&String(x.area)+" متر",x.rooms&&String(x.rooms)+" اتاق",x.specialty,x.doctor&&"پزشک: "+x.doctor,x.duration,x.schedule,x.address].filter(Boolean).join(" · ")})):[];
-  return json({business:{name:info.name||row.business_name||row.workspace_name,phone:info.phone||"",address:info.address||"",intro:info.intro||"",website:info.website||"",banner:data.botBanner||"",timezone:info.timezone||"Asia/Tehran",templateKey:row.template_key},catalog,records,module:row.module||{}});
+  return json({business:{name:info.name||row.business_name||row.workspace_name,phone:info.phone||"",address:info.address||"",intro:info.intro||"",website:info.website||"",banner:data.botBanner||"",timezone:info.timezone||"Asia/Tehran",templateKey:row.template_key},catalog,records,module:row.module||{},visitor:visitorProfile});
  }
  if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
@@ -1989,6 +1999,17 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(message.callbackQueryId){
       const callbackBase=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
       await fetch(callbackBase+credential.token+"/answerCallbackQuery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callback_query_id:message.callbackQueryId})}).catch(()=>undefined);
+    }
+    if(sentData.ok&&sentData.result&&isMainMenuCommand&&visitorStorefrontUrl){
+      try{
+        const storeButtonText="🛍️ مشاهده فروشگاه و ثبت سفارش",storeUrl=visitorStorefrontUrl.toString();
+        if(channel==="rubika"){
+          await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),text:"برای انتخاب محصولات و ثبت سفارش، فروشگاه را باز کن:",inline_keypad:{rows:[{buttons:[{type:"Link",button_text:storeButtonText,button_link:storeUrl}]}]}})});
+        }else{
+          const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
+          await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:"برای انتخاب محصولات و ثبت سفارش، فروشگاه را باز کن:",reply_markup:{inline_keyboard:[[{text:storeButtonText,url:storeUrl}]]}})});
+        }
+      }catch(error){console.error("Storefront URL button delivery failed",{channel,error:error instanceof Error?error.message:String(error)});}
     }
     if(sentData.ok&&sentData.result){
       await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,String(sentData.result.message_id),formattedAnswer,Number(sentData.result.date)]);
