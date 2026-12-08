@@ -59,7 +59,7 @@ jobs:
           curl --fail --silent --show-error "$PREVIEW_URL/api/auth/get-session" -o /tmp/session.json
           status=$(curl --silent --show-error -o /tmp/bots.json -w '%{http_code}' "$PREVIEW_URL/api/bots")
           test "$status" = "401"
-          for endpoint in /api/admin/users /api/admin/stats /api/admin/plans /api/admin/subscriptions /api/admin/audit /api/admin/reports /api/integrations /api/ai/settings /api/business-data /api/business-reservations /api/business-team /api/admin/management-bots; do
+          for endpoint in /api/admin/users /api/admin/stats /api/admin/plans /api/admin/subscriptions /api/admin/audit /api/admin/reports /api/integrations /api/ai/settings /api/business-data /api/business-reservations /api/business-orders /api/business-team /api/business-modules /api/crm/leads /api/storefront/requests /api/subscription /api/admin/management-bots; do
             status=$(curl --silent --show-error -o /tmp/protected.json -w '%{http_code}' "$PREVIEW_URL$endpoint")
             echo "$endpoint -> $status"
             test "$status" = "401"
@@ -79,7 +79,11 @@ jobs:
           status=$(curl --silent --show-error -o /tmp/telegram-hook.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$PREVIEW_URL/api/webhooks/telegram/00000000-0000-0000-0000-000000000000")
           echo "Telegram webhook -> $status"
           test "$status" = "404"
-          echo "Preview smoke tests passed: SPA, auth, protected admin, integration and AI APIs, and webhook routing."
+          status=$(curl --silent --show-error -o /tmp/unknown-api.json -w '%{http_code}' "$PREVIEW_URL/api/__stage0_unknown_route__")
+          echo "Unknown API route -> $status"
+          test "$status" = "404"
+          grep -q 'مسیر درخواستی API پیدا نشد' /tmp/unknown-api.json
+          echo "Preview smoke tests passed: SPA, auth, protected owner/admin APIs, workspace APIs, AI, webhook and unknown-route handling."
 
 # Preview redeploy from the current redesign branch; no runtime configuration changes.
 
