@@ -657,6 +657,46 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
   if(channel==="telegram"&&planFeatures.channels?.telegram===false)return json({error:"اتصال تلگرام در پلن فعلی فعال نیست."},403);
   if(channel==="bale"&&planFeatures.channels?.bale!==true)return json({error:"اتصال بله در پلن فعلی فعال نیست."},403);
   if(channel==="rubika"&&planFeatures.channels?.rubika!==true)return json({error:"اتصال روبیکا در پلن فعلی فعال نیست."},403);
+  if(body.action==="reconnect"){
+    const integrationId=typeof body.integrationId==="string"?body.integrationId:"";
+    if(!integrationId)return json({error:"شناسه اتصال مشخص نیست."},400);
+    const owned=await pool.query("SELECT id,channel,credentials_ciphertext FROM public.channel_accounts WHERE id=$1 AND workspace_id=$2 AND channel IN ('telegram','bale','rubika')",[integrationId,workspaceId]);
+    if(!owned.rowCount)return json({error:"اتصال موردنظر پیدا نشد یا متعلق به این فضای کاری نیست."},404);
+    const linked=owned.rows[0],linkedChannel=linked.channel as "telegram"|"bale"|"rubika";
+    try{
+      const credential=await decryptCredential(env,linked.credentials_ciphertext);
+      const token=typeof credential.token==="string"?credential.token:"";
+      if(!token)throw new Error("توکن ذخیره‌شده برای این ربات معتبر نیست؛ ربات را دوباره با توکن جدید متصل کن.");
+      const isRubika=linkedChannel==="rubika",base=isRubika?"https://botapi.rubika.ir/v3/"+encodeURIComponent(token):linkedChannel==="bale"?"https://tapi.bale.ai/bot"+token:"https://api.telegram.org/bot"+token;
+      const check=await fetch(base+"/getMe",{method:isRubika?"POST":"GET"});
+      const identityData=await check.json() as any;
+      if(!check.ok||(isRubika?identityData.status!=="OK":identityData.ok!==true))throw new Error(identityData.description||identityData.status_det||"پیام‌رسان توکن ربات را تأیید نکرد؛ توکن را بررسی و دوباره متصل کن.");
+      const secret=Array.from(crypto.getRandomValues(new Uint8Array(24)),v=>v.toString(16).padStart(2,"0")).join("");
+      const webhookUrl=env.APP_URL.replace(/\/$/,"")+(linkedChannel==="telegram"?"/api/webhooks/telegram/"+integrationId:"/api/webhooks/"+linkedChannel+"/"+integrationId+"/"+secret);
+      await pool.query("UPDATE public.channel_accounts SET status='pending',webhook_secret_hash=$2,last_error=NULL,updated_at=now() WHERE id=$1",[integrationId,await sha256(secret)]);
+      if(linkedChannel==="telegram"){
+        const response=await fetch(base+"/setWebhook",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:webhookUrl,secret_token:secret,allowed_updates:["message","callback_query"]})});
+        const result=await response.json() as any;
+        if(!response.ok||result.ok!==true)throw new Error(result.description||"تنظیم وب‌هوک تلگرام ناموفق بود.");
+      }else if(linkedChannel==="bale"){
+        const response=await fetch(base+"/setWebhook",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:webhookUrl,allowed_updates:["message","callback_query"]})});
+        const result=await response.json() as any;
+        if(!response.ok||result.ok!==true)throw new Error(result.description||"تنظیم وب‌هوک بله ناموفق بود.");
+      }else{
+        for(const type of ["ReceiveUpdate","ReceiveInlineMessage"]){
+          const response=await fetch(base+"/updateBotEndpoints",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:webhookUrl,type})});
+          const result=await response.json() as any;
+          if(!response.ok||result.status!=="OK")throw new Error(result.description||result.status_det||("ثبت مسیر "+type+" روبیکا ناموفق بود."));
+        }
+      }
+      await pool.query("UPDATE public.channel_accounts SET status='active',connected_at=now(),last_error=NULL,updated_at=now() WHERE id=$1",[integrationId]);
+      return json({success:true,message:"اتصال "+(linkedChannel==="rubika"?"روبیکا":linkedChannel==="bale"?"بله":"تلگرام")+" دوباره برقرار شد و وب‌هوک‌ها تنظیم شدند."});
+    }catch(error){
+      const reason=error instanceof Error?error.message:"اتصال مجدد انجام نشد.";
+      await pool.query("UPDATE public.channel_accounts SET status='error',last_error=$2,updated_at=now() WHERE id=$1",[integrationId,reason.slice(0,500)]);
+      return json({error:reason},502);
+    }
+  }
   if(channel==="telegram") {
     const token=typeof body.token==="string"?body.token.trim():"";
     if(!/^\d{5,15}:[A-Za-z0-9_-]{20,}$/.test(token)) return json({error:"توکن ربات تلگرام معتبر نیست."},400);
