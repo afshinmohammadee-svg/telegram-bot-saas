@@ -9,6 +9,8 @@ on:
       - "src/**"
       - "worker/**"
       - "migrations/**"
+      - "db/migrations/**"
+      - "wrangler.jsonc"
       - "package.json"
       - "package-lock.json"
       - "vite.config.ts"
