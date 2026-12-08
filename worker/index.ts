@@ -63,7 +63,7 @@ function createRequestPool(env: Env): Pool {
     const message = error instanceof Error ? error.message : String(error);
     // Hyperdrive cleans up request-scoped idle sockets at invocation teardown.
     // Keep this lifecycle event visible without classifying it as an application failure.
-    if (/^This socket has been closed\\.?$/i.test(message.trim())) {
+    if (/^This socket has been closed\.?$/i.test(message.trim())) {
       console.warn("Request-scoped idle database socket closed", message);
       return;
     }
