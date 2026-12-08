@@ -2002,10 +2002,18 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!inserted.rowCount) return json({ok:true});
   const workspaceId=account.rows[0].workspace_id as string;
   const from=message.from;
-  const isGroupConversation=Boolean(
-    (message.chat.type&&String(message.chat.type).toLowerCase()!=="private") ||
-    String(message.chat.id)!==String(message.from.id)
-  );
+  const rubikaChatId=String(message.chat.id||"");
+  const normalizedChatType=String(message.chat.type||"").toLowerCase();
+  // Rubika uses distinct IDs for users (u0), groups (g0), and channels (c0).
+  // Unlike Telegram, a private Rubika chat ID is not reliably equal to sender_id.
+  // Unknown Rubika prefixes must not be treated as groups, otherwise DMs are
+  // silently discarded when group auto-replies are disabled.
+  const isGroupConversation=channel==="rubika"
+    ? (["group","supergroup","channel"].includes(normalizedChatType)||/^(g0|c0)/i.test(rubikaChatId))
+    : Boolean(
+        (message.chat.type&&normalizedChatType!=="private") ||
+        rubikaChatId!==String(message.from.id)
+      );
   const aiSettingsForGate=await pool.query("SELECT auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const groupRepliesEnabled=(channel==="bale"||channel==="rubika")&&isGroupConversation&&aiSettingsForGate.rows[0]?.auto_reply_group_messages===true;
   if((channel==="bale"||channel==="rubika")&&isGroupConversation&&!groupRepliesEnabled){
