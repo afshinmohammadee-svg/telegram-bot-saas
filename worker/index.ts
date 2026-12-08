@@ -521,6 +521,8 @@ async function instagramOAuthStart(request:Request,auth:ReturnType<typeof create
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   if(!env.META_APP_ID||!env.META_APP_SECRET)return json({error:"اتصال اینستاگرام هنوز توسط مدیر سامانه پیکربندی نشده است."},503);
+  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند اینستاگرام را متصل کند."},403);
   const workspaceId=workspace.id;
   const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
@@ -647,7 +649,7 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const channel=typeof body.channel==="string"?body.channel:"";
-  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const workspaceId=workspace.id;
   const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
     ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
