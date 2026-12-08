@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from "react";
-import {ArrowRight,CheckCircle2,MapPin,Phone,Send,Store,ShoppingBag,Plus,Minus,Trash2,UserRound,Clock3,ShieldCheck,LogOut} from "lucide-react";
+import {ArrowRight,CheckCircle2,MapPin,Phone,Send,Store,ShoppingBag,Plus,Minus,Trash2,UserRound,ShieldCheck,LogOut} from "lucide-react";
 type Item={id:string;type?:string;name?:string;title?:string;description?:string;price?:string;priceUnit?:string;image?:string;address?:string;details?:Record<string,any>;[key:string]:any};
 type Order={order_number:string;items:any[];total_amount:string;status:string;created_at:string};
 type StoreData={business:{name:string;phone:string;address:string;intro:string;website:string;banner:string;templateKey:string};catalog:Item[];records:Item[];module:Record<string,any>;visitor?:{authenticated:boolean;name:string;channel:string}|null;customer?:{authenticated:boolean;name:string;phone:string;orders:Order[];requests:any[]}|null};
