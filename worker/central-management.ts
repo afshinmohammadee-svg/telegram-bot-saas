@@ -153,10 +153,11 @@ export async function managementBotsApi(request: Request, env: Env, pool: Pool, 
   return json({ error: "عملیات درخواستی معتبر نیست." }, 400);
 }
 
-export async function managementLinkChallengeApi(request: Request, env: Env, pool: Pool, auth: any): Promise<Response> {
+export async function managementLinkChallengeApi(request: Request, env: Env, pool: Pool, auth: any, setRequestContext?: (patch: {userId?: string}) => void): Promise<Response> {
   if (request.method !== "POST") return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user?.id) return json({ error: "برای ساخت کد اتصال ابتدا وارد حساب شو." }, 401);
+  setRequestContext?.({userId:String(session.user.id)});
   let body: Record<string, unknown>;
   try { body = await request.json() as Record<string, unknown>; } catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
   const platform = String(body.platform ?? "") as Platform;

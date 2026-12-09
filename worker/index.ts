@@ -2692,7 +2692,7 @@ export default {
       }
       if (url.pathname === "/api/management/link-challenge" && request.method === "POST") {
         const { auth, pool } = runtime();
-        return await managementLinkChallengeApi(request, env, pool, auth);
+        return await managementLinkChallengeApi(request, env, pool, auth, patch=>setRequestDbContext(pool,patch));
       }
       if (url.pathname === "/api/telegram/management-webhook" && request.method === "POST") {
         const pool=dbPool();
