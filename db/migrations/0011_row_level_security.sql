@@ -133,7 +133,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.app_can_access_channel_account(target_account_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT EXISTS (SELECT 1 FROM public.channel_accounts ca WHERE ca.id=target_account_id
     AND (
       public.app_is_workspace_member(ca.workspace_id)
@@ -145,12 +145,12 @@ AS $
         WHERE cc.id::text=public.app_current_context()->>'conversation_id'
           AND cc.channel_account_id=ca.id)
     ))
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_conversation(target_conversation_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT EXISTS (SELECT 1 FROM public.channel_conversations cc
     WHERE cc.id=target_conversation_id AND
       (public.app_can_access_workspace_private(cc.workspace_id)
@@ -159,12 +159,12 @@ AS $
          AND cc.channel_account_id::text=public.app_current_context()->>'channel_account_id')))
     OR EXISTS (SELECT 1 FROM public.conversations c
       WHERE c.id=target_conversation_id AND public.app_can_access_bot(c.bot_id))
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_operate_conversation(target_conversation_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT EXISTS (SELECT 1 FROM public.channel_conversations cc
     WHERE cc.id=target_conversation_id AND
       (public.app_can_operate_workspace(cc.workspace_id)
@@ -173,7 +173,7 @@ AS $
          AND cc.channel_account_id::text=public.app_current_context()->>'channel_account_id')))
     OR EXISTS (SELECT 1 FROM public.conversations c
       WHERE c.id=target_conversation_id AND public.app_can_operate_bot(c.bot_id))
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_customer(target_customer_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
@@ -240,28 +240,28 @@ $$;
 CREATE OR REPLACE FUNCTION public.app_can_access_management_platform(target_platform text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT public.app_is_super_admin()
     OR EXISTS (SELECT 1 FROM public.central_bot_integrations c
       WHERE c.platform=target_platform AND c.status='active'
         AND c.webhook_secret_hash=public.app_current_context()->>'management_webhook_secret_hash'
         AND public.app_current_context()->>'management_platform'=target_platform)
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_read_central_bot_integration(target_platform text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT public.app_can_access_management_platform(target_platform)
     OR EXISTS (SELECT 1 FROM public.workspaces w
       JOIN public.management_channel_accounts m ON m.user_id=w.owner_user_id
       WHERE m.platform=target_platform AND public.app_can_access_workspace(w.id))
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_management_account(target_platform text,target_external_user_id text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT EXISTS (SELECT 1 FROM public.management_channel_accounts m
     WHERE m.platform=target_platform AND m.external_user_id=target_external_user_id
       AND (m.user_id=public.app_current_context()->>'user_id'
@@ -269,7 +269,7 @@ AS $
           AND m.external_user_id=public.app_current_context()->>'management_external_user_id')
         OR EXISTS (SELECT 1 FROM public.workspaces w
           WHERE w.owner_user_id=m.user_id AND public.app_can_access_workspace(w.id))))
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_public_storefront_workspace(target_workspace_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
