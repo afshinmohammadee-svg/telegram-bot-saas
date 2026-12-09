@@ -140,14 +140,14 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
     pool.query(`
       SELECT
         ((SELECT count(*) FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id WHERE w.id=$1)
-        +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2))))::int AS conversations,
+        +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))))::int AS conversations,
         ((SELECT count(*) FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
-        +(SELECT count(*) FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2))))::int AS customers,
+        +(SELECT count(*) FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))))::int AS customers,
         ((SELECT count(*) FROM public.channel_messages m JOIN public.channel_conversations c ON c.id=m.conversation_id JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
-        +(SELECT count(*) FROM public.messages m JOIN public.conversations c ON c.id=m.conversation_id JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2))))::int AS messages,
+        +(SELECT count(*) FROM public.messages m JOIN public.conversations c ON c.id=m.conversation_id JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))))::int AS messages,
         ((SELECT count(*) FROM public.channel_conversations c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1 AND c.status='open')
-        +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2)) AND c.status='open'))::int AS open_conversations
-    `, [workspace.id,userId]),
+        +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')) AND c.status='open'))::int AS open_conversations
+    `, [workspace.id,userId,workspace.role]),
     pool.query(`
       (SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at,m.text_body AS last_message
        FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id
@@ -158,9 +158,9 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
       (SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at,m.text_body AS last_message
        FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
        LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)m ON true
-       WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2)))
+       WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
       ORDER BY last_message_at DESC NULLS LAST LIMIT 40
-    `, [workspace.id,userId]),
+    `, [workspace.id,userId,workspace.role]),
     pool.query(`
       (SELECT c.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS name,c.username,c.last_seen_at,
         (SELECT count(*)::int FROM public.channel_conversations cc WHERE cc.contact_id=c.id) AS conversations
@@ -168,9 +168,9 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
       UNION ALL
       (SELECT v.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'کاربر تلگرام') AS name,v.username,v.last_seen_at,
         (SELECT count(*)::int FROM public.conversations c WHERE c.visitor_id=v.id) AS conversations
-       FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2)))
+       FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
       ORDER BY last_seen_at DESC NULLS LAST LIMIT 50
-    `, [workspace.id,userId]),
+    `, [workspace.id,userId,workspace.role]),
     pool.query("SELECT cc.id,cc.handoff_reason,cc.handoff_requested_at,cc.last_message_at,COALESCE(c.display_name,'گفت‌وگوی ورودی') AS customer FROM public.channel_conversations cc JOIN public.workspaces ws ON ws.id=cc.workspace_id JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE ws.id=$1 AND cc.handoff_requested_at IS NOT NULL AND cc.status='pending' ORDER BY cc.handoff_requested_at DESC LIMIT 30", [workspace.id]),
   ]);
   return json({ counts: counts.rows[0] || { conversations: 0, customers: 0, messages: 0, open_conversations: 0 }, conversations: conversations.rows, customers: customers.rows, requests: requests.rows,workspaceRole:workspace.role,canManage:workspace.owner });
@@ -180,7 +180,7 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
   const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
-  const membership=await pool.query("SELECT role FROM public.workspace_members WHERE user_id=$1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,joined_at LIMIT 1",[userId]);
+  const membership=await pool.query("SELECT role,workspace_id FROM public.workspace_members WHERE user_id=$1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,joined_at LIMIT 1",[userId]);
   if(membership.rowCount&&membership.rows[0].role!=="owner")return json({subscription:null,workspaceRole:membership.rows[0].role});
   const result = await pool.query(
     `SELECT w.id AS workspace_id, w.name AS workspace_name, CASE WHEN s.current_period_ends_at <= now() THEN 'expired' ELSE s.status END AS subscription_status,
@@ -189,8 +189,8 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
             GREATEST(0, CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at - now())) / 86400))::int AS days_remaining
        FROM public.workspaces w JOIN public.workspace_subscriptions s ON s.workspace_id = w.id
        JOIN public.license_plans p ON p.id = s.plan_id
-      WHERE w.owner_user_id = $1 AND s.status IN ('trialing','active','past_due','suspended')
-      ORDER BY s.created_at DESC LIMIT 1`, [userId]);
+      WHERE (($2::uuid IS NOT NULL AND w.id=$2::uuid) OR ($2::uuid IS NULL AND w.owner_user_id=$1)) AND s.status IN ('trialing','active','past_due','suspended')
+      ORDER BY s.created_at DESC LIMIT 1`, [userId,membership.rowCount?membership.rows[0].workspace_id:null]);
   if (result.rowCount) return json({ subscription: result.rows[0] });
   const legacy = await pool.query(
     `SELECT starts_at, expires_at, GREATEST(0, CEIL(EXTRACT(EPOCH FROM (expires_at - now())) / 86400))::int AS days_remaining
@@ -2404,8 +2404,8 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
   if (request.method === "GET") {
     const result = await pool.query(
       `SELECT id, display_name, template_key, business_name, config, status, created_at, updated_at
-       FROM public.bots WHERE workspace_id = $1 OR (workspace_id IS NULL AND owner_id = $2) ORDER BY created_at DESC`,
-      [workspaceId,userId],
+       FROM public.bots WHERE workspace_id = $1 OR (workspace_id IS NULL AND owner_id = $2 AND $3::boolean=true) ORDER BY created_at DESC`,
+      [workspaceId,userId,workspace.owner],
     );
     return json({ bots: result.rows, canManage: workspace.owner });
   }
