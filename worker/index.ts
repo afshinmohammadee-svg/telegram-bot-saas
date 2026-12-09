@@ -1374,6 +1374,7 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){
+  if(!hasWorkspacePermission(workspace,"crm.read"))return json({error:"مجوز مشاهده پرونده‌های مشتریان برای شما فعال نیست."},403);
   await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id) SELECT workspace_id,id FROM public.channel_contacts WHERE workspace_id=$1 ON CONFLICT DO NOTHING`,[workspace.id]);
   await pool.query(`INSERT INTO public.crm_leads(workspace_id,visitor_id) SELECT b.workspace_id,v.id FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE b.workspace_id=$1 AND b.workspace_id IS NOT NULL ON CONFLICT DO NOTHING`,[workspace.id]);
   const result=await pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS display_name,COALESCE(c.username,v.username) AS username,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.last_seen_at,v.last_seen_at) AS last_seen_at,COALESCE(cx.conversations,vx.conversations,0)::int AS conversations,l.stage,l.notes,l.next_followup_at,l.estimated_value,l.updated_at
@@ -1381,7 +1382,6 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
    LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.channel_conversations cc WHERE cc.contact_id=c.id)cx ON true
    LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.conversations bc WHERE bc.visitor_id=v.id)vx ON true
    WHERE l.workspace_id=$1 ORDER BY l.next_followup_at NULLS LAST,COALESCE(c.last_seen_at,v.last_seen_at) DESC NULLS LAST LIMIT 500`,[workspace.id]);
-  if(!hasWorkspacePermission(workspace,"crm.read"))return json({error:"مجوز مشاهده پرونده‌های مشتریان برای شما فعال نیست."},403);
   return json({leads:result.rows,canManage:hasWorkspacePermission(workspace,"crm.write")});
  }
  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
