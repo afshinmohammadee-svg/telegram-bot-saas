@@ -106,8 +106,7 @@ CREATE POLICY business_orders_read ON public.business_orders FOR SELECT USING (
   public.app_has_workspace_permission(workspace_id,'orders.read')
   OR public.app_is_workspace_automation(workspace_id)
   OR (crm_lead_id IS NOT NULL AND public.app_can_access_customer_portal_lead(crm_lead_id))
-  OR (customer_id IS NOT NULL AND public.app_can_access_customer(customer_id))
-  OR (conversation_id IS NOT NULL AND public.app_can_access_conversation(conversation_id))
+  OR public.app_can_submit_storefront_request(workspace_id,customer_id,conversation_id)
 );
 CREATE POLICY business_orders_insert ON public.business_orders FOR INSERT WITH CHECK (
   public.app_has_workspace_permission(workspace_id,'orders.create')
@@ -134,6 +133,7 @@ CREATE POLICY business_reservations_read ON public.business_reservations FOR SEL
 CREATE POLICY business_reservations_insert ON public.business_reservations FOR INSERT WITH CHECK (
   public.app_has_workspace_permission(workspace_id,'reservations.manage')
   OR public.app_is_workspace_automation(workspace_id)
+  OR public.app_can_submit_storefront_request(workspace_id,NULL,conversation_id)
 );
 CREATE POLICY business_reservations_update ON public.business_reservations FOR UPDATE
   USING (public.app_has_workspace_permission(workspace_id,'reservations.manage') OR public.app_is_workspace_automation(workspace_id))
@@ -150,8 +150,7 @@ DROP POLICY IF EXISTS public_storefront_requests_delete ON public.public_storefr
 CREATE POLICY public_storefront_requests_read ON public.public_storefront_requests FOR SELECT USING (
   public.app_has_workspace_permission(workspace_id,'storefront_requests.read')
   OR public.app_is_workspace_automation(workspace_id)
-  OR (customer_id IS NOT NULL AND public.app_can_access_customer(customer_id))
-  OR (conversation_id IS NOT NULL AND public.app_can_access_conversation(conversation_id))
+  OR public.app_can_submit_storefront_request(workspace_id,customer_id,conversation_id)
 );
 CREATE POLICY public_storefront_requests_insert ON public.public_storefront_requests FOR INSERT WITH CHECK (
   public.app_has_workspace_permission(workspace_id,'storefront_requests.manage')
