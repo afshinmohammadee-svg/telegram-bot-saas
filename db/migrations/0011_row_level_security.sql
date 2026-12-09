@@ -307,7 +307,7 @@ SET search_path = pg_catalog, public
 AS $rls$
   SELECT EXISTS (SELECT 1 FROM public.crm_leads l
     WHERE l.contact_id=target_contact_id AND public.app_can_access_customer_portal_lead(l.id))
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_visitor(target_visitor_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
@@ -315,7 +315,7 @@ SET search_path = pg_catalog, public
 AS $rls$
   SELECT EXISTS (SELECT 1 FROM public.crm_leads l
     WHERE l.visitor_id=target_visitor_id AND public.app_can_access_customer_portal_lead(l.id))
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_reservation(target_workspace_id uuid,target_channel text,target_external_customer_id text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
@@ -332,7 +332,7 @@ AS $rls$
       AND target_channel=COALESCE(c.channel,'telegram')
       AND target_external_customer_id=COALESCE(c.external_customer_id,v.chat_id::text)
   )
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_get_workspace_entitlements(target_workspace_id uuid)
 RETURNS TABLE(features jsonb,max_bots integer,max_menus integer,max_visitors bigint)
@@ -349,7 +349,7 @@ AS $rls$
     AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
     AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
   ORDER BY s.created_at DESC LIMIT 1
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_request(target_workspace_id uuid,target_lead_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
