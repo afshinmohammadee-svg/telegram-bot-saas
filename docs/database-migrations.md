@@ -38,3 +38,13 @@ DB_TARGET=preview DATABASE_URL="$DATABASE_URL" npm run db:migrate -- apply-basel
 
 Do not point this runner at Production. Do not execute the baseline snapshot on
 an existing Preview database; record it with `mark-baseline` after verification.
+
+
+## 0011 — Row-Level Security on Preview
+
+- Migration `0011_row_level_security.sql` installs request-context helpers and enables RLS on tenant, channel, bot, CRM, order, reservation, customer-portal, storefront, subscription, trial, notification, management, and audit tables.
+- The Worker sets transaction-local `app.*` context and switches each request transaction to `app_preview_runtime`, a role without `BYPASSRLS`. Context fields include the authenticated user/super-admin role, verified channel webhook secret hash, Meta-verified Instagram account, storefront slug/phone/customer session, customer portal token, and management webhook/token identity.
+- Public storefront policies permit public business presentation and narrowly scoped OTP/session/request/order creation; they do not grant anonymous access to CRM, AI settings, knowledge documents, or other private workspace records.
+- Operators may perform operational writes (conversations, orders, reservations, CRM/follow-up and usage records) while manager-only configuration and subscription controls remain restricted.
+- Better Auth's `user`, `session`, `account`, and `verification` tables remain outside RLS because sign-in and session resolution happen before an authenticated request context exists; they remain server-only through the Worker.
+- This migration must be applied only after the branch's Worker context code is deployed. Do not run it on Neon Main or Production. Validate owner/operator/viewer isolation, public storefront, webhook verification, customer tokens, management bot, and Super Admin before accepting the phase.
