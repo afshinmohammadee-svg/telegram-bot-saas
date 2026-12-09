@@ -18,6 +18,88 @@ interface Env {
 }
 const AUTH_CONTEXT_TIMEOUT_MS = 10_000;
 
+type RlsRequestContext = {
+  userId?: string;
+  publicSlug?: string;
+  channelAccountId?: string;
+  externalAccountId?: string;
+  conversationId?: string;
+  customerSessionHash?: string;
+};
+const requestRlsContexts = new WeakMap<object, RlsRequestContext>();
+const authRlsContexts = new WeakMap<object, RlsRequestContext>();
+
+function queryTextOf(args: any[]): string {
+  const query = args[0];
+  return typeof query === "string" ? query : typeof query?.text === "string" ? query.text : "";
+}
+
+async function applyRequestRlsContext(client: any, context: RlsRequestContext) {
+  await client.query(
+    "SELECT set_config('app.user_id',$1,true),set_config('app.public_slug',$2,true),set_config('app.channel_account_id',$3,true),set_config('app.external_account_id',$4,true),set_config('app.conversation_id',$5,true),set_config('app.customer_session_hash',$6,true)",
+    [context.userId || "", context.publicSlug || "", context.channelAccountId || "", context.externalAccountId || "", context.conversationId || "", context.customerSessionHash || ""],
+  );
+}
+
+async function runRequestScopedQuery(client: any, context: RlsRequestContext, args: any[]) {
+  await client.query("BEGIN");
+  try {
+    await applyRequestRlsContext(client, context);
+    const result = await client.query(...args);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch {}
+    throw error;
+  }
+}
+
+function wrapRequestClient(client: any, context: RlsRequestContext) {
+  let inTransaction = false;
+  return new Proxy(client, {
+    get(target, property) {
+      if (property === "query") return (...incoming: any[]) => {
+        const args = [...incoming];
+        const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
+        const sql = queryTextOf(args).trim();
+        const execute = async () => {
+          if (/^BEGIN(?:\\s|$)/i.test(sql)) {
+            const result = await target.query(...args);
+            inTransaction = true;
+            try { await applyRequestRlsContext(target, context); }
+            catch (error) { try { await target.query("ROLLBACK"); } catch {} inTransaction = false; throw error; }
+            return result;
+          }
+          if (/^(?:COMMIT|ROLLBACK)\\b/i.test(sql)) {
+            const result = await target.query(...args);
+            inTransaction = false;
+            return result;
+          }
+          return inTransaction ? target.query(...args) : runRequestScopedQuery(target, context, args);
+        };
+        const promise = execute();
+        if (callback) { promise.then(result => callback(null, result), error => callback(error)); return; }
+        return promise;
+      };
+      if (property === "release") return (...args: any[]) => {
+        if (inTransaction) {
+          inTransaction = false;
+          void target.query("ROLLBACK").catch(() => {}).finally(() => target.release(...args));
+          return;
+        }
+        return target.release(...args);
+      };
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+function setRequestDbContext(pool: Pool, patch: Partial<RlsRequestContext>) {
+  const context = requestRlsContexts.get(pool);
+  if (context) Object.assign(context, patch);
+}
+
 function withAuthTimeout<T>(promise: Promise<T>, operation: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -41,45 +123,74 @@ function isTransientDatabaseError(error: unknown) {
 }
 
 async function getSessionWithRetry(request: Request, auth: ReturnType<typeof createAuth>) {
+  const applySessionContext = (session: Awaited<ReturnType<typeof auth.api.getSession>>) => {
+    const context = authRlsContexts.get(auth as object);
+    if (context) context.userId = session?.user?.id || undefined;
+    return session;
+  };
   try {
-    return await withAuthTimeout(auth.api.getSession({ headers: request.headers }), "getSession");
+    return applySessionContext(await withAuthTimeout(auth.api.getSession({ headers: request.headers }), "getSession"));
   } catch (error) {
     if (!isTransientDatabaseError(error)) throw error;
     await new Promise(resolve => setTimeout(resolve, 250));
-    return await withAuthTimeout(auth.api.getSession({ headers: request.headers }), "getSession retry");
+    return applySessionContext(await withAuthTimeout(auth.api.getSession({ headers: request.headers }), "getSession retry"));
   }
 }
 
 function createRequestPool(env: Env): Pool {
-  // Hyperdrive owns the cross-request connection pool. A node-postgres Pool
-  // must not be retained globally across Worker invocations.
-  const pool = new Pool({
+  // Hyperdrive uses transaction pooling. Apply tenant context with SET LOCAL
+  // inside each query transaction; connection/session state is never reused.
+  const rawPool = new Pool({
     connectionString: env.HYPERDRIVE.connectionString,
     max: 5,
     idleTimeoutMillis: 1_000,
     connectionTimeoutMillis: 8_000,
   });
-  pool.on("error", error => {
+  rawPool.on("error", error => {
     const message = error instanceof Error ? error.message : String(error);
-    // Hyperdrive cleans up request-scoped idle sockets at invocation teardown.
-    // Keep this lifecycle event visible without classifying it as an application failure.
-    if (/^This socket has been closed\.?$/i.test(message.trim())) {
+    if (/^This socket has been closed\\.?$/i.test(message.trim())) {
       console.warn("Request-scoped idle database socket closed", message);
       return;
     }
     console.error("Request-scoped database pool error", message);
   });
+  const context: RlsRequestContext = {};
+  const pool = new Proxy(rawPool, {
+    get(target, property) {
+      if (property === "query") return (...incoming: any[]) => {
+        const args = [...incoming];
+        const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
+        const promise = target.connect().then(async client => {
+          try { return await runRequestScopedQuery(client, context, args); }
+          finally { client.release(); }
+        });
+        if (callback) { promise.then(result => callback(null, result), error => callback(error)); return; }
+        return promise;
+      };
+      if (property === "connect") return (...args: any[]) => {
+        const callback = typeof args[0] === "function" ? args[0] : null;
+        if (callback) return target.connect((error: Error, client: any) => callback(error, client ? wrapRequestClient(client, context) : client));
+        return target.connect().then(client => wrapRequestClient(client, context));
+      };
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as Pool;
+  requestRlsContexts.set(pool, context);
   return pool;
 }
 
 function getRuntime(env: Env, pool: Pool) {
   const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
+  const context = requestRlsContexts.get(pool) || {};
   const auth = createAuth({
     pool,
     secret: env.BETTER_AUTH_SECRET,
     baseURL,
     trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
+    setRequestUserId: userId => { context.userId = userId; },
   });
+  authRlsContexts.set(auth as object, context);
   return { pool, auth };
 }
 
@@ -974,6 +1085,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const url=new URL(request.url),slug=url.searchParams.get("slug")||"";
  if(request.method==="GET"){
   if(!/^[a-z0-9-]{3,80}$/i.test(slug))return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
+  setRequestDbContext(pool,{publicSlug:slug});
   const result=await pool.query("SELECT w.id AS workspace_id,w.name AS workspace_name,b.business_name,b.template_key,b.config,p.configuration AS module FROM public.workspaces w JOIN LATERAL(SELECT business_name,template_key,config FROM public.bots WHERE workspace_id=w.id ORDER BY updated_at DESC LIMIT 1)b ON true LEFT JOIN LATERAL(SELECT configuration FROM public.business_profiles WHERE workspace_id=w.id AND is_active=true ORDER BY updated_at DESC LIMIT 1)p ON true WHERE w.slug=$1 LIMIT 1",[slug]);
   if(!result.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
   const row=result.rows[0],config=row.config||{},data=config.businessData||{},info=data.businessInfo||{},workspaceId=String(row.workspace_id);
@@ -981,6 +1093,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const canOrder=hasWorkspaceFeature(entitlement,"orders");
   const visitorToken=url.searchParams.get("v")||"",visitor=visitorToken?await verifyStorefrontVisitorToken(env,visitorToken,workspaceId):null;
   if(visitorToken&&!visitor)return json({error:"پیوند اتصال به ربات معتبر نیست؛ صفحه را از داخل ربات دوباره باز کن."},401);
+  if(visitor)setRequestDbContext(pool,{channelAccountId:String(visitor.channelAccountId),conversationId:String(visitor.conversationId)});
   let visitorProfile:any=null;
   if(visitor){
    const linked=await pool.query("SELECT c.display_name,c.first_name,c.last_name,c.username FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE cc.id=$1 AND cc.workspace_id=$2 AND cc.channel_account_id=$3 AND c.external_customer_id=$4 LIMIT 1",[visitor.conversationId,workspaceId,visitor.channelAccountId,visitor.externalCustomerId]);
@@ -1003,6 +1116,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
  const pageSlug=typeof body.slug==="string"?body.slug:"";
  if(!/^[a-z0-9-]{3,80}$/i.test(pageSlug))return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
+ setRequestDbContext(pool,{publicSlug:pageSlug});
  const workspace=await pool.query("SELECT w.id,b.template_key,b.config FROM public.workspaces w JOIN LATERAL(SELECT template_key,config FROM public.bots WHERE workspace_id=w.id ORDER BY updated_at DESC LIMIT 1)b ON true WHERE w.slug=$1 LIMIT 1",[pageSlug]);
  if(!workspace.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
  const wsId=String(workspace.rows[0].id),templateKey=String(workspace.rows[0].template_key||"general"),action=String(body.action||"request");
@@ -1054,6 +1168,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const visitorToken=typeof body.visitorToken==="string"?body.visitorToken:"";
  const visitor=visitorToken?await verifyStorefrontVisitorToken(env,visitorToken,wsId):null;
  if(visitorToken&&!visitor)return json({error:"پیوند اتصال به ربات معتبر نیست؛ صفحه را از داخل ربات دوباره باز کن."},401);
+ if(visitor)setRequestDbContext(pool,{channelAccountId:String(visitor.channelAccountId),conversationId:String(visitor.conversationId)});
  if(visitor){
   const validConversation=await pool.query("SELECT cc.id FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE cc.id=$1 AND cc.workspace_id=$2 AND cc.channel_account_id=$3 AND c.external_customer_id=$4",[visitor.conversationId,wsId,visitor.channelAccountId,visitor.externalCustomerId]);
   if(!validConversation.rowCount)return json({error:"ارتباط این صفحه با گفت‌وگوی ربات تأیید نشد."},401);
@@ -1669,9 +1784,11 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
   if(!signature||!constantTimeEqual(signature,expected))return json({error:"امضای وب‌هوک معتبر نیست."},401);
   const payload=JSON.parse(raw) as any;
   for(const entry of payload.entry||[]){
+    setRequestDbContext(pool,{externalAccountId:String(entry.id||"")});
     const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext FROM public.channel_accounts WHERE channel='instagram' AND external_account_id=$1 AND status='active'",[String(entry.id)]);
     if(!account.rowCount)continue;
     const channelAccount=account.rows[0],workspaceId=channelAccount.workspace_id as string;
+    setRequestDbContext(pool,{channelAccountId:String(channelAccount.id),externalAccountId:String(entry.id||"")});
     const channelEntitlement=await workspaceEntitlements(pool,workspaceId);
     if(!hasWorkspaceChannel(channelEntitlement,"instagram"))continue;
     for(const event of entry.messaging||[]){
@@ -2083,6 +2200,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
 async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubika",accountId: string,pool: Pool,env: Env,pathSecret?: string) {
   let activeEventId:string|null=null;
   try{
+  setRequestDbContext(pool,{channelAccountId:accountId});
   const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash,updated_at FROM public.channel_accounts WHERE id=$1 AND channel=$2 AND status='active'",[accountId,channel]);
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
   const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");

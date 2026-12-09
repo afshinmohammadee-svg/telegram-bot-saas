@@ -22,6 +22,7 @@ export function createAuth(options: {
   secret: string;
   baseURL: string;
   trustedOrigins: string[];
+  setRequestUserId?: (userId: string) => void;
 }) {
   return betterAuth({
     appName: "تلگرام‌یار",
@@ -83,6 +84,7 @@ export function createAuth(options: {
         create: {
           after: async (user) => {
             try {
+            options.setRequestUserId?.(user.id);
             const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(user.id));
             const eligibilityHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
             const client = await options.pool.connect();
