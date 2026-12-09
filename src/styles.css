@@ -1085,3 +1085,45 @@ select option{
 @keyframes portal-state-spin{to{transform:rotate(360deg)}}
 @keyframes portal-state-shimmer{to{background-position:-220% 0}}
 @media(prefers-reduced-motion:reduce){.portal-state-spinner,.portal-state-loading i{animation:none}}
+
+
+/* Shared panel states: skeleton loading, actionable errors and disabled controls */
+.portal-panel-state-loading,.portal-panel-state-error{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:10px;min-height:180px;padding:24px 16px;text-align:center;
+  color:#607267;font:500 12px/1.9 'Vazirmatn',Tahoma,sans-serif;
+}
+.portal-panel-state-spinner{
+  width:25px;height:25px;border:2px solid #dce9df;border-top-color:#43875b;
+  border-radius:50%;animation:portal-state-spin .75s linear infinite;
+}
+.portal-panel-skeleton{display:grid;gap:9px;width:min(420px,90%);margin-top:4px}
+.portal-panel-skeleton i{
+  display:block;width:100%;height:10px;border-radius:20px;
+  background:linear-gradient(90deg,#f0f4f1 25%,#e5eee7 45%,#f0f4f1 65%);
+  background-size:220% 100%;animation:portal-state-shimmer 1.3s ease infinite;
+}
+.portal-panel-skeleton i:nth-child(2){width:82%}
+.portal-panel-skeleton i:nth-child(3){width:66%}
+.portal-panel-skeleton i:nth-child(4){width:91%}
+.portal-panel-state-error{color:#93433d;border:1px solid #f0d9d6;background:#fff9f8;border-radius:12px}
+.portal-panel-state-error-icon{
+  display:grid;place-items:center;width:25px;height:25px;border-radius:50%;
+  background:#f9e1de;color:#b43e35;font-weight:800
+}
+.portal-panel-state-error small{color:#92706d}
+.portal-panel-state-error button{
+  display:inline-flex;align-items:center;justify-content:center;min-height:36px;
+  padding:7px 15px;border:1px solid #cfe2d4;border-radius:9px;background:#fff;
+  color:#2d6844;font:600 11px 'Vazirmatn',Tahoma,sans-serif;cursor:pointer;
+  transition:background .16s ease,border-color .16s ease;
+}
+.portal-panel-state-error button:hover{background:#f1f8f3;border-color:#a9cdb4}
+.portal button:disabled,.portal-panel button:disabled{
+  opacity:.52;cursor:not-allowed!important;filter:saturate(.65);
+  box-shadow:none!important;transform:none!important;
+}
+.portal button:disabled svg,.portal-panel button:disabled svg{opacity:.75}
+@media(prefers-reduced-motion:reduce){
+  .portal-panel-state-spinner,.portal-panel-skeleton i{animation:none}
+}
