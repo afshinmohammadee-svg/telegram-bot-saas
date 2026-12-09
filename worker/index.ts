@@ -93,10 +93,10 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
       await client.query("BEGIN");
       const user = await client.query('SELECT id,name,email,role FROM public."user" WHERE id=$1', [userId]);
       if (!user.rowCount) throw new Error("Account not found");
-      const membership=await client.query("SELECT role FROM public.workspace_members WHERE user_id=$1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,joined_at LIMIT 1",[userId]);
+      const membership=await client.query("SELECT m.role,w.owner_user_id FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",[userId]);
       let workspace = await client.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1 FOR UPDATE", [userId]);
       if (!workspace.rowCount && !membership.rowCount) workspace = await client.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) RETURNING id", [userId, (user.rows[0].name || "فضای کاری").slice(0,160)]);
-      if(workspace.rowCount&&(!membership.rowCount||membership.rows[0].role==="owner")){
+      if(workspace.rowCount&&(!membership.rowCount||membership.rows[0].role==="owner"||String(membership.rows[0].owner_user_id)===userId)){
       const workspaceId = workspace.rows[0].id as string;
       // Team members must not receive a personal workspace or trial just by signing in.
       // Any existing subscription record means this workspace has already received its lifecycle.
@@ -124,10 +124,10 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
   }
   const result = await pool.query('SELECT id,name,email,role FROM public."user" WHERE id=$1', [userId]);
   if (!result.rowCount) return json({error:"حساب پیدا نشد."},404);
-  const membership=await pool.query("SELECT w.id AS workspace_id,w.name AS workspace_name,m.role FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",[userId]);
+  const membership=await pool.query("SELECT w.id AS workspace_id,w.name AS workspace_name,w.owner_user_id,m.role FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",[userId]);
   const owned=await pool.query("SELECT id AS workspace_id,name AS workspace_name FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
   const workspace=membership.rowCount?membership.rows[0]:owned.rows[0]||null;
-  const workspaceRole=membership.rowCount?String(membership.rows[0].role):owned.rowCount?"owner":null;
+  const workspaceRole=membership.rowCount?(String(membership.rows[0].owner_user_id)===userId?"owner":String(membership.rows[0].role)):owned.rowCount?"owner":null;
   const sub=workspaceRole&&workspaceRole!=="owner"?{rows:[]}:workspace?await pool.query("SELECT s.status,s.current_period_ends_at,p.name AS plan_name,GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int AS days_remaining FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 ORDER BY s.created_at DESC LIMIT 1",[workspace.workspace_id]):{rows:[]};
   return json({user:result.rows[0],role:result.rows[0].role,workspaceRole,workspace:workspace?{id:workspace.workspace_id,name:workspace.workspace_name}:null,subscription:sub.rows[0]||null});
 }
@@ -180,8 +180,9 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
   const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
-  const membership=await pool.query("SELECT role,workspace_id FROM public.workspace_members WHERE user_id=$1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,joined_at LIMIT 1",[userId]);
-  if(membership.rowCount&&membership.rows[0].role!=="owner")return json({subscription:null,workspaceRole:membership.rows[0].role});
+  const membership=await pool.query("SELECT m.role,m.workspace_id,w.owner_user_id FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",[userId]);
+  const effectiveWorkspaceRole=membership.rowCount?(String(membership.rows[0].owner_user_id)===userId?"owner":String(membership.rows[0].role)):null;
+  if(membership.rowCount&&effectiveWorkspaceRole!=="owner")return json({subscription:null,workspaceRole:effectiveWorkspaceRole});
   const result = await pool.query(
     `SELECT w.id AS workspace_id, w.name AS workspace_name, CASE WHEN s.current_period_ends_at <= now() THEN 'expired' ELSE s.status END AS subscription_status,
             s.current_period_starts_at AS starts_at, s.current_period_ends_at AS expires_at,
@@ -796,7 +797,8 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
   );
   if(member.rowCount){
     const role=String(member.rows[0].role||"viewer");
-    return {id:member.rows[0].id as string,owner:role==="owner"||String(member.rows[0].owner_user_id)===userId,role,permissions:(member.rows[0].permissions||{}) as Record<string,unknown>};
+    const isOwner=role==="owner"||String(member.rows[0].owner_user_id)===userId;
+    return {id:member.rows[0].id as string,owner:isOwner,role:isOwner?"owner":role,permissions:(member.rows[0].permissions||{}) as Record<string,unknown>};
   }
   const owned=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
   if(owned.rowCount)return {id:owned.rows[0].id as string,owner:true,role:"owner",permissions:{} as Record<string,unknown>};
@@ -1253,7 +1255,7 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   const workspaceId=workspace.id;
   if(request.method==="GET"){
     const result=await pool.query("SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-    return json({settings:result.rows[0]||{enabled:false,auto_reply_group_messages:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75}});
+    return json({settings:result.rows[0]||{enabled:false,auto_reply_group_messages:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75},canManage:workspace.owner});
   }
   if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند تنظیمات دستیار را تغییر دهد."},403);
   let body:Record<string,unknown>;
