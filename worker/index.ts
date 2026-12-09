@@ -1156,7 +1156,23 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند اطلاعات کسب‌وکار را ویرایش کند."},403);
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
-  const data=normalizeBusinessData(body.businessData);
+  const rawData=body.businessData&&typeof body.businessData==="object"&&!Array.isArray(body.businessData)?body.businessData as Record<string,unknown>:{};
+  const data=normalizeBusinessData(rawData);
+  const existing=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+  const existingData=existing.rows[0]?.business_data||{};
+  const previousMenus=normalizeBusinessData(existingData).menuItems;
+  if(!Array.isArray(rawData.menuItems))data.menuItems=previousMenus;
+  const menuChanged=JSON.stringify(previousMenus)!==JSON.stringify(data.menuItems);
+  if(menuChanged){
+    const entitlement=await workspaceEntitlements(pool,workspaceId);
+    const removalOnly=data.menuItems.length<=previousMenus.length&&data.menuItems.every((item:any)=>previousMenus.some((previous:any)=>previous.id&&previous.id===item.id&&JSON.stringify(previous)===JSON.stringify(item)));
+    if(!entitlement||!hasWorkspaceFeature(entitlement,"menuBuilder")){
+      if(!removalOnly)return json({error:"ویرایش منو در پلن فعلی فعال نیست؛ برای افزودن یا تغییر منو پلن را ارتقا بده."},403);
+    }
+    if(entitlement&&data.menuItems.length>entitlement.maxMenus&&data.menuItems.length>previousMenus.length){
+      return json({error:"سهمیه تعداد منو در پلن فعلی تکمیل شده است."},403);
+    }
+  }
   const serialized=JSON.stringify(data);
   const imageTooLarge=(value:any)=>typeof value==="string"&&value.startsWith("data:image/")&&((value.split(",")[1]?.length||0)*3/4)>102400;
   if((data.catalogItems||[]).some((item:any)=>imageTooLarge(item.image))||(data.catalogCategories||[]).some((category:any)=>imageTooLarge(category.image))||imageTooLarge(data.botBanner))return json({error:"حجم هر تصویر نباید بیشتر از ۱۰۰ کیلوبایت باشد."},413);
@@ -2003,7 +2019,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash,updated_at FROM public.channel_accounts WHERE id=$1 AND channel=$2 AND status='active'",[accountId,channel]);
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
   const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
-  if(!supplied||await sha256(supplied)!==account.rows[0].webhook_secret_hash) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
+  if(!supplied||!constantTimeEqual(await sha256(supplied),String(account.rows[0].webhook_secret_hash))) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
   // One-time refresh for already-connected accounts so they receive inline button callbacks too.
   if(new Date(account.rows[0].updated_at).getTime()<Date.parse("2026-12-07T05:27:04Z")){
     try{
