@@ -568,7 +568,10 @@ DROP POLICY IF EXISTS public_storefront_customers_insert ON public.public_storef
 DROP POLICY IF EXISTS public_storefront_customers_update ON public.public_storefront_customers;
 DROP POLICY IF EXISTS public_storefront_customers_delete ON public.public_storefront_customers;
 CREATE POLICY public_storefront_customers_read ON public.public_storefront_customers FOR SELECT USING (
-  public.app_can_access_workspace_private(workspace_id) OR public.app_can_access_customer(id));
+  public.app_can_access_workspace_private(workspace_id)
+  OR public.app_can_access_customer(id)
+  OR (public.app_can_public_storefront_workspace(workspace_id)
+      AND phone=public.app_current_context()->>'storefront_phone'));
 CREATE POLICY public_storefront_customers_insert ON public.public_storefront_customers FOR INSERT WITH CHECK (
   public.app_can_public_storefront_workspace(workspace_id) AND phone=public.app_current_context()->>'storefront_phone');
 CREATE POLICY public_storefront_customers_update ON public.public_storefront_customers FOR UPDATE USING (
