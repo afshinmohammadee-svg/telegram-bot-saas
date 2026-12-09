@@ -262,7 +262,8 @@ AS $rls$
     WHERE m.platform=target_platform AND m.external_user_id=target_external_user_id
       AND (m.user_id=public.app_current_context()->>'user_id'
         OR (m.platform=public.app_current_context()->>'management_platform'
-          AND m.external_user_id=public.app_current_context()->>'management_external_user_id')
+          AND m.external_user_id=public.app_current_context()->>'management_external_user_id'
+          AND public.app_can_access_management_platform(m.platform))
         OR EXISTS (SELECT 1 FROM public.workspaces w
           WHERE w.owner_user_id=m.user_id AND public.app_can_access_workspace_private(w.id))))
 $rls$;
@@ -447,6 +448,7 @@ BEGIN
   END LOOP;
 END $$;
 
+DROP POLICY IF EXISTS crm_leads_customer_portal_read ON public.crm_leads;
 CREATE POLICY crm_leads_customer_portal_read ON public.crm_leads FOR SELECT USING (public.app_can_access_customer_portal_lead(id));
 
 -- Public storefront can read only the public business presentation, never private AI/CRM settings.
@@ -504,6 +506,7 @@ BEGIN
   END LOOP;
 END $$;
 
+DROP POLICY IF EXISTS bot_visitors_customer_portal_read ON public.bot_visitors;
 CREATE POLICY bot_visitors_customer_portal_read ON public.bot_visitors FOR SELECT USING (public.app_can_access_customer_portal_visitor(id));
 
 ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
@@ -624,6 +627,11 @@ CREATE POLICY customer_portal_requests_delete ON public.customer_portal_requests
 -- Public storefront: scope anonymous writes to the requested slug, phone, customer session, or signed visitor conversation.
 ALTER TABLE public.public_storefront_customer_otps ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS public_storefront_customer_otps_scope ON public.public_storefront_customer_otps;
+DROP POLICY IF EXISTS public_storefront_customer_otps_scope ON public.public_storefront_customer_otps;
+DROP POLICY IF EXISTS public_storefront_customer_otps_read ON public.public_storefront_customer_otps;
+DROP POLICY IF EXISTS public_storefront_customer_otps_insert ON public.public_storefront_customer_otps;
+DROP POLICY IF EXISTS public_storefront_customer_otps_update ON public.public_storefront_customer_otps;
+DROP POLICY IF EXISTS public_storefront_customer_otps_delete ON public.public_storefront_customer_otps;
 CREATE POLICY public_storefront_customer_otps_read ON public.public_storefront_customer_otps FOR SELECT USING (
   (public.app_can_public_storefront_workspace(workspace_id) AND phone=public.app_current_context()->>'storefront_phone')
   OR public.app_can_access_workspace_private(workspace_id));
