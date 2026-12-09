@@ -660,22 +660,20 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(request.method==="GET") {
     const result=await pool.query("SELECT id,channel,external_account_id,display_name,status,last_error,connected_at,created_at FROM public.channel_accounts WHERE workspace_id=$1 ORDER BY created_at DESC",[workspace.id]);
-    return json({integrations:result.rows,canManage:workspace.owner});
+    const entitlement=await workspaceEntitlements(pool,workspace.id);
+    const allowedChannels={telegram:hasWorkspaceChannel(entitlement,"telegram"),bale:hasWorkspaceChannel(entitlement,"bale"),rubika:hasWorkspaceChannel(entitlement,"rubika"),instagram:hasWorkspaceChannel(entitlement,"instagram")};
+    return json({integrations:result.rows,canManage:workspace.owner,allowedChannels});
   }
   if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند کانال‌ها را متصل یا مدیریت کند."},403);
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const channel=typeof body.channel==="string"?body.channel:"";
   const workspaceId=workspace.id;
-  const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
-    WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
-    ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-  if(!entitlement.rowCount)return json({error:"برای اتصال کانال ابتدا یک پلن فعال کن."},402);
-  const planFeatures=entitlement.rows[0].features||{};
-  if(channel==="instagram"&&planFeatures.channels?.instagram!==true)return json({error:"اتصال اینستاگرام در پلن فعلی فعال نیست."},403);
-  if(channel==="telegram"&&planFeatures.channels?.telegram===false)return json({error:"اتصال تلگرام در پلن فعلی فعال نیست."},403);
-  if(channel==="bale"&&planFeatures.channels?.bale!==true)return json({error:"اتصال بله در پلن فعلی فعال نیست."},403);
-  if(channel==="rubika"&&planFeatures.channels?.rubika!==true)return json({error:"اتصال روبیکا در پلن فعلی فعال نیست."},403);
+  const entitlement=await workspaceEntitlements(pool,workspaceId);
+  if(!entitlement)return json({error:"برای اتصال کانال ابتدا یک پلن فعال کن."},402);
+  if(channel==="telegram"||channel==="bale"||channel==="rubika"||channel==="instagram"){
+    if(!hasWorkspaceChannel(entitlement,channel))return json({error:"این کانال در پلن فعلی فعال نیست."},403);
+  }
   if(body.action==="reconnect"){
     const integrationId=typeof body.integrationId==="string"?body.integrationId:"";
     if(!integrationId)return json({error:"شناسه اتصال مشخص نیست."},400);
