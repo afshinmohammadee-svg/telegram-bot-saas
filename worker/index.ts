@@ -1025,6 +1025,32 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
   }
   return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
 }
+async function setupProgressApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+  const session=await getSessionWithRetry(request,auth);
+  if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند راه‌اندازی را مدیریت کند."},403);
+  if(request.method==="GET"){
+    const result=await pool.query("SELECT current_step,draft,completed_steps,updated_at FROM public.workspace_setup_progress WHERE workspace_id=$1",[workspace.id]);
+    return json({progress:result.rows[0]||null});
+  }
+  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+  let body:Record<string,unknown>;
+  try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const currentStep=Number(body.currentStep);
+  if(!Number.isInteger(currentStep)||currentStep<0||currentStep>5)return json({error:"مرحله راه‌اندازی معتبر نیست."},400);
+  const draft=body.draft&&typeof body.draft==="object"&&!Array.isArray(body.draft)?body.draft:{};
+  const draftJson=JSON.stringify(draft);
+  if(draftJson.length>40000)return json({error:"حجم اطلاعات ذخیره‌شده بیش از حد مجاز است."},413);
+  const completedSteps=Array.isArray(body.completedSteps)
+    ?Array.from(new Set(body.completedSteps.filter((value):value is string=>typeof value==="string").map(value=>value.slice(0,64)))).slice(0,20)
+    :[];
+  await pool.query(`INSERT INTO public.workspace_setup_progress(workspace_id,current_step,draft,completed_steps,updated_at)
+    VALUES($1,$2,$3::jsonb,$4::text[],now())
+    ON CONFLICT(workspace_id) DO UPDATE SET current_step=EXCLUDED.current_step,draft=EXCLUDED.draft,completed_steps=EXCLUDED.completed_steps,updated_at=now()`,
+    [workspace.id,currentStep,draftJson,completedSteps]);
+  return json({success:true,currentStep,completedSteps});
+}
 async function businessReservationsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
@@ -2784,6 +2810,11 @@ export default {
       if (url.pathname === "/api/business-team" && ["GET","POST","DELETE"].includes(request.method)) {
         const { auth, pool } = runtime();
         return await businessTeamApi(request, auth, pool);
+      }
+
+      if (url.pathname === "/api/setup-progress" && ["GET","PUT"].includes(request.method)) {
+        const { auth, pool } = runtime();
+        return await setupProgressApi(request, auth, pool);
       }
 
       if (url.pathname === "/api/business-reservations" && (request.method === "GET" || request.method === "PUT")) {
