@@ -4,11 +4,10 @@ import {PanelError,PanelLoading} from "./PanelStates";
 
 type Operator={id:string;name:string;email:string;is_active:boolean;created_at?:string;permissions:Record<string,boolean>};
 const permissionGroups=[
-  {title:"گفت‌وگوها",items:[["inbox.read","مشاهده گفت‌وگوها"],["inbox.reply","پاسخ‌دادن به پیام‌ها"]]},
+  {title:"گفت‌وگوها",items:[["inbox.read","مشاهده گفت‌وگوها"]]},
   {title:"مشتریان و CRM",items:[["customers.read","مشاهده اطلاعات مشتریان"],["crm.read","مشاهده پرونده‌های CRM"],["crm.write","ویرایش پرونده و پیگیری مشتری"]]},
   {title:"فروش و رزرو",items:[["orders.read","مشاهده سفارش‌ها"],["orders.create","ثبت سفارش جدید"],["orders.manage","تغییر وضعیت سفارش‌ها"],["reservations.read","مشاهده رزروها"],["reservations.manage","تأیید، لغو و تکمیل رزرو"]]},
   {title:"صفحه عمومی",items:[["storefront_requests.read","مشاهده درخواست‌های صفحه عمومی"],["storefront_requests.manage","مدیریت درخواست‌های صفحه عمومی"]]},
-  {title:"کاتالوگ",items:[["catalog.read","مشاهده محصولات و خدمات"]]}
 ] as const;
 export function BusinessTeamPanel(){
   const [operators,setOperators]=useState<Operator[]>([]);
