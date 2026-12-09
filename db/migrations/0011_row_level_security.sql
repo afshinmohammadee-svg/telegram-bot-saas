@@ -294,7 +294,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_workspace(target_workspace_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT EXISTS (SELECT 1 FROM public.customer_portal_access a
     WHERE a.workspace_id=target_workspace_id
       AND a.token_hash=public.app_current_context()->>'customer_portal_token_hash'
@@ -304,7 +304,7 @@ $;
 CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_contact(target_contact_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT EXISTS (SELECT 1 FROM public.crm_leads l
     WHERE l.contact_id=target_contact_id AND public.app_can_access_customer_portal_lead(l.id))
 $;
@@ -312,7 +312,7 @@ $;
 CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_visitor(target_visitor_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT EXISTS (SELECT 1 FROM public.crm_leads l
     WHERE l.visitor_id=target_visitor_id AND public.app_can_access_customer_portal_lead(l.id))
 $;
@@ -320,7 +320,7 @@ $;
 CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_reservation(target_workspace_id uuid,target_channel text,target_external_customer_id text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT EXISTS (
     SELECT 1 FROM public.customer_portal_access a
     JOIN public.crm_leads l ON l.id=a.crm_lead_id AND l.workspace_id=a.workspace_id
@@ -338,7 +338,7 @@ CREATE OR REPLACE FUNCTION public.app_get_workspace_entitlements(target_workspac
 RETURNS TABLE(features jsonb,max_bots integer,max_menus integer,max_visitors bigint)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $rls$
   SELECT p.features,p.max_bots,p.max_menus,p.max_visitors
   FROM public.workspace_subscriptions s
   JOIN public.license_plans p ON p.id=s.plan_id
