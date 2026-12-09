@@ -185,7 +185,7 @@ function createRequestPool(env: Env): Pool {
   });
   rawPool.on("error", error => {
     const message = error instanceof Error ? error.message : String(error);
-    if (/^This socket has been closed\\.?$/i.test(message.trim())) {
+    if (/^This socket has been closed\.?$/i.test(message.trim())) {
       console.warn("Request-scoped idle database socket closed", message);
       return;
     }
