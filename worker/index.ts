@@ -2624,6 +2624,8 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
   const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  // Re-assert the authenticated identity on the request-scoped RLS context before any workspace query/write.
+  setRequestDbContext(pool,{userId,isSuperAdmin:session?.user?.role==="super_admin"});
   const workspace = await accessibleWorkspace(pool,userId,session?.user?.name||"فضای کاری");
   const workspaceId = workspace.id;
 
