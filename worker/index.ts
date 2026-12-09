@@ -153,7 +153,7 @@ function json(body: unknown, status = 200, extraHeaders: Record<string, string> 
 function isTransientDatabaseError(error: unknown) {
   const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
   const message = error instanceof Error ? error.message : String(error);
-  return /^(08|57P|53300)/.test(code) || /ECONNRESET|ETIMEDOUT|EPIPE|ECONNREFUSED|Connection terminated|timeout expired|timeout exceeded when trying to connect/i.test(message);
+  return /^(08|57P|53300)/.test(code) || /ECONNRESET|ETIMEDOUT|EPIPE|ECONNREFUSED|Connection terminated|timeout expired|timeout exceeded when trying to connect|This socket has been closed/i.test(message);
 }
 
 async function getSessionWithRetry(request: Request, auth: ReturnType<typeof createAuth>) {
@@ -2892,6 +2892,7 @@ export default {
       const message = error instanceof Error ? error.message : String(error);
       const transientDbError = isTransientDatabaseError(error);
       const authTimeout = code === "AUTH_TIMEOUT";
+      const rowSecurityError = code === "42501" && /row-level security/i.test(message);
       const diagnosticId = crypto.randomUUID();
       console.error("worker request failed", { diagnosticId, path: url.pathname, code, message });
       // A read-only request can safely retry once after Neon wakes or replaces a dropped connection.
@@ -2903,7 +2904,7 @@ export default {
       }
       if (url.pathname.startsWith("/api/")) {
         return json(
-          { error: authTimeout ? "سامانه ورود بیش از حد منتظر ماند؛ دوباره تلاش کن." : transientDbError ? "ارتباط پایگاه داده لحظه‌ای قطع شد؛ دوباره تلاش کن." : "سرویس موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن.", diagnosticId, path: url.pathname, code: code || undefined },
+          { error: authTimeout ? "سامانه ورود بیش از حد منتظر ماند؛ دوباره تلاش کن." : transientDbError ? "ارتباط پایگاه داده لحظه‌ای قطع شد؛ دوباره تلاش کن." : rowSecurityError ? "مجوز ذخیره‌سازی این عملیات با فضای کاری همخوانی ندارد. کد پیگیری را به پشتیبانی بده." : "سرویس موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن.", diagnosticId, path: url.pathname, code: code || undefined },
           transientDbError || authTimeout ? 503 : 500,
           transientDbError || authTimeout ? { "Retry-After": "2" } : {},
         );
