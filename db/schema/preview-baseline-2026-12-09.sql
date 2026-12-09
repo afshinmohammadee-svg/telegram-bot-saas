@@ -3,7 +3,7 @@
 -- Rebuild target must be an empty database with roles telegram_saas_owner and app_preview_runtime provisioned.
 -- RLS policies are intentionally excluded; they remain a separate, unaccepted rollout.
 BEGIN;
-SET search_path TO public, pg_catalog;
+SET search_path TO pg_catalog, public;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
 CREATE TYPE public.bot_status AS ENUM ('pending', 'active', 'expired', 'disabled', 'error');
 CREATE TYPE public.conversation_status AS ENUM ('open', 'closed', 'archived');
