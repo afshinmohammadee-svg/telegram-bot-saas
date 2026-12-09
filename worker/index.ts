@@ -26,6 +26,9 @@ type RlsRequestContext = {
   conversationId?: string;
   customerSessionHash?: string;
   customerPortalTokenHash?: string;
+  managementPlatform?: string;
+  managementExternalUserId?: string;
+  managementTokenHash?: string;
 };
 const requestRlsContexts = new WeakMap<object, RlsRequestContext>();
 const authRlsContexts = new WeakMap<object, RlsRequestContext>();
@@ -37,8 +40,8 @@ function queryTextOf(args: any[]): string {
 
 async function applyRequestRlsContext(client: any, context: RlsRequestContext) {
   await client.query(
-    "SELECT set_config('app.user_id',$1,true),set_config('app.public_slug',$2,true),set_config('app.channel_account_id',$3,true),set_config('app.external_account_id',$4,true),set_config('app.conversation_id',$5,true),set_config('app.customer_session_hash',$6,true),set_config('app.customer_portal_token_hash',$7,true)",
-    [context.userId || "", context.publicSlug || "", context.channelAccountId || "", context.externalAccountId || "", context.conversationId || "", context.customerSessionHash || "", context.customerPortalTokenHash || ""],
+    "SELECT set_config('app.user_id',$1,true),set_config('app.public_slug',$2,true),set_config('app.channel_account_id',$3,true),set_config('app.external_account_id',$4,true),set_config('app.conversation_id',$5,true),set_config('app.customer_session_hash',$6,true),set_config('app.customer_portal_token_hash',$7,true),set_config('app.management_platform',$8,true),set_config('app.management_external_user_id',$9,true),set_config('app.management_token_hash',$10,true)",
+    [context.userId || "", context.publicSlug || "", context.channelAccountId || "", context.externalAccountId || "", context.conversationId || "", context.customerSessionHash || "", context.customerPortalTokenHash || "", context.managementPlatform || "", context.managementExternalUserId || "", context.managementTokenHash || ""],
   );
 }
 
@@ -2692,11 +2695,13 @@ export default {
         return await managementLinkChallengeApi(request, env, pool, auth);
       }
       if (url.pathname === "/api/telegram/management-webhook" && request.method === "POST") {
-        return await managementWebhook(request, "telegram", undefined, env, dbPool());
+        const pool=dbPool();
+        return await managementWebhook(request, "telegram", undefined, env, pool, patch=>setRequestDbContext(pool,patch));
       }
       const centralWebhookMatch = url.pathname.match(/^\/api\/management\/webhook\/(bale|rubika)\/([A-Za-z0-9_-]{20,200})$/);
       if (centralWebhookMatch && request.method === "POST") {
-        return await managementWebhook(request, centralWebhookMatch[1] as "bale" | "rubika", centralWebhookMatch[2], env, dbPool());
+        const pool=dbPool();
+        return await managementWebhook(request, centralWebhookMatch[1] as "bale" | "rubika", centralWebhookMatch[2], env, pool, patch=>setRequestDbContext(pool,patch));
       }
 
       if(url.pathname==="/api/integrations/instagram/oauth/start"&&request.method==="GET"){

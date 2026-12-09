@@ -499,7 +499,7 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
   return "دستور را متوجه نشدم. از دکمه‌های منو استفاده کن یا «راهنما» را بفرست.";
 }
 
-export async function managementWebhook(request: Request, platform: Platform, pathSecret: string | undefined, env: Env, pool: Pool): Promise<Response> {
+export async function managementWebhook(request: Request, platform: Platform, pathSecret: string | undefined, env: Env, pool: Pool, setRequestContext?: (patch: {userId?: string; managementPlatform?: string; managementExternalUserId?: string; managementTokenHash?: string}) => void): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const stored = await pool.query("SELECT encrypted_token,webhook_secret_hash FROM public.central_bot_integrations WHERE platform=$1 AND status='active' LIMIT 1", [platform]);
   if (!stored.rowCount) return json({ error: "Management bot is not configured" }, 404);
@@ -510,17 +510,21 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   try { body = await request.json() as Record<string, any>; } catch { return json({ error: "Invalid update" }, 400); }
   const update = normalizeUpdate(platform, body);
   if (!update.senderId || !update.chatId || !update.isPrivate) return json({ ok: true });
+  setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
   const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_key", [platform, update.updateKey]);
   if (!dedupe.rowCount) return json({ ok: true, duplicate: true });
   const linkMatch = update.text.match(/^(?:\/start|\/link|link)\s+([A-Za-z0-9_-]{20,100})$/i);
   if (linkMatch) {
     const tokenHash = sha256(linkMatch[1]);
+    setRequestContext?.({managementTokenHash:tokenHash});
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
       const challenge = await client.query("SELECT id,user_id FROM public.telegram_link_challenges WHERE token_hash=$1 AND platform=$2 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE", [tokenHash, platform]);
       if (!challenge.rowCount) { await client.query("ROLLBACK"); await sendMessage(platform, token, update.chatId, "کد اتصال معتبر نیست یا منقضی شده است. از پنل یک کد تازه بساز."); return json({ ok: true }); }
       const userId = String(challenge.rows[0].user_id);
+      setRequestContext?.({userId});
+      await client.query("SELECT set_config('app.user_id',$1,true)",[userId]);
       const existing = await client.query("SELECT user_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2 FOR UPDATE", [platform, update.senderId]);
       if (existing.rowCount && String(existing.rows[0].user_id) !== userId) { await client.query("ROLLBACK"); await sendMessage(platform, token, update.chatId, "این حساب پیام‌رسان قبلاً به حساب دیگری متصل شده است."); return json({ ok: true }); }
       await client.query("UPDATE public.telegram_link_challenges SET consumed_at=now() WHERE id=$1", [challenge.rows[0].id]);
@@ -548,6 +552,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     await sendMessage(platform, token, update.chatId, "برای اتصال، ابتدا وارد پنل شو و از بخش اتصال ربات مدیریت، کد یک‌بارمصرف بساز؛ سپس دستور /link کد را همین‌جا بفرست.");
     return json({ ok: true, linked: false });
   }
+  setRequestContext?.({userId:String(linked.rows[0].user_id)});
   await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
   const workspace = await workspaceForUser(pool, String(linked.rows[0].user_id));
   if (!workspace) {
