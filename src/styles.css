@@ -1141,3 +1141,24 @@ select option{
 .operator-permissions>.business-edit{min-height:34px;padding:6px 13px;border:1px solid #dce8df;border-radius:8px;background:#fff;color:#286044;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
 .operator-permissions>.business-edit:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:700px){.operator-permission-groups{grid-template-columns:1fr}}
+
+
+/* Compact, bounded wizard layout with a persistent action bar */
+.portal-modal-bg{padding:clamp(10px,2vh,22px);overflow:hidden}
+.portal-modal{display:flex;flex-direction:column;width:min(100%,680px);max-height:min(86dvh,760px);overflow:hidden;padding:clamp(16px,2.4vw,25px)}
+.portal-modal>header{flex:0 0 auto;margin-bottom:12px}
+.portal-modal-bg .portal-wizard-progress{flex:0 0 5px;margin-bottom:12px}
+.portal-wizard-content{min-height:0;flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;padding:2px 3px 12px;scrollbar-width:thin;scrollbar-color:#c8d8ce transparent}
+.portal-wizard-content::-webkit-scrollbar{width:6px}
+.portal-wizard-content::-webkit-scrollbar-thumb{background:#c8d8ce;border-radius:20px}
+.portal-modal-actions{flex:0 0 auto;position:sticky;bottom:0;z-index:2;margin:8px -3px -3px;padding:12px 3px 3px;background:linear-gradient(180deg,rgba(255,255,255,.92),#fff 28%);border-top:1px solid #edf2ee}
+.portal-modal-actions button{min-height:42px;padding-inline:16px;font-size:12px}
+.portal-modal-actions button:last-child{box-shadow:0 5px 14px rgba(25,118,95,.18)}
+.portal-wizard-section{gap:10px;padding:5px 2px}
+.portal-wizard-section>p{font-size:11px;line-height:1.8}
+.portal-wizard-toggle{padding:11px}
+.portal-wizard-toggle b{font-size:12px}
+.portal-wizard-toggle small{font-size:10px;line-height:1.7}
+.portal-wizard-textarea{min-height:86px;font-size:12px}
+@media(max-height:760px){.portal-modal{max-height:88dvh}.portal-modal>header{margin-bottom:8px}.portal-modal h2{font-size:18px}.portal-modal-bg .portal-wizard-progress{margin-bottom:8px}.portal-modal-actions{margin-top:5px;padding-top:8px}}
+@media(max-width:620px){.portal-modal-bg{padding:8px}.portal-modal{max-height:92dvh;border-radius:17px;padding:15px}.portal-modal-actions{gap:7px}.portal-modal-actions button{flex:1;justify-content:center;padding-inline:8px}}
