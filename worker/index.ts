@@ -778,11 +778,30 @@ function normalizeBusinessData(input:unknown){
   };
 }
 async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری"){
-  const member=await pool.query("SELECT w.id FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.role='operator' ORDER BY m.joined_at LIMIT 1",[userId]);
-  if(member.rowCount)return {id:member.rows[0].id as string,owner:false};
+  // Resolve the user's own workspace first so a foreign membership cannot silently override it.
   const owned=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
-  if(owned.rowCount)return {id:owned.rows[0].id as string,owner:true};
-  return {id:await ownedWorkspace(pool,userId,name),owner:true};
+  if(owned.rowCount)return {id:owned.rows[0].id as string,owner:true,role:"owner",permissions:{} as Record<string,unknown>};
+  const member=await pool.query(
+    "SELECT w.id,w.owner_user_id,m.role,m.permissions FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.role=ANY($2::text[]) ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",
+    [userId,["owner","admin","operator","viewer"]],
+  );
+  if(member.rowCount){
+    const role=String(member.rows[0].role||"viewer");
+    return {id:member.rows[0].id as string,owner:role==="owner"||String(member.rows[0].owner_user_id)===userId,role,permissions:(member.rows[0].permissions||{}) as Record<string,unknown>};
+  }
+  return {id:await ownedWorkspace(pool,userId,name),owner:true,role:"owner",permissions:{} as Record<string,unknown>};
+}
+async function workspaceEntitlements(pool:Pool,workspaceId:string){
+  const result=await pool.query(
+    "SELECT p.features,p.max_bots,p.max_menus,p.max_visitors FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now()) AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1",
+    [workspaceId],
+  );
+  if(!result.rowCount)return null;
+  const row=result.rows[0];
+  return {features:(row.features&&typeof row.features==="object"?row.features:{}) as Record<string,unknown>,maxBots:Number(row.max_bots),maxMenus:Number(row.max_menus),maxVisitors:row.max_visitors===null?null:Number(row.max_visitors)};
+}
+function hasWorkspaceFeature(entitlement:{features:Record<string,unknown>}|null,feature:string){
+  return entitlement?.features[feature]===true;
 }
 async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
@@ -855,6 +874,9 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){const [result,customers]=await Promise.all([pool.query("SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]),pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500`,[workspace.id])]);return json({orders:result.rows,customers:customers.rows,canManage:workspace.owner});}
  if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند سفارش‌ها را مدیریت کند."},403);
+ const entitlement=await workspaceEntitlements(pool,workspace.id);
+ if(!entitlement)return json({error:"برای مدیریت سفارش‌ها ابتدا اشتراک فعال کن."},402);
+ if(!hasWorkspaceFeature(entitlement,"orders"))return json({error:"قابلیت سفارش‌ها در پلن فعلی فعال نیست."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
  if(request.method==="POST"){
   const name=typeof body.customerName==="string"?body.customerName.trim():"",phone=typeof body.customerPhone==="string"?body.customerPhone.trim():"",notes=typeof body.notes==="string"?body.notes.trim():"",channel=typeof body.channel==="string"?body.channel:"manual",raw=Array.isArray(body.items)?body.items:[];
@@ -1008,6 +1030,9 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const customerName=visitor?String(visitorContact?.rows[0]?.display_name||[visitorContact?.rows[0]?.first_name,visitorContact?.rows[0]?.last_name].filter(Boolean).join(" ")||visitorContact?.rows[0]?.username||"مشتری"):String(customerSession.customer_name);
  const customerPhone=visitor?"":String(customerSession.phone||"");
  if(action==="place_order"){
+  const entitlement=await workspaceEntitlements(pool,wsId);
+  if(!entitlement)return json({error:"ثبت سفارش این فروشگاه موقتاً غیرفعال است؛ اشتراک فعال نیست."},402);
+  if(!hasWorkspaceFeature(entitlement,"orders"))return json({error:"ثبت سفارش در پلن فعلی این فروشگاه فعال نیست."},403);
   if(templateKey!=="shop")return json({error:"سبد خرید فقط برای قالب فروشگاه فعال است."},400);
   const raw=Array.isArray(body.cartItems)?body.cartItems:[];
   if(raw.length<1||raw.length>50)return json({error:"سبد خرید خالی یا تعداد اقلام نامعتبر است."},400);
@@ -1172,11 +1197,13 @@ function businessDataContext(data:any){
 async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool) {
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
-  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  const workspaceId=workspace.id;
   if(request.method==="GET"){
     const result=await pool.query("SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
     return json({settings:result.rows[0]||{enabled:false,auto_reply_group_messages:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75}});
   }
+  if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند تنظیمات دستیار را تغییر دهد."},403);
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const allowed=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen1.5-14b-chat-awq","@cf/qwen/qwen3.8-27b"];
@@ -1187,6 +1214,11 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   const model=requestedModel==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(allowed.includes(requestedModel)?requestedModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   const prompt=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):"";
   const enabled=body.enabled===true;
+  if(enabled){
+    const entitlement=await workspaceEntitlements(pool,workspaceId);
+    if(!entitlement)return json({error:"برای فعال‌کردن پاسخ هوشمند ابتدا اشتراک فعال کن."},402);
+    if(!hasWorkspaceFeature(entitlement,"aiReplies"))return json({error:"پاسخ هوشمند در پلن فعلی فعال نیست."},403);
+  }
   await pool.query(`INSERT INTO public.workspace_ai_settings(workspace_id,enabled,auto_reply_group_messages,provider,model,system_prompt,updated_by,updated_at)
     VALUES($1,$2,$3,'workers_ai',$4,$5,$6,now())
     ON CONFLICT(workspace_id) DO UPDATE SET enabled=EXCLUDED.enabled,auto_reply_group_messages=EXCLUDED.auto_reply_group_messages,provider='workers_ai',model=EXCLUDED.model,system_prompt=EXCLUDED.system_prompt,updated_by=EXCLUDED.updated_by,updated_at=now()`,
@@ -1200,11 +1232,12 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"متن آزمایش معتبر نیست."},400)}
   const prompt=typeof body.prompt==="string"?body.prompt.trim():"";
   if(!prompt||prompt.length>2000) return json({error:"متن آزمایش باید بین ۱ تا ۲۰۰۰ نویسه باشد."},400);
-  const workspaceId=await ownedWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
-  const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
-    WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-  if(!entitlement.rowCount)return json({error:"برای آزمایش هوش مصنوعی ابتدا پلن فعال کن."},402);
-  if(entitlement.rows[0].features?.aiReplies===false)return json({error:"هوش مصنوعی در پلن فعلی فعال نیست."},403);
+  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند آزمایش دستیار را اجرا کند."},403);
+  const workspaceId=workspace.id;
+  const entitlement=await workspaceEntitlements(pool,workspaceId);
+  if(!entitlement)return json({error:"برای آزمایش هوش مصنوعی ابتدا اشتراک فعال کن."},402);
+  if(!hasWorkspaceFeature(entitlement,"aiReplies"))return json({error:"هوش مصنوعی در پلن فعلی فعال نیست."},403);
   const config=await pool.query("SELECT model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const testableModels=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen3.8-27b"];
   const requestedModel=typeof body.model==="string"?body.model:config.rows[0]?.model;
@@ -1601,7 +1634,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
         WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
       let answer=bookingReply?.answer||menuReply?.answer||"";
-      if(!answer&&ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false){
+      if(!answer&&ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies===true){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
@@ -1928,6 +1961,11 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     return {answer:"پیش‌نمایش سفارش:\n"+cart.map((x:any)=>"• "+x.name+(x.color?" · رنگ "+x.color:"")+" × "+x.quantity).join("\n")+"\nنام: "+flow.customerName+"\nموبایل: "+phone+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال\n\nبرای نهایی‌کردن، «ثبت نهایی سفارش» را بزن.",options:["ثبت نهایی سفارش","لغو سفارش","🏠 منوی اصلی"]};
   }
   if(flow.stage==="confirm"&&normalized==="ثبت نهایی سفارش"){
+    const entitlement=await workspaceEntitlements(pool,workspaceId);
+    if(!entitlement||!hasWorkspaceFeature(entitlement,"orders")){
+      await saveOrderFlow(pool,conversationId,null);
+      return {answer:"ثبت سفارش در پلن فعلی این کسب‌وکار فعال نیست. برای ادامه با مدیر مجموعه تماس بگیر.",options:buildBusinessRootMenu(data)};
+    }
     const cart=Array.isArray(flow.cart)?flow.cart:[];
     if(!cart.length){await saveOrderFlow(pool,conversationId,null);return {answer:"سبد خرید خالی است. از منوی اصلی دوباره شروع کن.",options:buildBusinessRootMenu(data)};}
     const total=cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
@@ -2106,7 +2144,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-  const hasAiEntitlement=Boolean(aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies!==false);
+  const hasAiEntitlement=Boolean(aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies===true);
   const freeGroupReply=Boolean(groupRepliesEnabled&&!hasAiEntitlement);
   const shouldUseAi=Boolean(ai.rows[0]?.enabled||groupRepliesEnabled);
   let freeGroupQuotaReserved=false;
@@ -2265,17 +2303,18 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
   const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
-  const workspaceResult = await pool.query("INSERT INTO public.workspaces (owner_user_id, name, slug) VALUES ($1, $2, 'ws-' || substr(md5($1), 1, 20)) ON CONFLICT (slug) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id RETURNING id", [userId, session?.user?.name || "فضای کاری"]);
-  const workspaceId = workspaceResult.rows[0].id as string;
+  const workspace = await accessibleWorkspace(pool,userId,session?.user?.name||"فضای کاری");
+  const workspaceId = workspace.id;
 
   if (request.method === "GET") {
     const result = await pool.query(
       `SELECT id, display_name, template_key, business_name, config, status, created_at, updated_at
-       FROM public.bots WHERE owner_id = $1 ORDER BY created_at DESC`,
-      [userId],
+       FROM public.bots WHERE workspace_id = $1 OR (workspace_id IS NULL AND owner_id = $2) ORDER BY created_at DESC`,
+      [workspaceId,userId],
     );
-    return json({ bots: result.rows });
+    return json({ bots: result.rows, canManage: workspace.owner });
   }
+  if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند دستیارها را مدیریت کند."},403);
 
   let body: Record<string, unknown>;
   try {
@@ -2306,7 +2345,7 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
     const updated = await pool.query(
       `UPDATE public.bots
        SET display_name = $1, template_key = $2, business_name = $3, config = $4::jsonb, workspace_id = $6, updated_at = now()
-       WHERE owner_id = $5
+       WHERE owner_id = $5 AND (workspace_id = $6 OR workspace_id IS NULL)
        RETURNING id, display_name, template_key, business_name, config, status, created_at, updated_at`,
       values,
     );
@@ -2314,10 +2353,10 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
     return json({ bot: updated.rows[0] });
   }
 
-  const plan = await pool.query("SELECT p.max_bots FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND s.current_period_ends_at > now() ORDER BY s.created_at DESC LIMIT 1", [workspaceId]);
-  if (!plan.rowCount) return json({ error: "اشتراک فعالی نداری؛ برای ساخت دستیار ابتدا پلن را فعال کن." }, 402);
+  const plan = await workspaceEntitlements(pool,workspaceId);
+  if (!plan) return json({ error: "اشتراک فعالی نداری؛ برای ساخت دستیار ابتدا پلن را فعال کن." }, 402);
   const botCount = await pool.query("SELECT count(*)::int AS total FROM public.bots WHERE workspace_id=$1", [workspaceId]);
-  if (Number(botCount.rows[0]?.total || 0) >= Number(plan.rows[0].max_bots)) return json({ error: "سهمیه ساخت دستیار در پلن فعلی تکمیل شده است." }, 403);
+  if (Number(botCount.rows[0]?.total || 0) >= plan.maxBots) return json({ error: "سهمیه ساخت دستیار در پلن فعلی تکمیل شده است." }, 403);
 
   try {
     const result = await pool.query(

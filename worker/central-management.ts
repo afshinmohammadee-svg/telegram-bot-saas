@@ -446,6 +446,13 @@ export async function notifyManagementWorkspace(pool:Pool,env:Env,workspaceId:st
   }catch(error){console.error("Central management recipient lookup failed",error instanceof Error?error.message:String(error));return 0;}
 }
 
+async function managementWorkspaceFeatureEnabled(pool:Pool,workspaceId:string,feature:string){
+  const result=await pool.query(
+    "SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now()) AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1",
+    [workspaceId],
+  );
+  return Boolean(result.rowCount&&result.rows[0].features?.[feature]===true);
+}
 async function handleCommand(pool: Pool, workspaceId: string, text: string, profileType: string, env:Env) {
   const normalized = normalizeText(text);
   if (/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalized)) {
@@ -466,6 +473,7 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
   if (/^(?:📊\s*)?(?:گزارش امروز|گزارش فروش امروز|گزارش نوبت‌های امروز|گزارش نوبت های امروز)$/.test(normalized)) return dailySummary(pool, workspaceId, profileType);
   const orderMatch = normalized.match(/^(تایید|تأیید|لغو|شروع آماده(?:‌| )سازی|آماده تحویل|تکمیل) سفارش\s+(.+)$/);
   if (orderMatch) {
+    if(!(await managementWorkspaceFeatureEnabled(pool,workspaceId,"orders")))return "مدیریت سفارش‌ها در پلن فعلی این فضای کاری فعال نیست.";
     const action=orderMatch[1],orderNumber=orderMatch[2].trim();
     const transition:Record<string,{status:string;allowed:string[];label:string}>={
       "تایید":{status:"confirmed",allowed:["new"],label:"تأیید شد"},
