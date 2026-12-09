@@ -86,10 +86,10 @@ async function requireSuperAdmin(request: Request, auth: any, pool: Pool) {
   return { userId: String(session.user.id) };
 }
 
-export async function managementBotsApi(request: Request, env: Env, pool: Pool, auth: any, setRequestContext?: (patch: {userId?: string}) => void): Promise<Response> {
+export async function managementBotsApi(request: Request, env: Env, pool: Pool, auth: any, setRequestContext?: (patch: {userId?: string; isSuperAdmin?: boolean}) => void): Promise<Response> {
   const access = await requireSuperAdmin(request, auth, pool);
   if ("error" in access) return access.error;
-  setRequestContext?.({userId:access.userId});
+  setRequestContext?.({userId:access.userId,isSuperAdmin:true});
   if (request.method === "GET") {
     const result = await pool.query("SELECT platform,bot_external_id,bot_username,bot_first_name,status,webhook_url,last_error,connected_at FROM public.central_bot_integrations ORDER BY platform");
     const byPlatform = new Map<string, ReturnType<typeof publicIntegration>>(result.rows.map((row: any) => [String(row.platform), publicIntegration(row)] as const));

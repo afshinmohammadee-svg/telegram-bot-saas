@@ -56,6 +56,7 @@ async function runRequestScopedQuery(client: any, context: RlsRequestContext, ar
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL ROLE app_preview_runtime");
+    await client.query("SET LOCAL search_path TO pg_catalog, public");
     await applyRequestRlsContext(client, context);
     const result = await client.query(...args);
     await client.query("COMMIT");
@@ -80,6 +81,7 @@ function wrapRequestClient(client: any, context: RlsRequestContext) {
             try {
               const result = await target.query("BEGIN");
               await target.query("SET LOCAL ROLE app_preview_runtime");
+              await target.query("SET LOCAL search_path TO pg_catalog, public");
               await applyRequestRlsContext(target, context);
               return result;
             } catch (error) {
@@ -93,6 +95,7 @@ function wrapRequestClient(client: any, context: RlsRequestContext) {
             inTransaction = true;
             try {
               await target.query("SET LOCAL ROLE app_preview_runtime");
+              await target.query("SET LOCAL search_path TO pg_catalog, public");
               await applyRequestRlsContext(target, context);
             } catch (error) {
               try { await target.query("ROLLBACK"); } catch {}
@@ -954,10 +957,7 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
   return {id:await ownedWorkspace(pool,userId,name),owner:true,role:"owner",permissions:{} as Record<string,unknown>};
 }
 async function workspaceEntitlements(pool:Pool,workspaceId:string){
-  const result=await pool.query(
-    "SELECT p.features,p.max_bots,p.max_menus,p.max_visitors FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now()) AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1",
-    [workspaceId],
-  );
+  const result=await pool.query("SELECT features,max_bots,max_menus,max_visitors FROM public.app_get_workspace_entitlements($1)",[workspaceId]);
   if(!result.rowCount)return null;
   const row=result.rows[0];
   return {features:(row.features&&typeof row.features==="object"?row.features:{}) as Record<string,unknown>,maxBots:Number(row.max_bots),maxMenus:Number(row.max_menus),maxVisitors:row.max_visitors===null?null:Number(row.max_visitors)};
