@@ -192,12 +192,12 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
        JOIN public.license_plans p ON p.id = s.plan_id
       WHERE (($2::uuid IS NOT NULL AND w.id=$2::uuid) OR ($2::uuid IS NULL AND w.owner_user_id=$1)) AND s.status IN ('trialing','active','past_due','suspended')
       ORDER BY s.created_at DESC LIMIT 1`, [userId,membership.rowCount?membership.rows[0].workspace_id:null]);
-  if (result.rowCount) return json({ subscription: result.rows[0] });
+  if (result.rowCount) return json({ subscription: result.rows[0],workspaceRole:"owner" });
   const legacy = await pool.query(
     `SELECT starts_at, expires_at, GREATEST(0, CEIL(EXTRACT(EPOCH FROM (expires_at - now())) / 86400))::int AS days_remaining
        FROM public.subscriptions WHERE user_id = $1`, [userId]);
   return json({ subscription: legacy.rowCount ? { ...legacy.rows[0], plan_code: "trial-3d", plan_name: "آزمایشی سه‌روزه",
-    subscription_status: new Date(legacy.rows[0].expires_at).getTime() > Date.now() ? "trialing" : "expired" } : null });
+    subscription_status: new Date(legacy.rows[0].expires_at).getTime() > Date.now() ? "trialing" : "expired" } : null,workspaceRole:"owner" });
 }
 
 async function publicPlansApi(pool:Pool){
