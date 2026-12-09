@@ -105,7 +105,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
   SELECT EXISTS (SELECT 1 FROM public.bots b WHERE b.id=target_bot_id
-    AND ((b.workspace_id IS NOT NULL AND public.app_can_access_workspace(b.workspace_id))
+    AND ((b.workspace_id IS NOT NULL AND public.app_can_access_workspace_private(b.workspace_id))
       OR (b.workspace_id IS NULL AND b.owner_id=public.app_current_context()->>'user_id')
       OR public.app_is_super_admin()))
 $$;
@@ -141,9 +141,6 @@ AS $rls$
         AND NULLIF(ca.webhook_secret_hash,'')=public.app_current_context()->>'webhook_secret_hash')
       OR (ca.channel='instagram'
         AND ca.external_account_id=public.app_current_context()->>'external_account_id')
-      OR EXISTS (SELECT 1 FROM public.channel_conversations cc
-        WHERE cc.id::text=public.app_current_context()->>'conversation_id'
-          AND cc.channel_account_id=ca.id)
     ))
 $rls$;
 
@@ -169,8 +166,7 @@ AS $rls$
     WHERE cc.id=target_conversation_id AND
       (public.app_can_operate_workspace(cc.workspace_id)
        OR public.app_can_access_channel_account(cc.channel_account_id)
-       OR (cc.id::text=public.app_current_context()->>'conversation_id'
-         AND cc.channel_account_id::text=public.app_current_context()->>'channel_account_id')))
+       ))
     OR EXISTS (SELECT 1 FROM public.conversations c
       WHERE c.id=target_conversation_id AND public.app_can_operate_bot(c.bot_id))
 $rls$;
@@ -255,7 +251,7 @@ AS $rls$
   SELECT public.app_can_access_management_platform(target_platform)
     OR EXISTS (SELECT 1 FROM public.workspaces w
       JOIN public.management_channel_accounts m ON m.user_id=w.owner_user_id
-      WHERE m.platform=target_platform AND public.app_can_access_workspace(w.id))
+      WHERE m.platform=target_platform AND public.app_can_access_workspace_private(w.id))
 $rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_management_account(target_platform text,target_external_user_id text)
@@ -268,7 +264,7 @@ AS $rls$
         OR (m.platform=public.app_current_context()->>'management_platform'
           AND m.external_user_id=public.app_current_context()->>'management_external_user_id')
         OR EXISTS (SELECT 1 FROM public.workspaces w
-          WHERE w.owner_user_id=m.user_id AND public.app_can_access_workspace(w.id))))
+          WHERE w.owner_user_id=m.user_id AND public.app_can_access_workspace_private(w.id))))
 $rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_public_storefront_workspace(target_workspace_id uuid)
@@ -286,9 +282,73 @@ AS $$
   SELECT public.app_can_public_storefront_workspace(target_workspace_id)
     AND (
       (target_customer_id IS NOT NULL AND public.app_can_access_customer(target_customer_id))
-      OR (target_conversation_id IS NOT NULL AND public.app_can_operate_conversation(target_conversation_id))
+      OR (target_conversation_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.channel_conversations cc
+        WHERE cc.id=target_conversation_id AND cc.workspace_id=target_workspace_id
+          AND cc.id::text=public.app_current_context()->>'conversation_id'
+          AND cc.channel_account_id::text=public.app_current_context()->>'channel_account_id'))
     )
 $$;
+
+
+CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_workspace(target_workspace_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+  SELECT EXISTS (SELECT 1 FROM public.customer_portal_access a
+    WHERE a.workspace_id=target_workspace_id
+      AND a.token_hash=public.app_current_context()->>'customer_portal_token_hash'
+      AND a.revoked_at IS NULL AND a.expires_at>now())
+$;
+
+CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_contact(target_contact_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+  SELECT EXISTS (SELECT 1 FROM public.crm_leads l
+    WHERE l.contact_id=target_contact_id AND public.app_can_access_customer_portal_lead(l.id))
+$;
+
+CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_visitor(target_visitor_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+  SELECT EXISTS (SELECT 1 FROM public.crm_leads l
+    WHERE l.visitor_id=target_visitor_id AND public.app_can_access_customer_portal_lead(l.id))
+$;
+
+CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_reservation(target_workspace_id uuid,target_channel text,target_external_customer_id text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+  SELECT EXISTS (
+    SELECT 1 FROM public.customer_portal_access a
+    JOIN public.crm_leads l ON l.id=a.crm_lead_id AND l.workspace_id=a.workspace_id
+    LEFT JOIN public.channel_contacts c ON c.id=l.contact_id
+    LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+    WHERE a.workspace_id=target_workspace_id
+      AND a.token_hash=public.app_current_context()->>'customer_portal_token_hash'
+      AND a.revoked_at IS NULL AND a.expires_at>now()
+      AND target_channel=COALESCE(c.channel,'telegram')
+      AND target_external_customer_id=COALESCE(c.external_customer_id,v.chat_id::text)
+  )
+$;
+
+CREATE OR REPLACE FUNCTION public.app_get_workspace_entitlements(target_workspace_id uuid)
+RETURNS TABLE(features jsonb,max_bots integer,max_menus integer,max_visitors bigint)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+  SELECT p.features,p.max_bots,p.max_menus,p.max_visitors
+  FROM public.workspace_subscriptions s
+  JOIN public.license_plans p ON p.id=s.plan_id
+  WHERE s.workspace_id=target_workspace_id
+    AND (public.app_can_access_workspace_private(target_workspace_id)
+      OR public.app_can_public_storefront_workspace(target_workspace_id))
+    AND s.status IN ('trialing','active')
+    AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
+    AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
+  ORDER BY s.created_at DESC LIMIT 1
+$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_request(target_workspace_id uuid,target_lead_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
@@ -324,6 +384,9 @@ BEGIN
     'app_can_access_management_account(text,text)','app_can_read_central_bot_integration(text)','app_can_public_storefront_workspace(uuid)',
     'app_can_submit_storefront_request(uuid,uuid,uuid)',
     'app_can_access_customer_portal_request(uuid,uuid)',
+    'app_can_access_customer_portal_workspace(uuid)','app_can_access_customer_portal_contact(uuid)',
+    'app_can_access_customer_portal_visitor(uuid)','app_can_access_customer_portal_reservation(uuid,text,text)',
+    'app_get_workspace_entitlements(uuid)',
     'app_can_access_notification_delivery(uuid)'
   ] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC',fn);
