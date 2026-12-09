@@ -1232,3 +1232,34 @@ select option{
  .portal-wizard-hour{padding:4px 6px}
  .portal-wizard-hour input[type=time]{height:30px}
 }
+
+
+/* Real compact layout for weekly hours: two columns on desktop, one on phones. */
+.portal-wizard-section:has(.portal-wizard-hour){
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-content:start;
+  gap:8px 10px;
+}
+.portal-wizard-section:has(.portal-wizard-hour)>p{
+  grid-column:1/-1;
+  margin-bottom:2px;
+}
+.portal-wizard-hour{
+  display:grid;
+  grid-template-columns:minmax(74px,1.15fr) minmax(72px,1fr) auto minmax(72px,1fr);
+  align-items:center;
+  gap:6px;
+  min-width:0;
+}
+.portal-wizard-hour label{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  white-space:nowrap;
+}
+.portal-wizard-hour input[type="time"]{width:100%;min-width:0}
+.portal-wizard-hour span{font-size:10px;color:#7a877f}
+@media(max-width:620px){
+  .portal-wizard-section:has(.portal-wizard-hour){grid-template-columns:1fr;gap:6px}
+}
