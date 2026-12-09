@@ -63,14 +63,14 @@ function wrapRequestClient(client: any, context: RlsRequestContext) {
         const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
         const sql = queryTextOf(args).trim();
         const execute = async () => {
-          if (/^BEGIN(?:\\s|$)/i.test(sql)) {
+          if (/^BEGIN(?:\s|$)/i.test(sql)) {
             const result = await target.query(...args);
             inTransaction = true;
             try { await applyRequestRlsContext(target, context); }
             catch (error) { try { await target.query("ROLLBACK"); } catch {} inTransaction = false; throw error; }
             return result;
           }
-          if (/^(?:COMMIT|ROLLBACK)\\b/i.test(sql)) {
+          if (/^(?:COMMIT|ROLLBACK)\b/i.test(sql)) {
             const result = await target.query(...args);
             inTransaction = false;
             return result;
@@ -1078,6 +1078,7 @@ function storefrontCookie(request:Request,name:string){
 async function storefrontCustomerSession(request:Request,pool:Pool,workspaceId:string){
  const token=storefrontCookie(request,"storefront_customer");if(token.length<30||token.length>120)return null;
  const hash=await storefrontHash(token);
+ setRequestDbContext(pool,{customerSessionHash:hash});
  const result=await pool.query("SELECT s.id AS session_id,s.expires_at,c.id,c.customer_name,c.phone FROM public.public_storefront_customer_sessions s JOIN public.public_storefront_customers c ON c.id=s.customer_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND c.workspace_id=$2 LIMIT 1",[hash,workspaceId]);
  return result.rowCount?{...result.rows[0],token}:null;
 }
