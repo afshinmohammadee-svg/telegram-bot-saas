@@ -1007,3 +1007,50 @@ select option{
   padding:8px;
   font:500 12px/1.8 'Vazirmatn',Tahoma,sans-serif;
 }
+
+
+/* Accessible, consistent feedback messages for the workspace */
+.portal-notice{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  width:100%;
+  min-width:0;
+  margin:0 0 16px;
+  padding:11px 13px;
+  border:1px solid #dce5df;
+  border-radius:12px;
+  background:#f7faf8;
+  color:#405449;
+  font:500 12px/1.9 'Vazirmatn',Tahoma,sans-serif;
+  text-align:right;
+  direction:rtl;
+  animation:portal-notice-in .18s ease-out;
+}
+.portal-notice-mark{
+  flex:0 0 23px;
+  width:23px;height:23px;
+  display:grid;place-items:center;
+  border-radius:50%;
+  background:#e8eef0;
+  color:#536b60;
+  font-size:12px;font-weight:800;
+}
+.portal-notice-text{flex:1;min-width:0}
+.portal-notice>button{
+  flex:0 0 28px;
+  width:28px;height:28px;
+  display:grid;place-items:center;
+  border:0;border-radius:8px;
+  background:transparent;color:inherit;
+  cursor:pointer;
+}
+.portal-notice>button:hover{background:rgba(0,0,0,.055)}
+.portal-notice-success{border-color:#cfe5d5;background:#f0f8f2;color:#245d39}
+.portal-notice-success .portal-notice-mark{background:#d9efdf;color:#267343}
+.portal-notice-error{border-color:#f0d2cf;background:#fff5f4;color:#963c35}
+.portal-notice-error .portal-notice-mark{background:#f9e1de;color:#b43e35}
+.portal-notice-info{border-color:#d7e3ed;background:#f3f8fc;color:#35566e}
+.portal-notice-info .portal-notice-mark{background:#e2edf6;color:#426b89}
+@keyframes portal-notice-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.portal-notice{animation:none}}
