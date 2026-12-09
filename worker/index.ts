@@ -965,6 +965,22 @@ async function workspaceEntitlements(pool:Pool,workspaceId:string){
 function hasWorkspaceFeature(entitlement:{features:Record<string,unknown>}|null,feature:string){
   return entitlement?.features[feature]===true;
 }
+const DEFAULT_OPERATOR_PERMISSIONS:Record<string,boolean>={
+  "inbox.read":true,"inbox.reply":true,"customers.read":true,
+  "crm.read":true,"crm.write":true,"orders.read":true,"orders.create":true,"orders.manage":true,
+  "reservations.read":true,"reservations.manage":true,
+  "storefront_requests.read":true,"storefront_requests.manage":true,"catalog.read":true
+};
+function effectiveWorkspacePermissions(workspace:{owner:boolean;role:string;permissions:Record<string,unknown>}){
+  if(workspace.owner||workspace.role==="admin")return Object.fromEntries(Object.keys(DEFAULT_OPERATOR_PERMISSIONS).map(key=>[key,true])) as Record<string,boolean>;
+  if(workspace.role!=="operator")return Object.fromEntries(Object.keys(DEFAULT_OPERATOR_PERMISSIONS).map(key=>[key,false])) as Record<string,boolean>;
+  const stored=workspace.permissions||{};
+  if(stored.version===1)return Object.fromEntries(Object.keys(DEFAULT_OPERATOR_PERMISSIONS).map(key=>[key,stored[key]===true])) as Record<string,boolean>;
+  return {...DEFAULT_OPERATOR_PERMISSIONS};
+}
+function hasWorkspacePermission(workspace:{owner:boolean;role:string;permissions:Record<string,unknown>},permission:string){
+  return effectiveWorkspacePermissions(workspace)[permission]===true;
+}
 function hasWorkspaceChannel(entitlement:{features:Record<string,unknown>}|null,channel:"telegram"|"bale"|"rubika"|"instagram"){
   if(!entitlement)return false;
   const channels=entitlement.features.channels as Record<string,unknown>|undefined;
@@ -991,11 +1007,24 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(request.method==="GET"){
-    const rows=await pool.query("SELECT u.id,u.name,u.email,true AS is_active,m.created_at FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY m.created_at DESC",[workspace.id]);
-    return json({operators:rows.rows,canManage:workspace.owner});
+    const rows=await pool.query("SELECT u.id,u.name,u.email,true AS is_active,m.created_at,m.permissions FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY m.created_at DESC",[workspace.id]);
+    return json({operators:rows.rows.map((row:any)=>({...row,permissions:effectiveWorkspacePermissions({owner:false,role:"operator",permissions:(row.permissions||{}) as Record<string,unknown>})})),permissionKeys:Object.keys(DEFAULT_OPERATOR_PERMISSIONS),canManage:workspace.owner});
   }
   if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند اپراتور اضافه یا حذف کند."},403);
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  if(request.method==="PUT"){
+    const id=typeof body.id==="string"?body.id:"";
+    const raw=body.permissions&&typeof body.permissions==="object"&&!Array.isArray(body.permissions)?body.permissions as Record<string,unknown>:null;
+    if(!/^[0-9a-f-]{36}$/i.test(id)||!raw)return json({error:"شناسه اپراتور یا مجوزها معتبر نیست."},400);
+    const permissions:Record<string,boolean>={version:1} as any;
+    for(const key of Object.keys(DEFAULT_OPERATOR_PERMISSIONS)){
+      if(typeof raw[key]!=="boolean")return json({error:"همه مجوزها باید به‌صورت روشن یا خاموش مشخص شوند."},400);
+      permissions[key]=raw[key]===true;
+    }
+    const saved=await pool.query("UPDATE public.workspace_members SET permissions=$3::jsonb WHERE workspace_id=$1 AND user_id=$2 AND role='operator' RETURNING user_id",[workspace.id,id,JSON.stringify(permissions)]);
+    if(!saved.rowCount)return json({error:"اپراتور پیدا نشد."},404);
+    return json({success:true,permissions});
+  }
   if(request.method==="POST"){
     const name=typeof body.name==="string"?body.name.trim():"",email=typeof body.email==="string"?body.email.trim().toLowerCase():"",password=typeof body.password==="string"?body.password:"";
     if(name.length<2||name.length>100)return json({error:"نام اپراتور باید بین ۲ تا ۱۰۰ نویسه باشد."},400);
@@ -1007,7 +1036,7 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
       const result=await (auth.api as any).signUpEmail({body:{name,email,password},headers:request.headers});
       const operatorId=result?.user?.id;
       if(!operatorId)return json({error:result?.message||"ساخت حساب اپراتور انجام نشد."},400);
-      await pool.query("INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by) VALUES($1,$2,'operator','{}'::jsonb,$3)",[workspace.id,operatorId,session.user.id]);
+      await pool.query("INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by) VALUES($1,$2,'operator',$3::jsonb,$4)",[workspace.id,operatorId,JSON.stringify({version:1,...DEFAULT_OPERATOR_PERMISSIONS}),session.user.id]);
       return json({success:true,operator:{id:operatorId,name,email,is_active:true}});
     }catch(error){
       const message=error instanceof Error?error.message:"";
@@ -1057,11 +1086,12 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   const workspaceId=workspace.id;
   if(request.method==="GET"){
+    if(!hasWorkspacePermission(workspace,"reservations.read"))return json({error:"مجوز مشاهده رزروها برای شما فعال نیست."},403);
     const result=await pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]);
-    return json({reservations:result.rows});
+    return json({reservations:result.rows,canManage:hasWorkspacePermission(workspace,"reservations.manage")});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
-  if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند وضعیت رزرو را تغییر دهد."},403);
+  if(!hasWorkspacePermission(workspace,"reservations.manage"))return json({error:"مجوز مدیریت رزروها برای شما فعال نیست."},403);
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
@@ -1081,8 +1111,9 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
 async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
- if(request.method==="GET"){const [result,customers]=await Promise.all([pool.query("SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]),pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500`,[workspace.id])]);const entitlement=await workspaceEntitlements(pool,workspace.id);return json({orders:result.rows,customers:customers.rows,canManage:workspace.owner,canOrder:hasWorkspaceFeature(entitlement,"orders")});}
- if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند سفارش‌ها را مدیریت کند."},403);
+ if(request.method==="GET"){if(!hasWorkspacePermission(workspace,"orders.read"))return json({error:"مجوز مشاهده سفارش‌ها برای شما فعال نیست."},403);const [result,customers]=await Promise.all([pool.query("SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]),pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500`,[workspace.id])]);const entitlement=await workspaceEntitlements(pool,workspace.id);return json({orders:result.rows,customers:customers.rows,canManage:hasWorkspacePermission(workspace,"orders.manage"),canCreate:hasWorkspacePermission(workspace,"orders.create"),canOrder:hasWorkspaceFeature(entitlement,"orders")});}
+ const requestedPermission=request.method==="POST"?"orders.create":request.method==="PUT"?"orders.manage":"orders.read";
+ if(!hasWorkspacePermission(workspace,requestedPermission))return json({error:"مجوز انجام این عملیات سفارش برای شما فعال نیست."},403);
  const entitlement=await workspaceEntitlements(pool,workspace.id);
  if(!entitlement)return json({error:"برای مدیریت سفارش‌ها ابتدا اشتراک فعال کن."},402);
  if(!hasWorkspaceFeature(entitlement,"orders"))return json({error:"قابلیت سفارش‌ها در پلن فعلی فعال نیست."},403);
@@ -1295,9 +1326,9 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
 async function storefrontRequestsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
- if(request.method==="GET"){const result=await pool.query("SELECT id,request_number,request_type,item_name,customer_name,customer_phone,customer_note,preferred_at,status,created_at,updated_at FROM public.public_storefront_requests WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]);return json({requests:result.rows,canManage:workspace.owner})}
+ if(request.method==="GET"){if(!hasWorkspacePermission(workspace,"storefront_requests.read"))return json({error:"مجوز مشاهده درخواست‌های صفحه عمومی برای شما فعال نیست."},403);const result=await pool.query("SELECT id,request_number,request_type,item_name,customer_name,customer_phone,customer_note,preferred_at,status,created_at,updated_at FROM public.public_storefront_requests WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]);return json({requests:result.rows,canManage:hasWorkspacePermission(workspace,"storefront_requests.manage")})}
  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
- if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند وضعیت درخواست‌ها را تغییر دهد."},403);
+ if(!hasWorkspacePermission(workspace,"storefront_requests.manage"))return json({error:"مجوز مدیریت درخواست‌های صفحه عمومی برای شما فعال نیست."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
  const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
  if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"شناسه یا وضعیت درخواست معتبر نیست."},400);
@@ -1350,10 +1381,11 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
    LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.channel_conversations cc WHERE cc.contact_id=c.id)cx ON true
    LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.conversations bc WHERE bc.visitor_id=v.id)vx ON true
    WHERE l.workspace_id=$1 ORDER BY l.next_followup_at NULLS LAST,COALESCE(c.last_seen_at,v.last_seen_at) DESC NULLS LAST LIMIT 500`,[workspace.id]);
-  return json({leads:result.rows,canManage:workspace.owner});
+  if(!hasWorkspacePermission(workspace,"crm.read"))return json({error:"مجوز مشاهده پرونده‌های مشتریان برای شما فعال نیست."},403);
+  return json({leads:result.rows,canManage:hasWorkspacePermission(workspace,"crm.write")});
  }
  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
- if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند پرونده مشتریان را ویرایش کند."},403);
+ if(!hasWorkspacePermission(workspace,"crm.write"))return json({error:"مجوز ویرایش پرونده‌های مشتریان برای شما فعال نیست."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
  const id=typeof body.id==="string"?body.id:"",stage=typeof body.stage==="string"?body.stage:"new",notes=typeof body.notes==="string"?body.notes.trim():"",followup=typeof body.nextFollowupAt==="string"&&body.nextFollowupAt.trim()?body.nextFollowupAt:null,raw=body.estimatedValue,value=raw===null||raw===""||raw===undefined?null:Number(raw);
  if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","contacted","qualified","proposal","won","lost"].includes(stage))return json({error:"شناسه یا مرحله مشتری معتبر نیست."},400);
@@ -2807,7 +2839,7 @@ export default {
         return await channelWebhook(request,channel as "telegram"|"bale"|"rubika",accountId,pool,env,pathSecret);
       }
 
-      if (url.pathname === "/api/business-team" && ["GET","POST","DELETE"].includes(request.method)) {
+      if (url.pathname === "/api/business-team" && ["GET","POST","PUT","DELETE"].includes(request.method)) {
         const { auth, pool } = runtime();
         return await businessTeamApi(request, auth, pool);
       }
