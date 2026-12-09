@@ -29,6 +29,11 @@ type RlsRequestContext = {
   managementPlatform?: string;
   managementExternalUserId?: string;
   managementTokenHash?: string;
+  webhookSecretHash?: string;
+  managementWebhookSecretHash?: string;
+  storefrontPhone?: string;
+  instagramStateHash?: string;
+  isSuperAdmin?: boolean;
 };
 const requestRlsContexts = new WeakMap<object, RlsRequestContext>();
 const authRlsContexts = new WeakMap<object, RlsRequestContext>();
@@ -40,8 +45,8 @@ function queryTextOf(args: any[]): string {
 
 async function applyRequestRlsContext(client: any, context: RlsRequestContext) {
   await client.query(
-    "SELECT set_config('app.user_id',$1,true),set_config('app.public_slug',$2,true),set_config('app.channel_account_id',$3,true),set_config('app.external_account_id',$4,true),set_config('app.conversation_id',$5,true),set_config('app.customer_session_hash',$6,true),set_config('app.customer_portal_token_hash',$7,true),set_config('app.management_platform',$8,true),set_config('app.management_external_user_id',$9,true),set_config('app.management_token_hash',$10,true)",
-    [context.userId || "", context.publicSlug || "", context.channelAccountId || "", context.externalAccountId || "", context.conversationId || "", context.customerSessionHash || "", context.customerPortalTokenHash || "", context.managementPlatform || "", context.managementExternalUserId || "", context.managementTokenHash || ""],
+    "SELECT set_config('app.user_id',$1,true),set_config('app.public_slug',$2,true),set_config('app.channel_account_id',$3,true),set_config('app.external_account_id',$4,true),set_config('app.conversation_id',$5,true),set_config('app.customer_session_hash',$6,true),set_config('app.customer_portal_token_hash',$7,true),set_config('app.management_platform',$8,true),set_config('app.management_external_user_id',$9,true),set_config('app.management_token_hash',$10,true),set_config('app.webhook_secret_hash',$11,true),set_config('app.management_webhook_secret_hash',$12,true),set_config('app.storefront_phone',$13,true),set_config('app.instagram_state_hash',$14,true),set_config('app.is_super_admin',$15,true)",
+    [context.userId || "", context.publicSlug || "", context.channelAccountId || "", context.externalAccountId || "", context.conversationId || "", context.customerSessionHash || "", context.customerPortalTokenHash || "", context.managementPlatform || "", context.managementExternalUserId || "", context.managementTokenHash || "", context.webhookSecretHash || "", context.managementWebhookSecretHash || "", context.storefrontPhone || "", context.instagramStateHash || "", context.isSuperAdmin ? "true" : "false"],
   );
 }
 
@@ -151,7 +156,10 @@ function isTransientDatabaseError(error: unknown) {
 async function getSessionWithRetry(request: Request, auth: ReturnType<typeof createAuth>) {
   const applySessionContext = (session: Awaited<ReturnType<typeof auth.api.getSession>>) => {
     const context = authRlsContexts.get(auth as object);
-    if (context) context.userId = session?.user?.id || undefined;
+    if (context) {
+      context.userId = session?.user?.id || undefined;
+      context.isSuperAdmin = session?.user?.role === "super_admin";
+    }
     return session;
   };
   try {
@@ -702,6 +710,7 @@ async function instagramOAuthCallback(request:Request,pool:Pool,env:Env){
   const url=new URL(request.url),state=url.searchParams.get("state")||"",code=url.searchParams.get("code")||"";
   if(!/^[a-f0-9]{64}$/.test(state))return instagramOAuthRedirect(env,{instagram_oauth:"error",reason:"invalid_state"});
   const stateHash=await sha256(state);
+  setRequestDbContext(pool,{instagramStateHash:stateHash});
   const session=await pool.query("SELECT id,workspace_id,status FROM public.instagram_oauth_sessions WHERE state_hash=$1 AND expires_at>now() LIMIT 1",[stateHash]);
   if(!session.rowCount||session.rows[0].status!=="started")return instagramOAuthRedirect(env,{instagram_oauth:"error",reason:"expired"});
   const sessionId=session.rows[0].id as string;
@@ -772,7 +781,9 @@ async function instagramOAuthComplete(request:Request,auth:ReturnType<typeof cre
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const state=typeof body.state==="string"?body.state:"",pageId=typeof body.pageId==="string"?body.pageId:"";
   if(!/^[a-f0-9]{64}$/.test(state)||!pageId)return json({error:"حساب انتخاب‌شده معتبر نیست."},400);
-  const result=await pool.query("SELECT id,workspace_id,user_id,status,credentials_ciphertext FROM public.instagram_oauth_sessions WHERE state_hash=$1 AND expires_at>now() LIMIT 1",[await sha256(state)]);
+  const stateHash=await sha256(state);
+  setRequestDbContext(pool,{instagramStateHash:stateHash});
+  const result=await pool.query("SELECT id,workspace_id,user_id,status,credentials_ciphertext FROM public.instagram_oauth_sessions WHERE state_hash=$1 AND expires_at>now() LIMIT 1",[stateHash]);
   if(!result.rowCount||result.rows[0].user_id!==session.user.id||result.rows[0].status!=="selecting"||!result.rows[0].credentials_ciphertext)return json({error:"درخواست اتصال منقضی شده است؛ دوباره تلاش کن."},410);
   const payload=await decryptCredential(env,result.rows[0].credentials_ciphertext);
   const candidates=Array.isArray(payload.candidates)?payload.candidates as Array<Record<string,string>>:[];
@@ -1153,6 +1164,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  if(action==="send_otp"){
   const name=typeof body.customerName==="string"?body.customerName.trim():"",phone=storefrontDigits(body.customerPhone);
   if(name.length<2||name.length>120||phone.length<10||phone.length>15)return json({error:"نام و شماره موبایل معتبر وارد کن."},400);
+  setRequestDbContext(pool,{storefrontPhone:phone});
   if(!env.KAVENEGAR_API_KEY||!env.KAVENEGAR_SENDER)return json({error:"ثبت‌نام پیامکی هنوز فعال نشده است؛ اتصال سرویس پیامک فروشگاه باید توسط مدیر سامانه پیکربندی شود."},503);
   const recent=await pool.query("SELECT count(*)::int AS total FROM public.public_storefront_customer_otps WHERE workspace_id=$1 AND phone=$2 AND created_at>now()-interval '10 minutes'",[wsId,phone]);
   if(Number(recent.rows[0]?.total||0)>=3)return json({error:"تعداد درخواست کد زیاد است؛ ۱۰ دقیقه دیگر دوباره تلاش کن."},429);
@@ -1174,6 +1186,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  if(action==="verify_otp"){
   const phone=storefrontDigits(body.customerPhone),code=storefrontDigits(body.code),name=typeof body.customerName==="string"?body.customerName.trim():"";
   if(phone.length<10||phone.length>15||code.length!==6)return json({error:"شماره موبایل یا کد تأیید معتبر نیست."},400);
+  setRequestDbContext(pool,{storefrontPhone:phone});
   const otp=await pool.query("SELECT id,customer_name,code_hash,attempts FROM public.public_storefront_customer_otps WHERE workspace_id=$1 AND phone=$2 AND consumed_at IS NULL AND expires_at>now() AND attempts<5 ORDER BY created_at DESC LIMIT 1",[wsId,phone]);
   if(!otp.rowCount)return json({error:"کد تأیید منقضی شده است؛ دوباره کد بگیر."},400);
   const expected=await storefrontHash(wsId+":"+phone+":"+code),storedHash=String(otp.rows[0].code_hash);let hashDiff=expected.length^storedHash.length;for(let i=0;i<Math.max(expected.length,storedHash.length);i++)hashDiff|=(expected.charCodeAt(i)||0)^(storedHash.charCodeAt(i)||0);
@@ -1186,6 +1199,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const customerName=name.length>=2?name:String(otp.rows[0].customer_name);
   const customer=await pool.query("INSERT INTO public.public_storefront_customers(workspace_id,customer_name,phone,phone_verified_at) VALUES($1,$2,$3,now()) ON CONFLICT(workspace_id,phone) DO UPDATE SET customer_name=EXCLUDED.customer_name,phone_verified_at=now(),updated_at=now() RETURNING id,customer_name,phone",[wsId,customerName,phone]);
   const rawToken=storefrontBase64Url(crypto.getRandomValues(new Uint8Array(32))),tokenHash=await storefrontHash(rawToken);
+  setRequestDbContext(pool,{customerSessionHash:tokenHash});
   await pool.query("INSERT INTO public.public_storefront_customer_sessions(customer_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 days')",[customer.rows[0].id,tokenHash]);
   const headers=new Headers({"Cache-Control":"no-store","Set-Cookie":"storefront_customer="+encodeURIComponent(rawToken)+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000"});
   return new Response(JSON.stringify({success:true,customer:{name:customer.rows[0].customer_name,phone:customer.rows[0].phone}}),{status:200,headers});
@@ -2231,10 +2245,10 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
 async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubika",accountId: string,pool: Pool,env: Env,pathSecret?: string) {
   let activeEventId:string|null=null;
   try{
-  setRequestDbContext(pool,{channelAccountId:accountId});
+  const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
+  setRequestDbContext(pool,{channelAccountId:accountId,webhookSecretHash:supplied?await sha256(supplied):""});
   const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash,updated_at FROM public.channel_accounts WHERE id=$1 AND channel=$2 AND status='active'",[accountId,channel]);
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
-  const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
   if(!supplied||!constantTimeEqual(await sha256(supplied),String(account.rows[0].webhook_secret_hash))) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
   const channelEntitlement=await workspaceEntitlements(pool,String(account.rows[0].workspace_id));
   if(!hasWorkspaceChannel(channelEntitlement,channel))return json({ok:true,auto_reply_skipped:"channel_not_in_plan"});

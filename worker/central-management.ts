@@ -501,13 +501,13 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
   return "دستور را متوجه نشدم. از دکمه‌های منو استفاده کن یا «راهنما» را بفرست.";
 }
 
-export async function managementWebhook(request: Request, platform: Platform, pathSecret: string | undefined, env: Env, pool: Pool, setRequestContext?: (patch: {userId?: string; managementPlatform?: string; managementExternalUserId?: string; managementTokenHash?: string}) => void): Promise<Response> {
+export async function managementWebhook(request: Request, platform: Platform, pathSecret: string | undefined, env: Env, pool: Pool, setRequestContext?: (patch: {userId?: string; managementPlatform?: string; managementExternalUserId?: string; managementTokenHash?: string; managementWebhookSecretHash?: string}) => void): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  setRequestContext?.({managementPlatform:platform});
+  const supplied = platform === "telegram" ? request.headers.get("x-telegram-bot-api-secret-token") || "" : pathSecret || "";
+  setRequestContext?.({managementPlatform:platform,managementWebhookSecretHash:supplied?sha256(supplied):""});
   const stored = await pool.query("SELECT encrypted_token,webhook_secret_hash FROM public.central_bot_integrations WHERE platform=$1 AND status='active' LIMIT 1", [platform]);
   if (!stored.rowCount) return json({ error: "Management bot is not configured" }, 404);
   const token = decryptToken(String(stored.rows[0].encrypted_token), env);
-  const supplied = platform === "telegram" ? request.headers.get("x-telegram-bot-api-secret-token") || "" : pathSecret || "";
   if (!safeEqualHex(sha256(supplied), String(stored.rows[0].webhook_secret_hash))) return json({ error: "Unauthorized" }, 401);
   let body: Record<string, any>;
   try { body = await request.json() as Record<string, any>; } catch { return json({ error: "Invalid update" }, 400); }
