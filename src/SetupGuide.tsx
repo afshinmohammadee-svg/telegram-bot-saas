@@ -8,9 +8,9 @@ type Props={
   workspaceRole:string;
   setupProgress:any;
   onWizard:()=>void;
-  onNavigate:(page:string)=>void;
+  onNavigate:(page:string)=>void;\n  onAddOperator:()=>void;
 };
-export default function SetupGuide({bot,businessData,integrations,workspaceRole,setupProgress,onWizard,onNavigate}:Props){
+export default function SetupGuide({bot,businessData,integrations,workspaceRole,setupProgress,onWizard,onNavigate,onAddOperator}:Props){
   const [aiEnabled,setAiEnabled]=useState(false);
   const [operatorCount,setOperatorCount]=useState(0);
   useEffect(()=>{
@@ -35,7 +35,7 @@ export default function SetupGuide({bot,businessData,integrations,workspaceRole,
     {id:"catalog",title:"محصولات و خدماتت را معرفی کن",description:"نام، توضیحات و قیمت موارد قابل ارائه را ثبت کن تا دستیار اطلاعات درست بدهد.",done:catalogDone,icon:Package,page:"business",actionLabel:"افزودن محصول یا خدمت"},
     {id:"channels",title:"یک پیام‌رسان را متصل کن",description:"با اتصال تلگرام، بله، روبیکا یا کانال‌های در دسترس، گفت‌وگوها را وارد پنل کن.",done:channelDone,icon:Plug,page:"integrations",actionLabel:"اتصال پیام‌رسان"},
     {id:"ai",title:"پاسخ‌گویی هوشمند را فعال کن",description:"لحن و دستورالعمل دستیار را تنظیم کن و پاسخ‌ها را آزمایش کن.",done:aiEnabled,icon:Brain,page:"ai",actionLabel:"تنظیم هوش مصنوعی"},
-    {id:"team",title:"همکارت را به پنل دعوت کن",description:"یک اپراتور اضافه کن و دسترسی‌های لازم را برایش مشخص کن.",done:operatorCount>0,icon:Users,page:"team",actionLabel:"افزودن اپراتور"}
+    {id:"team",title:"همکارت را به پنل دعوت کن",description:"در چند قدم کوتاه حساب اپراتور را بساز و او را به فضای کاری اضافه کن.",done:operatorCount>0,icon:Users,action:onAddOperator,actionLabel:"شروع ویزارد افزودن اپراتور"}
   ];
   const completed=tasks.filter(task=>task.done).length;
   const next=tasks.find(task=>!task.done);
