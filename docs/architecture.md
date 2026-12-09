@@ -145,3 +145,10 @@
 - نمونه اولیه RLS روی شاخه Neon جداگانه `rls-context-v2-20261209` آزمایش شده است؛ به Neon Preview واقعی یا Main منتقل نشده است. در این شاخه ۶۵ جدول از ۷۱ جدول RLS دارند؛ چهار جدول Better Auth (`user`, `session`, `account`, `verification`) و دو جدول idempotency وب‌هوک مدیریت مرکزی فعلاً خارج از RLS هستند.
 - RLS فعلاً یک لایه دفاعی در برابر queryهای بدون فیلتر tenant است و جایگزین احراز هویت/مجوز سمت Worker نیست. contextهای GUC امضای رمزنگاری‌شده ندارند؛ بنابراین DB credentials و جلوگیری از SQL injection همچنان مرز اعتماد حیاتی هستند.
 - قبل از فعال‌سازی روی Neon Preview باید تست end-to-end احراز هویت، signup/trial provisioning، customer portal، storefront، وب‌هوک‌های Telegram/Bale/Rubika/Instagram و عملیات اپراتور انجام شود؛ سپس baseline/rollback migration واحد تهیه شود.
+
+
+### نقش محدود دیتابیس در Hyperdrive
+- Hyperdrive به‌صورت فنی با نقش `telegram_saas_owner` متصل می‌شود که `BYPASSRLS` دارد؛ بنابراین فعال‌کردن RLS بدون تغییر نقش فعال، امنیت واقعی ایجاد نمی‌کرد.
+- Worker اکنون در شروع هر تراکنش `SET LOCAL ROLE app_preview_runtime` اجرا می‌کند. این نقش `BYPASSRLS=false` است؛ `SET LOCAL` با پایان تراکنش خودکار reset می‌شود و با transaction pooling سازگار است.
+- روی Neon Preview، عضویت `telegram_saas_owner` در `app_preview_runtime` با گزینه `SET TRUE` تنظیم شده است. این مجوز فقط برای امکان تغییر نقش درون تراکنش است؛ Main و Production دست‌نخورده‌اند.
+- هر مسیر دیتابیس باید از Pool واسط Worker عبور کند؛ ایجاد Pool خام یا اجرای query خارج از تراکنش context/RLS را دور می‌زند و ممنوع است.
