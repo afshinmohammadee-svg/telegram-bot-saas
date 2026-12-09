@@ -133,7 +133,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.app_can_access_channel_account(target_account_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $$
+AS $
   SELECT EXISTS (SELECT 1 FROM public.channel_accounts ca WHERE ca.id=target_account_id
     AND (
       public.app_is_workspace_member(ca.workspace_id)
@@ -141,32 +141,39 @@ AS $$
         AND NULLIF(ca.webhook_secret_hash,'')=public.app_current_context()->>'webhook_secret_hash')
       OR (ca.channel='instagram'
         AND ca.external_account_id=public.app_current_context()->>'external_account_id')
+      OR EXISTS (SELECT 1 FROM public.channel_conversations cc
+        WHERE cc.id::text=public.app_current_context()->>'conversation_id'
+          AND cc.channel_account_id=ca.id)
     ))
-$$;
+$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_conversation(target_conversation_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $$
+AS $
   SELECT EXISTS (SELECT 1 FROM public.channel_conversations cc
     WHERE cc.id=target_conversation_id AND
       (public.app_can_access_workspace_private(cc.workspace_id)
-       OR public.app_can_access_channel_account(cc.channel_account_id)))
+       OR public.app_can_access_channel_account(cc.channel_account_id)
+       OR (cc.id::text=public.app_current_context()->>'conversation_id'
+         AND cc.channel_account_id::text=public.app_current_context()->>'channel_account_id')))
     OR EXISTS (SELECT 1 FROM public.conversations c
       WHERE c.id=target_conversation_id AND public.app_can_access_bot(c.bot_id))
-$$;
+$;
 
 CREATE OR REPLACE FUNCTION public.app_can_operate_conversation(target_conversation_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $$
+AS $
   SELECT EXISTS (SELECT 1 FROM public.channel_conversations cc
     WHERE cc.id=target_conversation_id AND
       (public.app_can_operate_workspace(cc.workspace_id)
-       OR public.app_can_access_channel_account(cc.channel_account_id)))
+       OR public.app_can_access_channel_account(cc.channel_account_id)
+       OR (cc.id::text=public.app_current_context()->>'conversation_id'
+         AND cc.channel_account_id::text=public.app_current_context()->>'channel_account_id')))
     OR EXISTS (SELECT 1 FROM public.conversations c
       WHERE c.id=target_conversation_id AND public.app_can_operate_bot(c.bot_id))
-$$;
+$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_customer(target_customer_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
@@ -233,24 +240,36 @@ $$;
 CREATE OR REPLACE FUNCTION public.app_can_access_management_platform(target_platform text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $$
+AS $
   SELECT public.app_is_super_admin()
     OR EXISTS (SELECT 1 FROM public.central_bot_integrations c
       WHERE c.platform=target_platform AND c.status='active'
         AND c.webhook_secret_hash=public.app_current_context()->>'management_webhook_secret_hash'
         AND public.app_current_context()->>'management_platform'=target_platform)
-$$;
+$;
+
+CREATE OR REPLACE FUNCTION public.app_can_read_central_bot_integration(target_platform text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+  SELECT public.app_can_access_management_platform(target_platform)
+    OR EXISTS (SELECT 1 FROM public.workspaces w
+      JOIN public.management_channel_accounts m ON m.user_id=w.owner_user_id
+      WHERE m.platform=target_platform AND public.app_can_access_workspace(w.id))
+$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_management_account(target_platform text,target_external_user_id text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $$
+AS $
   SELECT EXISTS (SELECT 1 FROM public.management_channel_accounts m
     WHERE m.platform=target_platform AND m.external_user_id=target_external_user_id
       AND (m.user_id=public.app_current_context()->>'user_id'
         OR (m.platform=public.app_current_context()->>'management_platform'
-          AND m.external_user_id=public.app_current_context()->>'management_external_user_id')))
-$$;
+          AND m.external_user_id=public.app_current_context()->>'management_external_user_id')
+        OR EXISTS (SELECT 1 FROM public.workspaces w
+          WHERE w.owner_user_id=m.user_id AND public.app_can_access_workspace(w.id))))
+$;
 
 CREATE OR REPLACE FUNCTION public.app_can_public_storefront_workspace(target_workspace_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
@@ -302,7 +321,7 @@ BEGIN
     'app_can_access_customer_portal_access(uuid)','app_can_access_customer_portal_lead(uuid)',
     'app_can_access_trial_claim(uuid)','app_can_access_license(uuid)',
     'app_can_access_notification(uuid)','app_can_access_management_platform(text)',
-    'app_can_access_management_account(text,text)','app_can_public_storefront_workspace(uuid)',
+    'app_can_access_management_account(text,text)','app_can_read_central_bot_integration(text)','app_can_public_storefront_workspace(uuid)',
     'app_can_submit_storefront_request(uuid,uuid,uuid)',
     'app_can_access_customer_portal_request(uuid,uuid)',
     'app_can_access_notification_delivery(uuid)'
@@ -449,17 +468,27 @@ CREATE POLICY channel_accounts_read ON public.channel_accounts FOR SELECT USING 
 CREATE POLICY channel_accounts_write ON public.channel_accounts FOR ALL USING (public.app_can_manage_workspace(workspace_id))
   WITH CHECK (public.app_can_manage_workspace(workspace_id));
 
-DO $$
-DECLARE t text;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['channel_contacts','channel_conversations'] LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t);
-    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I',t||'_read',t);
-    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I',t||'_write',t);
-    EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT USING (public.app_can_access_workspace_private(workspace_id))',t||'_read',t);
-    EXECUTE format('CREATE POLICY %I ON public.%I FOR ALL USING (public.app_can_operate_workspace(workspace_id)) WITH CHECK (public.app_can_operate_workspace(workspace_id))',t||'_write',t);
-  END LOOP;
-END $$;
+ALTER TABLE public.channel_contacts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS channel_contacts_read ON public.channel_contacts;
+DROP POLICY IF EXISTS channel_contacts_write ON public.channel_contacts;
+CREATE POLICY channel_contacts_read ON public.channel_contacts FOR SELECT USING (
+  public.app_can_access_workspace_private(workspace_id)
+  OR EXISTS (SELECT 1 FROM public.channel_conversations cc
+    WHERE cc.contact_id=channel_contacts.id
+      AND cc.id::text=public.app_current_context()->>'conversation_id'
+      AND cc.channel_account_id::text=public.app_current_context()->>'channel_account_id'));
+CREATE POLICY channel_contacts_write ON public.channel_contacts FOR ALL USING (public.app_can_operate_workspace(workspace_id))
+  WITH CHECK (public.app_can_operate_workspace(workspace_id));
+
+ALTER TABLE public.channel_conversations ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS channel_conversations_read ON public.channel_conversations;
+DROP POLICY IF EXISTS channel_conversations_write ON public.channel_conversations;
+CREATE POLICY channel_conversations_read ON public.channel_conversations FOR SELECT USING (
+  public.app_can_access_workspace_private(workspace_id)
+  OR (id::text=public.app_current_context()->>'conversation_id'
+    AND channel_account_id::text=public.app_current_context()->>'channel_account_id'));
+CREATE POLICY channel_conversations_write ON public.channel_conversations FOR ALL USING (public.app_can_operate_workspace(workspace_id))
+  WITH CHECK (public.app_can_operate_workspace(workspace_id));
 
 ALTER TABLE public.channel_messages ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS channel_messages_scope ON public.channel_messages;
@@ -596,8 +625,7 @@ DROP POLICY IF EXISTS management_channel_accounts_read ON public.management_chan
 DROP POLICY IF EXISTS management_channel_accounts_write ON public.management_channel_accounts;
 CREATE POLICY management_channel_accounts_read ON public.management_channel_accounts FOR SELECT USING (
   user_id=public.app_current_context()->>'user_id'
-  OR (platform=public.app_current_context()->>'management_platform'
-      AND external_user_id=public.app_current_context()->>'management_external_user_id')
+  OR public.app_can_access_management_account(platform,external_user_id)
   OR public.app_is_super_admin());
 CREATE POLICY management_channel_accounts_write ON public.management_channel_accounts FOR ALL USING (
   user_id=public.app_current_context()->>'user_id'
@@ -621,7 +649,7 @@ ALTER TABLE public.central_bot_integrations ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS central_bot_integrations_read ON public.central_bot_integrations;
 DROP POLICY IF EXISTS central_bot_integrations_write ON public.central_bot_integrations;
 CREATE POLICY central_bot_integrations_read ON public.central_bot_integrations FOR SELECT USING (
-  public.app_can_access_management_platform(platform));
+  public.app_can_read_central_bot_integration(platform));
 CREATE POLICY central_bot_integrations_write ON public.central_bot_integrations FOR ALL USING (public.app_is_super_admin())
   WITH CHECK (public.app_is_super_admin());
 
