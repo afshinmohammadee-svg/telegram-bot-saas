@@ -1061,6 +1061,7 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
 async function setupProgressApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند راه‌اندازی را مدیریت کند."},403);
   if(request.method==="GET"){
@@ -1402,6 +1403,7 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
 async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   const workspaceId=workspace.id;
   if(request.method==="GET"){
@@ -1472,6 +1474,7 @@ function businessDataContext(data:any){
 async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool) {
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   const workspaceId=workspace.id;
   if(request.method==="GET"){
@@ -2691,6 +2694,11 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
     return json({ bot: result.rows[0] }, 201);
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
+      const existing=await pool.query(
+        "SELECT id,display_name,template_key,business_name,config,status,created_at,updated_at FROM public.bots WHERE workspace_id=$1 AND owner_id=$2 ORDER BY created_at DESC LIMIT 1",
+        [workspaceId,userId],
+      );
+      if(existing.rowCount)return json({bot:existing.rows[0],alreadyExists:true});
       return json({ error: "برای این حساب قبلاً یک ربات ساخته شده است." }, 409);
     }
     throw error;
