@@ -9,7 +9,8 @@
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc -b",
     "auth:create-admin": "auth create-admin --config ./src/lib/auth.ts",
-    "deploy:preview": "npm run build && wrangler deploy"
+    "deploy:preview": "npm run build && wrangler deploy",
+    "db:migrate": "node scripts/db-migrate.mjs"
   },
   "dependencies": {
     "better-auth": "1.7.29",

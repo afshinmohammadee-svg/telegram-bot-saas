@@ -34,6 +34,10 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
+      - name: Validate database migration runner
+        run: |
+          node --check scripts/db-migrate.mjs
+          npm run db:migrate -- --help
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
