@@ -1165,7 +1165,8 @@ select option{
 
 
 /* Wizard errors must sit above the wizard itself, never behind it. */
-.portal-wizard-error-backdrop{position:fixed;inset:0;z-index:10050;display:grid;place-items:center;padding:20px;background:rgba(15,31,24,.46);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);animation:wizardErrorFade .16s ease-out}
+.portal-modal{position:relative}
+.portal-wizard-error-backdrop{position:absolute;inset:0;z-index:10050;display:grid;place-items:center;padding:20px;border-radius:inherit;background:rgba(15,31,24,.46);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);animation:wizardErrorFade .16s ease-out}
 .portal-wizard-error{width:min(100%,390px);padding:26px 24px 22px;border:1px solid #f1d8d5;border-radius:20px;background:#fff;box-shadow:0 24px 80px rgba(13,35,25,.25);text-align:center;animation:wizardErrorPop .2s ease-out}
 .portal-wizard-error-icon{display:grid;place-items:center;width:48px;height:48px;margin:0 auto 13px;border-radius:50%;background:#fff0ee;color:#c34438;font-size:25px;font-weight:800}
 .portal-wizard-error h3{margin:0 0 9px;color:#243b30;font-size:17px;font-weight:800}
