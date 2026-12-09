@@ -791,3 +791,34 @@ select option{
 @media(max-width:600px){.storefront-header-actions{gap:6px}.storefront-header-actions>a{font-size:10px}.storefront-account-button{padding:7px 9px;font-size:10px}.storefront-cart-bar{padding:10px 13px}.storefront-cart-bar button{padding:10px 12px;font-size:10px}.storefront-cart-line{align-items:flex-start;flex-direction:column}.storefront-qty{align-self:flex-end}.storefront-modal.storefront-checkout{max-height:88vh;overflow:auto}}
 
 .integration-reconnect-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #d5e5dc;background:#f3faf5;color:#286b4b;border-radius:9px;padding:7px 10px;font:600 11px inherit;white-space:nowrap;cursor:pointer}.integration-reconnect-button:disabled{opacity:.55;cursor:wait}@media(max-width:600px){.portal-data-row{flex-wrap:wrap}.integration-reconnect-button{margin-right:auto}}
+
+
+/* Guided setup and next-action panel */
+.portal-setup-guide{background:var(--panel,#fff);border:1px solid var(--line,#e8eaf0);border-radius:22px;padding:22px;margin:22px 0;box-shadow:0 10px 30px rgba(20,35,60,.045)}
+.portal-setup-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:18px}
+.portal-setup-kicker{display:inline-flex;align-items:center;gap:7px;color:#6b55c8;font-size:12px;font-weight:800}
+.portal-setup-head h3{font-size:20px;margin:7px 0 5px;color:var(--text,#202637)}
+.portal-setup-head p{font-size:13px;color:var(--muted,#778094);margin:0;line-height:1.9}
+.portal-setup-progress{min-width:120px;display:grid;gap:4px;text-align:left;color:var(--text,#202637)}
+.portal-setup-progress b{font-size:18px;font-variant-numeric:tabular-nums}
+.portal-setup-progress small{font-size:11px;color:var(--muted,#778094)}
+.portal-setup-progress>span{display:block;height:6px;border-radius:20px;background:#eef0f5;overflow:hidden;margin-top:4px}
+.portal-setup-progress>span i{display:block;height:100%;border-radius:20px;background:#6c58c9;transition:width .25s}
+.portal-setup-resume,.portal-setup-next,.portal-setup-complete{display:flex;align-items:center;gap:14px;padding:16px;border-radius:16px;background:#f7f6ff;border:1px solid #e8e4ff;margin-bottom:14px}
+.portal-setup-resume>span,.portal-setup-next-icon{width:42px;height:42px;flex:0 0 42px;border-radius:13px;background:#ebe7ff;color:#6550c5;display:grid;place-items:center}
+.portal-setup-resume>div,.portal-setup-next-copy,.portal-setup-complete>div{flex:1;min-width:0;display:grid;gap:4px}
+.portal-setup-resume b,.portal-setup-next-copy b,.portal-setup-complete b{font-size:14px;color:var(--text,#202637)}
+.portal-setup-resume small,.portal-setup-next-copy p,.portal-setup-complete small{font-size:12px;color:var(--muted,#778094);line-height:1.8;margin:0}
+.portal-setup-next-copy>small{font-size:11px;color:#6b55c8;font-weight:800}
+.portal-setup-resume button,.portal-setup-next>button,.portal-setup-complete button{border:0;border-radius:11px;padding:10px 13px;background:#6550c5;color:#fff;font:inherit;font-size:12px;font-weight:800;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;cursor:pointer}
+.portal-setup-tasks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.portal-setup-tasks>button{display:flex;align-items:center;gap:9px;min-width:0;padding:12px;border:1px solid var(--line,#e8eaf0);background:transparent;border-radius:13px;color:var(--text,#202637);font:inherit;text-align:right;cursor:pointer}
+.portal-setup-tasks>button>span:nth-of-type(2){font-size:12px;font-weight:750;flex:1;min-width:0}
+.portal-setup-tasks>button>small{font-size:10px;color:var(--muted,#778094);white-space:nowrap}
+.portal-setup-task-status{display:flex;color:#a0a6b3}
+.portal-setup-tasks>button.is-done .portal-setup-task-status{color:#16a36a}
+.portal-setup-tasks>button.is-done>span:nth-of-type(2){color:var(--muted,#778094)}
+.portal-setup-complete{background:#effaf4;border-color:#d8f1e2}
+.portal-setup-complete>svg{color:#15945f;flex:0 0 auto}
+.portal-setup-complete button{background:#16865a}
+@media(max-width:700px){.portal-setup-guide{padding:16px;margin:16px 0}.portal-setup-head{gap:10px}.portal-setup-progress{min-width:82px}.portal-setup-tasks{grid-template-columns:1fr}.portal-setup-resume,.portal-setup-next,.portal-setup-complete{align-items:flex-start;flex-wrap:wrap}.portal-setup-resume>div,.portal-setup-next-copy,.portal-setup-complete>div{flex-basis:calc(100% - 60px)}.portal-setup-resume button,.portal-setup-next>button,.portal-setup-complete button{margin-right:56px}}
