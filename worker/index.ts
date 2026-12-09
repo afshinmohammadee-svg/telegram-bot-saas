@@ -335,6 +335,7 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
   const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  setRequestDbContext(pool,{userId,isSuperAdmin:session?.user?.role==="super_admin"});
   const membership=await pool.query("SELECT m.role,m.workspace_id,w.owner_user_id FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",[userId]);
   const effectiveWorkspaceRole=membership.rowCount?(String(membership.rows[0].owner_user_id)===userId?"owner":String(membership.rows[0].role)):null;
   if(membership.rowCount&&effectiveWorkspaceRole!=="owner")return json({subscription:null,workspaceRole:effectiveWorkspaceRole});
@@ -1017,6 +1018,8 @@ async function failChannelWebhookEvent(pool:Pool,eventId:string,error:unknown){
 async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  // All workspace membership reads/writes must carry the authenticated RLS context.
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(request.method==="GET"){
     const rows=await pool.query("SELECT u.id,u.name,u.email,true AS is_active,m.created_at,m.permissions FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY m.created_at DESC",[workspace.id]);
