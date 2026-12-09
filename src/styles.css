@@ -1127,3 +1127,17 @@ select option{
 @media(prefers-reduced-motion:reduce){
   .portal-panel-state-spinner,.portal-panel-skeleton i{animation:none}
 }
+
+
+/* Granular workspace operator permissions */
+.operator-permissions{flex:0 0 100%;min-width:0;margin-top:8px;padding:14px;border:1px solid #e4ece6;border-radius:12px;background:#f9fcfa}
+.operator-permissions>b{display:block;margin-bottom:12px;color:#294c39;font-size:12px}
+.operator-permission-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:14px}
+.operator-permission-group{min-width:0;padding:10px;border:1px solid #e7eee9;border-radius:10px;background:#fff}
+.operator-permission-group>strong{display:block;margin-bottom:8px;color:#526b5b;font-size:11px}
+.operator-permission-group>div{display:grid;gap:8px}
+.operator-permission-group label{display:flex;align-items:center;gap:8px;color:#52675a;font-size:11px;line-height:1.8;cursor:pointer}
+.operator-permission-group input[type=checkbox]{width:16px;height:16px;flex:none;margin:0;accent-color:#287c58}
+.operator-permissions>.business-edit{min-height:34px;padding:6px 13px;border:1px solid #dce8df;border-radius:8px;background:#fff;color:#286044;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
+.operator-permissions>.business-edit:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:700px){.operator-permission-groups{grid-template-columns:1fr}}
