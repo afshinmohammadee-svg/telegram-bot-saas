@@ -1162,3 +1162,17 @@ select option{
 .portal-wizard-textarea{min-height:86px;font-size:12px}
 @media(max-height:760px){.portal-modal{max-height:88dvh}.portal-modal>header{margin-bottom:8px}.portal-modal h2{font-size:18px}.portal-modal-bg .portal-wizard-progress{margin-bottom:8px}.portal-modal-actions{margin-top:5px;padding-top:8px}}
 @media(max-width:620px){.portal-modal-bg{padding:8px}.portal-modal{max-height:92dvh;border-radius:17px;padding:15px}.portal-modal-actions{gap:7px}.portal-modal-actions button{flex:1;justify-content:center;padding-inline:8px}}
+
+
+/* Wizard errors must sit above the wizard itself, never behind it. */
+.portal-wizard-error-backdrop{position:fixed;inset:0;z-index:10050;display:grid;place-items:center;padding:20px;background:rgba(15,31,24,.46);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);animation:wizardErrorFade .16s ease-out}
+.portal-wizard-error{width:min(100%,390px);padding:26px 24px 22px;border:1px solid #f1d8d5;border-radius:20px;background:#fff;box-shadow:0 24px 80px rgba(13,35,25,.25);text-align:center;animation:wizardErrorPop .2s ease-out}
+.portal-wizard-error-icon{display:grid;place-items:center;width:48px;height:48px;margin:0 auto 13px;border-radius:50%;background:#fff0ee;color:#c34438;font-size:25px;font-weight:800}
+.portal-wizard-error h3{margin:0 0 9px;color:#243b30;font-size:17px;font-weight:800}
+.portal-wizard-error p{margin:0;color:#6b7770;font-size:12px;line-height:2;overflow-wrap:anywhere}
+.portal-wizard-error button{width:100%;min-height:42px;margin-top:20px;border:0;border-radius:11px;background:#207b5c;color:#fff;font:700 12px 'Vazirmatn',sans-serif;cursor:pointer}
+.portal-wizard-error button:hover{background:#176849}
+.portal-modal-actions button:disabled{opacity:.55;cursor:wait}
+@keyframes wizardErrorFade{from{opacity:0}to{opacity:1}}
+@keyframes wizardErrorPop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(prefers-reduced-motion:reduce){.portal-wizard-error-backdrop,.portal-wizard-error{animation:none}}
