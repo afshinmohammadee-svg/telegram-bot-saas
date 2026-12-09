@@ -8,7 +8,8 @@ type Props={
   workspaceRole:string;
   setupProgress:any;
   onWizard:()=>void;
-  onNavigate:(page:string)=>void;\n  onAddOperator:()=>void;
+  onNavigate:(page:string)=>void;
+  onAddOperator:()=>void;
 };
 export default function SetupGuide({bot,businessData,integrations,workspaceRole,setupProgress,onWizard,onNavigate,onAddOperator}:Props){
   const [aiEnabled,setAiEnabled]=useState(false);
