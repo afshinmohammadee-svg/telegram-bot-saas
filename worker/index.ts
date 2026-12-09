@@ -170,7 +170,10 @@ function createRequestPool(env: Env): Pool {
       };
       if (property === "connect") return (...args: any[]) => {
         const callback = typeof args[0] === "function" ? args[0] : null;
-        if (callback) return target.connect((error: Error, client: any) => callback(error, client ? wrapRequestClient(client, context) : client));
+        if (callback) return target.connect((error: Error, client: any, release: any) => {
+          const wrapped = client ? wrapRequestClient(client, context) : client;
+          callback(error, wrapped, wrapped ? wrapped.release.bind(wrapped) : release);
+        });
         return target.connect().then(client => wrapRequestClient(client, context));
       };
       const value = Reflect.get(target, property, target);
