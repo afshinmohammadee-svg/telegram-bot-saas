@@ -865,3 +865,14 @@ select option{
  .portal-side nav{flex:initial;min-height:auto;overflow:visible}
  .portal-side-bottom{margin-top:auto}
 }
+
+
+/* Sidebar overflow repair: keep navigation vertical and prevent flex min-content overflow */
+.portal{width:100%;max-width:100%;overflow-x:clip}
+.portal-side{min-width:0;overflow-x:hidden}
+.portal-side nav{width:100%;min-width:0;overflow-x:hidden}
+.portal-nav{width:100%;min-width:0;max-width:100%}
+.portal-nav>span{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.portal-side-bottom,.portal-user-card,.portal-support-compact{width:100%;min-width:0;max-width:100%}
+.portal-main{flex:1 1 0%;min-width:0;max-width:100%}
+.portal-body{min-width:0;max-width:100%}
