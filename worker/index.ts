@@ -93,12 +93,13 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
       await client.query("BEGIN");
       const user = await client.query('SELECT id,name,email,role FROM public."user" WHERE id=$1', [userId]);
       if (!user.rowCount) throw new Error("Account not found");
+      const membership=await client.query("SELECT role FROM public.workspace_members WHERE user_id=$1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,joined_at LIMIT 1",[userId]);
       let workspace = await client.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1 FOR UPDATE", [userId]);
-      if (!workspace.rowCount) workspace = await client.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) RETURNING id", [userId, (user.rows[0].name || "فضای کاری").slice(0,160)]);
+      if (!workspace.rowCount && !membership.rowCount) workspace = await client.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) RETURNING id", [userId, (user.rows[0].name || "فضای کاری").slice(0,160)]);
+      if(workspace.rowCount&&(!membership.rowCount||membership.rows[0].role==="owner")){
       const workspaceId = workspace.rows[0].id as string;
-      // Any existing subscription record means this workspace has already
-      // received its trial/plan lifecycle. Do not mint duplicate expired trials
-      // every time the owner signs in.
+      // Team members must not receive a personal workspace or trial just by signing in.
+      // Any existing subscription record means this workspace has already received its lifecycle.
       let subscription = await client.query("SELECT status,current_period_ends_at FROM public.workspace_subscriptions WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 1", [workspaceId]);
       if (!subscription.rowCount) {
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId));
@@ -116,63 +117,71 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
         if (isNewClaim) await client.query("INSERT INTO public.trial_events(trial_claim_id,event_type,actor_user_id,metadata) VALUES($1,'started',$2,$3::jsonb)", [claimId,userId,JSON.stringify({source:"public_signup",planCode:"trial-3d"})]);
         await client.query("INSERT INTO public.subscriptions(user_id,starts_at,expires_at,created_by,workspace_id) VALUES($1,now(),$2,$1,$3) ON CONFLICT(user_id) DO NOTHING", [userId,endsAt,workspaceId]);
       }
+      }
       await client.query("COMMIT");
     } catch (error) { await client.query("ROLLBACK"); console.error("Account bootstrap failed",error); return json({error:"ساخت حساب انجام شد، اما فعال‌سازی پلن کامل نشد. دوباره تلاش کن."},500); }
     finally { client.release(); }
   }
   const result = await pool.query('SELECT id,name,email,role FROM public."user" WHERE id=$1', [userId]);
   if (!result.rowCount) return json({error:"حساب پیدا نشد."},404);
-  const sub = await pool.query("SELECT s.status,s.current_period_ends_at,p.name AS plan_name,GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int AS days_remaining FROM public.workspace_subscriptions s JOIN public.workspaces w ON w.id=s.workspace_id JOIN public.license_plans p ON p.id=s.plan_id WHERE w.owner_user_id=$1 ORDER BY s.created_at DESC LIMIT 1", [userId]);
-  return json({user:result.rows[0],role:result.rows[0].role,subscription:sub.rows[0]||null});
+  const membership=await pool.query("SELECT w.id AS workspace_id,w.name AS workspace_name,m.role FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",[userId]);
+  const owned=await pool.query("SELECT id AS workspace_id,name AS workspace_name FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+  const workspace=membership.rowCount?membership.rows[0]:owned.rows[0]||null;
+  const workspaceRole=membership.rowCount?String(membership.rows[0].role):owned.rowCount?"owner":null;
+  const sub=workspaceRole&&workspaceRole!=="owner"?{rows:[]}:workspace?await pool.query("SELECT s.status,s.current_period_ends_at,p.name AS plan_name,GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int AS days_remaining FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 ORDER BY s.created_at DESC LIMIT 1",[workspace.workspace_id]):{rows:[]};
+  return json({user:result.rows[0],role:result.rows[0].role,workspaceRole,workspace:workspace?{id:workspace.workspace_id,name:workspace.workspace_name}:null,subscription:sub.rows[0]||null});
 }
 async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const workspace=await accessibleWorkspace(pool,userId,session?.user?.name||"فضای کاری");
   const [counts, conversations, customers, requests] = await Promise.all([
     pool.query(`
       SELECT
-        ((SELECT count(*) FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id WHERE w.owner_user_id=$1)
-        +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE b.owner_id=$1))::int AS conversations,
-        ((SELECT count(*) FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.owner_user_id=$1)
-        +(SELECT count(*) FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE b.owner_id=$1))::int AS customers,
-        ((SELECT count(*) FROM public.channel_messages m JOIN public.channel_conversations c ON c.id=m.conversation_id JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.owner_user_id=$1)
-        +(SELECT count(*) FROM public.messages m JOIN public.conversations c ON c.id=m.conversation_id JOIN public.bots b ON b.id=c.bot_id WHERE b.owner_id=$1))::int AS messages,
-        ((SELECT count(*) FROM public.channel_conversations c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.owner_user_id=$1 AND c.status='open')
-        +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE b.owner_id=$1 AND c.status='open'))::int AS open_conversations
-    `, [userId]),
+        ((SELECT count(*) FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id WHERE w.id=$1)
+        +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2))))::int AS conversations,
+        ((SELECT count(*) FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
+        +(SELECT count(*) FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2))))::int AS customers,
+        ((SELECT count(*) FROM public.channel_messages m JOIN public.channel_conversations c ON c.id=m.conversation_id JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
+        +(SELECT count(*) FROM public.messages m JOIN public.conversations c ON c.id=m.conversation_id JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2))))::int AS messages,
+        ((SELECT count(*) FROM public.channel_conversations c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1 AND c.status='open')
+        +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2)) AND c.status='open'))::int AS open_conversations
+    `, [workspace.id,userId]),
     pool.query(`
       (SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at,m.text_body AS last_message
        FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id
        LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
        LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 1)m ON true
-       WHERE w.owner_user_id=$1)
+       WHERE w.id=$1)
       UNION ALL
       (SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at,m.text_body AS last_message
        FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
        LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)m ON true
-       WHERE b.owner_id=$1)
+       WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2)))
       ORDER BY last_message_at DESC NULLS LAST LIMIT 40
-    `, [userId]),
+    `, [workspace.id,userId]),
     pool.query(`
       (SELECT c.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS name,c.username,c.last_seen_at,
         (SELECT count(*)::int FROM public.channel_conversations cc WHERE cc.contact_id=c.id) AS conversations
-       FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.owner_user_id=$1)
+       FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
       UNION ALL
       (SELECT v.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'کاربر تلگرام') AS name,v.username,v.last_seen_at,
         (SELECT count(*)::int FROM public.conversations c WHERE c.visitor_id=v.id) AS conversations
-       FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE b.owner_id=$1)
+       FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2)))
       ORDER BY last_seen_at DESC NULLS LAST LIMIT 50
-    `, [userId]),
-    pool.query("SELECT cc.id,cc.handoff_reason,cc.handoff_requested_at,cc.last_message_at,COALESCE(c.display_name,'گفت‌وگوی ورودی') AS customer FROM public.channel_conversations cc JOIN public.workspaces ws ON ws.id=cc.workspace_id JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE ws.owner_user_id=$1 AND cc.handoff_requested_at IS NOT NULL AND cc.status='pending' ORDER BY cc.handoff_requested_at DESC LIMIT 30", [userId]),
+    `, [workspace.id,userId]),
+    pool.query("SELECT cc.id,cc.handoff_reason,cc.handoff_requested_at,cc.last_message_at,COALESCE(c.display_name,'گفت‌وگوی ورودی') AS customer FROM public.channel_conversations cc JOIN public.workspaces ws ON ws.id=cc.workspace_id JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE ws.id=$1 AND cc.handoff_requested_at IS NOT NULL AND cc.status='pending' ORDER BY cc.handoff_requested_at DESC LIMIT 30", [workspace.id]),
   ]);
-  return json({ counts: counts.rows[0] || { conversations: 0, customers: 0, messages: 0, open_conversations: 0 }, conversations: conversations.rows, customers: customers.rows, requests: requests.rows });
+  return json({ counts: counts.rows[0] || { conversations: 0, customers: 0, messages: 0, open_conversations: 0 }, conversations: conversations.rows, customers: customers.rows, requests: requests.rows,workspaceRole:workspace.role,canManage:workspace.owner });
 }
 
 async function subscriptionInfo(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const membership=await pool.query("SELECT role FROM public.workspace_members WHERE user_id=$1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,joined_at LIMIT 1",[userId]);
+  if(membership.rowCount&&membership.rows[0].role!=="owner")return json({subscription:null,workspaceRole:membership.rows[0].role});
   const result = await pool.query(
     `SELECT w.id AS workspace_id, w.name AS workspace_name, CASE WHEN s.current_period_ends_at <= now() THEN 'expired' ELSE s.status END AS subscription_status,
             s.current_period_starts_at AS starts_at, s.current_period_ends_at AS expires_at,
@@ -778,9 +787,9 @@ function normalizeBusinessData(input:unknown){
   };
 }
 async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری"){
-  // Resolve the user's own workspace first so a foreign membership cannot silently override it.
-  const owned=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
-  if(owned.rowCount)return {id:owned.rows[0].id as string,owner:true,role:"owner",permissions:{} as Record<string,unknown>};
+  // Team membership is the primary context for staff accounts. Owners without a
+  // membership fall back to their own workspace; explicit workspace switching
+  // will be added when the UI supports multiple workspaces.
   const member=await pool.query(
     "SELECT w.id,w.owner_user_id,m.role,m.permissions FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.role=ANY($2::text[]) ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",
     [userId,["owner","admin","operator","viewer"]],
@@ -789,6 +798,8 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
     const role=String(member.rows[0].role||"viewer");
     return {id:member.rows[0].id as string,owner:role==="owner"||String(member.rows[0].owner_user_id)===userId,role,permissions:(member.rows[0].permissions||{}) as Record<string,unknown>};
   }
+  const owned=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+  if(owned.rowCount)return {id:owned.rows[0].id as string,owner:true,role:"owner",permissions:{} as Record<string,unknown>};
   return {id:await ownedWorkspace(pool,userId,name),owner:true,role:"owner",permissions:{} as Record<string,unknown>};
 }
 async function workspaceEntitlements(pool:Pool,workspaceId:string){
