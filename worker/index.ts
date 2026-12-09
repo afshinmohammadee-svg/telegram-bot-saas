@@ -287,6 +287,8 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const workspace=await accessibleWorkspace(pool,userId,session?.user?.name||"فضای کاری");
+  const canReadInbox=hasWorkspacePermission(workspace,"inbox.read");
+  const canReadCustomers=hasWorkspacePermission(workspace,"customers.read");
   const [counts, conversations, customers, requests] = await Promise.all([
     pool.query(`
       SELECT
@@ -324,7 +326,9 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
     `, [workspace.id,userId,workspace.role]),
     pool.query("SELECT cc.id,cc.handoff_reason,cc.handoff_requested_at,cc.last_message_at,COALESCE(c.display_name,'گفت‌وگوی ورودی') AS customer FROM public.channel_conversations cc JOIN public.workspaces ws ON ws.id=cc.workspace_id JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE ws.id=$1 AND cc.handoff_requested_at IS NOT NULL AND cc.status='pending' ORDER BY cc.handoff_requested_at DESC LIMIT 30", [workspace.id]),
   ]);
-  return json({ counts: counts.rows[0] || { conversations: 0, customers: 0, messages: 0, open_conversations: 0 }, conversations: conversations.rows, customers: customers.rows, requests: requests.rows,workspaceRole:workspace.role,canManage:workspace.owner });
+  const rawCounts=counts.rows[0]||{conversations:0,customers:0,messages:0,open_conversations:0};
+  const safeCounts={...rawCounts,conversations:canReadInbox?rawCounts.conversations:0,messages:canReadInbox?rawCounts.messages:0,open_conversations:canReadInbox?rawCounts.open_conversations:0,customers:canReadCustomers?rawCounts.customers:0};
+  return json({counts:safeCounts,conversations:canReadInbox?conversations.rows:[],customers:canReadCustomers?customers.rows:[],requests:canReadInbox?requests.rows:[],workspaceRole:workspace.role,canManage:workspace.owner});
 }
 
 async function subscriptionInfo(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
@@ -966,10 +970,10 @@ function hasWorkspaceFeature(entitlement:{features:Record<string,unknown>}|null,
   return entitlement?.features[feature]===true;
 }
 const DEFAULT_OPERATOR_PERMISSIONS:Record<string,boolean>={
-  "inbox.read":true,"inbox.reply":true,"customers.read":true,
+  "inbox.read":true,"customers.read":true,
   "crm.read":true,"crm.write":true,"orders.read":true,"orders.create":true,"orders.manage":true,
   "reservations.read":true,"reservations.manage":true,
-  "storefront_requests.read":true,"storefront_requests.manage":true,"catalog.read":true
+  "storefront_requests.read":true,"storefront_requests.manage":true
 };
 function effectiveWorkspacePermissions(workspace:{owner:boolean;role:string;permissions:Record<string,unknown>}){
   if(workspace.owner||workspace.role==="admin")return Object.fromEntries(Object.keys(DEFAULT_OPERATOR_PERMISSIONS).map(key=>[key,true])) as Record<string,boolean>;
