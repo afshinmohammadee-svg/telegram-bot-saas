@@ -944,20 +944,28 @@ function normalizeBusinessData(input:unknown){
   };
 }
 async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری"){
-  // Team membership is the primary context for staff accounts. Owners without a
-  // membership fall back to their own workspace; explicit workspace switching
-  // will be added when the UI supports multiple workspaces.
+  // Keep the workspace that already owns the user's bot as the default context.
+  // This prevents a second owner workspace (for example one created during
+  // account bootstrap) from hiding existing bots and their business data.
   const member=await pool.query(
-    "SELECT w.id,w.owner_user_id,m.role,m.permissions FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.role=ANY($2::text[]) ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",
+    `SELECT w.id,w.owner_user_id,m.role,m.permissions
+     FROM public.workspaces w
+     LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
+     WHERE (w.owner_user_id=$1 OR m.user_id=$1)
+       AND (m.role IS NULL OR m.role=ANY($2::text[]))
+     ORDER BY
+       EXISTS(SELECT 1 FROM public.bots b WHERE b.workspace_id=w.id) DESC,
+       CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,
+       CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,
+       w.created_at
+     LIMIT 1`,
     [userId,["owner","admin","operator","viewer"]],
   );
   if(member.rowCount){
-    const role=String(member.rows[0].role||"viewer");
+    const role=String(member.rows[0].role||"owner");
     const isOwner=role==="owner"||String(member.rows[0].owner_user_id)===userId;
     return {id:member.rows[0].id as string,owner:isOwner,role:isOwner?"owner":role,permissions:(member.rows[0].permissions||{}) as Record<string,unknown>};
   }
-  const owned=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
-  if(owned.rowCount)return {id:owned.rows[0].id as string,owner:true,role:"owner",permissions:{} as Record<string,unknown>};
   return {id:await ownedWorkspace(pool,userId,name),owner:true,role:"owner",permissions:{} as Record<string,unknown>};
 }
 async function workspaceEntitlements(pool:Pool,workspaceId:string){
