@@ -904,7 +904,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
 async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
- if(request.method==="GET"){const [result,customers]=await Promise.all([pool.query("SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]),pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500`,[workspace.id])]);return json({orders:result.rows,customers:customers.rows,canManage:workspace.owner});}
+ if(request.method==="GET"){const [result,customers]=await Promise.all([pool.query("SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]),pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500`,[workspace.id])]);const entitlement=await workspaceEntitlements(pool,workspace.id);return json({orders:result.rows,customers:customers.rows,canManage:workspace.owner,canOrder:hasWorkspaceFeature(entitlement,"orders")});}
  if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند سفارش‌ها را مدیریت کند."},403);
  const entitlement=await workspaceEntitlements(pool,workspace.id);
  if(!entitlement)return json({error:"برای مدیریت سفارش‌ها ابتدا اشتراک فعال کن."},402);
@@ -1184,7 +1184,8 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const workspaceId=workspace.id;
   if(request.method==="GET"){
     const result=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
-    return json({hasBot:result.rowCount>0,businessData:result.rows[0]?.business_data||null,canManage:workspace.owner});
+    const entitlement=await workspaceEntitlements(pool,workspaceId);
+    return json({hasBot:result.rowCount>0,businessData:result.rows[0]?.business_data||null,canManage:workspace.owner,canEditMenus:hasWorkspaceFeature(entitlement,"menuBuilder"),maxMenus:entitlement?.maxMenus??0});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
   if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند اطلاعات کسب‌وکار را ویرایش کند."},403);
