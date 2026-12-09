@@ -48,8 +48,9 @@ async function applyRequestRlsContext(client: any, context: RlsRequestContext) {
 async function runRequestScopedQuery(client: any, context: RlsRequestContext, args: any[]) {
   // Hyperdrive authenticates as the database owner; switch the active role
   // inside each transaction so RLS cannot be bypassed by the owner role.
-  await client.query("BEGIN; SET LOCAL ROLE app_preview_runtime");
   try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL ROLE app_preview_runtime");
     await applyRequestRlsContext(client, context);
     const result = await client.query(...args);
     await client.query("COMMIT");
@@ -69,12 +70,18 @@ function wrapRequestClient(client: any, context: RlsRequestContext) {
         const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
         const sql = queryTextOf(args).trim();
         const execute = async () => {
-          if (/^BEGIN$/i.test(sql)) {
-            const result = await target.query("BEGIN; SET LOCAL ROLE app_preview_runtime");
+          if (/^BEGIN;?$/i.test(sql)) {
             inTransaction = true;
-            try { await applyRequestRlsContext(target, context); }
-            catch (error) { try { await target.query("ROLLBACK"); } catch {} inTransaction = false; throw error; }
-            return result;
+            try {
+              const result = await target.query("BEGIN");
+              await target.query("SET LOCAL ROLE app_preview_runtime");
+              await applyRequestRlsContext(target, context);
+              return result;
+            } catch (error) {
+              try { await target.query("ROLLBACK"); } catch {}
+              inTransaction = false;
+              throw error;
+            }
           }
           if (/^BEGIN\s/i.test(sql)) {
             const result = await target.query(...args);
