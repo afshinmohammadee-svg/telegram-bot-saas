@@ -1202,3 +1202,33 @@ select option{
  .portal-modal{max-height:92dvh;padding:13px}
  .portal-wizard-section .portal-wizard-textarea{height:76px;min-height:70px}
 }
+
+
+/* Compact density across every onboarding step, not just the AI screen. */
+.portal-modal-templates{gap:6px}
+.portal-modal-templates button{min-height:46px;padding:6px 9px;border-radius:10px}
+.portal-modal-templates span{font-size:14px}
+.portal-modal-templates b{font-size:9px}
+.portal-includes{padding:8px 10px;margin-top:9px;gap:8px}
+.portal-includes b{font-size:9px}
+.portal-includes small{font-size:8px;line-height:1.55}
+.portal-wizard-feature-list{gap:5px}
+.portal-wizard-feature-list label{min-height:34px;padding:6px 9px;font-size:10px}
+.portal-fields{gap:10px 12px;margin-top:5px}
+.portal-fields label{font-size:10px}
+.portal-fields input{height:39px;margin-top:5px;font-size:11px}
+.portal-fields textarea{height:88px;min-height:78px;max-height:120px;margin-top:6px;padding:9px 11px;font-size:11px;line-height:1.8}
+.portal-wizard-hour{padding:6px 8px;border-radius:9px;gap:7px}
+.portal-wizard-hour label{font-size:10px}
+.portal-wizard-hour input[type=time]{height:34px;padding:4px 6px;font-size:10px}
+.portal-wizard-section>small{font-size:9px;line-height:1.6}
+@media(max-height:760px){
+ .portal-modal-templates button{min-height:40px}
+ .portal-includes{padding:6px 8px;margin-top:6px}
+ .portal-wizard-feature-list label{min-height:30px;padding:4px 8px}
+ .portal-fields{gap:7px 10px}
+ .portal-fields input{height:35px}
+ .portal-fields textarea{height:68px;min-height:60px}
+ .portal-wizard-hour{padding:4px 6px}
+ .portal-wizard-hour input[type=time]{height:30px}
+}
