@@ -153,3 +153,11 @@
 - Worker اکنون در شروع هر تراکنش `SET LOCAL ROLE app_preview_runtime` اجرا می‌کند. این نقش `BYPASSRLS=false` است؛ `SET LOCAL` با پایان تراکنش خودکار reset می‌شود و با transaction pooling سازگار است.
 - روی Neon Preview، عضویت `telegram_saas_owner` در `app_preview_runtime` با گزینه `SET TRUE` تنظیم شده است. این مجوز فقط برای امکان تغییر نقش درون تراکنش است؛ Main و Production دست‌نخورده‌اند.
 - هر مسیر دیتابیس باید از Pool واسط Worker عبور کند؛ ایجاد Pool خام یا اجرای query خارج از تراکنش context/RLS را دور می‌زند و ممنوع است.
+
+
+### ممیزی بازتولیدپذیری Migrationها — ۹ دسامبر ۲۰۲۶
+- `db/migrations/` از `0002` شروع می‌شود و فایل `0001` وجود ندارد؛ ۹ فایل شماره‌دار در این مسیر و ۷ فایل تاریخ‌دار در `migrations/` وجود دارد.
+- `package.json` فرمان اجرای Migration ندارد و در Neon Preview جدول ثبت تاریخچه Migration (`schema_migrations` یا معادل آن) پیدا نشد.
+- مقایسه ساختار Neon Preview با Neon Main، ۴۲ جدول و ۶۳ ایندکس اضافه در Preview، به‌علاوه ۲ تابع، ۱ trigger و ۱ sequence را نشان داد. ساختار `bots` نیز از نظر ستون `workspace_id` و قید یکتایی `owner_id` با Main متفاوت است.
+- از ۴۲ جدول اضافه‌شده در Preview، ۳۰ جدول در هیچ‌یک از فایل‌های Migration موجود با `CREATE TABLE` ساخته نمی‌شوند؛ از جمله `workspaces`, `workspace_members`, `channel_accounts`, `channel_contacts`, `channel_conversations`, `channel_messages`, `workspace_subscriptions`, `workspace_ai_settings` و جدول‌های دانش/کاتالوگ/مصرف AI.
+- بنابراین دیتابیس Preview از روی Migrationهای موجود قابل بازسازی قابل‌اعتماد نیست. تا زمان تولید baseline کامل از schema مرجع، تعریف ترتیب، ثبت نسخه و rollback، هیچ Migration روی Neon Preview یا Main اجرا نشود. اختلاف Preview و Main نیز نشان می‌دهد این دو schema را نباید هم‌ارز فرض کرد.
