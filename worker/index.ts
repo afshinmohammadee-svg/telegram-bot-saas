@@ -803,6 +803,11 @@ async function workspaceEntitlements(pool:Pool,workspaceId:string){
 function hasWorkspaceFeature(entitlement:{features:Record<string,unknown>}|null,feature:string){
   return entitlement?.features[feature]===true;
 }
+function hasWorkspaceChannel(entitlement:{features:Record<string,unknown>}|null,channel:"telegram"|"bale"|"rubika"|"instagram"){
+  if(!entitlement)return false;
+  const channels=entitlement.features.channels as Record<string,unknown>|undefined;
+  return channel==="telegram"?channels?.telegram!==false:channels?.[channel]===true;
+}
 async function claimChannelWebhookEvent(pool:Pool,accountId:string,eventId:string,payloadHash:string){
   const claimed=await pool.query(
     "INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash,processing_error) VALUES($1,$2,$3,'processing') ON CONFLICT(channel_account_id,external_event_id) DO UPDATE SET payload_hash=EXCLUDED.payload_hash,received_at=now(),processing_error='processing' WHERE channel_webhook_events.processed_at IS NULL AND (channel_webhook_events.processing_error IS DISTINCT FROM 'processing' OR channel_webhook_events.received_at<now()-interval '60 seconds') RETURNING id",
@@ -961,6 +966,8 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const result=await pool.query("SELECT w.id AS workspace_id,w.name AS workspace_name,b.business_name,b.template_key,b.config,p.configuration AS module FROM public.workspaces w JOIN LATERAL(SELECT business_name,template_key,config FROM public.bots WHERE workspace_id=w.id ORDER BY updated_at DESC LIMIT 1)b ON true LEFT JOIN LATERAL(SELECT configuration FROM public.business_profiles WHERE workspace_id=w.id AND is_active=true ORDER BY updated_at DESC LIMIT 1)p ON true WHERE w.slug=$1 LIMIT 1",[slug]);
   if(!result.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
   const row=result.rows[0],config=row.config||{},data=config.businessData||{},info=data.businessInfo||{},workspaceId=String(row.workspace_id);
+  const entitlement=await workspaceEntitlements(pool,workspaceId);
+  const canOrder=hasWorkspaceFeature(entitlement,"orders");
   const visitorToken=url.searchParams.get("v")||"",visitor=visitorToken?await verifyStorefrontVisitorToken(env,visitorToken,workspaceId):null;
   if(visitorToken&&!visitor)return json({error:"پیوند اتصال به ربات معتبر نیست؛ صفحه را از داخل ربات دوباره باز کن."},401);
   let visitorProfile:any=null;
@@ -979,7 +986,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    ]);
    customer={authenticated:true,name:String(customerSession.customer_name),phone:String(customerSession.phone),orders:orders.rows,requests:requests.rows};
   }
-  return json({business:{name:info.name||row.business_name||row.workspace_name,phone:info.phone||"",address:info.address||"",intro:info.intro||"",website:info.website||"",banner:data.botBanner||"",timezone:info.timezone||"Asia/Tehran",templateKey:row.template_key},catalog,records,module:row.module||{},visitor:visitorProfile,customer});
+  return json({business:{name:info.name||row.business_name||row.workspace_name,phone:info.phone||"",address:info.address||"",intro:info.intro||"",website:info.website||"",banner:data.botBanner||"",timezone:info.timezone||"Asia/Tehran",templateKey:row.template_key},catalog,records,module:row.module||{},canOrder,visitor:visitorProfile,customer});
  }
  if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
@@ -1206,7 +1213,9 @@ async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl=""){
   const profile=await pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
   const slug=String(workspace.rows[0]?.slug||"");
   const storefrontUrl=slug&&appUrl?new URL("/s/"+slug,appUrl).toString():"";
-  return {...data,storefrontUrl,businessInfo:{...info,name:info.name||result.rows[0]?.business_name||""},verticalModule:profile.rows[0]?.configuration||{},verticalModuleType:profile.rows[0]?.profile_type||"general"};
+  const entitlement=await workspaceEntitlements(pool,workspaceId);
+  const canOrder=hasWorkspaceFeature(entitlement,"orders");
+  return {...data,storefrontUrl,canOrder,businessInfo:{...info,name:info.name||result.rows[0]?.business_name||""},verticalModule:profile.rows[0]?.configuration||{},verticalModuleType:profile.rows[0]?.profile_type||"general"};
 }
 function businessDataContext(data:any){
   if(!data)return "";
@@ -1479,8 +1488,11 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
   }
   return rows;
 }
-function buildBusinessRootMenu(_data:any):string[]{
-  return ["معرفی محصولات","ثبت سفارش","پشتیبانی","پیگیری سفارش"];
+function buildBusinessRootMenu(data:any):string[]{
+  const menu=["معرفی محصولات"];
+  if(data?.canOrder)menu.push("ثبت سفارش");
+  menu.push("پیگیری سفارش","پشتیبانی");
+  return menu;
 }
 async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,data:any){
   const normalized=normalizeBookingText(text);
@@ -1648,6 +1660,8 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
     const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext FROM public.channel_accounts WHERE channel='instagram' AND external_account_id=$1 AND status='active'",[String(entry.id)]);
     if(!account.rowCount)continue;
     const channelAccount=account.rows[0],workspaceId=channelAccount.workspace_id as string;
+    const channelEntitlement=await workspaceEntitlements(pool,workspaceId);
+    if(!hasWorkspaceChannel(channelEntitlement,"instagram"))continue;
     for(const event of entry.messaging||[]){
       const senderId=String(event.sender?.id||""),textBody=event.message?.text;
       if(!senderId||typeof textBody!=="string"||!event.message?.mid)continue;
@@ -1866,6 +1880,16 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   // Keep this separate from an active checkout so «ثبت سفارش» never resets the cart.
   const naturalOrderIntent=!flow&&!trackFlow&&/(?:سفارش|خرید)/.test(normalized)&&!/(?:پیگیری|وضعیت|لغو|کنسل)/.test(normalized);
   const trackStart=/^(?:پیگیری سفارش|پیگیری|🔎 پیگیری سفارش|وضعیت سفارش)$/.test(normalized);
+  const orderAction=/^(?:ثبت سفارش|ثبت نهایی سفارش|افزودن قلم|افزودن محصول|سبد خرید|سفارش جدید)$/.test(normalized);
+  if(!data?.canOrder&&flow&&!trackFlow&&/^(?:لغو سفارش|انصراف)$/.test(normalized)){
+    await saveOrderFlow(pool,conversationId,null);
+    return {answer:"فرآیند سفارش لغو شد.",options:buildBusinessRootMenu(data)};
+  }
+  if(!data?.canOrder&&trackFlow&&start)return {answer:"ثبت سفارش آنلاین در پلن فعلی این کسب‌وکار فعال نیست؛ می‌توانی پیگیری سفارش‌های قبلی را ادامه بدهی.",options:["لغو پیگیری","🏠 منوی اصلی"]};
+  if(!data?.canOrder&&!trackFlow&&(flow||start||naturalOrderIntent||isSpecificOrderRequest||orderAction)){
+    await saveOrderFlow(pool,conversationId,null);
+    return {answer:"ثبت سفارش آنلاین در پلن فعلی این کسب‌وکار فعال نیست. برای ادامه با مدیر مجموعه تماس بگیر.",options:buildBusinessRootMenu(data)};
+  }
   if(trackStart){
     await saveOrderFlow(pool,conversationId,null);
     await saveOrderTrackingFlow(pool,conversationId,{stage:"phone"});
@@ -2051,6 +2075,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
   const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
   if(!supplied||!constantTimeEqual(await sha256(supplied),String(account.rows[0].webhook_secret_hash))) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
+  const channelEntitlement=await workspaceEntitlements(pool,String(account.rows[0].workspace_id));
+  if(!hasWorkspaceChannel(channelEntitlement,channel))return json({ok:true,auto_reply_skipped:"channel_not_in_plan"});
   // One-time refresh for already-connected accounts so they receive inline button callbacks too.
   if(new Date(account.rows[0].updated_at).getTime()<Date.parse("2026-12-07T05:27:04Z")){
     try{
