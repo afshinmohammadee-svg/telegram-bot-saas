@@ -25,6 +25,7 @@ type RlsRequestContext = {
   externalAccountId?: string;
   conversationId?: string;
   customerSessionHash?: string;
+  customerPortalTokenHash?: string;
 };
 const requestRlsContexts = new WeakMap<object, RlsRequestContext>();
 const authRlsContexts = new WeakMap<object, RlsRequestContext>();
@@ -36,8 +37,8 @@ function queryTextOf(args: any[]): string {
 
 async function applyRequestRlsContext(client: any, context: RlsRequestContext) {
   await client.query(
-    "SELECT set_config('app.user_id',$1,true),set_config('app.public_slug',$2,true),set_config('app.channel_account_id',$3,true),set_config('app.external_account_id',$4,true),set_config('app.conversation_id',$5,true),set_config('app.customer_session_hash',$6,true)",
-    [context.userId || "", context.publicSlug || "", context.channelAccountId || "", context.externalAccountId || "", context.conversationId || "", context.customerSessionHash || ""],
+    "SELECT set_config('app.user_id',$1,true),set_config('app.public_slug',$2,true),set_config('app.channel_account_id',$3,true),set_config('app.external_account_id',$4,true),set_config('app.conversation_id',$5,true),set_config('app.customer_session_hash',$6,true),set_config('app.customer_portal_token_hash',$7,true)",
+    [context.userId || "", context.publicSlug || "", context.channelAccountId || "", context.externalAccountId || "", context.conversationId || "", context.customerSessionHash || "", context.customerPortalTokenHash || ""],
   );
 }
 
@@ -1250,6 +1251,7 @@ async function customerPortalApi(request:Request,auth:ReturnType<typeof createAu
  }
  if(request.method==="GET"){
   const token=new URL(request.url).searchParams.get("token")||"";if(token.length<30||token.length>100)return json({error:"لینک پنل مشتری معتبر نیست یا منقضی شده است."},404);const tokenHash=await hashToken(token);
+  setRequestDbContext(pool,{customerPortalTokenHash:tokenHash});
   const result=await pool.query(`SELECT a.expires_at,l.id AS lead_id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS customer_name,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.external_customer_id,v.chat_id::text) AS external_customer_id,COALESCE(b.business_name,w.name) AS business_name,COALESCE(b.config->'businessData'->'businessInfo'->>'timezone','Asia/Tehran') AS timezone
    FROM public.customer_portal_access a JOIN public.crm_leads l ON l.id=a.crm_lead_id JOIN public.workspaces w ON w.id=a.workspace_id LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id LEFT JOIN LATERAL(SELECT business_name,config FROM public.bots WHERE workspace_id=a.workspace_id ORDER BY updated_at DESC LIMIT 1)b ON true
    WHERE a.token_hash=$1 AND a.revoked_at IS NULL AND a.expires_at>now() LIMIT 1`,[tokenHash]);
