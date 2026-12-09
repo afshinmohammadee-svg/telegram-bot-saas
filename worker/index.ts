@@ -2688,7 +2688,7 @@ export default {
 
       if (url.pathname === "/api/admin/management-bots" && ["GET","POST"].includes(request.method)) {
         const { auth, pool } = runtime();
-        return await managementBotsApi(request, env, pool, auth);
+        return await managementBotsApi(request, env, pool, auth, patch=>setRequestDbContext(pool,patch));
       }
       if (url.pathname === "/api/management/link-challenge" && request.method === "POST") {
         const { auth, pool } = runtime();

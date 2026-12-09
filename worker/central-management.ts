@@ -86,9 +86,10 @@ async function requireSuperAdmin(request: Request, auth: any, pool: Pool) {
   return { userId: String(session.user.id) };
 }
 
-export async function managementBotsApi(request: Request, env: Env, pool: Pool, auth: any): Promise<Response> {
+export async function managementBotsApi(request: Request, env: Env, pool: Pool, auth: any, setRequestContext?: (patch: {userId?: string}) => void): Promise<Response> {
   const access = await requireSuperAdmin(request, auth, pool);
   if ("error" in access) return access.error;
+  setRequestContext?.({userId:access.userId});
   if (request.method === "GET") {
     const result = await pool.query("SELECT platform,bot_external_id,bot_username,bot_first_name,status,webhook_url,last_error,connected_at FROM public.central_bot_integrations ORDER BY platform");
     const byPlatform = new Map<string, ReturnType<typeof publicIntegration>>(result.rows.map((row: any) => [String(row.platform), publicIntegration(row)] as const));
@@ -162,7 +163,7 @@ export async function managementLinkChallengeApi(request: Request, env: Env, poo
   try { body = await request.json() as Record<string, unknown>; } catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
   const platform = String(body.platform ?? "") as Platform;
   if (!platforms.includes(platform)) return json({ error: "سکوی پیام‌رسان معتبر نیست." }, 400);
-  const integration = await pool.query("SELECT bot_username,status FROM public.central_bot_integrations WHERE platform=$1 AND status='active'", [platform]);
+  const integration = await pool.query("SELECT bot_username,status FROM public.app_public_management_bot_info($1)", [platform]);
   if (!integration.rowCount) return json({ error: "ربات مرکزی این پیام‌رسان هنوز راه‌اندازی نشده است." }, 503);
   const recent = await pool.query("SELECT count(*)::int AS total FROM public.telegram_link_challenges WHERE user_id=$1 AND created_at>now()-interval '10 minutes'", [session.user.id]);
   if (Number(recent.rows[0]?.total ?? 0) >= 5) return json({ error: "تعداد درخواست کد اتصال زیاد است؛ چند دقیقه دیگر دوباره تلاش کن." }, 429);
@@ -502,6 +503,7 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
 
 export async function managementWebhook(request: Request, platform: Platform, pathSecret: string | undefined, env: Env, pool: Pool, setRequestContext?: (patch: {userId?: string; managementPlatform?: string; managementExternalUserId?: string; managementTokenHash?: string}) => void): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  setRequestContext?.({managementPlatform:platform});
   const stored = await pool.query("SELECT encrypted_token,webhook_secret_hash FROM public.central_bot_integrations WHERE platform=$1 AND status='active' LIMIT 1", [platform]);
   if (!stored.rowCount) return json({ error: "Management bot is not configured" }, 404);
   const token = decryptToken(String(stored.rows[0].encrypted_token), env);
