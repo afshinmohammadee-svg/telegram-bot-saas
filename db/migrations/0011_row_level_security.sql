@@ -400,7 +400,7 @@ DROP POLICY IF EXISTS workspaces_read ON public.workspaces;
 DROP POLICY IF EXISTS workspaces_insert ON public.workspaces;
 DROP POLICY IF EXISTS workspaces_update ON public.workspaces;
 DROP POLICY IF EXISTS workspaces_delete ON public.workspaces;
-CREATE POLICY workspaces_read ON public.workspaces FOR SELECT USING (public.app_can_access_workspace(id));
+CREATE POLICY workspaces_read ON public.workspaces FOR SELECT USING (public.app_can_access_workspace(id) OR public.app_can_access_customer_portal_workspace(id));
 CREATE POLICY workspaces_insert ON public.workspaces FOR INSERT WITH CHECK (
   owner_user_id=public.app_current_context()->>'user_id' OR public.app_is_super_admin());
 CREATE POLICY workspaces_update ON public.workspaces FOR UPDATE USING (public.app_can_manage_workspace(id))
@@ -447,6 +447,8 @@ BEGIN
   END LOOP;
 END $$;
 
+CREATE POLICY crm_leads_customer_portal_read ON public.crm_leads FOR SELECT USING (public.app_can_access_customer_portal_lead(id));
+
 -- Public storefront can read only the public business presentation, never private AI/CRM settings.
 ALTER TABLE public.business_profiles ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS business_profiles_read ON public.business_profiles;
@@ -458,14 +460,14 @@ CREATE POLICY business_profiles_write ON public.business_profiles FOR ALL USING 
 ALTER TABLE public.workspace_catalog_items ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS workspace_catalog_items_read ON public.workspace_catalog_items;
 DROP POLICY IF EXISTS workspace_catalog_items_write ON public.workspace_catalog_items;
-CREATE POLICY workspace_catalog_items_read ON public.workspace_catalog_items FOR SELECT USING (public.app_can_access_workspace(workspace_id));
+CREATE POLICY workspace_catalog_items_read ON public.workspace_catalog_items FOR SELECT USING (public.app_can_access_workspace_private(workspace_id));
 CREATE POLICY workspace_catalog_items_write ON public.workspace_catalog_items FOR ALL USING (public.app_can_manage_workspace(workspace_id))
   WITH CHECK (public.app_can_manage_workspace(workspace_id));
 
 ALTER TABLE public.workspace_subscriptions ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS workspace_subscriptions_read ON public.workspace_subscriptions;
 DROP POLICY IF EXISTS workspace_subscriptions_write ON public.workspace_subscriptions;
-CREATE POLICY workspace_subscriptions_read ON public.workspace_subscriptions FOR SELECT USING (public.app_can_access_workspace(workspace_id));
+CREATE POLICY workspace_subscriptions_read ON public.workspace_subscriptions FOR SELECT USING (public.app_can_access_workspace_private(workspace_id));
 CREATE POLICY workspace_subscriptions_write ON public.workspace_subscriptions FOR ALL USING (public.app_can_manage_workspace(workspace_id))
   WITH CHECK (public.app_can_manage_workspace(workspace_id));
 
@@ -475,7 +477,7 @@ DROP POLICY IF EXISTS bots_read ON public.bots;
 DROP POLICY IF EXISTS bots_insert ON public.bots;
 DROP POLICY IF EXISTS bots_update ON public.bots;
 DROP POLICY IF EXISTS bots_delete ON public.bots;
-CREATE POLICY bots_read ON public.bots FOR SELECT USING (public.app_can_access_bot(id));
+CREATE POLICY bots_read ON public.bots FOR SELECT USING (public.app_can_access_bot(id) OR (workspace_id IS NOT NULL AND (public.app_can_public_storefront_workspace(workspace_id) OR public.app_can_access_customer_portal_workspace(workspace_id))));
 CREATE POLICY bots_insert ON public.bots FOR INSERT WITH CHECK (
   (workspace_id IS NOT NULL AND public.app_can_manage_workspace(workspace_id))
   OR (workspace_id IS NULL AND owner_id=public.app_current_context()->>'user_id'));
@@ -501,6 +503,8 @@ BEGIN
     EXECUTE format('CREATE POLICY %I ON public.%I FOR ALL USING (public.app_can_access_bot(bot_id)) WITH CHECK (public.app_can_operate_bot(bot_id))',t||'_scope',t);
   END LOOP;
 END $$;
+
+CREATE POLICY bot_visitors_customer_portal_read ON public.bot_visitors FOR SELECT USING (public.app_can_access_customer_portal_visitor(id));
 
 ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS conversations_scope ON public.conversations;
@@ -536,6 +540,7 @@ DROP POLICY IF EXISTS channel_contacts_read ON public.channel_contacts;
 DROP POLICY IF EXISTS channel_contacts_write ON public.channel_contacts;
 CREATE POLICY channel_contacts_read ON public.channel_contacts FOR SELECT USING (
   public.app_can_access_workspace_private(workspace_id)
+  OR public.app_can_access_customer_portal_contact(id)
   OR EXISTS (SELECT 1 FROM public.channel_conversations cc
     WHERE cc.contact_id=channel_contacts.id
       AND cc.id::text=public.app_current_context()->>'conversation_id'
@@ -571,12 +576,12 @@ DROP POLICY IF EXISTS business_orders_update ON public.business_orders;
 DROP POLICY IF EXISTS business_orders_delete ON public.business_orders;
 CREATE POLICY business_orders_read ON public.business_orders FOR SELECT USING (
   public.app_can_access_workspace_private(workspace_id)
+  OR (crm_lead_id IS NOT NULL AND public.app_can_access_customer_portal_lead(crm_lead_id))
   OR (customer_id IS NOT NULL AND public.app_can_access_customer(customer_id))
   OR (conversation_id IS NOT NULL AND public.app_can_access_conversation(conversation_id)));
 CREATE POLICY business_orders_insert ON public.business_orders FOR INSERT WITH CHECK (
   public.app_can_operate_workspace(workspace_id)
-  OR (customer_id IS NOT NULL AND public.app_can_access_customer(customer_id))
-  OR (conversation_id IS NOT NULL AND public.app_can_operate_conversation(conversation_id)));
+  OR public.app_can_submit_storefront_request(workspace_id,customer_id,conversation_id));
 CREATE POLICY business_orders_update ON public.business_orders FOR UPDATE USING (public.app_can_operate_workspace(workspace_id))
   WITH CHECK (public.app_can_operate_workspace(workspace_id));
 CREATE POLICY business_orders_delete ON public.business_orders FOR DELETE USING (public.app_can_manage_workspace(workspace_id));
@@ -586,7 +591,7 @@ DROP POLICY IF EXISTS business_reservations_read ON public.business_reservations
 DROP POLICY IF EXISTS business_reservations_insert ON public.business_reservations;
 DROP POLICY IF EXISTS business_reservations_update ON public.business_reservations;
 DROP POLICY IF EXISTS business_reservations_delete ON public.business_reservations;
-CREATE POLICY business_reservations_read ON public.business_reservations FOR SELECT USING (public.app_can_access_workspace_private(workspace_id));
+CREATE POLICY business_reservations_read ON public.business_reservations FOR SELECT USING (public.app_can_access_workspace_private(workspace_id) OR public.app_can_access_customer_portal_reservation(workspace_id,channel,external_customer_id));
 CREATE POLICY business_reservations_insert ON public.business_reservations FOR INSERT WITH CHECK (
   public.app_can_operate_workspace(workspace_id)
   OR (conversation_id IS NOT NULL AND public.app_can_operate_conversation(conversation_id)));
@@ -619,11 +624,18 @@ CREATE POLICY customer_portal_requests_delete ON public.customer_portal_requests
 -- Public storefront: scope anonymous writes to the requested slug, phone, customer session, or signed visitor conversation.
 ALTER TABLE public.public_storefront_customer_otps ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS public_storefront_customer_otps_scope ON public.public_storefront_customer_otps;
-CREATE POLICY public_storefront_customer_otps_scope ON public.public_storefront_customer_otps FOR ALL USING (
+CREATE POLICY public_storefront_customer_otps_read ON public.public_storefront_customer_otps FOR SELECT USING (
   (public.app_can_public_storefront_workspace(workspace_id) AND phone=public.app_current_context()->>'storefront_phone')
-  OR public.app_can_access_workspace_private(workspace_id))
-  WITH CHECK ((public.app_can_public_storefront_workspace(workspace_id) AND phone=public.app_current_context()->>'storefront_phone')
+  OR public.app_can_access_workspace_private(workspace_id));
+CREATE POLICY public_storefront_customer_otps_insert ON public.public_storefront_customer_otps FOR INSERT WITH CHECK (
+  (public.app_can_public_storefront_workspace(workspace_id) AND phone=public.app_current_context()->>'storefront_phone')
   OR public.app_can_manage_workspace(workspace_id));
+CREATE POLICY public_storefront_customer_otps_update ON public.public_storefront_customer_otps FOR UPDATE USING (
+  (public.app_can_public_storefront_workspace(workspace_id) AND phone=public.app_current_context()->>'storefront_phone')
+  OR public.app_can_operate_workspace(workspace_id)) WITH CHECK (
+  (public.app_can_public_storefront_workspace(workspace_id) AND phone=public.app_current_context()->>'storefront_phone')
+  OR public.app_can_operate_workspace(workspace_id));
+CREATE POLICY public_storefront_customer_otps_delete ON public.public_storefront_customer_otps FOR DELETE USING (public.app_can_manage_workspace(workspace_id));
 
 ALTER TABLE public.public_storefront_customers ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS public_storefront_customers_read ON public.public_storefront_customers;
@@ -654,7 +666,8 @@ CREATE POLICY public_storefront_customer_sessions_read ON public.public_storefro
   OR EXISTS (SELECT 1 FROM public.public_storefront_customers c
     WHERE c.id=customer_id AND public.app_can_access_workspace_private(c.workspace_id)));
 CREATE POLICY public_storefront_customer_sessions_insert ON public.public_storefront_customer_sessions FOR INSERT WITH CHECK (
-  EXISTS (SELECT 1 FROM public.public_storefront_customers c
+  token_hash=public.app_current_context()->>'customer_session_hash'
+  AND EXISTS (SELECT 1 FROM public.public_storefront_customers c
     WHERE c.id=customer_id AND public.app_can_public_storefront_workspace(c.workspace_id)
       AND c.phone=public.app_current_context()->>'storefront_phone'));
 CREATE POLICY public_storefront_customer_sessions_update ON public.public_storefront_customer_sessions FOR UPDATE USING (
@@ -691,7 +704,9 @@ DROP POLICY IF EXISTS management_channel_accounts_read ON public.management_chan
 DROP POLICY IF EXISTS management_channel_accounts_write ON public.management_channel_accounts;
 CREATE POLICY management_channel_accounts_read ON public.management_channel_accounts FOR SELECT USING (
   user_id=public.app_current_context()->>'user_id'
-  OR public.app_can_access_management_account(platform,external_user_id)
+  OR (platform=public.app_current_context()->>'management_platform'
+      AND external_user_id=public.app_current_context()->>'management_external_user_id'
+      AND public.app_can_access_management_platform(platform))
   OR public.app_is_super_admin());
 CREATE POLICY management_channel_accounts_write ON public.management_channel_accounts FOR ALL USING (
   user_id=public.app_current_context()->>'user_id'
@@ -733,7 +748,8 @@ DROP POLICY IF EXISTS telegram_link_challenges_delete ON public.telegram_link_ch
 CREATE POLICY telegram_link_challenges_read ON public.telegram_link_challenges FOR SELECT USING (
   user_id=public.app_current_context()->>'user_id'
   OR (token_hash=public.app_current_context()->>'management_token_hash'
-      AND platform=public.app_current_context()->>'management_platform'));
+      AND platform=public.app_current_context()->>'management_platform'
+      AND public.app_can_access_management_platform(platform)));
 CREATE POLICY telegram_link_challenges_insert ON public.telegram_link_challenges FOR INSERT WITH CHECK (
   user_id=public.app_current_context()->>'user_id');
 CREATE POLICY telegram_link_challenges_update ON public.telegram_link_challenges FOR UPDATE USING (
@@ -742,7 +758,8 @@ CREATE POLICY telegram_link_challenges_update ON public.telegram_link_challenges
       AND platform=public.app_current_context()->>'management_platform'))
   WITH CHECK (user_id=public.app_current_context()->>'user_id'
   OR (token_hash=public.app_current_context()->>'management_token_hash'
-      AND platform=public.app_current_context()->>'management_platform'));
+      AND platform=public.app_current_context()->>'management_platform'
+      AND public.app_can_access_management_platform(platform)));
 CREATE POLICY telegram_link_challenges_delete ON public.telegram_link_challenges FOR DELETE USING (
   user_id=public.app_current_context()->>'user_id');
 
