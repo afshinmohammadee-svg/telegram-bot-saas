@@ -2822,7 +2822,7 @@ export default {
         const { auth, pool } = runtime();
         return await integrationsApi(request, auth, pool, env);
       }
-      if (url.pathname === "/api/ai/settings" && (request.method === "GET" || request.method === "POST")) {
+      if (url.pathname === "/api/ai/settings" && ["GET","POST","PUT"].includes(request.method)) {
         const { auth, pool } = runtime();
         return await aiSettingsApi(request, auth, pool);
       }
