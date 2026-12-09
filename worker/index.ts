@@ -803,6 +803,22 @@ async function workspaceEntitlements(pool:Pool,workspaceId:string){
 function hasWorkspaceFeature(entitlement:{features:Record<string,unknown>}|null,feature:string){
   return entitlement?.features[feature]===true;
 }
+async function claimChannelWebhookEvent(pool:Pool,accountId:string,eventId:string,payloadHash:string){
+  const claimed=await pool.query(
+    "INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash,processing_error) VALUES($1,$2,$3,'processing') ON CONFLICT(channel_account_id,external_event_id) DO UPDATE SET payload_hash=EXCLUDED.payload_hash,received_at=now(),processing_error='processing' WHERE channel_webhook_events.processed_at IS NULL AND (channel_webhook_events.processing_error IS DISTINCT FROM 'processing' OR channel_webhook_events.received_at<now()-interval '60 seconds') RETURNING id",
+    [accountId,eventId,payloadHash],
+  );
+  if(claimed.rowCount)return {id:String(claimed.rows[0].id),retry:false};
+  const existing=await pool.query("SELECT processed_at FROM public.channel_webhook_events WHERE channel_account_id=$1 AND external_event_id=$2 LIMIT 1",[accountId,eventId]);
+  return {id:null,retry:Boolean(existing.rowCount&&!existing.rows[0].processed_at)};
+}
+async function completeChannelWebhookEvent(pool:Pool,eventId:string){
+  await pool.query("UPDATE public.channel_webhook_events SET processed_at=now(),processing_error=NULL WHERE id=$1",[eventId]);
+}
+async function failChannelWebhookEvent(pool:Pool,eventId:string,error:unknown){
+  const message=error instanceof Error?error.message:String(error);
+  await pool.query("UPDATE public.channel_webhook_events SET processing_error=$2,received_at=now() WHERE id=$1 AND processed_at IS NULL",[eventId,message.slice(0,1000)]);
+}
 async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
@@ -1613,6 +1629,8 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
 }
 
 async function instagramWebhook(request:Request,pool:Pool,env:Env){
+  let activeEventId:string|null=null;
+  try{
   const url=new URL(request.url);
   if(request.method==="GET"){
     const mode=url.searchParams.get("hub.mode"),token=url.searchParams.get("hub.verify_token"),challenge=url.searchParams.get("hub.challenge");
@@ -1634,15 +1652,20 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const senderId=String(event.sender?.id||""),textBody=event.message?.text;
       if(!senderId||typeof textBody!=="string"||!event.message?.mid)continue;
       const eventId=String(event.message.mid),payloadHash=await sha256(JSON.stringify(event));
-      const inserted=await pool.query("INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash) VALUES($1,$2,$3) ON CONFLICT(channel_account_id,external_event_id) DO NOTHING RETURNING id",[channelAccount.id,eventId,payloadHash]);
-      if(!inserted.rowCount)continue;
+      const claim=await claimChannelWebhookEvent(pool,String(channelAccount.id),eventId,payloadHash);
+      if(!claim.id){if(claim.retry)return json({error:"پردازش رویداد قبلی هنوز کامل نشده است."},503);continue;}
+      activeEventId=claim.id;
       const contact=await pool.query(`INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,display_name,metadata)
         VALUES($1,'instagram',$2,$2,'{}'::jsonb) ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET last_seen_at=now() RETURNING id`,[workspaceId,senderId]);
       const conv=await pool.query(`INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
         VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status='open',updated_at=now() RETURNING id`,[workspaceId,channelAccount.id,contact.rows[0].id,senderId]);
       const conversationId=conv.rows[0].id;
-      await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status) VALUES($1,$2,'inbound','customer',$3,to_timestamp($4/1000.0),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
-      await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
+      const storedMessage=await pool.query(`WITH inserted AS (
+        INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
+        VALUES($1,$2,'inbound','customer',$3,to_timestamp($4/1000.0),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING conversation_id
+      ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id`,
+      [conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
+      if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
       const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
       const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData,env);
       const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
@@ -1690,10 +1713,16 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           else console.error("Instagram booking reply failed",sentData.error?.message||"unknown Meta API error");
         }catch(error){console.error("Instagram booking reply delivery failed",error)}
       }
-      await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
+      await completeChannelWebhookEvent(pool,activeEventId);
+      activeEventId=null;
     }
   }
   return json({ok:true});
+  }catch(error){
+    if(activeEventId){try{await failChannelWebhookEvent(pool,activeEventId,error)}catch{}}
+    console.error("Instagram webhook processing failed",error instanceof Error?error.message:String(error));
+    return json({error:"پردازش وب‌هوک کامل نشد؛ پیام‌رسان می‌تواند دوباره تلاش کند."},503);
+  }
 }
 
 
@@ -2016,6 +2045,8 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
 }
 
 async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubika",accountId: string,pool: Pool,env: Env,pathSecret?: string) {
+  let activeEventId:string|null=null;
+  try{
   const account=await pool.query("SELECT id,workspace_id,credentials_ciphertext,webhook_secret_hash,updated_at FROM public.channel_accounts WHERE id=$1 AND channel=$2 AND status='active'",[accountId,channel]);
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
   const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
@@ -2063,8 +2094,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!message.chat.id||!message.from.id||typeof message.text!=="string")return json({ok:true});
   const eventId=String(ru.update_id??update.update_id??message.callbackQueryId??(isButtonEvent?String(message.message_id)+":"+buttonId:message.message_id)??(String(message.chat.id)+":"+String(message.date)+":"+String(message.text)));
   const payloadHash=await sha256(JSON.stringify(update));
-  const inserted=await pool.query("INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash) VALUES($1,$2,$3) ON CONFLICT(channel_account_id,external_event_id) DO NOTHING RETURNING id",[accountId,eventId,payloadHash]);
-  if(!inserted.rowCount) return json({ok:true});
+  const claim=await claimChannelWebhookEvent(pool,accountId,eventId,payloadHash);
+  if(!claim.id)return claim.retry?json({error:"پردازش رویداد قبلی هنوز کامل نشده است."},503):json({ok:true});
+  activeEventId=claim.id;
   const workspaceId=account.rows[0].workspace_id as string;
   const from=message.from;
   const rubikaChatId=String(message.chat.id||"");
@@ -2082,7 +2114,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const aiSettingsForGate=await pool.query("SELECT auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const groupRepliesEnabled=(channel==="bale"||channel==="rubika")&&isGroupConversation&&aiSettingsForGate.rows[0]?.auto_reply_group_messages===true;
   if((channel==="bale"||channel==="rubika")&&isGroupConversation&&!groupRepliesEnabled){
-    await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
+    await completeChannelWebhookEvent(pool,activeEventId);
+    activeEventId=null;
     return json({ok:true,stored:true,auto_reply_skipped:"group_replies_disabled"});
   }
   const contact=await pool.query(`INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,username,display_name,first_name,last_name,language_code)
@@ -2097,13 +2130,16 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const stored=await pool.query("SELECT metadata->'interactiveButtons' AS buttons FROM public.channel_conversations WHERE id=$1",[conversationId]);
     const buttonMap=stored.rows[0]?.buttons||{};
     const selectedLabel=buttonMap[buttonId];
-    if(typeof selectedLabel!=="string")return json({ok:true});
+    if(typeof selectedLabel!=="string"){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
     message.text=selectedLabel;
   }
-  await pool.query(`INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
-    VALUES($1,$2,'inbound','customer',$3,to_timestamp($4),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING`,
-    [conversationId,String(message.message_id),message.text,Number(message.date||Date.now()/1000)]);
-  await pool.query("UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1",[conversationId]);
+  const inboundMessageId=String(message.callbackQueryId||message.message_id);
+  const storedMessage=await pool.query(`WITH inserted AS (
+    INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
+    VALUES($1,$2,'inbound','customer',$3,to_timestamp($4),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING conversation_id
+  ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id`,
+    [conversationId,inboundMessageId,message.text,Number(message.date||Date.now()/1000)]);
+  if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
   const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const normalizedIncoming=normalizeBookingText(message.text);
@@ -2308,8 +2344,14 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       }
     }
   }catch(error){console.error("Telegram reply delivery failed",error)}
-  await pool.query("UPDATE public.channel_webhook_events SET processed_at=now() WHERE id=$1",[inserted.rows[0].id]);
+  await completeChannelWebhookEvent(pool,activeEventId);
+  activeEventId=null;
   return json({ok:true});
+  }catch(error){
+    if(activeEventId){try{await failChannelWebhookEvent(pool,activeEventId,error)}catch{}}
+    console.error("Channel webhook processing failed",{channel,error:error instanceof Error?error.message:String(error)});
+    return json({error:"پردازش وب‌هوک کامل نشد؛ پیام‌رسان می‌تواند دوباره تلاش کند."},503);
+  }
 }
 
 async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
