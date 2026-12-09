@@ -299,7 +299,7 @@ AS $rls$
     WHERE a.workspace_id=target_workspace_id
       AND a.token_hash=public.app_current_context()->>'customer_portal_token_hash'
       AND a.revoked_at IS NULL AND a.expires_at>now())
-$;
+$rls$;
 
 CREATE OR REPLACE FUNCTION public.app_can_access_customer_portal_contact(target_contact_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
