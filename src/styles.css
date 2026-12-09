@@ -822,3 +822,38 @@ select option{
 .portal-setup-complete>svg{color:#15945f;flex:0 0 auto}
 .portal-setup-complete button{background:#16865a}
 @media(max-width:700px){.portal-setup-guide{padding:16px;margin:16px 0}.portal-setup-head{gap:10px}.portal-setup-progress{min-width:82px}.portal-setup-tasks{grid-template-columns:1fr}.portal-setup-resume,.portal-setup-next,.portal-setup-complete{align-items:flex-start;flex-wrap:wrap}.portal-setup-resume>div,.portal-setup-next-copy,.portal-setup-complete>div{flex-basis:calc(100% - 60px)}.portal-setup-resume button,.portal-setup-next>button,.portal-setup-complete button{margin-right:56px}}
+
+
+/* Dashboard decluttering and viewport-pinned sidebar */
+.portal-side{position:sticky;top:0;align-self:flex-start;height:100dvh;min-height:0;overflow:hidden;padding:18px 14px 12px}
+.portal-logo{padding:2px 7px 23px}
+.portal-side-label{padding-bottom:9px}
+.portal-side nav{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#45666a transparent;gap:3px}
+.portal-nav{height:41px;flex:0 0 41px}
+.portal-side-bottom{flex:0 0 auto;margin-top:auto}
+.portal-user-card{padding:8px 9px;margin:3px 1px 8px}
+.portal-user-card em{display:none}
+.portal-support-compact{width:100%;height:36px;display:flex;align-items:center;gap:9px;padding:0 10px;margin:0 1px 8px;border:1px solid #315158;border-radius:9px;background:#173b42;color:#c5ebdc;font:600 10px 'Vazirmatn';cursor:pointer}
+.portal-support-compact span{flex:1;text-align:right}
+.portal-logout{height:38px;flex:0 0 38px}
+.portal-version{margin:7px 5px 0}
+.portal-stats{grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0}
+.portal-setup-guide{margin:12px 0 16px;padding:18px}
+.portal-setup-head{margin-bottom:12px}
+.portal-setup-tasks{gap:7px}
+.portal-setup-tasks>button{padding:10px}
+@media(max-width:720px){
+ .portal-side{position:fixed;top:0;right:0;bottom:0;align-self:auto;width:min(86vw,310px);height:100dvh;min-height:100dvh;overflow-y:auto;overscroll-behavior:contain;padding:22px 16px 16px}
+ .portal-side nav{flex:initial;min-height:auto;overflow:visible}
+ .portal-side-bottom{margin-top:auto}
+ .portal-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-height:700px) and (min-width:721px){
+ .portal-side{padding-top:10px;padding-bottom:8px}
+ .portal-logo{padding-bottom:12px}
+ .portal-nav{height:36px;flex-basis:36px}
+ .portal-user-card{margin-bottom:5px}
+ .portal-support-compact{height:32px;margin-bottom:5px}
+ .portal-logout{height:34px;flex-basis:34px}
+ .portal-version{display:none}
+}
