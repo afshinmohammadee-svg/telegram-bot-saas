@@ -1054,3 +1054,34 @@ select option{
 .portal-notice-info .portal-notice-mark{background:#e2edf6;color:#426b89}
 @keyframes portal-notice-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.portal-notice{animation:none}}
+
+
+/* Clear loading, retry and empty states for overview data panels */
+.portal-state-loading,.portal-state-error{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:10px;min-height:180px;padding:24px 16px;text-align:center;
+  color:#607267;font:500 12px/1.9 'Vazirmatn',Tahoma,sans-serif;
+}
+.portal-state-spinner{
+  width:25px;height:25px;border:2px solid #dce9df;border-top-color:#43875b;
+  border-radius:50%;animation:portal-state-spin .75s linear infinite;
+}
+.portal-state-loading i{
+  display:block;width:min(280px,75%);height:9px;border-radius:20px;
+  background:linear-gradient(90deg,#f0f4f1 25%,#e5eee7 45%,#f0f4f1 65%);
+  background-size:220% 100%;animation:portal-state-shimmer 1.3s ease infinite;
+}
+.portal-state-loading i:nth-last-child(2){width:min(230px,62%)}
+.portal-state-loading i:last-child{width:min(180px,48%)}
+.portal-state-error{color:#93433d}
+.portal-state-error span{color:#92706d}
+.portal-state-error button,.portal-empty-inline button{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-height:36px;padding:7px 13px;border:1px solid #d7e5da;border-radius:9px;
+  background:#fff;color:#2d6844;font:600 11px 'Vazirmatn',Tahoma,sans-serif;cursor:pointer;
+}
+.portal-state-error button:hover,.portal-empty-inline button:hover{background:#f1f8f3;border-color:#a9cdb4}
+.portal-empty-inline button{margin-top:5px}
+@keyframes portal-state-spin{to{transform:rotate(360deg)}}
+@keyframes portal-state-shimmer{to{background-position:-220% 0}}
+@media(prefers-reduced-motion:reduce){.portal-state-spinner,.portal-state-loading i{animation:none}}
