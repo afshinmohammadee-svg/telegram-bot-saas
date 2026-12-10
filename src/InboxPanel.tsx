@@ -181,7 +181,7 @@ export default function InboxPanel(){
           {canAssign&&selected.kind==="channel"&&<label><span>اولویت</span><select disabled={saving} value={detail?.conversation.priority||"normal"} onChange={e=>void updateConversation({priority:e.target.value})}><option value="low">کم</option><option value="normal">عادی</option><option value="high">زیاد</option><option value="urgent">فوری</option></select></label>}
           {canAssign&&selected.kind==="channel"&&<label className="inbox-tags-field"><span>برچسب‌ها · با ویرگول جدا کن</span><input value={tagDraft} onChange={e=>setTagDraft(e.target.value)} placeholder="مثلاً پیگیری، خرید"/></label>}
           {canAssign&&selected.kind==="channel"&&<button type="button" className="inbox-meta-save" disabled={saving} onClick={()=>void saveMetadata()}><Tag size={13}/> ذخیره</button>}
-          {detail?.conversation.handoff_reason&&<div className="inbox-handoff-reason"><b>ارجاع به اپراتور</b><span>{detail.conversation.handoff_reason}</span></div>}{detail?.conversation.ai_paused&&<span className="inbox-ai-paused">پاسخ خودکار متوقف است</span>}
+          {detail?.conversation.status==="pending"&&detail?.conversation.handoff_reason&&<div className="inbox-handoff-reason"><b>ارجاع به اپراتور</b><span>{detail.conversation.handoff_reason}</span></div>}{detail?.conversation.ai_paused&&<span className="inbox-ai-paused">پاسخ خودکار متوقف است</span>}
         </div>
         {notice&&<div className="inbox-notice" role="status">{notice}</div>}
         {modalError&&<div className="inbox-error" role="alert"><AlertCircle size={15}/>{modalError}</div>}
