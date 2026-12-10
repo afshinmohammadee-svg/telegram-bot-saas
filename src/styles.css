@@ -1496,3 +1496,151 @@ select option{
     grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)!important;
   }
 }
+
+
+/* Operator management desktop layout: keep identity, status and controls in a
+   predictable grid instead of letting every child compete in one flex row. */
+@media (min-width: 721px) {
+  .business-team {
+    gap: 20px;
+  }
+  .business-team > .portal-panel-head {
+    align-items: center;
+    gap: 18px;
+  }
+  .business-team > .portal-panel-head > div {
+    min-width: 0;
+  }
+  .business-team .business-item-title {
+    min-height: 46px;
+    margin: 2px 0 0;
+    padding: 10px 13px;
+    border: 1px solid #e6eee8;
+    border-radius: 12px;
+    background: #f8fbf8;
+  }
+  .business-team-list {
+    gap: 14px;
+    min-width: 0;
+  }
+  .business-team-row {
+    display: grid;
+    grid-template-columns: 44px minmax(220px, 1fr) auto;
+    align-items: center;
+    gap: 12px 14px;
+    min-width: 0;
+    padding: 17px;
+    border-color: #e3ebe5;
+    border-radius: 16px;
+    box-shadow: 0 3px 14px rgba(31, 74, 49, .035);
+  }
+  .business-team-avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+  }
+  .business-team-info {
+    min-width: 0;
+  }
+  .business-team-info b {
+    font-size: 14px;
+    line-height: 1.8;
+  }
+  .business-team-info small {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .business-team-row > .business-status-on,
+  .business-team-row > .business-status-off {
+    justify-self: end;
+    white-space: nowrap;
+  }
+  .business-team-row > .portal-notice {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin: 0;
+    line-height: 1.9;
+  }
+  .business-team-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    padding-top: 2px;
+  }
+  .business-team-actions button {
+    min-height: 36px;
+    padding: 7px 12px;
+  }
+  .operator-permissions {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin-top: 2px;
+    padding: 16px;
+    border: 1px solid #e5eee7;
+    border-radius: 13px;
+    background: #fbfdfb;
+  }
+  .operator-permissions > b {
+    display: block;
+    margin-bottom: 12px;
+    color: #315d47;
+    font-size: 13px;
+  }
+  .operator-permission-groups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    min-width: 0;
+  }
+  .operator-permission-group {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #e8eee9;
+    border-radius: 11px;
+    background: #fff;
+  }
+  .operator-permission-group > strong {
+    display: block;
+    margin-bottom: 9px;
+    color: #456252;
+    font-size: 12px;
+  }
+  .operator-permission-group > div {
+    display: grid;
+    gap: 8px;
+  }
+  .operator-permission-group label {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    color: #53675b;
+    font-size: 11px;
+    line-height: 1.8;
+    cursor: pointer;
+  }
+  .operator-permission-group input[type="checkbox"] {
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: #287c58;
+  }
+  .operator-permission-group label span {
+    min-width: 0;
+  }
+  .operator-permissions .business-add-group {
+    display: flex;
+    justify-content: flex-start;
+    gap: 9px;
+    margin-top: 13px;
+    padding-top: 12px;
+    border-top: 1px solid #e9efea;
+  }
+  .operator-permissions .business-edit {
+    min-height: 38px;
+    padding: 7px 13px;
+    white-space: nowrap;
+  }
+}
