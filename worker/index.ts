@@ -1045,8 +1045,25 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
     if(name.length<2||name.length>100)return json({error:"نام اپراتور باید بین ۲ تا ۱۰۰ نویسه باشد."},400);
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return json({error:"ایمیل معتبر وارد کن."},400);
     if(password.length<8||password.length>72)return json({error:"رمز عبور باید حداقل ۸ و حداکثر ۷۲ نویسه باشد."},400);
-    const exists=await pool.query("SELECT id FROM public.user WHERE lower(email)=lower($1) LIMIT 1",[email]);
-    if(exists.rowCount)return json({error:"این ایمیل قبلاً در سامانه ثبت شده است."},409);
+    // Recover an account created by an earlier interrupted operator signup.
+    // Only attach a recent, unverified, currently-unassigned account; never
+    // silently add an established account or one belonging to another workspace.
+    const exists=await pool.query("SELECT id,email_verified,created_at FROM public.user WHERE lower(email)=lower($1) LIMIT 1",[email]);
+    if(exists.rowCount){
+      const existing=exists.rows[0];
+      const membership=await pool.query("SELECT role FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 LIMIT 1",[workspace.id,existing.id]);
+      if(membership.rowCount){
+        if(membership.rows[0].role==="operator")return json({success:true,recovered:true,operator:{id:existing.id,name,email,is_active:true}});
+        return json({error:"این ایمیل از قبل به یکی از اعضای این فضای کاری تعلق دارد."},409);
+      }
+      const elsewhere=await pool.query("SELECT 1 FROM public.workspace_members WHERE user_id=$1 LIMIT 1",[existing.id]);
+      const recentUnverified=existing.email_verified===false&&new Date(existing.created_at).getTime()>Date.now()-24*60*60*1000;
+      if(!elsewhere.rowCount&&recentUnverified){
+        await pool.query("INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by) VALUES($1,$2,'operator',$3::jsonb,$4)",[workspace.id,existing.id,JSON.stringify({version:1,...DEFAULT_OPERATOR_PERMISSIONS}),session.user.id]);
+        return json({success:true,recovered:true,operator:{id:existing.id,name,email,is_active:true}});
+      }
+      return json({error:"این ایمیل متعلق به یک حساب موجود است. برای افزودن آن باید از حساب فعلی خارج از این فرایند استفاده شود."},409);
+    }
     try{
       const result=await (auth.api as any).signUpEmail({body:{name,email,password},headers:request.headers});
       const operatorId=result?.user?.id;
