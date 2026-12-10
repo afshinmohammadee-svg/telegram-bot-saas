@@ -1949,3 +1949,10 @@ select option{
 .inbox-handoff-reason{display:flex;flex-direction:column;gap:2px;flex:1;min-width:180px;padding:7px 9px;border:1px solid #f0dfc8;border-radius:8px;background:#fff9ef;color:#795d32;font-size:10px;line-height:1.6}
 .inbox-handoff-reason span{color:#7b6a51;font-weight:400;overflow-wrap:anywhere}
 @media(max-width:650px){.inbox-handoff-reason{min-width:100%}}
+
+.portal-ai-usage-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:8px 0}
+.portal-ai-usage-row>div{display:flex;flex-direction:column;gap:3px;min-width:0;padding:0 10px;border-inline-start:1px solid var(--border,#e5e9e5)}
+.portal-ai-usage-row>div:first-child{border-inline-start:0}
+.portal-ai-usage-row small{color:var(--muted,#788078);font-size:10px}
+.portal-ai-usage-row b{font-size:14px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@media(max-width:650px){.portal-ai-usage-row{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}.portal-ai-usage-row>div:nth-child(3){border-inline-start:0}}
