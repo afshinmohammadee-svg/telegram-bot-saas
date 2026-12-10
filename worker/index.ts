@@ -1886,7 +1886,7 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const entitlement=await workspaceEntitlements(pool,workspaceId);
   if(!entitlement)return json({error:"برای آزمایش هوش مصنوعی ابتدا اشتراک فعال کن."},402);
   if(!hasWorkspaceFeature(entitlement,"aiReplies"))return json({error:"هوش مصنوعی در پلن فعلی فعال نیست."},403);
-  const config=await pool.query("SELECT model,system_prompt,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  const config=await pool.query("SELECT model,system_prompt,confidence_threshold,fallback_behavior FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const testableModels=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen3.8-27b"];
   const requestedModel=typeof body.model==="string"?body.model:config.rows[0]?.model;
   const model=requestedModel==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(typeof requestedModel==="string"&&testableModels.includes(requestedModel)?requestedModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
@@ -1895,6 +1895,16 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     const sources=await retrieveInsuranceSources(prompt);
   const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
     const businessKnowledge=retrieveBusinessKnowledge(businessData,prompt);
+    const confidence=Math.max(businessKnowledge.confidence,knowledgeCoverage(sources.map(source=>source.content),prompt));
+    const confidenceThreshold=Number(config.rows[0]?.confidence_threshold??0.75);
+    const fallback=config.rows[0]?.fallback_behavior==="safe_reply"?"safe_reply":"handoff";
+    if(!isConversationalGreeting(prompt)&&confidence<confidenceThreshold){
+      const decision=fallback==="handoff"?"handoff":"safe_reply";
+      const answer=decision==="handoff"
+        ?"در اجرای واقعی، این پیام به‌دلیل پوشش ناکافی اطلاعات به اپراتور ارجاع می‌شود. در این آزمایش هیچ ارجاع واقعی یا پیامی ارسال نشده است."
+        :"برای پاسخ دقیق، اطلاعات کافی در منابع ثبت‌شده پیدا نکردم. لطفاً جزئیات بیشتری بفرست.";
+      return json({success:true,answer,model,confidence:Number(confidence.toFixed(3)),confidenceThreshold,decision,modelCalled:false,sources:sources.map(({title,url})=>({title,url})),knowledgeSources:businessKnowledge.sources});
+    }
     const aiInput:Record<string,unknown>={messages:businessAssistantMessages(system,prompt,sources,businessKnowledge.context),max_tokens:1400};
     if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
     const result=await env.AI.run(model,aiInput);
@@ -1903,8 +1913,7 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters,output_characters)
       VALUES($1,current_date,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,
       [workspaceId,prompt.length,answer.length]);
-    const confidence=Math.max(businessKnowledge.confidence,knowledgeCoverage(sources.map(source=>source.content),prompt));
-    return json({success:true,answer,model,confidence:Number(confidence.toFixed(3)),confidenceThreshold:Number(config.rows[0]?.confidence_threshold??0.75),sources:sources.map(({title,url})=>({title,url})),knowledgeSources:businessKnowledge.sources});
+    return json({success:true,answer,model,confidence:Number(confidence.toFixed(3)),confidenceThreshold,decision:"answer",modelCalled:true,sources:sources.map(({title,url})=>({title,url})),knowledgeSources:businessKnowledge.sources});
   }catch(error){console.error("Workers AI test failed",{model,error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)});return json({error:"اجرای مدل هوش مصنوعی ناموفق بود. لطفاً کمی بعد دوباره آزمایش کن؛ جزئیات خطا برای بررسی فنی ثبت شد."},502)}
 }
 
