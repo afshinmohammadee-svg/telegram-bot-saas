@@ -1388,7 +1388,7 @@ select option{
 .business-team-wizard .portal-modal-actions button{display:flex;align-items:center;justify-content:center;min-width:0;min-height:46px;height:auto;padding:9px 10px;font-size:13px;line-height:1.7;white-space:normal;text-align:center}
 @media(max-width:720px){
   .business-team-wizard-backdrop{position:fixed;inset:0;display:flex;align-items:flex-end;justify-content:center;overflow:hidden;padding: max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));}
-  .business-team-wizard{width:100%;max-width:560px;max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));max-height:calc(100svh - max(16px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));min-height:0;padding:16px 15px 10px;border-radius:20px 20px 12px 12px}
+  .business-team-wizard{width:100%;max-width:560px;max-height:calc(100svh - max(16px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));min-height:0;padding:16px 15px 10px;border-radius:20px 20px 12px 12px}
   .business-team-wizard>header{gap:9px;margin-bottom:10px}
   .business-team-wizard>header>div{flex:1 1 auto;min-width:0}
   .business-team-wizard h2{font-size:19px;line-height:1.5}
@@ -1405,7 +1405,7 @@ select option{
   .business-team-wizard .portal-modal-actions button{min-height:44px}
 }
 @media(max-height:700px) and (max-width:720px){
-  .business-team-wizard{max-height:calc(100dvh - 12px);max-height:calc(100svh - 12px);padding-top:11px}
+  .business-team-wizard{max-height:calc(100svh - 12px);max-height:calc(100dvh - 12px);padding-top:11px}
   .business-team-wizard>header{margin-bottom:7px}
   .business-team-wizard h2{font-size:17px}
   .business-team-wizard .portal-fields{gap:8px}
