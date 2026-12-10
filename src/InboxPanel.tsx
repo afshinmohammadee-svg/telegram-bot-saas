@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useState} from "react";
 import {createPortal} from "react-dom";
-import {MessageCircle,RefreshCw,Search,X,Send,UserRound,Clock3,CheckCheck,AlertCircle} from "lucide-react";
+import {MessageCircle,RefreshCw,Search,X,Send,CheckCheck,AlertCircle} from "lucide-react";
 
 type InboxConversation={
   id:string;kind:"channel"|"legacy";channel:string;customer:string;username?:string|null;
