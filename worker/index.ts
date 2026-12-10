@@ -1153,10 +1153,10 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         assigned_to_user_id=CASE WHEN $4::boolean THEN NULLIF($5,'') ELSE assigned_to_user_id END,
         ai_paused=CASE WHEN $4::boolean THEN NULLIF($5,'') IS NOT NULL ELSE ai_paused END,
         last_operator_activity_at=CASE WHEN $4::boolean THEN now() ELSE last_operator_activity_at END,
-        metadata=COALESCE(metadata,'{}'::jsonb)||$8::jsonb,
+        metadata=COALESCE(metadata,'{}'::jsonb)||$6::jsonb,
         updated_at=now()
         WHERE id=$1 AND workspace_id=$2 RETURNING id`,
-        [conversationId,workspace.id,nextStatus||null,hasAssignee,assigneeId||"",null,null,JSON.stringify(metadataPatch)]);
+        [conversationId,workspace.id,nextStatus||null,hasAssignee,assigneeId||"",JSON.stringify(metadataPatch)]);
       if(!saved.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
     }else{
       const saved=await pool.query(`UPDATE public.conversations c SET
