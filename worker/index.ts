@@ -2290,10 +2290,22 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
           const sources=await retrieveInsuranceSources(textBody);
-          const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",textBody,sources,retrieveBusinessKnowledge(businessData,textBody).context),max_tokens:1400};
-          if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-          const generated=await env.AI.run(model,aiInput);
-          answer=appendVerifiedSources(safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
+          const businessKnowledge=retrieveBusinessKnowledge(businessData,textBody);
+          const confidence=Math.max(businessKnowledge.confidence,knowledgeCoverage(sources.map(source=>source.content),textBody));
+          const threshold=Number(ai.rows[0]?.confidence_threshold??0.75);
+          const fallback=ai.rows[0]?.fallback_behavior==="safe_reply"?"safe_reply":"handoff";
+          if(!isConversationalGreeting(textBody)&&confidence<threshold&&fallback==="handoff"){
+            const reason="اطلاعات ثبت‌شده برای پاسخ مطمئن کافی نبود؛ میزان تطابق منابع "+Math.round(confidence*100)+"٪ است.";
+            await recordAiHandoff(pool,workspaceId,conversationId,"instagram",model,reason,textBody.length);
+            answer="برای اینکه اطلاعات نادرست ندهم، پیام شما را به کارشناس ارجاع دادم. پس از بررسی، پاسخ‌تان را همین‌جا دریافت می‌کنید.";
+          }else if(!isConversationalGreeting(textBody)&&confidence<threshold&&fallback==="safe_reply"){
+            answer="برای پاسخ دقیق، اطلاعات کافی در دسترس ندارم. لطفاً جزئیات بیشتری بفرست.";
+          }else{
+            const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",textBody,sources,businessKnowledge.context),max_tokens:1400};
+            if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
+            const generated=await env.AI.run(model,aiInput);
+            answer=appendVerifiedSources(safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
+          }
           if(answer){
             const menu=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,13);
             const labels=[...(menu.length?menu.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"]),"↩️ بازگشت","🏠 منوی اصلی"];
@@ -2748,7 +2760,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET username=EXCLUDED.username,display_name=EXCLUDED.display_name,last_seen_at=now()
     RETURNING id`,[workspaceId,String(from.id),from.username||null,[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||(channel==="bale"?"کاربر بله":channel==="rubika"?"کاربر روبیکا":"کاربر تلگرام"),from.first_name||null,from.last_name||null,from.language_code||null,channel]);
   const conversation=await pool.query(`INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
-    VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status='open',updated_at=now() RETURNING id`,
+    VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status=CASE WHEN channel_conversations.ai_paused THEN channel_conversations.status ELSE 'open' END,updated_at=now() RETURNING id`,
     [workspaceId,accountId,contact.rows[0].id,String(message.chat.id)]);
   const conversationId=conversation.rows[0].id;
   if(isButtonEvent){
@@ -2841,11 +2853,23 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
       const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
       const sources=await retrieveInsuranceSources(message.text);
-      const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",message.text,sources,retrieveBusinessKnowledge(businessData,message.text).context),max_tokens:1400};
-      if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-      const result=await env.AI.run(model,aiInput);
-      answer=appendVerifiedSources(safePersianAnswer((result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
-      usedAi=Boolean(answer);
+      const businessKnowledge=retrieveBusinessKnowledge(businessData,message.text);
+      const confidence=Math.max(businessKnowledge.confidence,knowledgeCoverage(sources.map(source=>source.content),message.text));
+      const threshold=Number(ai.rows[0]?.confidence_threshold??0.75);
+      const fallback=ai.rows[0]?.fallback_behavior==="safe_reply"?"safe_reply":"handoff";
+      if(!isGroupConversation&&!isConversationalGreeting(message.text)&&confidence<threshold&&fallback==="handoff"){
+        const reason="اطلاعات ثبت‌شده برای پاسخ مطمئن کافی نبود؛ میزان تطابق منابع "+Math.round(confidence*100)+"٪ است.";
+        await recordAiHandoff(pool,workspaceId,conversationId,channel,model,reason,message.text.length);
+        answer="برای اینکه اطلاعات نادرست ندهم، پیام شما را به کارشناس ارجاع دادم. پس از بررسی، پاسخ‌تان را همین‌جا دریافت می‌کنید.";
+      }else if(!isConversationalGreeting(message.text)&&confidence<threshold&&fallback==="safe_reply"){
+        answer="برای پاسخ دقیق، اطلاعات کافی در دسترس ندارم. لطفاً جزئیات بیشتری بفرست یا از گزینه‌های منو استفاده کن.";
+      }else{
+        const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",message.text,sources,businessKnowledge.context),max_tokens:1400};
+        if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
+        const result=await env.AI.run(model,aiInput);
+        answer=appendVerifiedSources(safePersianAnswer((result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
+        usedAi=Boolean(answer);
+      }
     }catch(error){console.error("Channel AI reply failed",{channel,model:ai.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)})}
   }
   if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
