@@ -1032,7 +1032,7 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
   if(request.method==="PUT"){
     const id=typeof body.id==="string"?body.id:"";
     const raw=body.permissions&&typeof body.permissions==="object"&&!Array.isArray(body.permissions)?body.permissions as Record<string,unknown>:null;
-    if(!/^[0-9a-f-]{36}$/i.test(id)||!raw)return json({error:"شناسه اپراتور یا مجوزها معتبر نیست."},400);
+    if(!/^[A-Za-z0-9_-]{16,128}$/.test(id)||!raw)return json({error:"شناسه اپراتور یا مجوزها معتبر نیست."},400);
     const permissions:Record<string,boolean>={version:1} as any;
     for(const key of Object.keys(DEFAULT_OPERATOR_PERMISSIONS)){
       if(typeof raw[key]!=="boolean")return json({error:"همه مجوزها باید به‌صورت روشن یا خاموش مشخص شوند."},400);
