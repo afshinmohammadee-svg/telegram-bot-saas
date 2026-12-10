@@ -1,0 +1,30 @@
+name: Authorized Preview inbox delivery test
+
+on:
+  push:
+    branches: [redesign/role-separated-panels]
+    paths:
+      - "scripts/send-preview-inbox-test.mjs"
+      - ".github/workflows/preview-inbox-delivery-test.yml"
+
+concurrency:
+  group: preview-inbox-delivery-test
+  cancel-in-progress: true
+
+jobs:
+  send-test-messages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: cloudflare-preview
+    env:
+      PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+      PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate test script
+        run: node --check scripts/send-preview-inbox-test.mjs
+      - name: Send authorized Preview channel test messages
+        run: node scripts/send-preview-inbox-test.mjs
