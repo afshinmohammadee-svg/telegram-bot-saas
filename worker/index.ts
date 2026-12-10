@@ -1149,7 +1149,18 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
 async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
- if(request.method==="GET"){if(!hasWorkspacePermission(workspace,"orders.read"))return json({error:"مجوز مشاهده سفارش‌ها برای شما فعال نیست."},403);const [result,customers]=await Promise.all([pool.query("SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]),pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500`,[workspace.id])]);const entitlement=await workspaceEntitlements(pool,workspace.id);return json({orders:result.rows,customers:customers.rows,canManage:hasWorkspacePermission(workspace,"orders.manage"),canCreate:hasWorkspacePermission(workspace,"orders.create"),canOrder:hasWorkspaceFeature(entitlement,"orders")});}
+ if(request.method==="GET"){
+  if(!hasWorkspacePermission(workspace,"orders.read"))return json({error:"مجوز مشاهده سفارش‌ها برای شما فعال نیست."},403);
+  const canReadCustomers=hasWorkspacePermission(workspace,"customers.read");
+  const [result,customers]=await Promise.all([
+   pool.query("SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]),
+   canReadCustomers
+    ?pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500`,[workspace.id])
+    :Promise.resolve({rows:[] as any[]})
+  ]);
+  const entitlement=await workspaceEntitlements(pool,workspace.id);
+  return json({orders:result.rows,customers:customers.rows,canManage:hasWorkspacePermission(workspace,"orders.manage"),canCreate:hasWorkspacePermission(workspace,"orders.create"),canOrder:hasWorkspaceFeature(entitlement,"orders")});
+ }
  const requestedPermission=request.method==="POST"?"orders.create":request.method==="PUT"?"orders.manage":"orders.read";
  if(!hasWorkspacePermission(workspace,requestedPermission))return json({error:"مجوز انجام این عملیات سفارش برای شما فعال نیست."},403);
  const entitlement=await workspaceEntitlements(pool,workspace.id);
