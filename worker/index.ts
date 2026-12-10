@@ -1909,7 +1909,9 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
     const result=await env.AI.run(model,aiInput);
     const raw=result as {response?:string;choices?:{message?:{content?:string}}[]};
-    const answer=appendVerifiedSources(safePersianAnswer(raw.response||raw.choices?.[0]?.message?.content||""),sources);
+    const modelText=raw.response||raw.choices?.[0]?.message?.content||"";
+    const answer=appendVerifiedSources(safePersianAnswer(modelText),sources);
+    await recordAiTokenUsage(pool,workspaceId,null,"test",model,readAiTokenUsage(result),prompt.length,modelText.length,"test_request");
     await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters,output_characters)
       VALUES($1,current_date,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,
       [workspaceId,prompt.length,answer.length]);
@@ -1930,6 +1932,23 @@ function isConversationalGreeting(value:string){
   const tokens=normalizeKnowledgeText(value).split(/\s+/).filter(Boolean);
   const greetingWords=new Set(["سلام","درود","وقت","بخیر","خسته","نباشید","ممنون","متشکرم","مرسی","سپاس","خداحافظ","خوبی","چطوری","از","شما","خیلی","راهنمایی","هم"]);
   return tokens.length>0&&tokens.length<=6&&tokens.every(token=>greetingWords.has(token));
+}
+function readAiTokenUsage(result:unknown){
+  const usage=(result&&typeof result==="object"?(result as {usage?:{prompt_tokens?:unknown;completion_tokens?:unknown}}).usage:undefined)||{};
+  const prompt=Number(usage.prompt_tokens),completion=Number(usage.completion_tokens);
+  return {promptTokens:Number.isFinite(prompt)?Math.max(0,Math.floor(prompt)):0,completionTokens:Number.isFinite(completion)?Math.max(0,Math.floor(completion)):0};
+}
+async function recordAiTokenUsage(pool:Pool,workspaceId:string,conversationId:string|null,channel:string,model:string,usage:{promptTokens:number;completionTokens:number},inputCharacters:number,outputCharacters:number,eventType:"model_request"|"test_request"){
+  try{
+    await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,prompt_tokens,completion_tokens)
+      VALUES($1,current_date,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET prompt_tokens=workspace_ai_usage_daily.prompt_tokens+EXCLUDED.prompt_tokens,completion_tokens=workspace_ai_usage_daily.completion_tokens+EXCLUDED.completion_tokens,updated_at=now()`,
+      [workspaceId,usage.promptTokens,usage.completionTokens]);
+  }catch(error){console.warn("AI token daily usage logging failed",error instanceof Error?error.message:String(error));}
+  try{
+    await pool.query(`INSERT INTO public.workspace_ai_usage_events(workspace_id,conversation_id,channel,event_type,input_characters,output_characters,prompt_tokens,completion_tokens,reason_code)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [workspaceId,conversationId,channel,eventType,inputCharacters,outputCharacters,usage.promptTokens,usage.completionTokens,eventType==="test_request"?"playground":"inbound_reply"]);
+  }catch(error){console.warn("AI token usage event logging failed",error instanceof Error?error.message:String(error));}
 }
 async function recordAiHandoff(pool:Pool,workspaceId:string,conversationId:string,channel:string,model:string,reason:string,inputCharacters:number){
   await pool.query("UPDATE public.channel_conversations SET status=$4,ai_paused=true,handoff_requested_at=now(),handoff_reason=$2,updated_at=now() WHERE id=$1 AND workspace_id=$3",[conversationId,reason,workspaceId,"pending"]);
@@ -2912,7 +2931,10 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
         const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",message.text,sources,businessKnowledge.context),max_tokens:1400};
         if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
         const result=await env.AI.run(model,aiInput);
-        answer=appendVerifiedSources(safePersianAnswer((result as {response?:string;choices?:{message?:{content?:string}}[]}).response||(result as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
+        const modelResult=result as {response?:string;choices?:{message?:{content?:string}}[]};
+        const modelText=modelResult.response||modelResult.choices?.[0]?.message?.content||"";
+        await recordAiTokenUsage(pool,workspaceId,conversationId,channel,model,readAiTokenUsage(result),message.text.length,modelText.length,"model_request");
+        answer=appendVerifiedSources(safePersianAnswer(modelText),sources);
         usedAi=Boolean(answer);
       }
     }catch(error){console.error("Channel AI reply failed",{channel,model:ai.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)})}
