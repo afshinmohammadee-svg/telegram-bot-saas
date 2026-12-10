@@ -1102,7 +1102,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       const messages=await pool.query(`SELECT id::text AS id,direction,sender_type,text_body,attachments,
         delivery_status,error_message,occurred_at,created_at
         FROM public.channel_messages WHERE conversation_id=$1 ORDER BY created_at ASC LIMIT 300`,[conversationId]);
-      return json({conversation:conversation.rows[0],messages:messages.rows,canReply,canAssign});
+      return json({conversation:conversation.rows[0],messages:messages.rows,notes:Array.isArray(conversation.rows[0].notes)?conversation.rows[0].notes:[],canReply,canAssign});
     }
     const conversation=await pool.query(`SELECT c.id::text AS id,'legacy'::text AS kind,b.workspace_id,'telegram'::text AS channel,
       COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),NULLIF(v.username,''),'کاربر تلگرام') AS customer,
