@@ -1051,6 +1051,9 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
       const result=await (auth.api as any).signUpEmail({body:{name,email,password},headers:request.headers});
       const operatorId=result?.user?.id;
       if(!operatorId)return json({error:result?.message||"ساخت حساب اپراتور انجام نشد."},400);
+      // Better Auth may switch the request-scoped RLS identity to the newly
+      // registered user. Restore the manager identity before granting workspace access.
+      setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
       await pool.query("INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by) VALUES($1,$2,'operator',$3::jsonb,$4)",[workspace.id,operatorId,JSON.stringify({version:1,...DEFAULT_OPERATOR_PERMISSIONS}),session.user.id]);
       return json({success:true,operator:{id:operatorId,name,email,is_active:true}});
     }catch(error){
