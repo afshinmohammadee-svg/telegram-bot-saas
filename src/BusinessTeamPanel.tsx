@@ -6,13 +6,13 @@ import {PanelError,PanelLoading} from "./PanelStates";
 
 type Operator={id:string;name:string;email:string;is_active:boolean;created_at?:string;permissions:Record<string,boolean>};
 const READ_ONLY_OPERATOR_PERMISSIONS:Record<string,boolean>={
-  "inbox.read":true,"customers.read":true,"crm.read":true,"crm.write":false,
+  "inbox.read":true,"inbox.reply":false,"inbox.assign":false,"customers.read":true,"crm.read":true,"crm.write":false,
   "orders.read":true,"orders.create":false,"orders.manage":false,
   "reservations.read":true,"reservations.manage":false,
   "storefront_requests.read":true,"storefront_requests.manage":false
 };
 const permissionGroups=[
-  {title:"گفت‌وگوها",items:[["inbox.read","مشاهده گفت‌وگوها"]]},
+  {title:"گفت‌وگوها",items:[["inbox.read","مشاهده گفت‌وگوها"],["inbox.reply","پاسخ‌گویی به مشتری"],["inbox.assign","تخصیص و انتقال گفتگو"]]},
   {title:"مشتریان و CRM",items:[["customers.read","مشاهده اطلاعات مشتریان"],["crm.read","مشاهده پرونده‌های CRM"],["crm.write","ویرایش پرونده و پیگیری مشتری"]]},
   {title:"فروش و رزرو",items:[["orders.read","مشاهده سفارش‌ها"],["orders.create","ثبت سفارش جدید"],["orders.manage","تغییر وضعیت سفارش‌ها"],["reservations.read","مشاهده رزروها"],["reservations.manage","تأیید، لغو و تکمیل رزرو"]]},
   {title:"صفحه عمومی",items:[["storefront_requests.read","مشاهده درخواست‌های صفحه عمومی"],["storefront_requests.manage","مدیریت درخواست‌های صفحه عمومی"]]},

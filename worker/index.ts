@@ -980,8 +980,8 @@ function hasWorkspaceFeature(entitlement:{features:Record<string,unknown>}|null,
 }
 const DEFAULT_OPERATOR_PERMISSIONS:Record<string,boolean>={
   // New operators start with read-only access. The owner explicitly grants
-  // write/manage permissions after reviewing the operator's responsibilities.
-  "inbox.read":true,"customers.read":true,
+  // reply/assignment and business write permissions after reviewing responsibilities.
+  "inbox.read":true,"inbox.reply":false,"inbox.assign":false,"customers.read":true,
   "crm.read":true,"crm.write":false,"orders.read":true,"orders.create":false,"orders.manage":false,
   "reservations.read":true,"reservations.manage":false,
   "storefront_requests.read":true,"storefront_requests.manage":false
@@ -1968,6 +1968,8 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id`,
       [conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
       if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
+      const takeover=await pool.query("SELECT ai_paused FROM public.channel_conversations WHERE id=$1",[conversationId]);
+      if(takeover.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
       const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
       const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData,env);
       const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
@@ -2455,6 +2457,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id`,
     [conversationId,inboundMessageId,message.text,Number(message.date||Date.now()/1000)]);
   if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
+  const takeover=await pool.query("SELECT ai_paused FROM public.channel_conversations WHERE id=$1",[conversationId]);
+  if(takeover.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
   const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const normalizedIncoming=normalizeBookingText(message.text);
