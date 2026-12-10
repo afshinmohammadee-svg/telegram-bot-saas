@@ -28,6 +28,9 @@ function channelLabel(value:string){
 function statusLabel(value:string){
   return value==="pending"?"در انتظار":value==="closed"?"بسته":value==="archived"?"بایگانی":"باز";
 }
+function priorityLabel(value?:string){
+  return value==="urgent"?"فوری":value==="high"?"زیاد":value==="low"?"کم":"عادی";
+}
 function roleLabel(value:string){
   return value==="owner"?"مالک":value==="admin"?"مدیر":"اپراتور";
 }
@@ -102,6 +105,7 @@ export default function InboxPanel(){
 
   async function sendNote(){
     if(!selected||!detail||sending||!draft.trim()||selected.kind!=="channel"||!canReply)return;
+    if(draft.trim().length>2000){setModalError("یادداشت داخلی حداکثر ۲۰۰۰ نویسه است.");return;}
     setSending(true);setModalError("");setNotice("");
     try{
       const response=await fetch("/api/inbox/"+selected.kind+"/"+selected.id,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"note",text:draft.trim()})});
@@ -156,7 +160,7 @@ export default function InboxPanel(){
       :items.map(item=><button type="button" className="inbox-row" key={item.kind+":"+item.id} onClick={()=>void openConversation(item)}>
         <span className={"inbox-channel inbox-channel-"+item.channel}>{channelLabel(item.channel)}</span>
         <span className="inbox-row-main"><b>{item.customer||"مشتری"}</b><small>{item.last_message||"هنوز پیامی ثبت نشده"}</small></span>
-        <span className="inbox-row-meta"><em className={"inbox-status inbox-status-"+item.status}>{statusLabel(item.status)}</em><small>{timeLabel(item.last_message_at)}</small>{Number(item.unread_count)>0&&<i>{Number(item.unread_count).toLocaleString("fa-IR")}</i>}</span>
+        <span className="inbox-row-meta"><em className={"inbox-status inbox-status-"+item.status}>{statusLabel(item.status)}</em>{item.priority&&item.priority!=="normal"&&<em className={"inbox-priority inbox-priority-"+item.priority}>{priorityLabel(item.priority)}</em>}<small>{timeLabel(item.last_message_at)}</small>{Number(item.unread_count)>0&&<i>{Number(item.unread_count).toLocaleString("fa-IR")}</i>}</span>
       </button>)}
     </div>
     <div className="inbox-list-footer"><span>{items.length.toLocaleString("fa-IR")} گفتگو</span><span>{canReply?"امکان پاسخ‌گویی فعال":"مشاهده گفتگوها"}</span></div>

@@ -1935,3 +1935,8 @@ select option{
 .inbox-composer-actions{display:flex;align-items:center;gap:6px}
 .inbox-composer .inbox-note-button{border:1px solid #e9dfc9;background:#fff9ed;color:#886c36}
 @media(max-width:650px){.inbox-tags-field{min-width:100%!important}.inbox-notes-list{max-height:125px}}
+
+.inbox-priority{display:inline-flex;align-items:center;min-height:17px;padding:1px 6px;border-radius:6px;background:#f0f1f0;color:#778078;font-size:9px;font-style:normal}
+.inbox-priority-high{background:#fff3e5;color:#a56c24}
+.inbox-priority-urgent{background:#fff0ee;color:#b24c42}
+.inbox-priority-low{background:#f0f5f1;color:#62806b}

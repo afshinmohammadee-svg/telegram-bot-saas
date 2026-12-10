@@ -1170,7 +1170,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       if(!saved.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
     }
     await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'inbox.conversation.updated',$2::jsonb)",
-      [userId,JSON.stringify({workspaceId:workspace.id,conversationId,kind,assigneeId:hasAssignee?(assigneeId||null):undefined,status:nextStatus||undefined})]);
+      [userId,JSON.stringify({workspaceId:workspace.id,conversationId,kind,assigneeId:hasAssignee?(assigneeId||null):undefined,status:nextStatus||undefined,priority:hasPriority?priority:undefined,tags:hasTags?normalizedTags:undefined})]);
     return json({success:true});
   }
 
