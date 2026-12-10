@@ -1,3 +1,4 @@
+// Authenticated checks run in the cloudflare-preview GitHub Environment when credentials are configured.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
