@@ -1854,6 +1854,9 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const allowed=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen1.5-14b-chat-awq","@cf/qwen/qwen3.8-27b"];
   const autoReplyGroupMessages=body.autoReplyGroupMessages===true;
+  const confidenceThresholdRaw=Number(body.confidenceThreshold);
+  const confidenceThreshold=Number.isFinite(confidenceThresholdRaw)?Math.min(1,Math.max(0.3,confidenceThresholdRaw)):0.75;
+  const fallbackBehavior=body.fallbackBehavior==="safe_reply"?"safe_reply":"handoff";
   // Saving preferences is always allowed. Runtime entitlement checks still protect
   // private AI replies; group/comment replies have their own 20/day free quota.
   const requestedModel=typeof body.model==="string"?body.model:"";
@@ -1865,10 +1868,10 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
     if(!entitlement)return json({error:"برای فعال‌کردن پاسخ هوشمند ابتدا اشتراک فعال کن."},402);
     if(!hasWorkspaceFeature(entitlement,"aiReplies"))return json({error:"پاسخ هوشمند در پلن فعلی فعال نیست."},403);
   }
-  await pool.query(`INSERT INTO public.workspace_ai_settings(workspace_id,enabled,auto_reply_group_messages,provider,model,system_prompt,updated_by,updated_at)
-    VALUES($1,$2,$3,'workers_ai',$4,$5,$6,now())
-    ON CONFLICT(workspace_id) DO UPDATE SET enabled=EXCLUDED.enabled,auto_reply_group_messages=EXCLUDED.auto_reply_group_messages,provider='workers_ai',model=EXCLUDED.model,system_prompt=EXCLUDED.system_prompt,updated_by=EXCLUDED.updated_by,updated_at=now()`,
-    [workspaceId,enabled,autoReplyGroupMessages,model,prompt,session.user.id]);
+  await pool.query(`INSERT INTO public.workspace_ai_settings(workspace_id,enabled,auto_reply_group_messages,provider,model,system_prompt,fallback_behavior,confidence_threshold,updated_by,updated_at)
+    VALUES($1,$2,$3,'workers_ai',$4,$5,$6,$7,$8,now())
+    ON CONFLICT(workspace_id) DO UPDATE SET enabled=EXCLUDED.enabled,auto_reply_group_messages=EXCLUDED.auto_reply_group_messages,provider='workers_ai',model=EXCLUDED.model,system_prompt=EXCLUDED.system_prompt,fallback_behavior=EXCLUDED.fallback_behavior,confidence_threshold=EXCLUDED.confidence_threshold,updated_by=EXCLUDED.updated_by,updated_at=now()`,
+    [workspaceId,enabled,autoReplyGroupMessages,model,prompt,fallbackBehavior,confidenceThreshold,session.user.id]);
   return json({success:true,message:"تنظیمات هوش مصنوعی ذخیره شد."});
 }
 async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool,env: Env) {
@@ -1884,7 +1887,7 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const entitlement=await workspaceEntitlements(pool,workspaceId);
   if(!entitlement)return json({error:"برای آزمایش هوش مصنوعی ابتدا اشتراک فعال کن."},402);
   if(!hasWorkspaceFeature(entitlement,"aiReplies"))return json({error:"هوش مصنوعی در پلن فعلی فعال نیست."},403);
-  const config=await pool.query("SELECT model,system_prompt FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  const config=await pool.query("SELECT model,system_prompt,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const testableModels=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen3.8-27b"];
   const requestedModel=typeof body.model==="string"?body.model:config.rows[0]?.model;
   const model=requestedModel==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(typeof requestedModel==="string"&&testableModels.includes(requestedModel)?requestedModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
@@ -1901,7 +1904,8 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters,output_characters)
       VALUES($1,current_date,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,
       [workspaceId,prompt.length,answer.length]);
-    return json({success:true,answer,model,sources:sources.map(({title,url})=>({title,url})),knowledgeSources:businessKnowledge.sources});
+    const confidence=Math.max(businessKnowledge.confidence,knowledgeCoverage(sources.map(source=>source.content),prompt));
+    return json({success:true,answer,model,confidence:Number(confidence.toFixed(3)),confidenceThreshold:Number(config.rows[0]?.confidence_threshold??0.75),sources:sources.map(({title,url})=>({title,url})),knowledgeSources:businessKnowledge.sources});
   }catch(error){console.error("Workers AI test failed",{model,error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)});return json({error:"اجرای مدل هوش مصنوعی ناموفق بود. لطفاً کمی بعد دوباره آزمایش کن؛ جزئیات خطا برای بررسی فنی ثبت شد."},502)}
 }
 
