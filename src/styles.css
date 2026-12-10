@@ -1416,3 +1416,39 @@ select option{
   .business-team-wizard-backdrop{align-items:center}
   .business-team-wizard{max-height:calc(100dvh - 12px);max-height:calc(100svh - 12px)}
 }
+
+
+/* Keep the operator wizard above the entire dashboard, including fixed headers and navigation. */
+.business-team-wizard-backdrop{
+  position:fixed!important;
+  inset:0!important;
+  z-index:2147483000!important;
+  width:100vw;
+  min-width:100vw;
+  height:100vh;
+  height:100dvh;
+  max-width:none;
+  margin:0;
+  background:rgba(3,8,18,.68);
+  backdrop-filter:blur(3px);
+  -webkit-backdrop-filter:blur(3px);
+  isolation:isolate;
+}
+.business-team-wizard{
+  position:relative;
+  z-index:1;
+  box-shadow:0 28px 90px rgba(0,0,0,.42),0 0 0 1px rgba(255,255,255,.08);
+}
+@media(max-width:720px){
+  .business-team-wizard-backdrop{
+    position:fixed!important;
+    inset:0!important;
+    width:100vw;
+    min-width:100vw;
+    height:100vh;
+    height:100dvh;
+    padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom))!important;
+    align-items:flex-end;
+    justify-content:center;
+  }
+}
