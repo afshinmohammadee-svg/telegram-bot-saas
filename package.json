@@ -10,7 +10,8 @@
     "typecheck": "tsc -b",
     "auth:create-admin": "auth create-admin --config ./src/lib/auth.ts",
     "deploy:preview": "npm run build && wrangler deploy",
-    "db:migrate": "node scripts/db-migrate.mjs"
+    "db:migrate": "node scripts/db-migrate.mjs",
+    "test:preview:inbox": "node scripts/test-preview-inbox.mjs"
   },
   "dependencies": {
     "@radix-ui/react-switch": "^1.2.6",
