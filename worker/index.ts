@@ -1845,9 +1845,10 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   const workspaceId=workspace.id;
   if(request.method==="GET"){
     const result=await pool.query("SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+    const usage=await pool.query("SELECT COALESCE(SUM(inbound_messages),0)::int AS inbound_messages,COALESCE(SUM(model_requests),0)::int AS model_requests,COALESCE(SUM(input_characters),0)::bigint AS input_characters,COALESCE(SUM(output_characters),0)::bigint AS output_characters,(SELECT count(*)::int FROM public.workspace_ai_usage_events e WHERE e.workspace_id=$1 AND e.event_type='handoff' AND e.created_at>=now()-interval '7 days') AS handoffs FROM public.workspace_ai_usage_daily WHERE workspace_id=$1 AND usage_date>=current_date-6",[workspaceId]);
     const settings=result.rows[0]||{enabled:false,auto_reply_group_messages:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75};
     // Operators may view the AI status, but private system instructions stay owner-only.
-    return json({settings:workspace.owner?settings:{...settings,system_prompt:""},canManage:workspace.owner});
+    return json({settings:workspace.owner?settings:{...settings,system_prompt:""},canManage:workspace.owner,usage:workspace.owner?(usage.rows[0]||{inbound_messages:0,model_requests:0,input_characters:0,output_characters:0,handoffs:0}):null});
   }
   if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند تنظیمات دستیار را تغییر دهد."},403);
   let body:Record<string,unknown>;
