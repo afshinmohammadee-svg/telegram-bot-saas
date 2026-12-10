@@ -1660,3 +1660,95 @@ select option{
     white-space: nowrap;
   }
 }
+
+
+/* Compact density system — shared by workspace and Super Admin pages. */
+.portal-body{padding:24px 28px 20px}
+.portal-heading{gap:8px;margin-bottom:15px}
+.portal-heading h1,.root-title h1{font-size:clamp(21px,2vw,24px);line-height:1.55;margin:0}
+.portal-heading p,.root-title p{font-size:12px;line-height:1.75;margin-top:3px}
+.portal-stats,.root-stats{gap:10px;margin-bottom:12px}
+.portal-stat{min-height:86px;padding:11px 13px;gap:8px;border-radius:11px}
+.portal-stat b{font-size:21px}
+.portal-panel{min-height:0;padding:15px;border-radius:12px}
+.portal-panel-head{gap:8px;margin-bottom:10px}
+.portal-panel-head h3{font-size:14px;line-height:1.6;margin:0}
+.portal-panel-head p{font-size:11px;line-height:1.7;margin-top:2px}
+.portal-data-panel{min-height:0}
+.portal-data-row{gap:10px;padding:9px 2px}
+.portal-template-grid,.portal-plans-grid{gap:10px}
+.portal-template,.portal-plan-card{padding:13px;border-radius:11px}
+.portal-footer{margin-top:14px}
+.root-content{padding:22px 24px 18px}
+.root-title{gap:9px;margin-bottom:14px}
+.root-stats>article{min-height:0;padding:12px 13px;border-radius:11px}
+.root-card{padding:14px;border-radius:12px}
+.root-columns{gap:12px}
+.root-plan-row{padding:8px 0}
+.root-feature-grid{gap:8px}
+.root-table-wrap td,.root-table-wrap th{padding:9px 10px}
+.sidebar{padding:19px 14px 13px}
+.brand{padding-bottom:18px}
+.workspace{margin-bottom:19px;padding:9px}
+.nav-label.second{margin-top:19px}
+.nav-item{padding:9px 11px;margin:1px 0}
+
+/* Operator permissions: two compact columns, one short row per permission. */
+.business-team{gap:12px}
+.business-team .business-item-title{min-height:38px;margin:0;padding:7px 10px;border-radius:9px}
+.business-team-list{gap:10px}
+.business-team-row{padding:12px;gap:9px 12px;border-radius:12px}
+.operator-permissions{margin-top:0;padding:11px;border:1px solid var(--line,#e5eee7);border-radius:10px;background:var(--panel2,#fbfdfb)}
+.operator-permissions>b{display:block;margin-bottom:8px;font-size:12px}
+.operator-permission-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.operator-permission-group{min-width:0;padding:8px 9px;border:1px solid var(--line,#e8eee9);border-radius:9px;background:var(--panel,#fff)}
+.operator-permission-group>strong{display:block;margin-bottom:5px;font-size:11px}
+.operator-permission-group>div{display:grid;gap:2px}
+.operator-permission-item{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;min-height:34px;padding:3px 1px;border-bottom:1px solid var(--line,#edf1ed)}
+.operator-permission-item:last-child{border-bottom:0}
+.operator-permission-label{min-width:0;font-size:11px;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
+.operator-permission-switch{flex:0 0 34px;width:34px;height:20px;border:0;border-radius:99px;background:#cbd5d0;position:relative;cursor:pointer;transition:background .16s}
+.operator-permission-switch[data-state=checked]{background:#25845b}
+.operator-permission-switch:focus-visible{outline:2px solid var(--accent,#6858e8);outline-offset:2px}
+.operator-permission-switch-thumb{display:block;width:14px;height:14px;border-radius:50%;background:white;box-shadow:0 1px 3px #0002;transition:transform .16s;transform:translateX(-3px)}
+.operator-permission-switch[data-state=checked] .operator-permission-switch-thumb{transform:translateX(17px)}
+.operator-permissions .business-add-group{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;padding-top:8px}
+.operator-permissions .business-edit{min-height:33px;padding:5px 10px;font-size:11px}
+
+@media(max-width:900px){
+  .portal-body{padding:19px 17px 18px}
+  .root-content{padding:18px 16px 16px}
+  .portal-panel{padding:13px}
+  .root-card{padding:12px}
+}
+@media(max-width:720px){
+  .portal-body{padding:15px 11px max(20px,env(safe-area-inset-bottom))}
+  .portal-heading{gap:7px;margin-bottom:11px}
+  .portal-heading h1,.root-title h1{font-size:20px}
+  .portal-heading p,.root-title p{font-size:11px;line-height:1.7}
+  .portal-stats,.root-stats{gap:8px;margin-bottom:9px}
+  .portal-stat{min-height:74px;padding:9px 10px;gap:6px}
+  .portal-stat b{font-size:19px}
+  .portal-panel{padding:11px;border-radius:10px}
+  .portal-panel-head{margin-bottom:8px}
+  .portal-data-row{padding:8px 1px}
+  .root-content{padding:14px 10px max(18px,env(safe-area-inset-bottom))}
+  .root-title{margin-bottom:10px}
+  .root-card{padding:11px;border-radius:10px}
+  .root-columns{gap:9px}
+  .root-table-wrap{max-width:100%}
+  .business-team{gap:9px}
+  .business-team-row{padding:9px;gap:7px}
+  .operator-permissions{padding:8px}
+  .operator-permission-groups{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .operator-permission-group{padding:7px}
+  .operator-permission-group>strong{font-size:10px;margin-bottom:4px}
+  .operator-permission-item{min-height:32px;gap:5px}
+  .operator-permission-label{font-size:10px}
+  .operator-permission-switch{flex-basis:32px;width:32px;height:19px}
+  .operator-permission-switch-thumb{width:13px;height:13px}
+  .operator-permission-switch[data-state=checked] .operator-permission-switch-thumb{transform:translateX(16px)}
+}
+@media(max-width:380px){
+  .operator-permission-groups{grid-template-columns:minmax(0,1fr)}
+}
