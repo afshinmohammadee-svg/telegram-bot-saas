@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useState} from "react";
 import {createPortal} from "react-dom";
-import {UserPlus,Users,Trash2,RefreshCw,ShieldCheck,Mail} from "lucide-react";
+import {UserPlus,Users,Trash2,RefreshCw,ShieldCheck,Mail,Eye,LockKeyhole} from "lucide-react";
+import * as Switch from "@radix-ui/react-switch";
 import {PanelError,PanelLoading} from "./PanelStates";
 
 type Operator={id:string;name:string;email:string;is_active:boolean;created_at?:string;permissions:Record<string,boolean>};
@@ -9,6 +10,19 @@ const READ_ONLY_OPERATOR_PERMISSIONS:Record<string,boolean>={
   "orders.read":true,"orders.create":false,"orders.manage":false,
   "reservations.read":true,"reservations.manage":false,
   "storefront_requests.read":true,"storefront_requests.manage":false
+};
+const permissionDescriptions:Record<string,string>={
+  "inbox.read":"دیدن پیام‌ها و تاریخچه گفت‌وگوها",
+  "customers.read":"دسترسی به اطلاعات و سوابق مشتریان",
+  "crm.read":"دیدن پرونده‌ها و پیگیری‌های ثبت‌شده",
+  "crm.write":"ویرایش اطلاعات و پیگیری‌های مشتری",
+  "orders.read":"دیدن فهرست و جزئیات سفارش‌ها",
+  "orders.create":"ثبت سفارش تازه برای مشتری",
+  "orders.manage":"تغییر وضعیت و مدیریت سفارش‌ها",
+  "reservations.read":"دیدن درخواست‌ها و جزئیات رزرو",
+  "reservations.manage":"تأیید، لغو یا تکمیل رزرو",
+  "storefront_requests.read":"دیدن درخواست‌های ثبت‌شده از صفحه عمومی",
+  "storefront_requests.manage":"رسیدگی و تغییر وضعیت درخواست‌ها"
 };
 const permissionGroups=[
   {title:"گفت‌وگوها",items:[["inbox.read","مشاهده گفت‌وگوها"]]},
@@ -44,6 +58,6 @@ export function BusinessTeamPanel({openWizard=false,onWizardClose}:Props){
     {canManage&&<div className="business-item-title"><b><UserPlus size={17}/> افزودن همکار</b><button className="business-team-submit" onClick={()=>{setWizardOpen(true);setWizardStep(0);setError("");}}>شروع ویزارد افزودن اپراتور</button></div>}
     {!canManage&&<div className="portal-empty-inline"><ShieldCheck size={25}/><b>دسترسی اپراتور</b><small>مدیریت اعضا و تغییر مجوزها فقط برای مدیر اصلی فضای کاری فعال است.</small></div>}
     <div className="business-item-title"><b><Users size={17}/> اعضای فضای کاری</b><span>{operators.length.toLocaleString("fa-IR")} اپراتور</span></div>
-    {loading?<PanelLoading label="در حال دریافت فهرست اپراتورها…" rows={2}/>:error?null:operators.length===0?<div className="portal-empty-inline"><Users size={26}/><b>هنوز اپراتوری اضافه نشده</b><small>با فرم بالا اولین اپراتور را ثبت کن.</small></div>:<div className="business-team-list">{operators.map(o=><article className="business-team-row" key={o.id}><span className="business-team-avatar"><Users size={18}/></span><div className="business-team-info"><b>{o.name}</b><small dir="ltr"><Mail size={12}/> {o.email}</small></div><span className={o.is_active?"business-status-on":"business-status-off"}>{o.is_active?"فعال":"غیرفعال"}</span>{canManage&&o.is_active&&Object.keys(READ_ONLY_OPERATOR_PERMISSIONS).some(key=>READ_ONLY_OPERATOR_PERMISSIONS[key]===false&&o.permissions?.[key]===true)&&<div className="portal-notice">برای این اپراتور مجوزهای ثبت یا تغییر فعال است؛ در صورت نیاز از «بازنشانی به فقط مشاهده» استفاده کن.</div>}{canManage&&o.is_active&&<div className="business-team-actions"><button onClick={()=>void remove(o.id)}><Trash2 size={13}/> غیرفعال‌کردن دسترسی</button></div>}{canManage&&o.is_active&&<div className="operator-permissions"><b>دسترسی‌های این اپراتور</b><div className="operator-permission-groups">{permissionGroups.map(group=><div className="operator-permission-group" key={group.title}><strong>{group.title}</strong><div>{group.items.map(([key,label])=><label key={key}><input type="checkbox" checked={o.permissions?.[key]===true} onChange={e=>togglePermission(o.id,key,e.target.checked)}/><span>{label}</span></label>)}</div></div>)}</div><div className="business-add-group"><button className="business-edit" disabled={saving} onClick={()=>void savePermissions({...o,permissions:{...READ_ONLY_OPERATOR_PERMISSIONS}})}>بازنشانی به فقط مشاهده</button><button className="business-edit" disabled={saving} onClick={()=>void savePermissions(o)}>{saving?"در حال ذخیره…":"ذخیره مجوزها"}</button></div></div>}</article>)}</div>}
+    {loading?<PanelLoading label="در حال دریافت فهرست اپراتورها…" rows={2}/>:error?null:operators.length===0?<div className="portal-empty-inline"><Users size={26}/><b>هنوز اپراتوری اضافه نشده</b><small>با فرم بالا اولین اپراتور را ثبت کن.</small></div>:<div className="business-team-list">{operators.map(o=><article className="business-team-row" key={o.id}><span className="business-team-avatar"><Users size={18}/></span><div className="business-team-info"><b>{o.name}</b><small dir="ltr"><Mail size={12}/> {o.email}</small></div><span className={o.is_active?"business-status-on":"business-status-off"}>{o.is_active?"فعال":"غیرفعال"}</span>{canManage&&o.is_active&&Object.keys(READ_ONLY_OPERATOR_PERMISSIONS).some(key=>READ_ONLY_OPERATOR_PERMISSIONS[key]===false&&o.permissions?.[key]===true)&&<div className="portal-notice">برای این اپراتور مجوزهای ثبت یا تغییر فعال است؛ در صورت نیاز از «بازنشانی به فقط مشاهده» استفاده کن.</div>}{canManage&&o.is_active&&<div className="business-team-actions"><button onClick={()=>void remove(o.id)}><Trash2 size={13}/> غیرفعال‌کردن دسترسی</button></div>}{canManage&&o.is_active&&<div className="operator-permissions"><b>دسترسی‌های این اپراتور</b><div className="operator-permission-groups">{permissionGroups.map(group=><div className="operator-permission-group" key={group.title}><strong>{group.title}</strong><div>{group.items.map(([key,label])=><div className="operator-permission-item" key={key}><div className="operator-permission-copy"><span className="operator-permission-kind">{key.endsWith(".read")?"مشاهده":"عملیاتی"}</span><b>{label}</b><small>{permissionDescriptions[key]||"دسترسی این بخش برای اپراتور"}</small></div><Switch.Root className="operator-permission-switch" checked={o.permissions?.[key]===true} onCheckedChange={checked=>togglePermission(o.id,key,checked)} aria-label={label}><Switch.Thumb className="operator-permission-switch-thumb"/></Switch.Root></div>)}</div></div>)}</div><div className="business-add-group"><button className="business-edit" disabled={saving} onClick={()=>void savePermissions({...o,permissions:{...READ_ONLY_OPERATOR_PERMISSIONS}})}>بازنشانی به فقط مشاهده</button><button className="business-edit" disabled={saving} onClick={()=>void savePermissions(o)}>{saving?"در حال ذخیره…":"ذخیره مجوزها"}</button></div></div>}</article>)}</div>}
   </section>;
 }
