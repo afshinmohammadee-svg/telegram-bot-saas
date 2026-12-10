@@ -1153,8 +1153,6 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         status=COALESCE($3,status),
         assigned_to_user_id=CASE WHEN $4::boolean THEN NULLIF($5,'') ELSE assigned_to_user_id END,
         ai_paused=CASE WHEN $4::boolean THEN NULLIF($5,'') IS NOT NULL WHEN $3='open' AND assigned_to_user_id IS NULL THEN false ELSE ai_paused END,
-        handoff_requested_at=CASE WHEN ($3='open' AND assigned_to_user_id IS NULL) OR ($4::boolean AND NULLIF($5,'') IS NULL) THEN NULL ELSE handoff_requested_at END,
-        handoff_reason=CASE WHEN ($3='open' AND assigned_to_user_id IS NULL) OR ($4::boolean AND NULLIF($5,'') IS NULL) THEN NULL ELSE handoff_reason END,
         last_operator_activity_at=CASE WHEN $4::boolean OR $3='open' THEN now() ELSE last_operator_activity_at END,
         metadata=COALESCE(metadata,'{}'::jsonb)||$6::jsonb,
         updated_at=now()
@@ -1925,7 +1923,7 @@ function isConversationalGreeting(value:string){
   return tokens.length>0&&tokens.length<=6&&tokens.every(token=>greetingWords.has(token));
 }
 async function recordAiHandoff(pool:Pool,workspaceId:string,conversationId:string,channel:string,model:string,reason:string,inputCharacters:number){
-  await pool.query("UPDATE public.channel_conversations SET status=$4,ai_paused=true,handoff_requested_at=COALESCE(handoff_requested_at,now()),handoff_reason=$2,updated_at=now() WHERE id=$1 AND workspace_id=$3",[conversationId,reason,workspaceId,"pending"]);
+  await pool.query("UPDATE public.channel_conversations SET status=$4,ai_paused=true,handoff_requested_at=now(),handoff_reason=$2,updated_at=now() WHERE id=$1 AND workspace_id=$3",[conversationId,reason,workspaceId,"pending"]);
   await pool.query("INSERT INTO public.workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,$4,$5,$6)",[workspaceId,conversationId,channel,"handoff","low_knowledge_confidence",model]);
   await pool.query("INSERT INTO public.workspace_ai_usage_events(workspace_id,conversation_id,channel,event_type,input_characters,output_characters,reason_code) VALUES($1,$2,$3,$4,$5,0,$6)",[workspaceId,conversationId,channel,"handoff",inputCharacters,"low_knowledge_confidence"]);
 }
