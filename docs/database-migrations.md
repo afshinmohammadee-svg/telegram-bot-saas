@@ -48,3 +48,10 @@ an existing Preview database; record it with `mark-baseline` after verification.
 - Operators may perform operational writes (conversations, orders, reservations, CRM/follow-up and usage records) while manager-only configuration and subscription controls remain restricted.
 - Better Auth's `user`, `session`, `account`, and `verification` tables remain outside RLS because sign-in and session resolution happen before an authenticated request context exists; they remain server-only through the Worker.
 - This migration must be applied only after the branch's Worker context code is deployed. Do not run it on Neon Main or Production. Validate owner/operator/viewer isolation, public storefront, webhook verification, customer tokens, management bot, and Super Admin before accepting the phase.
+
+## 0015 — Workers AI token usage
+
+- Adds `prompt_tokens` and `completion_tokens` counters to the daily workspace AI usage table.
+- Adds the same token fields to AI usage events so individual runtime and playground model calls can be audited.
+- The Worker records token counts returned by the Workers AI binding; confidence fallback previews do not call the model and therefore do not create token usage.
+- Apply this additive migration on Neon Preview only before deploying the matching Worker. Do not apply it to Neon Main or Production as part of this phase.
