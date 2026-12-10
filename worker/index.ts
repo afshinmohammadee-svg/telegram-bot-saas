@@ -1023,6 +1023,9 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
   // All workspace membership reads/writes must carry the authenticated RLS context.
   setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  // The team-management endpoint contains operator emails and permission settings;
+  // keep the directory owner-only. Inbox assignment will expose a narrower list.
+  if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند فهرست و تنظیمات اپراتورها را مشاهده کند."},403);
   if(request.method==="GET"){
     const rows=await pool.query("SELECT u.id,u.name,u.email,true AS is_active,m.created_at,m.permissions FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY m.created_at DESC",[workspace.id]);
     return json({operators:rows.rows.map((row:any)=>({...row,permissions:effectiveWorkspacePermissions({owner:false,role:"operator",permissions:(row.permissions||{}) as Record<string,unknown>})})),permissionKeys:Object.keys(DEFAULT_OPERATOR_PERMISSIONS),canManage:workspace.owner});
