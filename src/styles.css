@@ -420,6 +420,11 @@
 .business-add:hover{background:#e1f3e7;border-color:#b9d8c3}
 .business-item{padding:15px;border:1px solid #e5eee7;border-radius:14px;background:#fbfdfb}
 .business-item-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;color:#315d47;font-size:13px}
+.business-knowledge-list{display:grid;gap:8px}
+.business-knowledge-list .business-item{padding:11px 13px}
+.business-knowledge-preview{margin:0 0 9px;color:var(--muted,#718078);font-size:12px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
+.business-knowledge-list .business-row-actions{justify-content:space-between;flex-wrap:wrap}
+
 .business-delete{display:inline-flex;align-items:center;gap:5px;border:0;background:#fff0ed;color:#ad554a;border-radius:8px;padding:7px 9px;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
 .business-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .business-form-grid label{display:flex;flex-direction:column;gap:6px;color:#456252;font-size:12px;font-weight:800;min-width:0}
