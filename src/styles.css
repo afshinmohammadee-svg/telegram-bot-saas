@@ -1752,3 +1752,69 @@ select option{
 @media(max-width:380px){
   .operator-permission-groups{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Operator directory: one compact row per member; permission editing lives in a modal. */
+.business-team-list{display:grid;gap:7px;min-width:0}
+.business-team-row{
+  display:grid!important;
+  grid-template-columns:40px minmax(0,1fr) auto auto!important;
+  align-items:center!important;
+  gap:8px 12px!important;
+  min-width:0;
+  padding:10px 12px!important;
+  border:1px solid #e6eee8!important;
+  border-radius:12px!important;
+  background:#fff;
+  box-shadow:0 2px 8px rgba(31,74,49,.025)!important;
+}
+.business-team-avatar{width:38px!important;height:38px!important;border-radius:11px!important}
+.business-team-info{min-width:0}
+.business-team-info b{display:block;font-size:13px;line-height:1.55;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.business-team-info small{display:flex;align-items:center;gap:5px;font-size:10px;line-height:1.5;overflow:hidden;text-overflow:ellipsis}
+.business-team-row>.business-status-on,.business-team-row>.business-status-off{justify-self:end;white-space:nowrap;font-size:10px}
+.business-team-actions{grid-column:auto!important;display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;padding:0!important}
+.business-team-actions button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;padding:5px 9px;border-radius:8px;font-size:10px;white-space:nowrap}
+.business-team-actions .business-permissions-open{color:#246c4b;background:#eef7f0;border:1px solid #dcece0}
+.business-team .business-item-title{margin:4px 0 0}
+.operator-permissions-backdrop{position:fixed!important;inset:0!important;z-index:2147483000!important;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(3,8,18,.62);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.operator-permissions-modal{width:min(560px,100%);max-height:min(86dvh,760px);overflow:auto;padding:20px!important;border-radius:18px!important;box-shadow:0 24px 80px rgba(0,0,0,.3)}
+.operator-permissions-modal>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+.operator-permissions-modal>header>div{min-width:0}
+.operator-permissions-modal>header span{font-size:10px;color:#718278}
+.operator-permissions-modal>header h2{margin:3px 0;font-size:18px;line-height:1.6}
+.operator-permissions-modal>header p{margin:0;font-size:11px;color:#78877e}
+.operator-permissions-modal>header>button{flex:0 0 32px;width:32px;height:32px;border:0;border-radius:9px;background:#f1f5f2;font-size:22px;line-height:1;cursor:pointer}
+.operator-permissions-modal .operator-permission-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.operator-permissions-modal .operator-permission-group{min-width:0;padding:11px;border:1px solid #e7eee8;border-radius:11px;background:#fbfdfb}
+.operator-permissions-modal .operator-permission-group>strong{display:block;margin-bottom:6px;font-size:11px;color:#456252}
+.operator-permissions-modal .operator-permission-group>div{display:grid;gap:1px}
+.operator-permissions-modal .operator-permission-item{min-height:36px;padding:4px 1px}
+.operator-permissions-modal .operator-permission-label{font-size:11px}
+.operator-permissions-modal .operator-permission-switch{flex:0 0 34px;width:34px;height:20px}
+.operator-permissions-modal .operator-permission-switch-thumb{width:14px;height:14px}
+.operator-permissions-modal .operator-permission-switch[data-state=checked] .operator-permission-switch-thumb{transform:translateX(17px)}
+.operator-permissions-modal-footer{display:flex;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #edf1ed}
+.operator-permissions-modal-footer>span{flex:1}
+.operator-permissions-modal-footer button{min-height:36px;padding:6px 12px;font-size:11px;border-radius:9px}
+.operator-permissions-modal-footer .business-team-submit{background:#24794f;color:white;border:1px solid #24794f}
+.operator-permissions-modal-footer button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:720px){
+  .business-team-row{grid-template-columns:36px minmax(0,1fr) auto!important;gap:6px 9px!important;padding:9px!important}
+  .business-team-avatar{width:34px!important;height:34px!important}
+  .business-team-row>.business-status-on,.business-team-row>.business-status-off{grid-column:3;grid-row:1}
+  .business-team-actions{grid-column:2 / -1!important;justify-content:flex-start!important;flex-wrap:wrap}
+  .business-team-actions button{min-height:30px;font-size:10px}
+  .operator-permissions-backdrop{padding:10px!important}
+  .operator-permissions-modal{width:100%;max-width:520px;max-height:88dvh;padding:14px!important;border-radius:15px!important}
+  .operator-permissions-modal>header{margin-bottom:11px}
+  .operator-permissions-modal>header h2{font-size:16px}
+  .operator-permissions-modal .operator-permission-groups{gap:7px}
+  .operator-permissions-modal .operator-permission-group{padding:8px}
+  .operator-permissions-modal .operator-permission-item{min-height:34px;gap:5px}
+  .operator-permissions-modal .operator-permission-label{font-size:10px}
+  .operator-permissions-modal-footer{gap:6px;margin-top:10px;padding-top:9px}
+  .operator-permissions-modal-footer button{min-height:34px;padding:5px 9px;font-size:10px}
+}
+@media(max-width:390px){
+  .operator-permissions-modal .operator-permission-groups{grid-template-columns:minmax(0,1fr)}
+}
