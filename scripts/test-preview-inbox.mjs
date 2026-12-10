@@ -69,6 +69,12 @@ const ownerInbox = await expectStatus(await api("/api/inbox", ownerCookie), 200,
 assert.equal(ownerInbox.canReply, true, "Owner must be allowed to reply");
 assert.equal(ownerInbox.canAssign, true, "Owner must be allowed to assign conversations");
 
+const ownerAiSettings = await expectStatus(await api("/api/ai/settings", ownerCookie), 200, "Owner AI settings access");
+assert.equal(ownerAiSettings.canManage, true, "Owner must be allowed to manage AI settings");
+for (const field of ["prompt_tokens", "completion_tokens", "model_requests", "handoffs"]) {
+  assert.ok(Number.isFinite(Number(ownerAiSettings.usage?.[field])), `AI usage field ${field} must be available to the owner`);
+}
+
 const missingId = randomUUID();
 const ownerNote = await api(`/api/inbox/channel/${missingId}`, ownerCookie, {
   method: "POST",
@@ -87,6 +93,10 @@ const operatorInbox = await expectStatus(await api("/api/inbox", operatorCookie)
 assert.equal(operatorInbox.workspaceRole, "operator", "Second account must be a Workspace operator");
 assert.equal(operatorInbox.canReply, operatorCanReply, "Operator reply permission does not match expected configuration");
 assert.equal(operatorInbox.canAssign, operatorCanAssign, "Operator assignment permission does not match expected configuration");
+
+const operatorAiSettings = await expectStatus(await api("/api/ai/settings", operatorCookie), 200, "Operator AI settings access");
+assert.equal(operatorAiSettings.canManage, false, "Operator must not manage AI settings");
+assert.equal(operatorAiSettings.usage, null, "AI usage analytics must remain owner-only");
 
 const operatorNote = await api(`/api/inbox/channel/${missingId}`, operatorCookie, {
   method: "POST",
