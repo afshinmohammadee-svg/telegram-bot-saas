@@ -13,6 +13,7 @@
     "db:migrate": "node scripts/db-migrate.mjs"
   },
   "dependencies": {
+    "@radix-ui/react-switch": "^1.2.6",
     "better-auth": "1.7.29",
     "lucide-react": "^0.468.0",
     "pg": "^8.16.3",
