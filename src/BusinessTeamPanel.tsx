@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useState} from "react";
 import {createPortal} from "react-dom";
-import {UserPlus,Users,Trash2,RefreshCw,ShieldCheck,Mail,Eye,LockKeyhole} from "lucide-react";
+import {UserPlus,Users,Trash2,RefreshCw,ShieldCheck,Mail} from "lucide-react";
 import * as Switch from "@radix-ui/react-switch";
 import {PanelError,PanelLoading} from "./PanelStates";
 
