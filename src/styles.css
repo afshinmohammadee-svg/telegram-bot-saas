@@ -1372,3 +1372,47 @@ select option{
     .portal-body{padding-bottom:max(28px,env(safe-area-inset-bottom))}
   }
 }
+
+
+/* Samsung/Android mobile layout: keep the operator wizard readable above the keyboard. */
+.business-team-wizard{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.business-team-wizard>header{flex:0 0 auto;min-width:0}
+.business-team-wizard .portal-wizard-progress{flex:0 0 5px}
+.business-team-wizard .portal-wizard-content{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable;padding:4px 3px 14px}
+.business-team-wizard .portal-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:13px;margin:8px 0 4px}
+.business-team-wizard .portal-fields label{display:block;min-width:0;font-size:13px;line-height:1.8}
+.business-team-wizard .portal-fields input{display:block;width:100%;min-width:0;min-height:48px;height:48px;padding:0 13px;font-size:16px;line-height:1.5}
+.business-team-wizard .portal-wizard-section{min-width:0;overflow-wrap:anywhere}
+.business-team-wizard .portal-wizard-section>p{font-size:12px;line-height:1.9}
+.business-team-wizard .portal-modal-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);flex:0 0 auto;gap:9px;position:relative;margin:8px 0 0;padding:12px 0 max(3px,env(safe-area-inset-bottom));background:#fff;border-top:1px solid #edf2ee}
+.business-team-wizard .portal-modal-actions button{display:flex;align-items:center;justify-content:center;min-width:0;min-height:46px;height:auto;padding:9px 10px;font-size:13px;line-height:1.7;white-space:normal;text-align:center}
+@media(max-width:720px){
+  .business-team-wizard-backdrop{position:fixed;inset:0;display:flex;align-items:flex-end;justify-content:center;overflow:hidden;padding: max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));}
+  .business-team-wizard{width:100%;max-width:560px;max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));max-height:calc(100svh - max(16px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));min-height:0;padding:16px 15px 10px;border-radius:20px 20px 12px 12px}
+  .business-team-wizard>header{gap:9px;margin-bottom:10px}
+  .business-team-wizard>header>div{flex:1 1 auto;min-width:0}
+  .business-team-wizard h2{font-size:19px;line-height:1.5}
+  .business-team-wizard>header p{font-size:12px;line-height:1.7}
+  .business-team-wizard .portal-wizard-progress{margin-bottom:10px}
+  .business-team-wizard .portal-wizard-content{padding:3px 2px 12px}
+  .business-team-wizard .portal-fields{gap:11px}
+  .business-team-wizard .portal-modal-actions{gap:8px;margin-top:8px;padding-top:10px}
+  .business-team-wizard .portal-modal-actions button{font-size:12px}
+}
+@media(max-width:390px){
+  .business-team-wizard{padding:14px 12px 8px}
+  .business-team-wizard .portal-modal-actions{grid-template-columns:minmax(0,1fr)}
+  .business-team-wizard .portal-modal-actions button{min-height:44px}
+}
+@media(max-height:700px) and (max-width:720px){
+  .business-team-wizard{max-height:calc(100dvh - 12px);max-height:calc(100svh - 12px);padding-top:11px}
+  .business-team-wizard>header{margin-bottom:7px}
+  .business-team-wizard h2{font-size:17px}
+  .business-team-wizard .portal-fields{gap:8px}
+  .business-team-wizard .portal-fields input{min-height:44px;height:44px}
+  .business-team-wizard .portal-modal-actions{margin-top:5px;padding-top:7px}
+}
+@media(orientation:landscape) and (max-height:520px){
+  .business-team-wizard-backdrop{align-items:center}
+  .business-team-wizard{max-height:calc(100dvh - 12px);max-height:calc(100svh - 12px)}
+}
