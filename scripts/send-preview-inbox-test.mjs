@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-const baseUrl = "https://telegram-bot-saas-cloudflare-preview.afshinmohammadee.workers.dev";
+const baseUrl = "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev";
 const email = process.env.PREVIEW_OWNER_EMAIL;
 const password = process.env.PREVIEW_OWNER_PASSWORD;
 if (!email || !password) throw new Error("Preview owner credentials are not configured.");
