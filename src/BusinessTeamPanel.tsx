@@ -11,19 +11,6 @@ const READ_ONLY_OPERATOR_PERMISSIONS:Record<string,boolean>={
   "reservations.read":true,"reservations.manage":false,
   "storefront_requests.read":true,"storefront_requests.manage":false
 };
-const permissionDescriptions:Record<string,string>={
-  "inbox.read":"دیدن پیام‌ها و تاریخچه گفت‌وگوها",
-  "customers.read":"دسترسی به اطلاعات و سوابق مشتریان",
-  "crm.read":"دیدن پرونده‌ها و پیگیری‌های ثبت‌شده",
-  "crm.write":"ویرایش اطلاعات و پیگیری‌های مشتری",
-  "orders.read":"دیدن فهرست و جزئیات سفارش‌ها",
-  "orders.create":"ثبت سفارش تازه برای مشتری",
-  "orders.manage":"تغییر وضعیت و مدیریت سفارش‌ها",
-  "reservations.read":"دیدن درخواست‌ها و جزئیات رزرو",
-  "reservations.manage":"تأیید، لغو یا تکمیل رزرو",
-  "storefront_requests.read":"دیدن درخواست‌های ثبت‌شده از صفحه عمومی",
-  "storefront_requests.manage":"رسیدگی و تغییر وضعیت درخواست‌ها"
-};
 const permissionGroups=[
   {title:"گفت‌وگوها",items:[["inbox.read","مشاهده گفت‌وگوها"]]},
   {title:"مشتریان و CRM",items:[["customers.read","مشاهده اطلاعات مشتریان"],["crm.read","مشاهده پرونده‌های CRM"],["crm.write","ویرایش پرونده و پیگیری مشتری"]]},
