@@ -326,3 +326,105 @@ COMMENT ON FUNCTION public.app_guard_channel_conversation_update()
   IS 'Enforces inbox.assign and inbox.reply at column-level for channel conversations.';
 COMMENT ON FUNCTION public.app_guard_channel_message_update()
   IS 'Restricts operator message updates to permitted outbound delivery fields.';
+
+
+-- Legacy conversations are retained as read-only history in the Inbox.
+-- Assignment/status updates remain available only to actors with inbox.assign.
+CREATE OR REPLACE FUNCTION public.app_has_bot_inbox_permission(
+  target_bot_id uuid,
+  permission_key text
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.bots b
+    WHERE b.id = target_bot_id
+      AND (
+        (
+          b.workspace_id IS NOT NULL
+          AND public.app_has_inbox_permission(b.workspace_id, permission_key)
+        )
+        OR (
+          b.workspace_id IS NULL
+          AND (
+            b.owner_id = public.app_current_context()->>'user_id'
+            OR public.app_is_super_admin()
+          )
+        )
+      )
+  )
+$$;
+
+REVOKE ALL ON FUNCTION public.app_has_bot_inbox_permission(uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_has_bot_inbox_permission(uuid, text) TO app_preview_runtime;
+
+CREATE OR REPLACE FUNCTION public.app_guard_legacy_conversation_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF (to_jsonb(OLD) - ARRAY['status', 'assigned_operator_id', 'updated_at'])
+       IS DISTINCT FROM
+     (to_jsonb(NEW) - ARRAY['status', 'assigned_operator_id', 'updated_at']) THEN
+    RAISE EXCEPTION 'Legacy Inbox history is read-only'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF (OLD.status IS DISTINCT FROM NEW.status
+      OR OLD.assigned_operator_id IS DISTINCT FROM NEW.assigned_operator_id)
+     AND NOT public.app_has_bot_inbox_permission(OLD.bot_id, 'inbox.assign') THEN
+    RAISE EXCEPTION 'Inbox assignment permission required'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN NEW;
+END
+$$;
+
+DROP TRIGGER IF EXISTS conversations_inbox_permission_guard
+  ON public.conversations;
+CREATE TRIGGER conversations_inbox_permission_guard
+  BEFORE UPDATE ON public.conversations
+  FOR EACH ROW
+  EXECUTE FUNCTION public.app_guard_legacy_conversation_update();
+
+DROP POLICY IF EXISTS conversations_scope ON public.conversations;
+DROP POLICY IF EXISTS conversations_inbox_read ON public.conversations;
+DROP POLICY IF EXISTS conversations_inbox_update ON public.conversations;
+
+CREATE POLICY conversations_inbox_read
+  ON public.conversations
+  FOR SELECT
+  USING (public.app_has_bot_inbox_permission(bot_id, 'inbox.read'));
+
+CREATE POLICY conversations_inbox_update
+  ON public.conversations
+  FOR UPDATE
+  USING (public.app_has_bot_inbox_permission(bot_id, 'inbox.assign'))
+  WITH CHECK (public.app_has_bot_inbox_permission(bot_id, 'inbox.assign'));
+
+DROP POLICY IF EXISTS messages_scope ON public.messages;
+DROP POLICY IF EXISTS messages_inbox_read ON public.messages;
+
+CREATE POLICY messages_inbox_read
+  ON public.messages
+  FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.conversations c
+      WHERE c.id = conversation_id
+        AND public.app_has_bot_inbox_permission(c.bot_id, 'inbox.read')
+    )
+  );
+
+COMMENT ON FUNCTION public.app_has_bot_inbox_permission(uuid, text)
+  IS 'Resolves granular Inbox permissions for legacy bot conversations.';
+COMMENT ON FUNCTION public.app_guard_legacy_conversation_update()
+  IS 'Keeps legacy Inbox history read-only except assignment and status controls.';
