@@ -1,0 +1,179 @@
+import {useCallback,useEffect,useState} from "react";
+import {createPortal} from "react-dom";
+import {MessageCircle,RefreshCw,Search,X,Send,UserRound,Clock3,CheckCheck,AlertCircle} from "lucide-react";
+
+type InboxConversation={
+  id:string;kind:"channel"|"legacy";channel:string;customer:string;username?:string|null;
+  status:string;unread_count:number;last_message_at?:string|null;last_message?:string|null;
+  assignee_id?:string|null;assignee_name?:string|null;ai_paused?:boolean;handoff_reason?:string|null;
+  account_name?:string|null;
+};
+type InboxMessage={
+  id:string;direction:string;sender_type:string;text_body?:string|null;delivery_status:string;
+  error_message?:string|null;occurred_at?:string|null;created_at:string;
+};
+type Assignee={id:string;name:string;role:string};
+type InboxDetail={conversation:InboxConversation&{external_customer_id?:string;external_conversation_id?:string};messages:InboxMessage[]};
+
+function timeLabel(value?:string|null){
+  if(!value)return "";
+  const date=new Date(value);
+  if(Number.isNaN(date.getTime()))return "";
+  return new Intl.DateTimeFormat("fa-IR",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}).format(date);
+}
+function channelLabel(value:string){
+  return value==="telegram"?"تلگرام":value==="bale"?"بله":value==="rubika"?"روبیکا":value==="instagram"?"اینستاگرام":"پیام‌رسان";
+}
+function statusLabel(value:string){
+  return value==="pending"?"در انتظار":value==="closed"?"بسته":value==="archived"?"بایگانی":"باز";
+}
+function roleLabel(value:string){
+  return value==="owner"?"مالک":value==="admin"?"مدیر":"اپراتور";
+}
+
+export default function InboxPanel(){
+  const [items,setItems]=useState<InboxConversation[]>([]);
+  const [assignees,setAssignees]=useState<Assignee[]>([]);
+  const [canReply,setCanReply]=useState(false);
+  const [canAssign,setCanAssign]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [search,setSearch]=useState("");
+  const [statusFilter,setStatusFilter]=useState("");
+  const [channelFilter,setChannelFilter]=useState("");
+  const [selected,setSelected]=useState<InboxConversation|null>(null);
+  const [detail,setDetail]=useState<InboxDetail|null>(null);
+  const [detailLoading,setDetailLoading]=useState(false);
+  const [draft,setDraft]=useState("");
+  const [idempotencyKey,setIdempotencyKey]=useState("");
+  const [sending,setSending]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [modalError,setModalError]=useState("");
+  const [notice,setNotice]=useState("");
+
+  const load=useCallback(async()=>{
+    setLoading(true);setError("");
+    try{
+      const url=new URL("/api/inbox",window.location.origin);
+      if(statusFilter)url.searchParams.set("status",statusFilter);
+      if(channelFilter)url.searchParams.set("channel",channelFilter);
+      if(search.trim())url.searchParams.set("q",search.trim());
+      const response=await fetch(url.toString(),{credentials:"same-origin"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"دریافت گفت‌وگوها ناموفق بود.");
+      setItems(Array.isArray(data.conversations)?data.conversations:[]);
+      setAssignees(Array.isArray(data.assignees)?data.assignees:[]);
+      setCanReply(data.canReply===true);setCanAssign(data.canAssign===true);
+    }catch(e){setError(e instanceof Error?e.message:"خطا در دریافت گفت‌وگوها.");}
+    finally{setLoading(false);}
+  },[statusFilter,channelFilter,search]);
+
+  useEffect(()=>{void load()},[load]);
+
+  async function loadDetail(item:InboxConversation){
+    setDetailLoading(true);setModalError("");
+    try{
+      const response=await fetch("/api/inbox/"+item.kind+"/"+item.id,{credentials:"same-origin"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"دریافت تاریخچه گفتگو ناموفق بود.");
+      setDetail(data);setCanReply(data.canReply===true);setCanAssign(data.canAssign===true);
+    }catch(e){setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
+    finally{setDetailLoading(false);}
+  }
+
+  async function openConversation(item:InboxConversation){
+    setSelected(item);setDetail(null);setDraft("");setIdempotencyKey("");setNotice("");setModalError("");
+    await loadDetail(item);
+  }
+
+  async function updateConversation(patch:Record<string,unknown>){
+    if(!selected||saving)return;
+    setSaving(true);setModalError("");setNotice("");
+    try{
+      const response=await fetch("/api/inbox/"+selected.kind+"/"+selected.id,{method:"PATCH",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(patch)});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"ذخیره تغییرات انجام نشد.");
+      setNotice("تغییرات ذخیره شد.");await load();await loadDetail(selected);
+    }catch(e){setModalError(e instanceof Error?e.message:"ذخیره تغییرات انجام نشد.");}
+    finally{setSaving(false);}
+  }
+
+  async function sendReply(){
+    if(!selected||!detail||sending||!draft.trim()||selected.kind!=="channel"||!canReply)return;
+    const key=idempotencyKey||crypto.randomUUID();
+    setIdempotencyKey(key);setSending(true);setModalError("");setNotice("");
+    try{
+      const response=await fetch("/api/inbox/"+selected.kind+"/"+selected.id,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:draft.trim(),idempotencyKey:key})});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"ارسال پیام انجام نشد.");
+      setDraft("");setIdempotencyKey("");setNotice(data.deliveryStatus==="sent"?"پیام ارسال شد.":"درخواست ارسال ثبت شد.");
+      await loadDetail(selected);await load();
+    }catch(e){setModalError(e instanceof Error?e.message:"ارسال پیام انجام نشد.");}
+    finally{setSending(false);}
+  }
+
+  return <section className="portal-panel inbox-panel" dir="rtl">
+    <div className="portal-panel-head">
+      <div><h3>صندوق ورودی یکپارچه</h3><p>گفت‌وگوهای مشتریان از کانال‌های متصل، در یک فهرست</p></div>
+      <button type="button" className="business-edit" onClick={()=>void load()} disabled={loading}><RefreshCw size={14}/> تازه‌سازی</button>
+    </div>
+    <div className="inbox-toolbar">
+      <form className="inbox-search" onSubmit={e=>{e.preventDefault();void load()}}>
+        <Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="جست‌وجوی مشتری یا متن پیام"/>
+        <button type="submit" aria-label="جست‌وجو"><Search size={14}/></button>
+      </form>
+      <select aria-label="فیلتر وضعیت" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
+        <option value="">همه وضعیت‌ها</option><option value="open">باز</option><option value="pending">در انتظار</option><option value="closed">بسته</option><option value="archived">بایگانی</option>
+      </select>
+      <select aria-label="فیلتر کانال" value={channelFilter} onChange={e=>setChannelFilter(e.target.value)}>
+        <option value="">همه کانال‌ها</option><option value="telegram">تلگرام</option><option value="bale">بله</option><option value="rubika">روبیکا</option><option value="instagram">اینستاگرام</option>
+      </select>
+    </div>
+    {error&&<div className="inbox-error" role="alert"><AlertCircle size={16}/>{error}<button onClick={()=>void load()}>تلاش دوباره</button></div>}
+    <div className="inbox-list" aria-live="polite">
+      {loading?<div className="inbox-empty"><span className="portal-state-spinner"/><b>در حال دریافت گفتگوها…</b></div>
+      :items.length===0?<div className="inbox-empty"><MessageCircle size={28}/><b>گفت‌وگویی پیدا نشد</b><small>با دریافت پیام از کانال‌های متصل، گفتگوها اینجا نمایش داده می‌شوند.</small></div>
+      :items.map(item=><button type="button" className="inbox-row" key={item.kind+":"+item.id} onClick={()=>void openConversation(item)}>
+        <span className={"inbox-channel inbox-channel-"+item.channel}>{channelLabel(item.channel)}</span>
+        <span className="inbox-row-main"><b>{item.customer||"مشتری"}</b><small>{item.last_message||"هنوز پیامی ثبت نشده"}</small></span>
+        <span className="inbox-row-meta"><em className={"inbox-status inbox-status-"+item.status}>{statusLabel(item.status)}</em><small>{timeLabel(item.last_message_at)}</small>{Number(item.unread_count)>0&&<i>{Number(item.unread_count).toLocaleString("fa-IR")}</i>}</span>
+      </button>)}
+    </div>
+    <div className="inbox-list-footer"><span>{items.length.toLocaleString("fa-IR")} گفتگو</span><span>{canReply?"امکان پاسخ‌گویی فعال":"مشاهده گفتگوها"}</span></div>
+
+    {selected&&createPortal(<div className="inbox-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget){setSelected(null);setDetail(null)}}}>
+      <section className="inbox-modal" role="dialog" aria-modal="true" aria-labelledby="inbox-modal-title" dir="rtl">
+        <header className="inbox-modal-head">
+          <div><span className={"inbox-channel inbox-channel-"+selected.channel}>{channelLabel(selected.channel)}</span><h2 id="inbox-modal-title">{detail?.conversation.customer||selected.customer||"گفت‌وگو"}</h2><small>{detail?.conversation.username?("@"+detail.conversation.username+" · "):""}{detail?.conversation.account_name||selected.account_name||""}</small></div>
+          <button type="button" aria-label="بستن" onClick={()=>{setSelected(null);setDetail(null)}}><X size={18}/></button>
+        </header>
+        <div className="inbox-modal-controls">
+          {canAssign&&<label><span>مسئول گفتگو</span><select disabled={saving} value={detail?.conversation.assignee_id||""} onChange={e=>void updateConversation({assigneeId:e.target.value||null})}>
+            <option value="">بدون مسئول</option>{assignees.map(a=><option key={a.id} value={a.id}>{a.name} · {roleLabel(a.role)}</option>)}
+          </select></label>}
+          {canAssign&&<label><span>وضعیت</span><select disabled={saving} value={detail?.conversation.status||selected.status} onChange={e=>void updateConversation({status:e.target.value})}>
+            {selected.kind==="channel"?<><option value="open">باز</option><option value="pending">در انتظار</option><option value="closed">بسته</option></>:<><option value="open">باز</option><option value="closed">بسته</option><option value="archived">بایگانی</option></>}
+          </select></label>}
+          {detail?.conversation.ai_paused&&<span className="inbox-ai-paused">پاسخ خودکار متوقف است</span>}
+        </div>
+        {notice&&<div className="inbox-notice" role="status">{notice}</div>}
+        {modalError&&<div className="inbox-error" role="alert"><AlertCircle size={15}/>{modalError}</div>}
+        <div className="inbox-message-list">
+          {detailLoading?<div className="inbox-empty"><span className="portal-state-spinner"/><b>در حال دریافت پیام‌ها…</b></div>
+          :detail?.messages?.length?detail.messages.map(message=><article key={message.id} className={"inbox-message "+(message.direction==="outbound"?"inbox-message-out":"inbox-message-in")}>
+            <div className="inbox-message-meta"><b>{message.sender_type==="operator"?"اپراتور":message.sender_type==="assistant"?"دستیار هوشمند":message.sender_type==="system"?"سامانه":"مشتری"}</b><time>{timeLabel(message.occurred_at||message.created_at)}</time></div>
+            <p>{message.text_body||"پیام بدون متن"}</p>
+            {message.delivery_status==="failed"&&<small className="inbox-delivery-error">ارسال ناموفق: {message.error_message||"خطای نامشخص"}</small>}
+            {message.delivery_status==="queued"&&<small className="inbox-delivery-pending">در صف ارسال</small>}
+            {message.delivery_status==="sent"&&message.direction==="outbound"&&<small className="inbox-delivery-sent"><CheckCheck size={12}/> ارسال‌شده</small>}
+          </article>):<div className="inbox-empty"><MessageCircle size={24}/><b>هنوز پیامی ثبت نشده</b></div>}
+        </div>
+        {selected.kind==="legacy"?<div className="inbox-readonly-note">این گفت‌وگو از ساختار قدیمی ثبت شده و فعلاً فقط برای مشاهده در دسترس است.</div>
+        :!canReply?<div className="inbox-readonly-note">برای پاسخ‌گویی، مالک فضای کاری باید مجوز «پاسخ‌گویی به مشتری» را فعال کند.</div>
+        :<div className="inbox-composer"><textarea value={draft} onChange={e=>setDraft(e.target.value)} placeholder="پاسخ خود را بنویس…" maxLength={4000} rows={2}/>
+          <div><small>{draft.length.toLocaleString("fa-IR")} / ۴۰۰۰</small><button type="button" disabled={sending||!draft.trim()} onClick={()=>void sendReply()}>{sending?"در حال ارسال…":<><Send size={14}/> ارسال پاسخ</>}</button></div>
+        </div>}
+      </section>
+    </div>,document.body)}
+  </section>;
+}
