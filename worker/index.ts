@@ -1817,7 +1817,7 @@ function buildCatalogFactReply(data:any,userText:string):{answer:string;intent:"
     const lines=active.map((item:any,index:number)=>(index+1)+". "+String(item.name).trim()+" — "+catalogItemPriceLabel(item).replace(/^قیمت ثبت‌شده: /,"").replace(/^قیمت: /,"")+(item.category?" · "+item.category:""));
     return {answer:"بله، این محصولات در کاتالوگ ثبت و فعال هستند:\n\n"+lines.join("\n"),intent:"list"};
   }
-  const stop=new Set(["قیمت","محصول","محصولات","کالا","کالاها","چنده","چقدره","چقدر","هزینه","نرخ","دارید","دارین","داریم","موجود","هست","هستش","برای","رو","را","از","به","میخوام","میخواهم","لطفا","لطفاً","بگید","بگو"]);
+  const stop=new Set(["قیمت","محصول","محصولات","کالا","کالاها","چنده","چقدره","چقدر","هزینه","نرخ","دارید","دارین","داریم","موجود","هست","هستش","برای","رو","را","از","به","این","آن","اون","همین","میخوام","میخواهم","لطفا","لطفاً","بگید","بگو"]);
   const queryTokens=Array.from(new Set(text.split(/\s+/).filter((token:string)=>token.length>1&&!stop.has(token))));
   const ranked=allProducts.map((item:any)=>{
     const name=normalizeKnowledgeText(String(item.name));
@@ -1827,6 +1827,9 @@ function buildCatalogFactReply(data:any,userText:string):{answer:string;intent:"
     return {item,score:exact?100:matches.length?matches.length/Math.max(1,nameTokens.length):0};
   }).filter((entry:any)=>entry.score>0).sort((a:any,b:any)=>b.score-a.score);
   const candidates=ranked.length?ranked.filter((entry:any)=>entry.score===ranked[0].score):[];
+  if(candidates.length>1){
+    return {answer:"چند محصول با این توضیح در کاتالوگ داریم: "+candidates.map((entry:any)=>String(entry.item.name)).join("، ")+"؛ لطفاً نام دقیق محصول را مشخص کن.",intent:priceIntent?"price":"availability"};
+  }
   if(candidates.length===1){
     const item=candidates[0].item;
     if(item.available===false)return {answer:"محصول «"+item.name+"» در کاتالوگ ثبت شده، اما وضعیت آن غیرفعال است؛ در حال حاضر این محصول را نداریم.",intent:priceIntent?"price":"availability"};
