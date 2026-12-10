@@ -1818,3 +1818,30 @@ select option{
 @media(max-width:390px){
   .operator-permissions-modal .operator-permission-groups{grid-template-columns:minmax(0,1fr)}
 }
+
+
+/* Final Radix switch geometry: in RTL, the unchecked thumb starts on the
+   right and moves left when enabled. Keep the thumb inside the track. */
+.operator-permissions-modal .operator-permission-switch{
+  appearance:none;
+  -webkit-appearance:none;
+  display:inline-flex;
+  align-items:center;
+  justify-content:flex-start;
+  direction:rtl;
+  padding:3px;
+  overflow:hidden;
+  vertical-align:middle;
+}
+.operator-permissions-modal .operator-permission-switch-thumb{
+  flex:0 0 auto;
+  transform:translateX(0);
+}
+.operator-permissions-modal .operator-permission-switch[data-state="checked"] .operator-permission-switch-thumb{
+  transform:translateX(-14px);
+}
+@media(max-width:720px){
+  .operator-permissions-modal .operator-permission-switch[data-state="checked"] .operator-permission-switch-thumb{
+    transform:translateX(-13px);
+  }
+}
