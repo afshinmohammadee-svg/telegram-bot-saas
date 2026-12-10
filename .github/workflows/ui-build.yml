@@ -104,6 +104,13 @@ jobs:
             echo "Skipping authenticated Inbox tests: configure the four PREVIEW_* GitHub environment secrets."
           fi
 
+      - name: Send authorized Preview channel test messages
+        if: ${{ github.event_name == 'push' }}
+        env:
+          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+        run: node scripts/send-preview-inbox-test.mjs
+
 # Preview redeploy from the current redesign branch; no runtime configuration changes.
 
 # Trigger Preview validation for formatted prices and catalog-based orders.
