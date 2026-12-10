@@ -1919,7 +1919,9 @@ function knowledgeCoverage(texts:string[],userText:string){
   }));
 }
 function isConversationalGreeting(value:string){
-  return /^(?:سلام|درود|وقت بخیر|خسته نباشید|ممنون|متشکرم|مرسی|سپاس|خداحافظ|خوبی|چطوری)[.!؟\s]*$/u.test(normalizeKnowledgeText(value));
+  const tokens=normalizeKnowledgeText(value).split(/\s+/).filter(Boolean);
+  const greetingWords=new Set(["سلام","درود","وقت","بخیر","خسته","نباشید","ممنون","متشکرم","مرسی","سپاس","خداحافظ","خوبی","چطوری","از","شما","خیلی","راهنمایی","هم"]);
+  return tokens.length>0&&tokens.length<=6&&tokens.every(token=>greetingWords.has(token));
 }
 async function recordAiHandoff(pool:Pool,workspaceId:string,conversationId:string,channel:string,model:string,reason:string,inputCharacters:number){
   await pool.query("UPDATE public.channel_conversations SET status=$4,ai_paused=true,handoff_requested_at=COALESCE(handoff_requested_at,now()),handoff_reason=$2,updated_at=now() WHERE id=$1 AND workspace_id=$3",[conversationId,reason,workspaceId,"pending"]);
