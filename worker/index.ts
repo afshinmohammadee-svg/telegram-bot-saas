@@ -979,10 +979,12 @@ function hasWorkspaceFeature(entitlement:{features:Record<string,unknown>}|null,
   return entitlement?.features[feature]===true;
 }
 const DEFAULT_OPERATOR_PERMISSIONS:Record<string,boolean>={
+  // New operators start with read-only access. The owner explicitly grants
+  // write/manage permissions after reviewing the operator's responsibilities.
   "inbox.read":true,"customers.read":true,
-  "crm.read":true,"crm.write":true,"orders.read":true,"orders.create":true,"orders.manage":true,
-  "reservations.read":true,"reservations.manage":true,
-  "storefront_requests.read":true,"storefront_requests.manage":true
+  "crm.read":true,"crm.write":false,"orders.read":true,"orders.create":false,"orders.manage":false,
+  "reservations.read":true,"reservations.manage":false,
+  "storefront_requests.read":true,"storefront_requests.manage":false
 };
 function effectiveWorkspacePermissions(workspace:{owner:boolean;role:string;permissions:Record<string,unknown>}){
   if(workspace.owner||workspace.role==="admin")return Object.fromEntries(Object.keys(DEFAULT_OPERATOR_PERMISSIONS).map(key=>[key,true])) as Record<string,boolean>;
