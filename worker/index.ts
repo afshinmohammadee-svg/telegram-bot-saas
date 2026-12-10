@@ -1169,9 +1169,12 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       const locked=await client.query(`SELECT cc.id,cc.channel_account_id,cc.external_conversation_id,ca.channel,
         ca.credentials_ciphertext,ca.workspace_id
         FROM public.channel_conversations cc JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
-        WHERE cc.id=$1 AND cc.workspace_id=$2 FOR UPDATE OF cc`,[conversationId,workspace.id]);
+        WHERE cc.id=$1 AND cc.workspace_id=$2 AND ca.status='active' FOR UPDATE OF cc`,[conversationId,workspace.id]);
       if(!locked.rowCount){await client.query("ROLLBACK");return json({error:"گفت‌وگو پیدا نشد."},404);}
       conversation=locked.rows[0];
+      const channel=String(conversation.channel) as "telegram"|"bale"|"rubika"|"instagram";
+      const entitlement=await workspaceEntitlements(pool,workspace.id);
+      if(!hasWorkspaceChannel(entitlement,channel)){await client.query("ROLLBACK");return json({error:"پلن فعال این کانال اجازه ارسال پیام را نمی‌دهد."},402);}
       const duplicate=await client.query("SELECT id::text AS id,delivery_status FROM public.channel_messages WHERE conversation_id=$1 AND metadata->>'idempotency_key'=$2 LIMIT 1",[conversationId,idempotencyKey]);
       if(duplicate.rowCount&&duplicate.rows[0].delivery_status!=="failed"){
         await client.query("COMMIT");
