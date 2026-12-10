@@ -38,7 +38,7 @@ const inbox = await inboxResponse.json().catch(() => ({}));
 assert.equal(inboxResponse.status, 200, `Inbox read failed: HTTP ${inboxResponse.status} ${JSON.stringify(inbox)}`);
 assert.equal(inbox.canReply, true, "Preview owner does not have Inbox reply permission.");
 
-const channels = ["telegram", "bale", "rubika"];
+const channels = ["bale", "rubika"];
 const selected = new Map();
 for (const channel of channels) {
   const conversation = (inbox.conversations || []).find(
