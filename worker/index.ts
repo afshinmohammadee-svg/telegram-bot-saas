@@ -1017,6 +1017,225 @@ async function failChannelWebhookEvent(pool:Pool,eventId:string,error:unknown){
   const message=error instanceof Error?error.message:String(error);
   await pool.query("UPDATE public.channel_webhook_events SET processing_error=$2,received_at=now() WHERE id=$1 AND processed_at IS NULL",[eventId,message.slice(0,1000)]);
 }
+
+async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env,kind?:string,conversationId?:string){
+  const session=await getSessionWithRetry(request,auth);
+  const userId=session?.user?.id;
+  if(!userId)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  setRequestDbContext(pool,{userId,isSuperAdmin:session?.user?.role==="super_admin"});
+  const workspace=await accessibleWorkspace(pool,userId,session?.user?.name||"فضای کاری");
+  const canRead=hasWorkspacePermission(workspace,"inbox.read");
+  const canReply=hasWorkspacePermission(workspace,"inbox.reply");
+  const canAssign=hasWorkspacePermission(workspace,"inbox.assign");
+  if(!canRead)return json({error:"مجوز مشاهده گفت‌وگوها را نداری."},403);
+
+  if(request.method==="GET"&&!kind){
+    const url=new URL(request.url);
+    const status=(url.searchParams.get("status")||"").trim().slice(0,20);
+    const channel=(url.searchParams.get("channel")||"").trim().slice(0,20);
+    const search=(url.searchParams.get("q")||"").trim().slice(0,120);
+    const rows=await pool.query(`
+      SELECT * FROM (
+        SELECT cc.id::text AS id,'channel'::text AS kind,ca.channel,
+          COALESCE(NULLIF(c.display_name,''),NULLIF(c.username,''),'مشتری') AS customer,
+          c.username,cc.status::text AS status,cc.unread_count,cc.last_message_at,
+          lm.text_body AS last_message,cc.assigned_to_user_id AS assignee_id,
+          u.name AS assignee_name,cc.ai_paused,cc.handoff_reason,
+          COALESCE(ca.display_name,ca.channel) AS account_name
+        FROM public.channel_conversations cc
+        JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
+        LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
+        LEFT JOIN public."user" u ON u.id=cc.assigned_to_user_id
+        LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 1) lm ON true
+        WHERE cc.workspace_id=$1
+        UNION ALL
+        SELECT c.id::text AS id,'legacy'::text AS kind,'telegram'::text AS channel,
+          COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),NULLIF(v.username,''),'کاربر تلگرام') AS customer,
+          v.username,c.status::text AS status,c.unread_count,c.last_message_at,
+          lm.text_body AS last_message,c.assigned_operator_id AS assignee_id,
+          u.name AS assignee_name,false AS ai_paused,NULL::text AS handoff_reason,
+          COALESCE(b.display_name,'ربات تلگرام') AS account_name
+        FROM public.conversations c
+        JOIN public.bots b ON b.id=c.bot_id
+        LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
+        LEFT JOIN public."user" u ON u.id=c.assigned_operator_id
+        LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) lm ON true
+        WHERE b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')
+      ) inbox
+      WHERE ($4='' OR inbox.status=$4)
+        AND ($5='' OR inbox.channel=$5)
+        AND ($6='' OR concat_ws(' ',inbox.customer,inbox.username,inbox.last_message,inbox.account_name) ILIKE '%'||$6||'%')
+      ORDER BY inbox.last_message_at DESC NULLS LAST
+      LIMIT 100
+    `,[workspace.id,userId,workspace.role,status,channel,search]);
+    const assignees=canAssign?await pool.query(`SELECT m.user_id AS id,u.name,m.role
+      FROM public.workspace_members m JOIN public."user" u ON u.id=m.user_id
+      WHERE m.workspace_id=$1 AND m.role IN ('owner','admin','operator')
+      ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,u.name`,[workspace.id]):{rows:[]};
+    return json({conversations:rows.rows,assignees:assignees.rows,canReply,canAssign,workspaceRole:workspace.role});
+  }
+
+  if(!kind||!conversationId||!["channel","legacy"].includes(kind)||!/^[0-9a-f-]{36}$/i.test(conversationId)){
+    return json({error:"شناسه گفت‌وگو معتبر نیست."},400);
+  }
+
+  if(request.method==="GET"){
+    if(kind==="channel"){
+      const conversation=await pool.query(`SELECT cc.id::text AS id,'channel'::text AS kind,cc.workspace_id,ca.channel,
+        COALESCE(NULLIF(c.display_name,''),NULLIF(c.username,''),'مشتری') AS customer,c.username,
+        c.external_customer_id,cc.external_conversation_id,cc.status::text AS status,cc.unread_count,
+        cc.last_message_at,cc.assigned_to_user_id AS assignee_id,u.name AS assignee_name,
+        cc.ai_paused,cc.handoff_reason,ca.display_name AS account_name
+        FROM public.channel_conversations cc
+        JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
+        LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
+        LEFT JOIN public."user" u ON u.id=cc.assigned_to_user_id
+        WHERE cc.id=$1 AND cc.workspace_id=$2 LIMIT 1`,[conversationId,workspace.id]);
+      if(!conversation.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
+      const messages=await pool.query(`SELECT id::text AS id,direction,sender_type,text_body,attachments,
+        delivery_status,error_message,occurred_at,created_at
+        FROM public.channel_messages WHERE conversation_id=$1 ORDER BY created_at ASC LIMIT 300`,[conversationId]);
+      return json({conversation:conversation.rows[0],messages:messages.rows,canReply,canAssign});
+    }
+    const conversation=await pool.query(`SELECT c.id::text AS id,'legacy'::text AS kind,b.workspace_id,'telegram'::text AS channel,
+      COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),NULLIF(v.username,''),'کاربر تلگرام') AS customer,
+      v.username,v.telegram_user_id::text AS external_customer_id,v.chat_id::text AS external_conversation_id,
+      c.status::text AS status,c.unread_count,c.last_message_at,c.assigned_operator_id AS assignee_id,
+      u.name AS assignee_name,false AS ai_paused,COALESCE(b.display_name,'ربات تلگرام') AS account_name
+      FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id
+      LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
+      LEFT JOIN public."user" u ON u.id=c.assigned_operator_id
+      WHERE c.id=$1 AND (b.workspace_id=$2 OR (b.workspace_id IS NULL AND b.owner_id=$3 AND $4='owner')) LIMIT 1`,
+      [conversationId,workspace.id,userId,workspace.role]);
+    if(!conversation.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
+    const messages=await pool.query(`SELECT id::text AS id,direction,sender_type,text_body,'[]'::jsonb AS attachments,
+      delivery_status,error_message,sent_at AS occurred_at,created_at
+      FROM public.messages WHERE conversation_id=$1 ORDER BY created_at ASC LIMIT 300`,[conversationId]);
+    return json({conversation:conversation.rows[0],messages:messages.rows,canReply:false,canAssign});
+  }
+
+  if(request.method==="PATCH"){
+    if(!canAssign)return json({error:"مجوز تخصیص و مدیریت گفت‌وگو را نداری."},403);
+    let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+    const hasAssignee=Object.prototype.hasOwnProperty.call(body,"assigneeId");
+    const assigneeId=body.assigneeId===null?"":typeof body.assigneeId==="string"?body.assigneeId:undefined;
+    const nextStatus=typeof body.status==="string"?body.status:undefined;
+    if(hasAssignee&&assigneeId===undefined)return json({error:"مسئول انتخاب‌شده معتبر نیست."},400);
+    if(nextStatus&&!(kind==="channel"?["open","pending","closed"]:["open","closed","archived"]).includes(nextStatus))return json({error:"وضعیت انتخاب‌شده معتبر نیست."},400);
+    if(!hasAssignee&&!nextStatus)return json({error:"تغییری برای ذخیره ارسال نشده است."},400);
+    if(hasAssignee&&assigneeId){
+      const member=await pool.query("SELECT 1 FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role IN ('owner','admin','operator') LIMIT 1",[workspace.id,assigneeId]);
+      if(!member.rowCount)return json({error:"این عضو به فضای کاری دسترسی فعال ندارد."},400);
+    }
+    if(kind==="channel"){
+      const saved=await pool.query(`UPDATE public.channel_conversations SET
+        status=COALESCE($3,status),
+        assigned_to_user_id=CASE WHEN $4::boolean THEN NULLIF($5,'') ELSE assigned_to_user_id END,
+        ai_paused=CASE WHEN $4::boolean THEN NULLIF($5,'') IS NOT NULL ELSE ai_paused END,
+        last_operator_activity_at=CASE WHEN $4::boolean THEN now() ELSE last_operator_activity_at END,
+        updated_at=now()
+        WHERE id=$1 AND workspace_id=$2 RETURNING id`,
+        [conversationId,workspace.id,nextStatus||null,hasAssignee,assigneeId||""]);
+      if(!saved.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
+    }else{
+      const saved=await pool.query(`UPDATE public.conversations c SET
+        status=COALESCE($3::public.conversation_status,c.status),
+        assigned_operator_id=CASE WHEN $4::boolean THEN NULLIF($5,'') ELSE c.assigned_operator_id END,
+        updated_at=now()
+        FROM public.bots b WHERE c.id=$1 AND b.id=c.bot_id
+          AND (b.workspace_id=$2 OR (b.workspace_id IS NULL AND b.owner_id=$6 AND $7='owner'))
+        RETURNING c.id`,
+        [conversationId,workspace.id,nextStatus||null,hasAssignee,assigneeId||"",userId,workspace.role]);
+      if(!saved.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
+    }
+    await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'inbox.conversation.updated',$2::jsonb)",
+      [userId,JSON.stringify({workspaceId:workspace.id,conversationId,kind,assigneeId:hasAssignee?(assigneeId||null):undefined,status:nextStatus||undefined})]);
+    return json({success:true});
+  }
+
+  if(request.method==="POST"){
+    if(!canReply)return json({error:"مجوز پاسخ‌گویی به مشتری را نداری."},403);
+    if(kind!=="channel")return json({error:"پاسخ به گفت‌وگوهای قدیمی هنوز در مسیر ارسال یکپارچه فعال نشده است."},409);
+    let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"متن پیام معتبر نیست."},400)}
+    const messageText=typeof body.text==="string"?body.text.trim():"";
+    const idempotencyKey=typeof body.idempotencyKey==="string"?body.idempotencyKey:"";
+    if(!messageText||messageText.length>4000)return json({error:"متن پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد."},400);
+    if(!/^[A-Za-z0-9_-]{16,100}$/.test(idempotencyKey))return json({error:"شناسه یکتای ارسال معتبر نیست."},400);
+    const client=await pool.connect();
+    let messageId="";
+    let conversation:any=null;
+    try{
+      await client.query("BEGIN");
+      const locked=await client.query(`SELECT cc.id,cc.channel_account_id,cc.external_conversation_id,ca.channel,
+        ca.credentials_ciphertext,ca.workspace_id
+        FROM public.channel_conversations cc JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
+        WHERE cc.id=$1 AND cc.workspace_id=$2 FOR UPDATE OF cc`,[conversationId,workspace.id]);
+      if(!locked.rowCount){await client.query("ROLLBACK");return json({error:"گفت‌وگو پیدا نشد."},404);}
+      conversation=locked.rows[0];
+      const duplicate=await client.query("SELECT id::text AS id,delivery_status FROM public.channel_messages WHERE conversation_id=$1 AND metadata->>'idempotency_key'=$2 LIMIT 1",[conversationId,idempotencyKey]);
+      if(duplicate.rowCount&&duplicate.rows[0].delivery_status!=="failed"){
+        await client.query("COMMIT");
+        return json({success:true,duplicate:true,messageId:duplicate.rows[0].id,deliveryStatus:duplicate.rows[0].delivery_status});
+      }
+      if(duplicate.rowCount){
+        messageId=String(duplicate.rows[0].id);
+        await client.query("UPDATE public.channel_messages SET text_body=$2,delivery_status='queued',error_message=NULL WHERE id=$1",[messageId,messageText]);
+      }else{
+        const inserted=await client.query(`INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,metadata,delivery_status)
+          VALUES($1,$2,'outbound','operator',$3,$4::jsonb,'queued') RETURNING id::text AS id`,
+          [conversationId,"pending:"+idempotencyKey,messageText,JSON.stringify({idempotency_key:idempotencyKey,actor_user_id:userId})]);
+        messageId=String(inserted.rows[0].id);
+      }
+      await client.query("UPDATE public.channel_conversations SET ai_paused=true,last_operator_activity_at=now(),updated_at=now() WHERE id=$1",[conversationId]);
+      await client.query("COMMIT");
+    }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}
+    finally{client.release()}
+
+    try{
+      const channel=String(conversation.channel);
+      const credential=await decryptCredential(env,String(conversation.credentials_ciphertext));
+      const textBody=formatChannelAnswer(messageText);
+      let response:Response,data:any,providerMessageId="";
+      if(channel==="instagram"){
+        if(!credential.accountId||!credential.accessToken)throw new Error("اطلاعات اتصال اینستاگرام کامل نیست.");
+        response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{
+          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:String(conversation.external_conversation_id)},message:{text:textBody}})
+        });
+        data=await response.json() as any;
+        providerMessageId=String(data.message_id||"");
+      }else if(channel==="rubika"){
+        if(!credential.token)throw new Error("توکن اتصال روبیکا پیدا نشد.");
+        response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{
+          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(conversation.external_conversation_id),text:textBody})
+        });
+        data=await response.json() as any;
+        providerMessageId=String(data.data?.message_id||data.message_id||"");
+        if(!response.ok||data.status!=="OK")throw new Error(data.status_det||"ارسال پیام در روبیکا ناموفق بود.");
+      }else{
+        if(!credential.token)throw new Error("توکن اتصال پیام‌رسان پیدا نشد.");
+        const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
+        response=await fetch(base+credential.token+"/sendMessage",{
+          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(conversation.external_conversation_id),text:textBody})
+        });
+        data=await response.json() as any;
+        providerMessageId=String(data.result?.message_id||"");
+        if(!response.ok||data.ok!==true)throw new Error(data.description||"ارسال پیام ناموفق بود.");
+      }
+      if(!response.ok||!providerMessageId)throw new Error(data?.error?.message||"پیام ارسال شد اما شناسه تأییدشده‌ای از پیام‌رسان دریافت نشد.");
+      await pool.query("UPDATE public.channel_messages SET delivery_status='sent',sent_at=now(),occurred_at=now(),metadata=metadata||jsonb_build_object('provider_message_id',$2) WHERE id=$1",[messageId,providerMessageId]);
+      await pool.query("UPDATE public.channel_conversations SET last_message_at=now(),unread_count=0,updated_at=now() WHERE id=$1",[conversationId]);
+      await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'inbox.reply.sent',$2::jsonb)",
+        [userId,JSON.stringify({workspaceId:workspace.id,conversationId,channel,providerMessageId})]);
+      return json({success:true,messageId,deliveryStatus:"sent"},201);
+    }catch(error){
+      const message=error instanceof Error?error.message:"ارسال پیام ناموفق بود.";
+      await pool.query("UPDATE public.channel_messages SET delivery_status='failed',error_message=$2 WHERE id=$1",[messageId,message.slice(0,500)]);
+      return json({error:"ارسال پیام انجام نشد: "+message.slice(0,240),messageId,deliveryStatus:"failed"},502);
+    }
+  }
+  return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+}
+
 async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
@@ -2904,6 +3123,16 @@ export default {
         if(channel!=="telegram"&&!pathSecret)return json({error:"مسیر وب‌هوک معتبر نیست."},404);
         const pool=dbPool();
         return await channelWebhook(request,channel as "telegram"|"bale"|"rubika",accountId,pool,env,pathSecret);
+      }
+
+      if (url.pathname === "/api/inbox" && request.method === "GET") {
+        const { auth, pool } = runtime();
+        return await inboxApi(request,auth,pool,env);
+      }
+      const inboxConversationMatch=url.pathname.match(/^\/api\/inbox\/(channel|legacy)\/([0-9a-f-]{36})$/i);
+      if(inboxConversationMatch&&["GET","POST","PATCH"].includes(request.method)){
+        const {auth,pool}=runtime();
+        return await inboxApi(request,auth,pool,env,inboxConversationMatch[1].toLowerCase(),inboxConversationMatch[2]);
       }
 
       if (url.pathname === "/api/business-team" && ["GET","POST","PUT","DELETE"].includes(request.method)) {
