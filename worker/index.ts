@@ -1041,6 +1041,8 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
           c.username,cc.status::text AS status,cc.unread_count,cc.last_message_at,
           lm.text_body AS last_message,cc.assigned_to_user_id AS assignee_id,
           u.name AS assignee_name,cc.ai_paused,cc.handoff_reason,
+          COALESCE(cc.metadata->>'inbox_priority','normal') AS priority,
+          COALESCE(cc.metadata->'inbox_tags','[]'::jsonb) AS tags,
           COALESCE(ca.display_name,ca.channel) AS account_name
         FROM public.channel_conversations cc
         JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
@@ -1054,6 +1056,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
           v.username,c.status::text AS status,c.unread_count,c.last_message_at,
           lm.text_body AS last_message,c.assigned_operator_id AS assignee_id,
           u.name AS assignee_name,false AS ai_paused,NULL::text AS handoff_reason,
+          'normal'::text AS priority,'[]'::jsonb AS tags,
           COALESCE(b.display_name,'ربات تلگرام') AS account_name
         FROM public.conversations c
         JOIN public.bots b ON b.id=c.bot_id
@@ -1085,7 +1088,11 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         COALESCE(NULLIF(c.display_name,''),NULLIF(c.username,''),'مشتری') AS customer,c.username,
         c.external_customer_id,cc.external_conversation_id,cc.status::text AS status,cc.unread_count,
         cc.last_message_at,cc.assigned_to_user_id AS assignee_id,u.name AS assignee_name,
-        cc.ai_paused,cc.handoff_reason,ca.display_name AS account_name
+        cc.ai_paused,cc.handoff_reason,
+        COALESCE(cc.metadata->>'inbox_priority','normal') AS priority,
+        COALESCE(cc.metadata->'inbox_tags','[]'::jsonb) AS tags,
+        COALESCE(cc.metadata->'inbox_notes','[]'::jsonb) AS notes,
+        ca.display_name AS account_name
         FROM public.channel_conversations cc
         JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
         LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
@@ -1120,9 +1127,22 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
     const hasAssignee=Object.prototype.hasOwnProperty.call(body,"assigneeId");
     const assigneeId=body.assigneeId===null?"":typeof body.assigneeId==="string"?body.assigneeId:undefined;
     const nextStatus=typeof body.status==="string"?body.status:undefined;
+    const hasPriority=Object.prototype.hasOwnProperty.call(body,"priority");
+    const priority=typeof body.priority==="string"?body.priority:"";
+    const hasTags=Object.prototype.hasOwnProperty.call(body,"tags");
     if(hasAssignee&&assigneeId===undefined)return json({error:"مسئول انتخاب‌شده معتبر نیست."},400);
     if(nextStatus&&!(kind==="channel"?["open","pending","closed"]:["open","closed","archived"]).includes(nextStatus))return json({error:"وضعیت انتخاب‌شده معتبر نیست."},400);
-    if(!hasAssignee&&!nextStatus)return json({error:"تغییری برای ذخیره ارسال نشده است."},400);
+    if(hasPriority&&!["low","normal","high","urgent"].includes(priority))return json({error:"اولویت گفتگو معتبر نیست."},400);
+    let normalizedTags:string[]=[];
+    if(hasTags){
+      if(!Array.isArray(body.tags)||body.tags.length>10||body.tags.some(tag=>typeof tag!=="string"||tag.trim().length<1||tag.trim().length>24))return json({error:"برچسب‌ها باید حداکثر ۱۰ مورد و هرکدام حداکثر ۲۴ نویسه باشند."},400);
+      normalizedTags=[...new Map((body.tags as string[]).map(tag=>[tag.trim().toLocaleLowerCase("fa"),tag.trim()])).values()];
+    }
+    if((hasPriority||hasTags)&&kind!=="channel")return json({error:"مدیریت برچسب و اولویت برای گفت‌وگوهای قدیمی فعال نیست."},409);
+    if(!hasAssignee&&!nextStatus&&!hasPriority&&!hasTags)return json({error:"تغییری برای ذخیره ارسال نشده است."},400);
+    const metadataPatch:Record<string,unknown>={};
+    if(hasPriority)metadataPatch.inbox_priority=priority;
+    if(hasTags)metadataPatch.inbox_tags=normalizedTags;
     if(hasAssignee&&assigneeId){
       const member=await pool.query("SELECT 1 FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role IN ('owner','admin','operator') LIMIT 1",[workspace.id,assigneeId]);
       if(!member.rowCount)return json({error:"این عضو به فضای کاری دسترسی فعال ندارد."},400);
@@ -1133,9 +1153,10 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         assigned_to_user_id=CASE WHEN $4::boolean THEN NULLIF($5,'') ELSE assigned_to_user_id END,
         ai_paused=CASE WHEN $4::boolean THEN NULLIF($5,'') IS NOT NULL ELSE ai_paused END,
         last_operator_activity_at=CASE WHEN $4::boolean THEN now() ELSE last_operator_activity_at END,
+        metadata=COALESCE(metadata,'{}'::jsonb)||$8::jsonb,
         updated_at=now()
         WHERE id=$1 AND workspace_id=$2 RETURNING id`,
-        [conversationId,workspace.id,nextStatus||null,hasAssignee,assigneeId||""]);
+        [conversationId,workspace.id,nextStatus||null,hasAssignee,assigneeId||"",null,null,JSON.stringify(metadataPatch)]);
       if(!saved.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
     }else{
       const saved=await pool.query(`UPDATE public.conversations c SET
@@ -1155,9 +1176,27 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
 
   if(request.method==="POST"){
     if(!canReply)return json({error:"مجوز پاسخ‌گویی به مشتری را نداری."},403);
-    if(kind!=="channel")return json({error:"پاسخ به گفت‌وگوهای قدیمی هنوز در مسیر ارسال یکپارچه فعال نشده است."},409);
-    let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"متن پیام معتبر نیست."},400)}
+    if(kind!=="channel")return json({error:"عملیات روی گفت‌وگوهای قدیمی هنوز فعال نشده است."},409);
+    let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
     const messageText=typeof body.text==="string"?body.text.trim():"";
+    if(body.action==="note"){
+      if(!messageText||messageText.length>2000)return json({error:"یادداشت باید بین ۱ تا ۲۰۰۰ نویسه باشد."},400);
+      const note={id:crypto.randomUUID(),text:messageText,authorId:userId,authorName:session?.user?.name||"اپراتور",createdAt:new Date().toISOString()};
+      const saved=await pool.query(`UPDATE public.channel_conversations SET
+        metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{inbox_notes}',
+          (SELECT COALESCE(jsonb_agg(recent.note ORDER BY recent.ordinality),'[]'::jsonb) FROM (
+            SELECT note,ordinality FROM jsonb_array_elements(COALESCE(channel_conversations.metadata->'inbox_notes','[]'::jsonb)||jsonb_build_array($3::jsonb))
+              WITH ORDINALITY AS notes(note,ordinality)
+            ORDER BY ordinality DESC LIMIT 100
+          ) recent),true),
+        updated_at=now()
+        WHERE id=$1 AND workspace_id=$2 RETURNING id`,
+        [conversationId,workspace.id,JSON.stringify(note)]);
+      if(!saved.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
+      await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'inbox.note.created',$2::jsonb)",
+        [userId,JSON.stringify({workspaceId:workspace.id,conversationId,noteId:note.id})]);
+      return json({success:true,note});
+    }
     const idempotencyKey=typeof body.idempotencyKey==="string"?body.idempotencyKey:"";
     if(!messageText||messageText.length>4000)return json({error:"متن پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد."},400);
     if(!/^[A-Za-z0-9_-]{16,100}$/.test(idempotencyKey))return json({error:"شناسه یکتای ارسال معتبر نیست."},400);

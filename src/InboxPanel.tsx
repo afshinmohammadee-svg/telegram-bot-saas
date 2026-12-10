@@ -1,19 +1,20 @@
 import {useCallback,useEffect,useState} from "react";
 import {createPortal} from "react-dom";
-import {MessageCircle,RefreshCw,Search,X,Send,CheckCheck,AlertCircle} from "lucide-react";
+import {MessageCircle,RefreshCw,Search,X,Send,CheckCheck,AlertCircle,NotebookPen,Tag} from "lucide-react";
 
 type InboxConversation={
   id:string;kind:"channel"|"legacy";channel:string;customer:string;username?:string|null;
   status:string;unread_count:number;last_message_at?:string|null;last_message?:string|null;
   assignee_id?:string|null;assignee_name?:string|null;ai_paused?:boolean;handoff_reason?:string|null;
-  account_name?:string|null;
+  account_name?:string|null;priority?:string;tags?:string[];
 };
 type InboxMessage={
   id:string;direction:string;sender_type:string;text_body?:string|null;delivery_status:string;
   error_message?:string|null;occurred_at?:string|null;created_at:string;
 };
 type Assignee={id:string;name:string;role:string};
-type InboxDetail={conversation:InboxConversation&{external_customer_id?:string;external_conversation_id?:string};messages:InboxMessage[]};
+type InboxNote={id:string;text:string;authorId:string;authorName:string;createdAt:string};
+type InboxDetail={conversation:InboxConversation&{external_customer_id?:string;external_conversation_id?:string;priority?:string;tags?:string[]};messages:InboxMessage[];notes?:InboxNote[]};
 
 function timeLabel(value?:string|null){
   if(!value)return "";
@@ -45,6 +46,7 @@ export default function InboxPanel(){
   const [detail,setDetail]=useState<InboxDetail|null>(null);
   const [detailLoading,setDetailLoading]=useState(false);
   const [draft,setDraft]=useState("");
+  const [tagDraft,setTagDraft]=useState("");
   const [idempotencyKey,setIdempotencyKey]=useState("");
   const [sending,setSending]=useState(false);
   const [saving,setSaving]=useState(false);
@@ -76,13 +78,13 @@ export default function InboxPanel(){
       const response=await fetch("/api/inbox/"+item.kind+"/"+item.id,{credentials:"same-origin"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"دریافت تاریخچه گفتگو ناموفق بود.");
-      setDetail(data);setCanReply(data.canReply===true);setCanAssign(data.canAssign===true);
+      setDetail(data);setTagDraft((data.conversation?.tags||[]).join(", "));setCanReply(data.canReply===true);setCanAssign(data.canAssign===true);
     }catch(e){setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
     finally{setDetailLoading(false);}
   }
 
   async function openConversation(item:InboxConversation){
-    setSelected(item);setDetail(null);setDraft("");setIdempotencyKey("");setNotice("");setModalError("");
+    setSelected(item);setDetail(null);setDraft("");setTagDraft((item.tags||[]).join(", "));setIdempotencyKey("");setNotice("");setModalError("");
     await loadDetail(item);
   }
 
@@ -96,6 +98,24 @@ export default function InboxPanel(){
       setNotice("تغییرات ذخیره شد.");await load();await loadDetail(selected);
     }catch(e){setModalError(e instanceof Error?e.message:"ذخیره تغییرات انجام نشد.");}
     finally{setSaving(false);}
+  }
+
+  async function sendNote(){
+    if(!selected||!detail||sending||!draft.trim()||selected.kind!=="channel"||!canReply)return;
+    setSending(true);setModalError("");setNotice("");
+    try{
+      const response=await fetch("/api/inbox/"+selected.kind+"/"+selected.id,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"note",text:draft.trim()})});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"ثبت یادداشت انجام نشد.");
+      setDraft("");setNotice("یادداشت داخلی ثبت شد.");await loadDetail(selected);
+    }catch(e){setModalError(e instanceof Error?e.message:"ثبت یادداشت انجام نشد.");}
+    finally{setSending(false);}
+  }
+
+  async function saveMetadata(){
+    if(!detail||!selected||saving||selected.kind!=="channel")return;
+    const tags=tagDraft.split(",").map(tag=>tag.trim()).filter(Boolean);
+    await updateConversation({priority:detail.conversation.priority||"normal",tags});
   }
 
   async function sendReply(){
@@ -154,6 +174,9 @@ export default function InboxPanel(){
           {canAssign&&<label><span>وضعیت</span><select disabled={saving} value={detail?.conversation.status||selected.status} onChange={e=>void updateConversation({status:e.target.value})}>
             {selected.kind==="channel"?<><option value="open">باز</option><option value="pending">در انتظار</option><option value="closed">بسته</option></>:<><option value="open">باز</option><option value="closed">بسته</option><option value="archived">بایگانی</option></>}
           </select></label>}
+          {canAssign&&selected.kind==="channel"&&<label><span>اولویت</span><select disabled={saving} value={detail?.conversation.priority||"normal"} onChange={e=>void updateConversation({priority:e.target.value})}><option value="low">کم</option><option value="normal">عادی</option><option value="high">زیاد</option><option value="urgent">فوری</option></select></label>}
+          {canAssign&&selected.kind==="channel"&&<label className="inbox-tags-field"><span>برچسب‌ها · با ویرگول جدا کن</span><input value={tagDraft} onChange={e=>setTagDraft(e.target.value)} placeholder="مثلاً پیگیری، خرید"/></label>}
+          {canAssign&&selected.kind==="channel"&&<button type="button" className="inbox-meta-save" disabled={saving} onClick={()=>void saveMetadata()}><Tag size={13}/> ذخیره</button>}
           {detail?.conversation.ai_paused&&<span className="inbox-ai-paused">پاسخ خودکار متوقف است</span>}
         </div>
         {notice&&<div className="inbox-notice" role="status">{notice}</div>}
@@ -168,10 +191,11 @@ export default function InboxPanel(){
             {message.delivery_status==="sent"&&message.direction==="outbound"&&<small className="inbox-delivery-sent"><CheckCheck size={12}/> ارسال‌شده</small>}
           </article>):<div className="inbox-empty"><MessageCircle size={24}/><b>هنوز پیامی ثبت نشده</b></div>}
         </div>
+        {!!detail?.notes?.length&&<div className="inbox-notes-list"><div className="inbox-notes-title"><NotebookPen size={13}/> یادداشت‌های داخلی <small>{detail.notes.length.toLocaleString("fa-IR")}</small></div>{detail.notes.map(note=><article className="inbox-note" key={note.id}><div><b>{note.authorName||"اپراتور"}</b><time>{timeLabel(note.createdAt)}</time></div><p>{note.text}</p></article>)}</div>}
         {selected.kind==="legacy"?<div className="inbox-readonly-note">این گفت‌وگو از ساختار قدیمی ثبت شده و فعلاً فقط برای مشاهده در دسترس است.</div>
-        :!canReply?<div className="inbox-readonly-note">برای پاسخ‌گویی، مالک فضای کاری باید مجوز «پاسخ‌گویی به مشتری» را فعال کند.</div>
-        :<div className="inbox-composer"><textarea value={draft} onChange={e=>setDraft(e.target.value)} placeholder="پاسخ خود را بنویس…" maxLength={4000} rows={2}/>
-          <div><small>{draft.length.toLocaleString("fa-IR")} / ۴۰۰۰</small><button type="button" disabled={sending||!draft.trim()} onClick={()=>void sendReply()}>{sending?"در حال ارسال…":<><Send size={14}/> ارسال پاسخ</>}</button></div>
+        :!canReply?<div className="inbox-readonly-note">برای پاسخ‌گویی و یادداشت داخلی، مالک فضای کاری باید مجوز «پاسخ‌گویی به مشتری» را فعال کند.</div>
+        :<div className="inbox-composer"><textarea value={draft} onChange={e=>setDraft(e.target.value)} placeholder="پاسخ یا یادداشت داخلی را بنویس…" maxLength={4000} rows={2}/>
+          <div><small>{draft.length.toLocaleString("fa-IR")} / ۴۰۰۰</small><div className="inbox-composer-actions"><button type="button" className="inbox-note-button" disabled={sending||!draft.trim()} onClick={()=>void sendNote()}><NotebookPen size={13}/> یادداشت داخلی</button><button type="button" disabled={sending||!draft.trim()} onClick={()=>void sendReply()}>{sending?"در حال ارسال…":<><Send size={14}/> ارسال پاسخ</>}</button></div></div>
         </div>}
       </section>
     </div>,document.body)}
