@@ -1452,3 +1452,47 @@ select option{
     justify-content:center;
   }
 }
+
+
+/* Compact operator wizard for narrow phones: keep both actions visible and side by side. */
+@media(max-width:720px){
+  .business-team-wizard-backdrop{
+    align-items:center!important;
+    justify-content:center!important;
+    padding:12px 12px max(12px,env(safe-area-inset-bottom))!important;
+  }
+  .business-team-wizard{
+    width:100%!important;
+    max-width:440px!important;
+    max-height:82vh!important;
+    max-height:82dvh!important;
+    padding:13px 13px 9px!important;
+    border-radius:18px!important;
+  }
+  .business-team-wizard>header{gap:7px!important;margin-bottom:7px!important}
+  .business-team-wizard h2{font-size:17px!important;line-height:1.4!important}
+  .business-team-wizard>header p{font-size:11px!important;line-height:1.55!important;margin-top:3px!important}
+  .business-team-wizard .portal-wizard-progress{margin-bottom:7px!important}
+  .business-team-wizard .portal-wizard-content{
+    padding:2px 2px 8px!important;
+    min-height:0!important;
+  }
+  .business-team-wizard .portal-fields{gap:9px!important;margin:5px 0 2px!important}
+  .business-team-wizard .portal-fields label{font-size:12px!important;line-height:1.6!important}
+  .business-team-wizard .portal-fields input{
+    height:44px!important;min-height:44px!important;padding:0 11px!important;
+  }
+  .business-team-wizard .portal-modal-actions{
+    grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)!important;
+    gap:8px!important;margin-top:6px!important;padding:8px 0 max(2px,env(safe-area-inset-bottom))!important;
+  }
+  .business-team-wizard .portal-modal-actions button{
+    min-height:42px!important;height:auto!important;padding:7px 8px!important;
+    font-size:12px!important;line-height:1.5!important;white-space:normal!important;
+  }
+}
+@media(max-width:390px){
+  .business-team-wizard .portal-modal-actions{
+    grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)!important;
+  }
+}
