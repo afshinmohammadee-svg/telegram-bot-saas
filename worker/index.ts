@@ -1264,7 +1264,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         if(!response.ok||data.ok!==true)throw new Error(data.description||"ارسال پیام ناموفق بود.");
       }
       if(!response.ok||!providerMessageId)throw new Error(data?.error?.message||"پیام ارسال شد اما شناسه تأییدشده‌ای از پیام‌رسان دریافت نشد.");
-      await pool.query("UPDATE public.channel_messages SET delivery_status='sent',sent_at=now(),occurred_at=now(),metadata=metadata||jsonb_build_object('provider_message_id',$2) WHERE id=$1",[messageId,providerMessageId]);
+      await pool.query("UPDATE public.channel_messages SET delivery_status='sent',sent_at=now(),occurred_at=now(),metadata=metadata||jsonb_build_object('provider_message_id',$2::text) WHERE id=$1",[messageId,providerMessageId]);
       await pool.query("UPDATE public.channel_conversations SET last_message_at=now(),unread_count=0,updated_at=now() WHERE id=$1",[conversationId]);
       await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'inbox.reply.sent',$2::jsonb)",
         [userId,JSON.stringify({workspaceId:workspace.id,conversationId,channel,providerMessageId})]);
