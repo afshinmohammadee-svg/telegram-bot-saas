@@ -1523,7 +1523,9 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
   const workspaceId=workspace.id;
   if(request.method==="GET"){
     const result=await pool.query("SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-    return json({settings:result.rows[0]||{enabled:false,auto_reply_group_messages:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75},canManage:workspace.owner});
+    const settings=result.rows[0]||{enabled:false,auto_reply_group_messages:false,provider:"workers_ai",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",system_prompt:"",fallback_behavior:"handoff",confidence_threshold:0.75};
+    // Operators may view the AI status, but private system instructions stay owner-only.
+    return json({settings:workspace.owner?settings:{...settings,system_prompt:""},canManage:workspace.owner});
   }
   if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند تنظیمات دستیار را تغییر دهد."},403);
   let body:Record<string,unknown>;
