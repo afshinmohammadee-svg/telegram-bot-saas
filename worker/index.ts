@@ -1924,12 +1924,18 @@ function buildCatalogFactReply(data:any,userText:string):{answer:string;intent:"
   const queryTokens=Array.from(new Set(text.split(/\s+/).filter((token:string)=>token.length>1&&!stop.has(token))));
   const ranked=allProducts.map((item:any)=>{
     const name=normalizeKnowledgeText(String(item.name));
-    const nameTokens=name.split(/\s+/).filter((token:string)=>token.length>1);
+    const nameTokens=name.split(/\\s+/).filter((token:string)=>token.length>1);
     const matches=nameTokens.filter((token:string)=>queryTokens.includes(token)||text.includes(token));
-    const exact=name&&text.includes(name);
-    return {item,score:exact?100:matches.length?matches.length/Math.max(1,nameTokens.length):0};
+    const exact=Boolean(name&&text.includes(name));
+    return {item,nameLength:name.length,exact,score:exact?100:matches.length?matches.length/Math.max(1,nameTokens.length):0};
   }).filter((entry:any)=>entry.score>0).sort((a:any,b:any)=>b.score-a.score);
-  const candidates=ranked.length?ranked.filter((entry:any)=>entry.score===ranked[0].score):[];
+  // Prefer the longest exact product name when one catalog name is contained in another.
+  // This avoids treating "لباس" and "لباس سفید چهارخانه" as equally exact matches.
+  const exactMatches=ranked.filter((entry:any)=>entry.exact);
+  const longestExactName=exactMatches.reduce((max:number,entry:any)=>Math.max(max,entry.nameLength),0);
+  const candidates=exactMatches.length
+    ?exactMatches.filter((entry:any)=>entry.nameLength===longestExactName)
+    :ranked.length?ranked.filter((entry:any)=>entry.score===ranked[0].score):[];
   if(candidates.length>1){
     return {answer:"چند محصول با این توضیح در کاتالوگ داریم: "+candidates.map((entry:any)=>String(entry.item.name)).join("، ")+"؛ لطفاً نام دقیق محصول را مشخص کن.",intent:priceIntent?"price":"availability"};
   }
