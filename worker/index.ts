@@ -699,11 +699,9 @@ async function instagramOAuthStart(request:Request,auth:ReturnType<typeof create
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند اینستاگرام را متصل کند."},403);
   const workspaceId=workspace.id;
-  const entitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
-    WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
-    ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-  if(!entitlement.rowCount)return json({error:"برای اتصال کانال ابتدا یک پلن فعال کن."},402);
-  if(entitlement.rows[0].features?.channels?.instagram!==true)return json({error:"اتصال اینستاگرام در پلن فعلی فعال نیست."},403);
+  const entitlement=await workspaceEntitlements(pool,workspaceId);
+  if(!entitlement)return json({error:"برای اتصال کانال ابتدا یک پلن فعال کن."},402);
+  if(!hasWorkspaceChannel(entitlement,"instagram"))return json({error:"اتصال اینستاگرام در پلن فعلی فعال نیست."},403);
   const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
   await pool.query("DELETE FROM public.instagram_oauth_sessions WHERE expires_at<now() OR status IN ('completed','failed')");
   await pool.query("INSERT INTO public.instagram_oauth_sessions(state_hash,user_id,workspace_id,status,expires_at) VALUES($1,$2,$3,'started',now()+interval '10 minutes')",[await sha256(state),session.user.id,workspaceId]);
