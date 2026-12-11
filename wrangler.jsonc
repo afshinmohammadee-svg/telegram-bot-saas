@@ -37,5 +37,21 @@
   },
   "ai": {
     "binding": "AI"
+  },
+  "previews": {
+    "vars": {
+      "APP_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
+      "BETTER_AUTH_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
+      "DEPLOY_ENV": "preview"
+    },
+    "hyperdrive": [
+      {
+        "binding": "HYPERDRIVE",
+        "id": "f2a567255fac4d77bd842ac369c0c642"
+      }
+    ],
+    "ai": {
+      "binding": "AI"
+    }
   }
 }
