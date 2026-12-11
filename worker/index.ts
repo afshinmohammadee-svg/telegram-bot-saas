@@ -1065,6 +1065,7 @@ async function legacyInboxReply(pool:Pool,env:Env,workspaceId:string,userId:stri
     throw error;
   }finally{client.release()}
 
+  let providerMessageId="";
   try{
     const credential=await decryptCredential(env,String(conversation.credentials_ciphertext));
     if(!credential.token)throw new Error("توکن اتصال تلگرام پیدا نشد.");
@@ -1073,20 +1074,36 @@ async function legacyInboxReply(pool:Pool,env:Env,workspaceId:string,userId:stri
       body:JSON.stringify({chat_id:String(conversation.chat_id),text:formatChannelAnswer(messageText)})
     });
     const data=await response.json() as any;
-    const providerMessageId=String(data.result?.message_id||"");
+    providerMessageId=String(data.result?.message_id||"");
     if(!response.ok||data.ok!==true||!providerMessageId)throw new Error(data.description||"ارسال پیام در تلگرام ناموفق بود.");
-    await pool.query(`UPDATE public.messages SET telegram_message_id=$2,delivery_status='sent',sent_at=now(),
-      error_message=NULL,telegram_payload=COALESCE(telegram_payload,'{}'::jsonb)||jsonb_build_object('provider_message_id',$2::text)
-      WHERE id=$1`,[messageId,providerMessageId]);
-    await pool.query("UPDATE public.conversations SET last_message_at=now(),unread_count=0,updated_at=now() WHERE id=$1",[conversationId]);
-    await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'inbox.reply.sent',$2::jsonb)",
-      [userId,JSON.stringify({workspaceId,conversationId,channel:"telegram",legacy:true,providerMessageId})]);
-    return json({success:true,messageId,deliveryStatus:"sent"},201);
   }catch(error){
     const reason=error instanceof Error?error.message:"ارسال پیام ناموفق بود.";
     await pool.query("UPDATE public.messages SET delivery_status='failed',error_message=$2 WHERE id=$1",[messageId,reason.slice(0,500)]);
     return json({error:"ارسال پیام انجام نشد: "+reason.slice(0,240),messageId,deliveryStatus:"failed"},502);
   }
+
+  let providerIdPersisted=true;
+  try{
+    await pool.query(`UPDATE public.messages SET telegram_message_id=$2::bigint,delivery_status='sent',sent_at=now(),
+      error_message=NULL,telegram_payload=COALESCE(telegram_payload,'{}'::jsonb)||jsonb_build_object('provider_message_id',($2::bigint)::text)
+      WHERE id=$1`,[messageId,providerMessageId]);
+  }catch(error){
+    providerIdPersisted=false;
+    const reason=error instanceof Error?error.message:"ذخیره شناسه پیام ناموفق بود.";
+    await pool.query(`UPDATE public.messages SET delivery_status='sent',sent_at=now(),error_message=$2,
+      telegram_payload=COALESCE(telegram_payload,'{}'::jsonb)||jsonb_build_object('provider_message_id',$3::text,'provider_id_persisted',false)
+      WHERE id=$1`,[messageId,"Telegram accepted the message; provider ID persistence fallback used: "+reason.slice(0,300),providerMessageId]);
+  }
+
+  try{
+    await pool.query("UPDATE public.conversations SET last_message_at=now(),unread_count=0,updated_at=now() WHERE id=$1",[conversationId]);
+    await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'inbox.reply.sent',$2::jsonb)",
+      [userId,JSON.stringify({workspaceId,conversationId,channel:"telegram",legacy:true,providerMessageId,providerIdPersisted})]);
+  }catch(error){
+    const reason=error instanceof Error?error.message:"به‌روزرسانی سوابق ارسال ناموفق بود.";
+    return json({success:true,messageId,deliveryStatus:"sent",providerIdPersisted,warning:"پیام توسط تلگرام پذیرفته شد؛ به‌روزرسانی اطلاعات تکمیلی ناموفق بود: "+reason.slice(0,180)},201);
+  }
+  return json({success:true,messageId,deliveryStatus:"sent",providerIdPersisted},201);
 }
 
 async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env,kind?:string,conversationId?:string){
