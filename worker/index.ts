@@ -220,14 +220,16 @@ function createRequestPool(env: Env): Pool {
   return pool;
 }
 
-function getRuntime(env: Env, pool: Pool) {
-  const baseURL = env.BETTER_AUTH_URL || env.APP_URL;
+function getRuntime(env: Env, pool: Pool, requestOrigin?: string) {
+  const baseURL = requestOrigin || env.BETTER_AUTH_URL || env.APP_URL;
   const context = requestRlsContexts.get(pool) || {};
+  const trustedOrigins = [env.APP_URL, env.BETTER_AUTH_URL, requestOrigin]
+    .filter((value): value is string => Boolean(value));
   const auth = createAuth({
     pool,
     secret: env.BETTER_AUTH_SECRET,
     baseURL,
-    trustedOrigins: [env.APP_URL, baseURL].filter(Boolean),
+    trustedOrigins,
     setRequestUserId: userId => { context.userId = userId; },
   });
   authRlsContexts.set(auth as object, context);
@@ -3453,7 +3455,7 @@ export default {
     const url = new URL(request.url);
     let requestPool: Pool | undefined;
     const dbPool = () => requestPool ??= createRequestPool(env);
-    const runtime = () => getRuntime(env, dbPool());
+    const runtime = () => getRuntime(env, dbPool(), url.origin);
     try {
       if (url.pathname.startsWith("/api/auth/")) {
         const { auth } = runtime();
