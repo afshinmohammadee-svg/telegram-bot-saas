@@ -2750,10 +2750,9 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const bookingReply=businessFactRequest?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData,env);
       const menuReply=bookingReply||businessFactRequest?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
       const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-      const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
-        WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
+      const aiEntitlement=await workspaceEntitlements(pool,workspaceId);
       let answer=bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
-      if(!answer&&ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies===true){
+      if(!answer&&ai.rows[0]?.enabled&&hasWorkspaceFeature(aiEntitlement,"aiReplies")){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
@@ -2771,10 +2770,24 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           }else if(!isConversationalGreeting(textBody)&&confidence<threshold&&fallback==="safe_reply"){
             answer="برای پاسخ دقیق، اطلاعات کافی در دسترس ندارم. لطفاً جزئیات بیشتری بفرست.";
           }else{
-            const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",textBody,sources,completeBusinessContext,businessData),max_tokens:1400};
-            if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-            const generated=await env.AI.run(model,aiInput);
-            answer=appendVerifiedSources(safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
+            const inputLimit=configuredEntitlementLimit(aiEntitlement,"ai_input_characters_max");
+            if(inputLimit!==null&&textBody.length>inputLimit){
+              answer="متن پیام از سقف طول ورودی دستیار در پلن فعلی بیشتر است. لطفاً پیام کوتاه‌تری بفرست.";
+            }else{
+              const usageEventId=await reserveAiRequest(pool,workspaceId,conversationId,"instagram",textBody.length,aiEntitlement);
+              if(!usageEventId){
+                answer="سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است. پیام شما برای بررسی اپراتور باقی می‌ماند.";
+              }else{
+                const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",textBody,sources,completeBusinessContext,businessData),max_tokens:1400};
+                if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
+                const generated=await env.AI.run(model,aiInput);
+                const generatedText=(generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"";
+                const outputLimit=configuredEntitlementLimit(aiEntitlement,"ai_output_characters_max");
+                const generatedAnswer=appendVerifiedSources(safePersianAnswer(generatedText),sources);
+                answer=outputLimit===null?generatedAnswer:generatedAnswer.slice(0,outputLimit);
+                await recordAiTokenUsage(pool,workspaceId,usageEventId,readAiTokenUsage(generated),answer.length);
+              }
+            }
           }
           if(answer){
             const menu=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,13);
