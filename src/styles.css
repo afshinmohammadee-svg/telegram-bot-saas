@@ -1964,3 +1964,38 @@ select option{
 .portal-nav-group-title{padding:0 12px 4px;color:#7e9c9b;font-size:9px;font-weight:700;letter-spacing:.01em}
 .portal-nav-group .portal-nav{height:40px}
 @media(max-height:760px){.portal-logo{padding-bottom:20px}.portal-nav-groups{gap:7px}.portal-nav-group{padding-top:6px}.portal-nav-group .portal-nav{height:36px}}
+
+/* UX phase 3: action-first dashboard */
+.portal-action-center{background:#fff;border:1px solid var(--line);border-radius:15px;padding:20px;margin:14px 0}
+.portal-action-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}
+.portal-action-kicker{display:flex;align-items:center;gap:6px;color:#43836f;font-size:10px;font-weight:700}
+.portal-action-head h2{font-size:16px;color:#213b42;margin:6px 0}
+.portal-action-head p{font-size:10px;color:#8a9b9f;margin:0}
+.portal-action-all,.portal-action-more{display:inline-flex;align-items:center;gap:7px;border:0;background:#f0f6f3;color:#28745e;border-radius:9px;padding:9px 12px;font-size:10px;font-weight:700;cursor:pointer}
+.portal-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.portal-action-card{min-width:0;border:1px solid #e9eeee;border-radius:12px;padding:14px;background:#fcfdfd}
+.portal-action-card-head{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid #edf1f0}
+.portal-action-icon{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex:0 0 36px}
+.action-orange{background:#fff1e5;color:#c47b3c}.action-blue{background:#eaf2fc;color:#5a83b3}
+.portal-action-card-head>div{display:grid;gap:4px;flex:1;min-width:0}
+.portal-action-card-head b{font-size:11px;color:#29434a}
+.portal-action-card-head small{font-size:9px;color:#91a0a3}
+.portal-action-card-head strong{font-size:19px;color:#25443f;font-variant-numeric:tabular-nums}
+.portal-action-list{display:grid}
+.portal-action-row{width:100%;display:flex;align-items:center;gap:8px;text-align:right;padding:10px 0;border:0;border-bottom:1px solid #edf1f0;background:transparent;cursor:pointer;color:inherit}
+.portal-action-row:last-child{border-bottom:0}
+.portal-action-row>span{display:grid;gap:4px;min-width:0;flex:1}
+.portal-action-row b{font-size:10px;color:#344b51;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.portal-action-row small{font-size:9px;color:#89999d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.portal-action-row em{font-size:8px;color:#9aa8aa;font-style:normal;white-space:nowrap}
+.portal-action-row>svg{color:#8ba19c;flex:0 0 auto}
+.portal-action-card-empty{padding:18px 4px;color:#91a0a3;font-size:10px}
+.portal-action-more{margin-top:10px;padding:7px 9px;font-size:9px}
+.portal-action-foot{display:flex;align-items:center;gap:6px;margin-top:13px;padding:10px 12px;border-radius:9px;background:#f7f9f8;color:#718783;font-size:10px}
+.portal-action-foot b{color:#2e6f5c}
+.portal-action-foot.is-clear{background:#f3f8f4;color:#5f8974}
+.portal-action-loading,.portal-action-empty{padding:20px 14px;border:1px dashed #dfe8e4;border-radius:10px;color:#829590;font-size:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.portal-action-empty{color:#9a7770}
+.portal-action-empty span{flex:1}
+.portal-action-empty button{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:8px;padding:8px 10px;background:#f4eeee;color:#925f58;font-size:9px;cursor:pointer}
+@media(max-width:760px){.portal-action-center{padding:14px}.portal-action-head{align-items:flex-start}.portal-action-head h2{font-size:14px}.portal-action-all{padding:8px;font-size:9px;white-space:nowrap}.portal-action-grid{grid-template-columns:1fr;gap:9px}.portal-action-card{padding:12px}.portal-action-row em{display:none}}
