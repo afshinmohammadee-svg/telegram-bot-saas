@@ -1115,6 +1115,8 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
   const canRead=hasWorkspacePermission(workspace,"inbox.read");
   const canReply=hasWorkspacePermission(workspace,"inbox.reply");
   const canAssign=hasWorkspacePermission(workspace,"inbox.assign");
+  const canReadCrm=hasWorkspacePermission(workspace,"crm.read");
+  const canWriteCrm=hasWorkspacePermission(workspace,"crm.write");
   if(!canRead)return json({error:"مجوز مشاهده گفت‌وگوها را نداری."},403);
 
   if(request.method==="GET"&&!kind){
@@ -1122,6 +1124,14 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
     const status=(url.searchParams.get("status")||"").trim().slice(0,20);
     const channel=(url.searchParams.get("channel")||"").trim().slice(0,20);
     const search=(url.searchParams.get("q")||"").trim().slice(0,120);
+    // Keep a one-to-one CRM record for each known contact/visitor; never merge identities by name.
+    if(canReadCrm&&canWriteCrm){
+      await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id)
+        SELECT workspace_id,id FROM public.channel_contacts WHERE workspace_id=$1 ON CONFLICT DO NOTHING`,[workspace.id]);
+      await pool.query(`INSERT INTO public.crm_leads(workspace_id,visitor_id)
+        SELECT b.workspace_id,v.id FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
+        WHERE b.workspace_id=$1 AND b.workspace_id IS NOT NULL ON CONFLICT DO NOTHING`,[workspace.id]);
+    }
     const rows=await pool.query(`
       SELECT * FROM (
         SELECT cc.id::text AS id,'channel'::text AS kind,ca.channel,
@@ -1131,10 +1141,14 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
           u.name AS assignee_name,cc.ai_paused,cc.handoff_reason,
           COALESCE(cc.metadata->>'inbox_priority','normal') AS priority,
           COALESCE(cc.metadata->'inbox_tags','[]'::jsonb) AS tags,
-          COALESCE(ca.display_name,ca.channel) AS account_name
+          COALESCE(ca.display_name,ca.channel) AS account_name,
+          CASE WHEN $7::boolean THEN cl.id::text END AS crm_lead_id,
+          CASE WHEN $7::boolean THEN cl.stage END AS crm_stage,
+          CASE WHEN $7::boolean THEN cl.next_followup_at END AS crm_next_followup_at
         FROM public.channel_conversations cc
         JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
         LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
+        LEFT JOIN public.crm_leads cl ON cl.workspace_id=cc.workspace_id AND cl.contact_id=cc.contact_id
         LEFT JOIN public."user" u ON u.id=cc.assigned_to_user_id
         LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 1) lm ON true
         WHERE cc.workspace_id=$1
@@ -1145,10 +1159,14 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
           lm.text_body AS last_message,c.assigned_operator_id AS assignee_id,
           u.name AS assignee_name,false AS ai_paused,NULL::text AS handoff_reason,
           'normal'::text AS priority,'[]'::jsonb AS tags,
-          COALESCE(b.display_name,'ربات تلگرام') AS account_name
+          COALESCE(b.display_name,'ربات تلگرام') AS account_name,
+          CASE WHEN $7::boolean THEN cl.id::text END AS crm_lead_id,
+          CASE WHEN $7::boolean THEN cl.stage END AS crm_stage,
+          CASE WHEN $7::boolean THEN cl.next_followup_at END AS crm_next_followup_at
         FROM public.conversations c
         JOIN public.bots b ON b.id=c.bot_id
         LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
+        LEFT JOIN public.crm_leads cl ON cl.workspace_id=$1 AND cl.visitor_id=c.visitor_id
         LEFT JOIN public."user" u ON u.id=c.assigned_operator_id
         LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) lm ON true
         WHERE b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')
@@ -1158,7 +1176,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         AND ($6='' OR concat_ws(' ',inbox.customer,inbox.username,inbox.last_message,inbox.account_name) ILIKE '%'||$6||'%')
       ORDER BY inbox.last_message_at DESC NULLS LAST
       LIMIT 100
-    `,[workspace.id,userId,workspace.role,status,channel,search]);
+    `,[workspace.id,userId,workspace.role,status,channel,search,canReadCrm]);
     const assignees=canAssign?await pool.query(`SELECT m.user_id AS id,u.name,m.role
       FROM public.workspace_members m JOIN public."user" u ON u.id=m.user_id
       WHERE m.workspace_id=$1 AND m.role IN ('owner','admin','operator')
@@ -1180,12 +1198,16 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         COALESCE(cc.metadata->>'inbox_priority','normal') AS priority,
         COALESCE(cc.metadata->'inbox_tags','[]'::jsonb) AS tags,
         COALESCE(cc.metadata->'inbox_notes','[]'::jsonb) AS notes,
-        ca.display_name AS account_name
+        ca.display_name AS account_name,
+        CASE WHEN $3::boolean THEN cl.id::text END AS crm_lead_id,
+        CASE WHEN $3::boolean THEN cl.stage END AS crm_stage,
+        CASE WHEN $3::boolean THEN cl.next_followup_at END AS crm_next_followup_at
         FROM public.channel_conversations cc
         JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
         LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
+        LEFT JOIN public.crm_leads cl ON cl.workspace_id=cc.workspace_id AND cl.contact_id=cc.contact_id
         LEFT JOIN public."user" u ON u.id=cc.assigned_to_user_id
-        WHERE cc.id=$1 AND cc.workspace_id=$2 LIMIT 1`,[conversationId,workspace.id]);
+        WHERE cc.id=$1 AND cc.workspace_id=$2 LIMIT 1`,[conversationId,workspace.id,canReadCrm]);
       if(!conversation.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
       const messages=await pool.query(`SELECT id,direction,sender_type,text_body,attachments,delivery_status,error_message,occurred_at,created_at
         FROM (
@@ -1199,13 +1221,17 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       v.username,v.telegram_user_id::text AS external_customer_id,v.chat_id::text AS external_conversation_id,
       c.status::text AS status,c.unread_count,c.last_message_at,c.assigned_operator_id AS assignee_id,
       u.name AS assignee_name,false AS ai_paused,COALESCE(b.display_name,'ربات تلگرام') AS account_name,
+      CASE WHEN $5::boolean THEN cl.id::text END AS crm_lead_id,
+      CASE WHEN $5::boolean THEN cl.stage END AS crm_stage,
+      CASE WHEN $5::boolean THEN cl.next_followup_at END AS crm_next_followup_at,
       EXISTS(SELECT 1 FROM public.channel_accounts ca WHERE ca.workspace_id=$2 AND ca.channel='telegram'
         AND ca.external_account_id=b.telegram_bot_id::text AND ca.status='active') AS reply_account_available
       FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id
       LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
+      LEFT JOIN public.crm_leads cl ON cl.workspace_id=$2 AND cl.visitor_id=c.visitor_id
       LEFT JOIN public."user" u ON u.id=c.assigned_operator_id
       WHERE c.id=$1 AND (b.workspace_id=$2 OR (b.workspace_id IS NULL AND b.owner_id=$3 AND $4='owner')) LIMIT 1`,
-      [conversationId,workspace.id,userId,workspace.role]);
+      [conversationId,workspace.id,userId,workspace.role,canReadCrm]);
     if(!conversation.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
     const messages=await pool.query(`SELECT id,direction,sender_type,text_body,attachments,delivery_status,error_message,occurred_at,created_at
       FROM (
