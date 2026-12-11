@@ -82,6 +82,12 @@ const ownerNote = await api(`/api/inbox/channel/${missingId}`, ownerCookie, {
 });
 await expectStatus(ownerNote, 404, "Owner note permission (nonexistent conversation; no data is written)");
 
+const ownerLegacyReply = await api(`/api/inbox/legacy/${missingId}`, ownerCookie, {
+  method: "POST",
+  body: JSON.stringify({ text: "Preview legacy reply permission test", idempotencyKey: "preview_" + randomUUID().replace(/-/g, "") }),
+});
+await expectStatus(ownerLegacyReply, 404, "Owner legacy Telegram reply permission (nonexistent conversation; no data is written)");
+
 const ownerAssign = await api(`/api/inbox/channel/${missingId}`, ownerCookie, {
   method: "PATCH",
   body: JSON.stringify({ status: "closed" }),
@@ -103,6 +109,12 @@ const operatorNote = await api(`/api/inbox/channel/${missingId}`, operatorCookie
   body: JSON.stringify({ action: "note", text: "Permission smoke test" }),
 });
 await expectStatus(operatorNote, operatorCanReply ? 404 : 403, "Operator reply permission");
+
+const operatorLegacyReply = await api(`/api/inbox/legacy/${missingId}`, operatorCookie, {
+  method: "POST",
+  body: JSON.stringify({ text: "Preview legacy reply permission test", idempotencyKey: "preview_" + randomUUID().replace(/-/g, "") }),
+});
+await expectStatus(operatorLegacyReply, operatorCanReply ? 404 : 403, "Operator legacy Telegram reply permission");
 
 const operatorAssign = await api(`/api/inbox/channel/${missingId}`, operatorCookie, {
   method: "PATCH",
