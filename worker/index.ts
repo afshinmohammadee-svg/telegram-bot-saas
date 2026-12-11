@@ -2799,15 +2799,11 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
               const aiMessages=businessAssistantMessages(ai.rows[0].system_prompt||"",textBody,sources,completeBusinessContext,businessData);
               const aiInput:Record<string,unknown>={messages:aiMessages,max_tokens:1400};
               if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-              if(inputLimit!==null&&textBody.length>inputLimit){
-                answer="متن پیام از سقف طول ورودی دستیار در پلن فعلی بیشتر است. لطفاً پیام کوتاه‌تری بفرست.";
+              const usageEventId=await reserveAiRequest(pool,workspaceId,conversationId,"instagram",textBody.length,aiEntitlement);
+              if(!usageEventId){
+                answer="سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است. پیام شما برای بررسی اپراتور باقی می‌ماند.";
               }else{
-                const usageEventId=await reserveAiRequest(pool,workspaceId,conversationId,"instagram",textBody.length,aiEntitlement);
-                if(!usageEventId){
-                  answer="سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است. پیام شما برای بررسی اپراتور باقی می‌ماند.";
-                }else{
-                  if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-                  const generated=await env.AI.run(model,aiInput);
+                const generated=await env.AI.run(model,aiInput);
                 const generatedText=(generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"";
                 const outputLimit=configuredEntitlementLimit(aiEntitlement,"ai_output_characters_max");
                 const generatedAnswer=appendVerifiedSources(safePersianAnswer(generatedText),sources);
