@@ -2466,7 +2466,7 @@ function buildBusinessRootMenu(data:any):string[]{
     .map((item:any)=>String(item.title).trim())
     .filter((title:string)=>!reserved.test(normalizeBookingText(title)))
     .slice(0,8)
-    .map((title:string)=>title.slice(0,48));
+    .map((title:string)=>title);
   const menu=[...custom,"معرفی محصولات"];
   if(data?.canOrder)menu.push("ثبت سفارش");
   menu.push("پیگیری سفارش","پشتیبانی");
@@ -2494,7 +2494,7 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
   const parent=path[path.length-1]||"";
   const options=path.length
-    ?items.filter((x:any)=>String(x.parent||"")===parent).slice(0,10).map((x:any)=>String(x.title).slice(0,20))
+    ?items.filter((x:any)=>String(x.parent||"")===parent).slice(0,10).map((x:any)=>String(x.title))
     :buildBusinessRootMenu(data);
   if(!answer)answer=path.length?"به این زیرمنو برگشتی. یکی از گزینه‌ها را انتخاب کن.":"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن.";
   // The root has no navigation buttons; submenus expose both Back and Home.
