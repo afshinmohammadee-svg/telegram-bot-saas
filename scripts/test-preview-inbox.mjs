@@ -103,6 +103,35 @@ assert.equal(operatorInbox.canAssign, operatorCanAssign, "Operator assignment pe
 const operatorAiSettings = await expectStatus(await api("/api/ai/settings", operatorCookie), 200, "Operator AI settings access");
 assert.equal(operatorAiSettings.canManage, false, "Operator must not manage AI settings");
 assert.equal(operatorAiSettings.usage, null, "AI usage analytics must remain owner-only");
+assert.equal(operatorAiSettings.settings?.system_prompt, "", "Private AI system instructions must remain owner-only");
+
+const operatorBots = await expectStatus(await api("/api/bots", operatorCookie), 200, "Read-only operator bot access");
+assert.equal(operatorBots.canManage, false, "Operator must not manage bots");
+const operatorIntegrations = await expectStatus(await api("/api/integrations", operatorCookie), 200, "Read-only operator integrations access");
+assert.equal(operatorIntegrations.canManage, false, "Operator must not manage channel connections");
+const operatorBusinessData = await expectStatus(await api("/api/business-data", operatorCookie), 200, "Read-only operator business data access");
+assert.equal(operatorBusinessData.canManage, false, "Operator must not edit business data");
+const operatorBusinessModules = await expectStatus(await api("/api/business-modules", operatorCookie), 200, "Read-only operator business module access");
+assert.equal(operatorBusinessModules.canManage, false, "Operator must not edit business modules");
+const operatorStorefrontRequests = await expectStatus(await api("/api/storefront/requests", operatorCookie), 200, "Read-only operator storefront requests access");
+assert.equal(operatorStorefrontRequests.canManage, false, "Operator must not manage storefront requests");
+
+const ownerOnlyActions = [
+  ["/api/business-team", {}, "Operator must not read the owner-only team directory"],
+  ["/api/setup-progress", {}, "Operator must not read owner-only setup progress"],
+  ["/api/admin/stats", {}, "Workspace owner must not access super-admin statistics"],
+  ["/api/integrations", { method: "POST", body: JSON.stringify({ channel: "telegram", token: "not-a-real-token" }) }, "Operator must not connect channels"],
+  ["/api/ai/settings", { method: "PUT", body: JSON.stringify({ enabled: true }) }, "Operator must not change AI settings"],
+  ["/api/business-data", { method: "PUT", body: JSON.stringify({ businessData: {} }) }, "Operator must not change business data"],
+  ["/api/business-modules", { method: "PUT", body: JSON.stringify({ templateKey: "general", module: {} }) }, "Operator must not change business modules"],
+  ["/api/bots", { method: "POST", body: JSON.stringify({}) }, "Operator must not create bots"],
+  ["/api/business-team", { method: "POST", body: JSON.stringify({}) }, "Operator must not create team members"],
+  ["/api/customer-portal", { method: "POST", body: JSON.stringify({ leadId: missingId }) }, "Operator must not create customer portal links"],
+  ["/api/storefront/requests", { method: "PUT", body: JSON.stringify({ id: missingId, status: "confirmed" }) }, "Read-only operator must not update storefront requests"],
+];
+for (const [path, options, label] of ownerOnlyActions) {
+  await expectStatus(await api(path, operatorCookie, options), 403, label);
+}
 
 // Read-only business permissions must work without attempting writes under the hood.
 const operatorCrm = await expectStatus(await api("/api/crm/leads", operatorCookie), 200, "Read-only operator CRM access");
