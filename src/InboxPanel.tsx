@@ -7,6 +7,7 @@ type InboxConversation={
   status:string;unread_count:number;last_message_at?:string|null;last_message?:string|null;
   assignee_id?:string|null;assignee_name?:string|null;ai_paused?:boolean;handoff_reason?:string|null;
   account_name?:string|null;priority?:string;tags?:string[];
+  crm_lead_id?:string|null;crm_stage?:string|null;crm_next_followup_at?:string|null;
 };
 type InboxMessage={
   id:string;direction:string;sender_type:string;text_body?:string|null;delivery_status:string;
@@ -15,6 +16,8 @@ type InboxMessage={
 type Assignee={id:string;name:string;role:string};
 type InboxNote={id:string;text:string;authorId:string;authorName:string;createdAt:string};
 type InboxDetail={conversation:InboxConversation&{external_customer_id?:string;external_conversation_id?:string;priority?:string;tags?:string[]};messages:InboxMessage[];notes?:InboxNote[]};
+type Props={onOpenCustomer?:(leadId:string)=>void};
+const crmStageLabels:Record<string,string>={new:"جدید",contacted:"تماس گرفته‌شده",qualified:"واجد شرایط",proposal:"پیشنهاد ارائه‌شده",won:"تبدیل‌شده",lost:"ازدست‌رفته"};
 
 function timeLabel(value?:string|null){
   if(!value)return "";
@@ -35,7 +38,7 @@ function roleLabel(value:string){
   return value==="owner"?"مالک":value==="admin"?"مدیر":"اپراتور";
 }
 
-export default function InboxPanel(){
+export default function InboxPanel({onOpenCustomer}:Props){
   const [items,setItems]=useState<InboxConversation[]>([]);
   const [assignees,setAssignees]=useState<Assignee[]>([]);
   const [canReply,setCanReply]=useState(false);
@@ -186,6 +189,10 @@ export default function InboxPanel(){
           <div><span className={"inbox-channel inbox-channel-"+selected.channel}>{channelLabel(selected.channel)}</span><h2 id="inbox-modal-title">{detail?.conversation.customer||selected.customer||"گفت‌وگو"}</h2><small>{detail?.conversation.username?("@"+detail.conversation.username+" · "):""}{detail?.conversation.account_name||selected.account_name||""}</small></div>
           <button type="button" aria-label="بستن" onClick={()=>{setSelected(null);setDetail(null)}}><X size={18}/></button>
         </header>
+        {detail?.conversation.crm_lead_id&&<section className="inbox-crm-link" aria-label="پرونده مشتری در CRM">
+          <div><b>پرونده مشتری</b><span>مرحله: {crmStageLabels[detail.conversation.crm_stage||"new"]||"جدید"}{detail.conversation.crm_next_followup_at?" · پیگیری: "+timeLabel(detail.conversation.crm_next_followup_at):""}</span></div>
+          <button type="button" onClick={()=>onOpenCustomer?.(String(detail.conversation.crm_lead_id))}>مشاهده پرونده در CRM <MessageCircle size={13}/></button>
+        </section>}
         <div className="inbox-modal-controls">
           {canAssign&&<label><span>مسئول گفتگو</span><select disabled={saving} value={detail?.conversation.assignee_id||""} onChange={e=>void updateConversation({assigneeId:e.target.value||null})}>
             <option value="">بدون مسئول</option>{assignees.map(a=><option key={a.id} value={a.id}>{a.name} · {roleLabel(a.role)}</option>)}
