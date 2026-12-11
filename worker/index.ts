@@ -1772,7 +1772,7 @@ function normalizeKnowledgeText(value:string){
 }
 function isCatalogListRequest(value:string){
   const text=normalizeKnowledgeText(value);
-  return /محصول|کالا|کاتالوگ/.test(text)&&/(?:لیست|فهرست|همه|تمام|چه|کدام|کدوما|بده(?:\\s|$)|بدین(?:\\s|$)|بفرست(?:ید)?|نمایش|نشون|معرفی|ارسال)/.test(text);
+  return /محصول|کالا|کاتالوگ/.test(text)&&/(?:لیست|فهرست|همه|تمام|چه|کدام|کدوما|بده(?:\s|$)|بدین(?:\s|$)|بفرست(?:ید)?|نمایش|نشون|معرفی|ارسال)/.test(text);
 }
 function isCatalogQuestion(value:string,data?:any){
   const text=normalizeKnowledgeText(value);
