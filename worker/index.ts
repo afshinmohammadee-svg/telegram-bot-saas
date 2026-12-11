@@ -1864,7 +1864,7 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
  const services=(Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((row:any)=>row?.type==="service"&&String(row.name||"").trim()).map((row:any)=>({...row,__source:"catalog"}));
  const products=type==="insurance"?(Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((row:any)=>row&&row.type!=="service"&&String(row.name||"").trim()&&row.available!==false).map((row:any)=>({...row,__source:"catalog"})):[];
  const menu=Array.isArray(data?.menuItems)?data.menuItems.filter((row:any)=>row?.enabled!==false&&String(row.title||"").trim()).map((row:any)=>({...row,name:row.title,__source:"menu"})):[];
- const nouns:Record<string,RegExp>={insurance:/(?:بیمه|رشته|طرح|پوشش|محصول|کالا)/,realestate:/(?:ملک|فایل|آپارتمان|خانه|زمین|اجاره)/,beauty:/(?:خدمت|سرویس|سالن|زیبایی|آرایش)/,shop:/(?:محصول|کالا|اجناس|خدمت|سرویس)/,clinic:/(?:پزشک|دکتر|خدمت|تخصص|ویزیت)/,education:/(?:دوره|کلاس|آموزش|مدرس|خدمت)/,restaurant:/(?:منو|غذا|نوشیدنی|آیتم)/,general:/(?:خدمت|سرویس|مورد|محصول)/};
+ const nouns:Record<string,RegExp>={insurance:/(?:بیمه|رشته|طرح|پوشش|محصول|کالا)/,realestate:/(?:ملک|فایل|آپارتمان|خانه|زمین|اجاره)/,beauty:/(?:خدمت|خدمات|سرویس|سالن|زیبایی|آرایش)/,shop:/(?:محصول|کالا|اجناس|خدمت|خدمات|سرویس)/,clinic:/(?:پزشک|دکتر|خدمت|خدمات|تخصص|ویزیت)/,education:/(?:دوره|کلاس|آموزش|مدرس|خدمت|خدمات)/,restaurant:/(?:منو|غذا|نوشیدنی|آیتم)/,general:/(?:خدمت|سرویس|مورد|محصول)/};
  const labels=INDUSTRY_RECORDS[type]||INDUSTRY_RECORDS.general,listIntent=/(?:لیست|فهرست|همه|تمام|معرفی|چه موارد|چه دوره|چه خدمات|چه غذا)/.test(text)&&(nouns[type]||nouns.general).test(text);
  const render=(row:any)=>{
    const values=Object.entries(row).filter(([key,value])=>!["id","name","title","__source","available","enabled","price","priceUnit"].includes(key)&&typeof value==="string"&&String(value).trim()).map(([key,value])=>(labels[key]||key)+": "+String(value).trim());
@@ -1882,9 +1882,9 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
  if(!priceIntent&&!availabilityIntent)return null;
  const candidates=[...services,...menu,...records,...products],stop=new Set(["قیمت","هزینه","شهریه","اجاره","ودیعه","چنده","چقدره","چقدر","برای","این","اون","آن","همین","لطفا","لطفاً","بگید","بگو","ملک","فایل","خدمت","خدمات","سرویس","محصول","دوره","پزشک","دکتر","دارید","دارین","موجود","چند"]);
  const tokens=text.split(/\s+/).filter((x:string)=>x.length>1&&!stop.has(x));
- const matches=candidates.filter((row:any)=>{const name=normalizeKnowledgeText(String(row.name||""));return name&&tokens.some((x:string)=>name.includes(x)||x.includes(name))});
- if(matches.length!==1)return null;
- const row=matches[0];
+ const scored=candidates.map((row:any)=>{const name=normalizeKnowledgeText(String(row.name||""));const score=name&&text.includes(name)?1000:tokens.filter((x:string)=>name&&name.includes(x)).length;return {row,score}}).filter((entry:any)=>entry.score>0).sort((left:any,right:any)=>right.score-left.score);
+ if(!scored.length||scored.length>1&&scored[0].score===scored[1].score)return null;
+ const row=scored[0].row;
  if(row.available===false)return {answer:"در حال حاضر «"+String(row.name)+"» غیرفعال است و ارائه نمی‌شود.",intent:"price"};
  if(row.__source==="catalog")return {answer:"بله، «"+String(row.name)+"» در فهرست موارد فعال ثبت شده است.\n"+catalogItemPriceLabel(row),intent:"price"};
  const keys=type==="realestate"?["price","deposit","rent"]:["price"],prices=keys.filter(key=>String(row[key]||"").trim()).map(key=>(labels[key]||key)+": "+String(row[key]).trim());
