@@ -17,4 +17,17 @@ assert.ok(suite.diagnostics.total>=14,"Expected industry fixtures, catalog rules
 const actual=suite.diagnostics.workspace,list=await testApi({prompt:"لیست محصولات رو بده"}),active=Number(actual.activeProducts||0);
 if(active===0)assert.match(list.answer,/محصول فعالی|فهرست ثبت‌شده|اطلاعات ثبت‌شده/);
 else for(const item of suite.diagnostics.actualCatalog||[])if(item.type!=="service"&&item.available!==false&&item.name)assert.ok(list.answer.includes(item.name),"Active catalog item missing from list: "+item.name);
-console.log(JSON.stringify({message:"Preview Business Assistant tests passed.",diagnostics:suite.diagnostics,actualListAnswer:list.answer},null,2));
+const industryPrompts={insurance:"فهرست بیمه‌ها رو بده",realestate:"لیست فایل‌های ملکی رو بده",beauty:"لیست خدمات رو بده",shop:"لیست محصولات رو بده",clinic:"لیست خدمات رو بده",education:"لیست دوره‌ها رو بده",restaurant:"لیست غذاها رو بده",general:"لیست خدمات رو بده"};
+const industryPrompt=industryPrompts[actual.industry]||industryPrompts.general;
+const industryReply=await testApi({prompt:industryPrompt});
+const catalog=suite.diagnostics.actualCatalog||[],records=suite.diagnostics.actualIndustryRecords||[],menu=suite.diagnostics.actualMenuItems||[];
+const activeRows=rows=>rows.filter(x=>x&&x.available!==false&&x.enabled!==false&&String(x.name||x.title||"").trim());
+let expectedRows;
+if(actual.industry==="restaurant"&&activeRows(menu).length)expectedRows=activeRows(menu);
+else if(activeRows(catalog.filter(x=>x.type==="service")).length)expectedRows=activeRows(catalog.filter(x=>x.type==="service"));
+else if((actual.industry==="insurance"||actual.industry==="general")&&activeRows(catalog.filter(x=>x.type!=="service")).length)expectedRows=activeRows(catalog.filter(x=>x.type!=="service"));
+else if(actual.industry==="shop"&&activeRows(catalog.filter(x=>x.type!=="service")).length)expectedRows=activeRows(catalog.filter(x=>x.type!=="service"));
+else expectedRows=activeRows(records);
+for(const item of expectedRows){const name=String(item.name||item.title);assert.ok(industryReply.answer.includes(name),"Industry list omitted saved "+actual.industry+" record: "+name);}
+for(const item of expectedRows){for(const key of ["price","deposit","rent"]){const value=String(item[key]??"").trim();if(value)assert.ok(industryReply.answer.includes(value),"Industry list omitted saved "+key+" for "+(item.name||item.title));}}
+console.log(JSON.stringify({message:"Preview Business Assistant tests passed.",diagnostics:suite.diagnostics,actualListAnswer:list.answer,industryPrompt,industryReply:industryReply.answer,expectedIndustryRecords:expectedRows.map(x=>x.name||x.title)},null,2));
