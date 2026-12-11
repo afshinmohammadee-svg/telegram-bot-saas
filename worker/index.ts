@@ -3377,6 +3377,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
           if(hasAiEntitlement&&!usageEventId){
             answer="سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است. پیام شما برای بررسی اپراتور باقی می‌ماند.";
           }else{
+            const result=await env.AI.run(model,aiInput);
             const modelResult=result as {response?:string;choices?:{message?:{content?:string}}[]};
             const modelText=modelResult.response||modelResult.choices?.[0]?.message?.content||"";
             const generatedAnswer=appendVerifiedSources(safePersianAnswer(modelText),sources);
