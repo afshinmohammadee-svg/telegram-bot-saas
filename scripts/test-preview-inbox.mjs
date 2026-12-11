@@ -68,6 +68,13 @@ const ownerCookie = await signIn(ownerEmail, ownerPassword);
 const ownerInbox = await expectStatus(await api("/api/inbox", ownerCookie), 200, "Owner Inbox access");
 assert.equal(ownerInbox.canReply, true, "Owner must be allowed to reply");
 assert.equal(ownerInbox.canAssign, true, "Owner must be allowed to assign conversations");
+assert.equal(ownerInbox.canReadCrm, true, "Owner must be allowed to read CRM profiles");
+assert.ok(ownerInbox.conversations.every(item => Object.hasOwn(item, "crm_lead_id")), "Inbox rows must expose an explicit CRM link field");
+for (const item of ownerInbox.conversations) {
+  if (item.crm_lead_id) {
+    assert.ok(["new", "contacted", "qualified", "proposal", "won", "lost"].includes(item.crm_stage), "Linked CRM profile must expose a valid sales stage");
+  }
+}
 
 const ownerAiSettings = await expectStatus(await api("/api/ai/settings", ownerCookie), 200, "Owner AI settings access");
 assert.equal(ownerAiSettings.canManage, true, "Owner must be allowed to manage AI settings");
@@ -99,6 +106,8 @@ const operatorInbox = await expectStatus(await api("/api/inbox", operatorCookie)
 assert.equal(operatorInbox.workspaceRole, "operator", "Second account must be a Workspace operator");
 assert.equal(operatorInbox.canReply, operatorCanReply, "Operator reply permission does not match expected configuration");
 assert.equal(operatorInbox.canAssign, operatorCanAssign, "Operator assignment permission does not match expected configuration");
+assert.equal(operatorInbox.canReadCrm, true, "Read-only operator CRM read permission must be reflected in Inbox");
+assert.ok(operatorInbox.conversations.every(item => Object.hasOwn(item, "crm_lead_id")), "Operator Inbox rows must include a CRM link field");
 
 const operatorAiSettings = await expectStatus(await api("/api/ai/settings", operatorCookie), 200, "Operator AI settings access");
 assert.equal(operatorAiSettings.canManage, false, "Operator must not manage AI settings");
