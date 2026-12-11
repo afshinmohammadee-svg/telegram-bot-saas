@@ -12,6 +12,7 @@
     "deploy:preview": "npm run build && wrangler deploy",
     "db:migrate": "node scripts/db-migrate.mjs",
     "test:preview:inbox": "node scripts/test-preview-inbox.mjs",
+    "test:preview:telegram-send": "node scripts/test-preview-telegram-send.mjs",
     "test:preview:business-assistant": "node scripts/test-preview-business-assistant.mjs"
   },
   "dependencies": {
