@@ -2449,10 +2449,17 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
   return rows;
 }
 function buildBusinessRootMenu(data:any):string[]{
-  const menu=["معرفی محصولات"];
+  const reserved=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ثبت سفارش|پیگیری سفارش|پشتیبانی|بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i;
+  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[])
+    .filter((item:any)=>item?.enabled!==false&&String(item?.title||"").trim()&&!String(item?.parent||"").trim())
+    .map((item:any)=>String(item.title).trim())
+    .filter((title:string)=>!reserved.test(normalizeBookingText(title)))
+    .slice(0,8)
+    .map((title:string)=>title.slice(0,48));
+  const menu=[...custom,"معرفی محصولات"];
   if(data?.canOrder)menu.push("ثبت سفارش");
   menu.push("پیگیری سفارش","پشتیبانی");
-  return menu;
+  return [...new Set(menu)].slice(0,12);
 }
 async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,data:any){
   const normalized=normalizeBookingText(text);
