@@ -1956,3 +1956,11 @@ select option{
 .portal-ai-usage-row small{color:var(--muted,#788078);font-size:10px}
 .portal-ai-usage-row b{font-size:14px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 @media(max-width:900px){.portal-ai-usage-row{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px}.portal-ai-usage-row>div:nth-child(4){border-inline-start:0}}@media(max-width:650px){.portal-ai-usage-row{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}.portal-ai-usage-row>div:nth-child(3),.portal-ai-usage-row>div:nth-child(5){border-inline-start:0}}
+
+
+/* UX phase 1: clearer sidebar information architecture */
+.portal-nav-groups{display:grid;gap:12px;align-content:start;min-height:0}
+.portal-nav-group{display:grid;gap:3px;padding-top:9px;border-top:1px solid #ffffff12}
+.portal-nav-group-title{padding:0 12px 4px;color:#7e9c9b;font-size:9px;font-weight:700;letter-spacing:.01em}
+.portal-nav-group .portal-nav{height:40px}
+@media(max-height:760px){.portal-logo{padding-bottom:20px}.portal-nav-groups{gap:7px}.portal-nav-group{padding-top:6px}.portal-nav-group .portal-nav{height:36px}}
