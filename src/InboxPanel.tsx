@@ -3,7 +3,7 @@ import {createPortal} from "react-dom";
 import {MessageCircle,RefreshCw,Search,X,Send,CheckCheck,AlertCircle,NotebookPen,Tag} from "lucide-react";
 
 type InboxConversation={
-  id:string;kind:"channel"|"legacy";channel:string;customer:string;username?:string|null;
+  id:string;kind:"channel"|"legacy";channel:string;customer:string;username?:string|null;reply_account_available?:boolean;
   status:string;unread_count:number;last_message_at?:string|null;last_message?:string|null;
   assignee_id?:string|null;assignee_name?:string|null;ai_paused?:boolean;handoff_reason?:string|null;
   account_name?:string|null;priority?:string;tags?:string[];
@@ -81,7 +81,7 @@ export default function InboxPanel(){
       const response=await fetch("/api/inbox/"+item.kind+"/"+item.id,{credentials:"same-origin"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"دریافت تاریخچه گفتگو ناموفق بود.");
-      setDetail(data);setTagDraft((data.conversation?.tags||[]).join(", "));setCanReply(data.canReply===true);setCanAssign(data.canAssign===true);
+      setDetail(data);setTagDraft((data.conversation?.tags||[]).join(", "));setCanAssign(data.canAssign===true);
     }catch(e){setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
     finally{setDetailLoading(false);}
   }
@@ -104,7 +104,7 @@ export default function InboxPanel(){
   }
 
   async function sendNote(){
-    if(!selected||!detail||sending||!draft.trim()||selected.kind!=="channel"||!canReply)return;
+    if(!selected||!detail||sending||!draft.trim()||!canReply)return;
     if(draft.trim().length>2000){setModalError("یادداشت داخلی حداکثر ۲۰۰۰ نویسه است.");return;}
     setSending(true);setModalError("");setNotice("");
     try{
@@ -196,10 +196,10 @@ export default function InboxPanel(){
           </article>):<div className="inbox-empty"><MessageCircle size={24}/><b>هنوز پیامی ثبت نشده</b></div>}
         </div>
         {!!detail?.notes?.length&&<div className="inbox-notes-list"><div className="inbox-notes-title"><NotebookPen size={13}/> یادداشت‌های داخلی <small>{detail.notes.length.toLocaleString("fa-IR")}</small></div>{detail.notes.map(note=><article className="inbox-note" key={note.id}><div><b>{note.authorName||"اپراتور"}</b><time>{timeLabel(note.createdAt)}</time></div><p>{note.text}</p></article>)}</div>}
-        {selected.kind==="legacy"?<div className="inbox-readonly-note">این گفت‌وگو از ساختار قدیمی ثبت شده و فعلاً فقط برای مشاهده در دسترس است.</div>
+        {selected.kind==="legacy"&&detail?.conversation.reply_account_available!==true?<div className="inbox-readonly-note">برای پاسخ به این گفت‌وگوی قدیمی، ربات تلگرام آن باید با همان توکن در بخش اتصال کانال‌ها به‌صورت فعال متصل باشد.</div>
         :!canReply?<div className="inbox-readonly-note">برای پاسخ‌گویی و یادداشت داخلی، مالک فضای کاری باید مجوز «پاسخ‌گویی به مشتری» را فعال کند.</div>
-        :<div className="inbox-composer"><textarea value={draft} onChange={e=>setDraft(e.target.value)} placeholder="پاسخ یا یادداشت داخلی را بنویس…" maxLength={4000} rows={2}/>
-          <div><small>{draft.length.toLocaleString("fa-IR")} / ۴۰۰۰</small><div className="inbox-composer-actions"><button type="button" className="inbox-note-button" disabled={sending||!draft.trim()} onClick={()=>void sendNote()}><NotebookPen size={13}/> یادداشت داخلی</button><button type="button" disabled={sending||!draft.trim()} onClick={()=>void sendReply()}>{sending?"در حال ارسال…":<><Send size={14}/> ارسال پاسخ</>}</button></div></div>
+        :<div className="inbox-composer"><textarea value={draft} onChange={e=>setDraft(e.target.value)} placeholder="پاسخ را بنویس…" maxLength={4000} rows={2}/>
+          <div><small>{draft.length.toLocaleString("fa-IR")} / ۴۰۰۰</small><div className="inbox-composer-actions">{selected.kind==="channel"&&<button type="button" className="inbox-note-button" disabled={sending||!draft.trim()} onClick={()=>void sendNote()}><NotebookPen size={13}/> یادداشت داخلی</button>}<button type="button" disabled={sending||!draft.trim()} onClick={()=>void sendReply()}>{sending?"در حال ارسال…":<><Send size={14}/> ارسال پاسخ</>}</button></div></div>
         </div>}
       </section>
     </div>,document.body)}
