@@ -10,6 +10,11 @@ const setCookies=typeof login.headers.getSetCookie==="function"?login.headers.ge
 const cookie=setCookies.flatMap(value=>value.split(/,(?=\s*[^;,\s]+=)/g)).map(value=>value.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.ok(cookie,"Owner session cookie was not returned.");
 async function testApi(body){const response=await fetch(new URL("/api/ai/test",base),{method:"POST",headers:{"content-type":"application/json",cookie,origin:base.origin},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));assert.equal(response.status,200,"AI test endpoint failed: HTTP "+response.status+" "+JSON.stringify(result));return result}
+const aiSettingsResponse=await fetch(new URL("/api/ai/settings",base),{headers:{cookie,origin:base.origin}});
+const aiSettings=await aiSettingsResponse.json().catch(()=>({}));
+assert.equal(aiSettingsResponse.status,200,"AI settings read failed: HTTP "+aiSettingsResponse.status+" "+JSON.stringify(aiSettings));
+assert.ok(["handoff","safe_reply"].includes(aiSettings.settings?.fallback_behavior),"AI fallback behavior must be returned from persisted settings.");
+assert.ok(Number.isFinite(Number(aiSettings.settings?.confidence_threshold)),"AI confidence threshold must be returned from persisted settings.");
 const suite=await testApi({prompt:"اجرای تست سلامت داده‌های کسب‌وکار",selfTest:true});
 assert.ok(suite.diagnostics,"Self-test diagnostics are missing.");
 assert.equal(suite.diagnostics.failed,0,"Business Assistant self-tests failed: "+JSON.stringify(suite.diagnostics.checks.filter(x=>!x.passed)));
