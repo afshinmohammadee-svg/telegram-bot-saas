@@ -1772,7 +1772,7 @@ function normalizeKnowledgeText(value:string){
 }
 function isCatalogListRequest(value:string){
   const text=normalizeKnowledgeText(value);
-  return /محصول|کالا|کاتالوگ/.test(text)&&/(?:لیست|فهرست|همه|تمام|چه|کدام|کدوما|بده|بدین|بفرست|بفرستید|نمایش|نشون|معرفی|ارسال|میخوام|میخواهم|میخام)/.test(text);
+  return /محصول|کالا|کاتالوگ/.test(text)&&/(?:لیست|فهرست|همه|تمام|چه|کدام|کدوما|بده(?:\\s|$)|بدین(?:\\s|$)|بفرست(?:ید)?|نمایش|نشون|معرفی|ارسال)/.test(text);
 }
 function isCatalogQuestion(value:string,data?:any){
   const text=normalizeKnowledgeText(value);
@@ -1865,7 +1865,7 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
  const services=(Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((row:any)=>row?.type==="service"&&String(row.name||"").trim()).map((row:any)=>({...row,__source:"catalog"}));
  const products=(type==="insurance"||type==="general")?(Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((row:any)=>row&&row.type!=="service"&&String(row.name||"").trim()&&row.available!==false).map((row:any)=>({...row,__source:"catalog"})):[];
  const menu=Array.isArray(data?.menuItems)?data.menuItems.filter((row:any)=>row?.enabled!==false&&String(row.title||"").trim()).map((row:any)=>({...row,name:row.title,__source:"menu"})):[];
- const nouns:Record<string,RegExp>={insurance:/(?:بیمه|رشته|طرح|پوشش|محصول|کالا)/,realestate:/(?:ملک|فایل|آپارتمان|خانه|زمین|اجاره)/,beauty:/(?:خدمت|خدمات|سرویس|سالن|زیبایی|آرایش)/,shop:/(?:محصول|کالا|اجناس|خدمت|خدمات|سرویس)/,clinic:/(?:پزشک|دکتر|خدمت|خدمات|تخصص|ویزیت)/,education:/(?:دوره|کلاس|آموزش|مدرس|خدمت|خدمات)/,restaurant:/(?:منو|غذا|نوشیدنی|آیتم)/,general:/(?:خدمت|سرویس|مورد|محصول)/};
+ const nouns:Record<string,RegExp>={insurance:/(?:بیمه|رشته|طرح|پوشش|محصول|کالا)/,realestate:/(?:ملک|فایل|آپارتمان|خانه|زمین|اجاره)/,beauty:/(?:خدمت|خدمات|سرویس|سالن|زیبایی|آرایش)/,shop:/(?:محصول|کالا|اجناس|خدمت|خدمات|سرویس)/,clinic:/(?:پزشک|دکتر|خدمت|خدمات|تخصص|ویزیت)/,education:/(?:دوره|کلاس|آموزش|مدرس|خدمت|خدمات)/,restaurant:/(?:منو|غذا|نوشیدنی|آیتم)/,general:/(?:خدمت|خدمات|سرویس|مورد|محصول)/};
  const labels=INDUSTRY_RECORDS[type]||INDUSTRY_RECORDS.general,listIntent=/(?:لیست|فهرست|همه|تمام|معرفی|چه موارد|چه دوره|چه خدمات|چه غذا)/.test(text)&&(nouns[type]||nouns.general).test(text);
  const render=(row:any)=>{
    const values=Object.entries(row).filter(([key,value])=>!["id","name","title","type","__source","available","enabled","price","priceUnit","deposit","rent"].includes(key)&&typeof value==="string"&&String(value).trim()).map(([key,value])=>(labels[key]||key)+": "+String(value).trim());
