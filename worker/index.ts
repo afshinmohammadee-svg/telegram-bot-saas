@@ -1013,9 +1013,6 @@ function configuredEntitlementLimit(entitlement:WorkspaceEntitlement|null,key:st
 function aiEntitlementLimits(entitlement:WorkspaceEntitlement|null){
   return {daily:configuredEntitlementLimit(entitlement,"ai_replies_daily"),monthly:configuredEntitlementLimit(entitlement,"ai_replies_monthly"),perMinute:configuredEntitlementLimit(entitlement,"ai_requests_per_minute"),inputCharacters:configuredEntitlementLimit(entitlement,"ai_input_characters_max"),outputCharacters:configuredEntitlementLimit(entitlement,"ai_output_characters_max")};
 }
-function countAiInputCharacters(messages:unknown):number{
-  try{return JSON.stringify(messages??[]).length}catch{return 0}
-}
 async function reserveAiRequest(pool:Pool,workspaceId:string,conversationId:string|null,channel:string,inputCharacters:number,entitlement:WorkspaceEntitlement|null):Promise<string|null>{
   const limits=aiEntitlementLimits(entitlement);
   const eventChannel=channel==="instagram"?"instagram":channel==="internal_test"?"internal_test":"telegram";
@@ -2322,9 +2319,7 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     }
     const aiInput:Record<string,unknown>={messages:businessAssistantMessages(system,prompt,sources,completeBusinessContext,businessData),max_tokens:1400};
     if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-    const actualInputCharacters=countAiInputCharacters(aiInput.messages);
-    if(inputLimit!==null&&actualInputCharacters>inputLimit)return json({error:"زمینه کامل آزمایش از سقف طول ورودی پلن بیشتر است.",limit:inputLimit},413);
-    const usageEventId=await reserveAiRequest(pool,workspaceId,null,"internal_test",actualInputCharacters,entitlement);
+    const usageEventId=await reserveAiRequest(pool,workspaceId,null,"internal_test",prompt.length,entitlement);
     if(!usageEventId)return json({error:"سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است."},429);
     const result=await env.AI.run(model,aiInput);
     const raw=result as {response?:string;choices?:{message?:{content?:string}}[]};
@@ -2804,11 +2799,10 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
               const aiMessages=businessAssistantMessages(ai.rows[0].system_prompt||"",textBody,sources,completeBusinessContext,businessData);
               const aiInput:Record<string,unknown>={messages:aiMessages,max_tokens:1400};
               if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-              const actualInputCharacters=countAiInputCharacters(aiMessages);
-              if(inputLimit!==null&&actualInputCharacters>inputLimit){
-                answer="اطلاعات لازم برای پاسخ از سقف طول ورودی دستیار در پلن فعلی بیشتر است. لطفاً سؤال کوتاه‌تری بفرست.";
+              if(inputLimit!==null&&textBody.length>inputLimit){
+                answer="متن پیام از سقف طول ورودی دستیار در پلن فعلی بیشتر است. لطفاً پیام کوتاه‌تری بفرست.";
               }else{
-                const usageEventId=await reserveAiRequest(pool,workspaceId,conversationId,"instagram",actualInputCharacters,aiEntitlement);
+                const usageEventId=await reserveAiRequest(pool,workspaceId,conversationId,"instagram",textBody.length,aiEntitlement);
                 if(!usageEventId){
                   answer="سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است. پیام شما برای بررسی اپراتور باقی می‌ماند.";
                 }else{
@@ -3391,11 +3385,10 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
         const aiMessages=businessAssistantMessages(ai.rows[0].system_prompt||"",message.text,sources,completeBusinessContext,businessData);
         const aiInput:Record<string,unknown>={messages:aiMessages,max_tokens:1400};
         if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-        const actualInputCharacters=countAiInputCharacters(aiMessages);
-        if(inputLimit!==null&&actualInputCharacters>inputLimit){
-          answer="اطلاعات لازم برای پاسخ از سقف طول ورودی دستیار در پلن فعلی بیشتر است. لطفاً سؤال کوتاه‌تری بفرست.";
+        if(inputLimit!==null&&message.text.length>inputLimit){
+          answer="متن پیام از سقف طول ورودی دستیار در پلن فعلی بیشتر است. لطفاً پیام کوتاه‌تری بفرست.";
         }else{
-          const usageEventId=hasAiEntitlement?await reserveAiRequest(pool,workspaceId,conversationId,channel,actualInputCharacters,aiEntitlement):null;
+          const usageEventId=hasAiEntitlement?await reserveAiRequest(pool,workspaceId,conversationId,channel,message.text.length,aiEntitlement):null;
           if(hasAiEntitlement&&!usageEventId){
             answer="سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است. پیام شما برای بررسی اپراتور باقی می‌ماند.";
           }else{
