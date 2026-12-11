@@ -104,6 +104,32 @@ const operatorAiSettings = await expectStatus(await api("/api/ai/settings", oper
 assert.equal(operatorAiSettings.canManage, false, "Operator must not manage AI settings");
 assert.equal(operatorAiSettings.usage, null, "AI usage analytics must remain owner-only");
 
+// Read-only business permissions must work without attempting writes under the hood.
+const operatorCrm = await expectStatus(await api("/api/crm/leads", operatorCookie), 200, "Read-only operator CRM access");
+assert.equal(operatorCrm.canManage, false, "Read-only operator must not manage CRM records");
+const operatorCrmWrite = await api("/api/crm/leads", operatorCookie, {
+  method: "PUT",
+  body: JSON.stringify({ id: missingId, stage: "contacted", notes: "Permission smoke test" }),
+});
+await expectStatus(operatorCrmWrite, 403, "Read-only operator CRM write denial");
+
+const operatorOrders = await expectStatus(await api("/api/business-orders", operatorCookie), 200, "Read-only operator orders access");
+assert.equal(operatorOrders.canManage, false, "Read-only operator must not manage orders");
+assert.equal(operatorOrders.canCreate, false, "Read-only operator must not create orders");
+const operatorOrderCreate = await api("/api/business-orders", operatorCookie, {
+  method: "POST",
+  body: JSON.stringify({ customerName: "Permission test", channel: "manual", items: [{ name: "Test", quantity: 1, unitPrice: 1 }] }),
+});
+await expectStatus(operatorOrderCreate, 403, "Read-only operator order creation denial");
+
+const operatorReservations = await expectStatus(await api("/api/business-reservations", operatorCookie), 200, "Read-only operator reservations access");
+assert.equal(operatorReservations.canManage, false, "Read-only operator must not manage reservations");
+const operatorReservationUpdate = await api("/api/business-reservations", operatorCookie, {
+  method: "PUT",
+  body: JSON.stringify({ id: missingId, status: "confirmed" }),
+});
+await expectStatus(operatorReservationUpdate, 403, "Read-only operator reservation update denial");
+
 const operatorNote = await api(`/api/inbox/channel/${missingId}`, operatorCookie, {
   method: "POST",
   body: JSON.stringify({ action: "note", text: "Permission smoke test" }),
