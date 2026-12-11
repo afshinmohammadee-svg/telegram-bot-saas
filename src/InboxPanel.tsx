@@ -55,6 +55,7 @@ export default function InboxPanel(){
   const [saving,setSaving]=useState(false);
   const [modalError,setModalError]=useState("");
   const [notice,setNotice]=useState("");
+  const messageListRef=useRef<HTMLDivElement|null>(null);
 
   const load=useCallback(async()=>{
     setLoading(true);setError("");
@@ -82,6 +83,12 @@ export default function InboxPanel(){
     autoOpenedLatest.current=true;
     void openConversation(items[0]);
   },[loading,error,items]);
+
+  useEffect(()=>{
+    const list=messageListRef.current;
+    if(!list||detailLoading)return;
+    list.scrollTop=list.scrollHeight;
+  },[detail?.messages,detailLoading,selected]);
 
   async function loadDetail(item:InboxConversation){
     setDetailLoading(true);setModalError("");
@@ -193,7 +200,7 @@ export default function InboxPanel(){
         </div>
         {notice&&<div className="inbox-notice" role="status">{notice}</div>}
         {modalError&&<div className="inbox-error" role="alert"><AlertCircle size={15}/>{modalError}</div>}
-        <div className="inbox-message-list">
+        <div className="inbox-message-list" ref={messageListRef}>
           {detailLoading?<div className="inbox-empty"><span className="portal-state-spinner"/><b>در حال دریافت پیام‌ها…</b></div>
           :detail?.messages?.length?detail.messages.map(message=><article key={message.id} className={"inbox-message "+(message.direction==="outbound"?"inbox-message-out":"inbox-message-in")}>
             <div className="inbox-message-meta"><b>{message.sender_type==="operator"?"اپراتور":message.sender_type==="assistant"?"دستیار هوشمند":message.sender_type==="system"?"سامانه":"مشتری"}</b><time>{timeLabel(message.occurred_at||message.created_at)}</time></div>
