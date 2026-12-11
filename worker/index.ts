@@ -1019,6 +1019,74 @@ async function failChannelWebhookEvent(pool:Pool,eventId:string,error:unknown){
   await pool.query("UPDATE public.channel_webhook_events SET processing_error=$2,received_at=now() WHERE id=$1 AND processed_at IS NULL",[eventId,message.slice(0,1000)]);
 }
 
+
+async function legacyInboxReply(pool:Pool,env:Env,workspaceId:string,userId:string,workspaceRole:string,conversationId:string,messageText:string,idempotencyKey:string){
+  const client=await pool.connect();
+  let messageId="";
+  let conversation:any=null;
+  try{
+    await client.query("BEGIN");
+    const locked=await client.query(`SELECT c.id,c.bot_id,v.chat_id::text AS chat_id,b.telegram_bot_id,
+      ca.credentials_ciphertext
+      FROM public.conversations c
+      JOIN public.bots b ON b.id=c.bot_id
+      JOIN public.bot_visitors v ON v.id=c.visitor_id
+      LEFT JOIN public.channel_accounts ca ON ca.workspace_id=$2 AND ca.channel='telegram'
+        AND ca.external_account_id=b.telegram_bot_id::text AND ca.status='active'
+      WHERE c.id=$1 AND (b.workspace_id=$2 OR (b.workspace_id IS NULL AND b.owner_id=$3 AND $4='owner'))
+      FOR UPDATE OF c`,[conversationId,workspaceId,userId,workspaceRole]);
+    if(!locked.rowCount){await client.query("ROLLBACK");return json({error:"گفت‌وگو پیدا نشد."},404);}
+    conversation=locked.rows[0];
+    if(!conversation.credentials_ciphertext){await client.query("ROLLBACK");return json({error:"برای این ربات قدیمی اتصال فعال تلگرام پیدا نشد. آن را با همان توکن در بخش اتصال کانال‌ها متصل کن."},409);}
+    const entitlement=await workspaceEntitlements(pool,workspaceId);
+    if(!hasWorkspaceChannel(entitlement,"telegram")){await client.query("ROLLBACK");return json({error:"پلن فعال اجازه ارسال پیام در تلگرام را نمی‌دهد."},402);}
+    const duplicate=await client.query("SELECT id::text AS id,delivery_status FROM public.messages WHERE conversation_id=$1 AND telegram_payload->>'idempotency_key'=$2 LIMIT 1",[conversationId,idempotencyKey]);
+    if(duplicate.rowCount&&duplicate.rows[0].delivery_status!=="failed"){
+      await client.query("COMMIT");
+      return json({success:true,duplicate:true,messageId:duplicate.rows[0].id,deliveryStatus:duplicate.rows[0].delivery_status});
+    }
+    if(duplicate.rowCount){
+      messageId=String(duplicate.rows[0].id);
+      await client.query(`UPDATE public.messages SET text_body=$2,delivery_status='queued',error_message=NULL,
+        telegram_payload=COALESCE(telegram_payload,'{}'::jsonb)||jsonb_build_object('idempotency_key',$3::text,'actor_user_id',$4::text)
+        WHERE id=$1`,[messageId,messageText,idempotencyKey,userId]);
+    }else{
+      const inserted=await client.query(`INSERT INTO public.messages(conversation_id,direction,sender_type,text_body,telegram_payload,delivery_status)
+        VALUES($1,'outbound','operator',$2,$3::jsonb,'queued') RETURNING id::text AS id`,
+        [conversationId,messageText,JSON.stringify({idempotency_key:idempotencyKey,actor_user_id:userId})]);
+      messageId=String(inserted.rows[0].id);
+    }
+    await client.query("UPDATE public.conversations SET updated_at=now() WHERE id=$1",[conversationId]);
+    await client.query("COMMIT");
+  }catch(error){
+    try{await client.query("ROLLBACK")}catch{}
+    throw error;
+  }finally{client.release()}
+
+  try{
+    const credential=await decryptCredential(env,String(conversation.credentials_ciphertext));
+    if(!credential.token)throw new Error("توکن اتصال تلگرام پیدا نشد.");
+    const response=await fetch("https://api.telegram.org/bot"+credential.token+"/sendMessage",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({chat_id:String(conversation.chat_id),text:formatChannelAnswer(messageText)})
+    });
+    const data=await response.json() as any;
+    const providerMessageId=String(data.result?.message_id||"");
+    if(!response.ok||data.ok!==true||!providerMessageId)throw new Error(data.description||"ارسال پیام در تلگرام ناموفق بود.");
+    await pool.query(`UPDATE public.messages SET telegram_message_id=$2,delivery_status='sent',sent_at=now(),
+      error_message=NULL,telegram_payload=COALESCE(telegram_payload,'{}'::jsonb)||jsonb_build_object('provider_message_id',$2::text)
+      WHERE id=$1`,[messageId,providerMessageId]);
+    await pool.query("UPDATE public.conversations SET last_message_at=now(),unread_count=0,updated_at=now() WHERE id=$1",[conversationId]);
+    await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'inbox.reply.sent',$2::jsonb)",
+      [userId,JSON.stringify({workspaceId,conversationId,channel:"telegram",legacy:true,providerMessageId})]);
+    return json({success:true,messageId,deliveryStatus:"sent"},201);
+  }catch(error){
+    const reason=error instanceof Error?error.message:"ارسال پیام ناموفق بود.";
+    await pool.query("UPDATE public.messages SET delivery_status='failed',error_message=$2 WHERE id=$1",[messageId,reason.slice(0,500)]);
+    return json({error:"ارسال پیام انجام نشد: "+reason.slice(0,240),messageId,deliveryStatus:"failed"},502);
+  }
+}
+
 async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env,kind?:string,conversationId?:string){
   const session=await getSessionWithRetry(request,auth);
   const userId=session?.user?.id;
@@ -1109,7 +1177,9 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),NULLIF(v.username,''),'کاربر تلگرام') AS customer,
       v.username,v.telegram_user_id::text AS external_customer_id,v.chat_id::text AS external_conversation_id,
       c.status::text AS status,c.unread_count,c.last_message_at,c.assigned_operator_id AS assignee_id,
-      u.name AS assignee_name,false AS ai_paused,COALESCE(b.display_name,'ربات تلگرام') AS account_name
+      u.name AS assignee_name,false AS ai_paused,COALESCE(b.display_name,'ربات تلگرام') AS account_name,
+      EXISTS(SELECT 1 FROM public.channel_accounts ca WHERE ca.workspace_id=$2 AND ca.channel='telegram'
+        AND ca.external_account_id=b.telegram_bot_id::text AND ca.status='active') AS reply_account_available
       FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id
       LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
       LEFT JOIN public."user" u ON u.id=c.assigned_operator_id
@@ -1119,7 +1189,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
     const messages=await pool.query(`SELECT id::text AS id,direction,sender_type,text_body,'[]'::jsonb AS attachments,
       delivery_status,error_message,sent_at AS occurred_at,created_at
       FROM public.messages WHERE conversation_id=$1 ORDER BY created_at ASC LIMIT 300`,[conversationId]);
-    return json({conversation:conversation.rows[0],messages:messages.rows,canReply:false,canAssign});
+    return json({conversation:conversation.rows[0],messages:messages.rows,canReply:canReply&&conversation.rows[0].reply_account_available===true,canAssign});
   }
 
   if(request.method==="PATCH"){
@@ -1177,10 +1247,10 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
 
   if(request.method==="POST"){
     if(!canReply)return json({error:"مجوز پاسخ‌گویی به مشتری را نداری."},403);
-    if(kind!=="channel")return json({error:"عملیات روی گفت‌وگوهای قدیمی هنوز فعال نشده است."},409);
     let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
     const messageText=typeof body.text==="string"?body.text.trim():"";
     if(body.action==="note"){
+      if(kind!=="channel")return json({error:"یادداشت داخلی برای گفت‌وگوهای قدیمی پشتیبانی نمی‌شود."},409);
       if(!messageText||messageText.length>2000)return json({error:"یادداشت باید بین ۱ تا ۲۰۰۰ نویسه باشد."},400);
       const note={id:crypto.randomUUID(),text:messageText,authorId:userId,authorName:session?.user?.name||"اپراتور",createdAt:new Date().toISOString()};
       const saved=await pool.query(`UPDATE public.channel_conversations SET
@@ -1201,6 +1271,8 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
     const idempotencyKey=typeof body.idempotencyKey==="string"?body.idempotencyKey:"";
     if(!messageText||messageText.length>4000)return json({error:"متن پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد."},400);
     if(!/^[A-Za-z0-9_-]{16,100}$/.test(idempotencyKey))return json({error:"شناسه یکتای ارسال معتبر نیست."},400);
+    if(kind==="legacy")return await legacyInboxReply(pool,env,workspace.id,userId,workspace.role,conversationId,messageText,idempotencyKey);
+    if(kind!=="channel")return json({error:"نوع گفت‌وگو برای ارسال پاسخ پشتیبانی نمی‌شود."},409);
     const client=await pool.connect();
     let messageId="";
     let conversation:any=null;
