@@ -43,7 +43,7 @@ AS $$
           )
         )
     )
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.app_has_workspace_permission(uuid, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_has_workspace_permission(uuid, text) TO app_preview_runtime;
