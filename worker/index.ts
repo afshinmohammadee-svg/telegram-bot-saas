@@ -1868,9 +1868,11 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
  const labels=INDUSTRY_RECORDS[type]||INDUSTRY_RECORDS.general,listIntent=/(?:لیست|فهرست|همه|تمام|معرفی|چه موارد|چه دوره|چه خدمات|چه غذا)/.test(text)&&(nouns[type]||nouns.general).test(text);
  const render=(row:any)=>{
    const values=Object.entries(row).filter(([key,value])=>!["id","name","title","type","__source","available","enabled","price","priceUnit"].includes(key)&&typeof value==="string"&&String(value).trim()).map(([key,value])=>(labels[key]||key)+": "+String(value).trim());
-   const priceLabel=row.__source==="catalog"?catalogItemPriceLabel(row):(["price","deposit","rent"].some(key=>String(row[key]||"").trim())?"": "قیمت: ثبت نشده");
+   const priceKeys=type==="realestate"?["price","deposit","rent"]:["price"];
+   const recordPrices=priceKeys.filter(key=>String(row[key]??"").trim()).map(key=>(labels[key]||"قیمت")+": "+String(row[key]).trim()+(row.priceUnit?" "+String(row.priceUnit).trim():""));
+   const priceLabel=row.__source==="catalog"?catalogItemPriceLabel(row):(recordPrices.length?recordPrices.join("؛ "):"قیمت: ثبت نشده");
    const status=row.available===false?" — فعلاً ارائه نمی‌شود":"";
-   return "• "+String(row.name)+(values.length?" — "+values.join("؛ "):"")+(priceLabel?" — "+priceLabel:"")+status;
+   return "• "+String(row.name)+(values.length?" — "+values.join("؛ "):"")+" — "+priceLabel+status;
  };
  if(listIntent){
    const listRows=type==="restaurant"&&menu.length?menu:services.length?services:type==="insurance"&&products.length?products:records;
@@ -1890,6 +1892,14 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
  const keys=type==="realestate"?["price","deposit","rent"]:["price"],prices=keys.filter(key=>String(row[key]||"").trim()).map(key=>(labels[key]||key)+": "+String(row[key]).trim());
  return {answer:"اطلاعات ثبت‌شده برای «"+String(row.name)+"»:\n"+(prices.length?prices.join("\n"):"قیمت در اطلاعات پنل ثبت نشده است."),intent:"price"};
 }
+function buildBusinessFactReply(data:any,userText:string){
+ return buildCatalogFactReply(data,userText)||buildIndustryFactReply(data,userText);
+}
+function isBusinessFactRequest(data:any,userText:string){
+ const text=normalizeKnowledgeText(userText);
+ const explicitPriceOrAvailability=/(?:قیمت|چنده|چقدره|چقدر|هزینه|نرخ|موجود|دارید|دارین|داریم|نداریم|هست|هستش)/.test(text);
+ return isCatalogListRequest(userText)||Boolean(explicitPriceOrAvailability&&buildBusinessFactReply(data,userText))||Boolean(buildIndustryFactReply(data,userText)?.intent==="list");
+}
 function runBusinessAssistantSelfTests(actualData:any){
  const fixtures=[
  {type:"insurance",module:{productLines:"شخص ثالث",records:[{name:"بیمه آزمایشی",company:"شرکت نمونه",price:"۱۰۰"}]},expected:["نمایندگی بیمه","رشته‌ها و محصولات بیمه‌ای: شخص ثالث","نام بیمه یا طرح: بیمه آزمایشی","شرکت بیمه: شرکت نمونه"]},
@@ -1902,6 +1912,19 @@ function runBusinessAssistantSelfTests(actualData:any){
  {type:"general",module:{policies:"ارائه با هماهنگی",records:[{name:"خدمت آزمایشی",price:"۱۰۰"}]},expected:["کسب‌وکار عمومی","قوانین و شرایط: ارائه با هماهنگی","عنوان مورد: خدمت آزمایشی","قیمت: ۱۰۰"]}
  ];
  const checks:any[]=[];for(const f of fixtures){const context=buildIndustryKnowledgeContext({verticalModuleType:f.type,verticalModule:f.module}),passed=f.expected.every((v:string)=>context.includes(v));checks.push({name:"industry:"+f.type,passed,details:passed?"داده و برچسب‌های صنف در زمینه AI حضور دارند.":f.expected.filter((v:string)=>!context.includes(v))})}
+ const industryFixtures=[
+  {type:"insurance",data:{verticalModuleType:"insurance",verticalModule:{records:[{name:"بیمه ثالث آزمایشی",company:"شرکت نمونه",price:"۱۲۰"}]}},prompt:"فهرست بیمه‌ها رو بده",expected:["بیمه ثالث آزمایشی","۱۲۰"]},
+  {type:"shop",data:{verticalModuleType:"shop",verticalModule:{records:[{name:"کالای صنفی آزمایشی",brand:"برند نمونه",price:"۲۳۰"}]}},prompt:"لیست محصولات رو بده",expected:["کالای صنفی آزمایشی","۲۳۰"]},
+  {type:"beauty",data:{verticalModuleType:"beauty",verticalModule:{records:[{name:"خدمت زیبایی آزمایشی",specialist:"متخصص نمونه",price:"۳۴۰"}]}},prompt:"لیست خدمات رو بده",expected:["خدمت زیبایی آزمایشی","۳۴۰"]},
+  {type:"clinic",data:{verticalModuleType:"clinic",verticalModule:{records:[{name:"ویزیت قلب آزمایشی",specialty:"قلب",price:"۴۵۰"}]}},prompt:"لیست خدمات رو بده",expected:["ویزیت قلب آزمایشی","۴۵۰"]},
+  {type:"education",data:{verticalModuleType:"education",verticalModule:{records:[{name:"دوره زبان آزمایشی",teacher:"مدرس نمونه",price:"۵۶۰"}]}},prompt:"لیست دوره‌ها رو بده",expected:["دوره زبان آزمایشی","۵۶۰"]},
+  {type:"restaurant",data:{verticalModuleType:"restaurant",verticalModule:{records:[{name:"غذای روز آزمایشی",category:"غذای اصلی",price:"۲۱۰"}]}},prompt:"لیست غذاها رو بده",expected:["غذای روز آزمایشی","۲۱۰"]},
+  {type:"realestate",data:{verticalModuleType:"realestate",verticalModule:{records:[{name:"آپارتمان آزمایشی",transaction:"اجاره",deposit:"۵۰۰",rent:"۲۰"}]}},prompt:"لیست فایل‌های ملکی رو بده",expected:["آپارتمان آزمایشی","۵۰۰","۲۰"]},
+  {type:"general",data:{verticalModuleType:"general",verticalModule:{records:[{name:"خدمت عمومی آزمایشی",price:"۱۱۰"}]}},prompt:"لیست خدمات رو بده",expected:["خدمت عمومی آزمایشی","۱۱۰"]}
+ ];
+ for(const fixture of industryFixtures){const result=buildIndustryFactReply(fixture.data,fixture.prompt),passed=Boolean(result&&fixture.expected.every((value:string)=>result.answer.includes(value)));checks.push({name:"industry:list:"+fixture.type,passed,details:result?.answer||"فهرست صنفی ساخته نشد."});}
+ checks.push({name:"routing:catalog-list-bypasses-checkout",passed:isBusinessFactRequest(fixture,"لیست محصولات رو بده"),details:"درخواست فهرست باید از جریان سفارش و منو عبور نکند."});
+ checks.push({name:"routing:purchase-remains-checkout",passed:!isBusinessFactRequest(fixture,"می‌خواهم کالای فعال آزمایشی را سفارش بدهم"),details:"درخواست خرید نباید به پاسخ صرفاً موجودی تبدیل شود."});
  const industryList=buildIndustryFactReply({verticalModuleType:"shop",verticalModule:{records:[{name:"کالای صنفی آزمایشی"}]}},"لیست محصولات رو بده");
  checks.push({name:"industry:list-price-state",passed:Boolean(industryList&&industryList.answer.includes("قیمت: ثبت نشده")),details:industryList?.answer||"فهرست صنفی ساخته نشد."});
  const industryPrice=buildIndustryFactReply({verticalModuleType:"clinic",verticalModule:{records:[{name:"ویزیت قلب آزمایشی",price:"۵۰۰"}]}},"هزینه ویزیت قلب آزمایشی چنده؟");
@@ -1938,7 +1961,7 @@ function runBusinessAssistantSelfTests(actualData:any){
  for(const item of hours){const found=retrieveBusinessKnowledge(actualData,"ساعات کاری "+String(item.day)).context;checks.push({name:"workspace:hours:"+String(item.day),passed:found.includes(String(item.day)),details:"ساعت کاری از داده ذخیره‌شده قابل بازیابی است."});}
  const booking=actualData?.booking||{};
  if(booking.enabled||booking.notes){const found=retrieveBusinessKnowledge(actualData,"رزرو و نوبت‌دهی").context;checks.push({name:"workspace:booking-settings",passed:found.includes("رزرو و نوبت‌دهی"),details:"تنظیمات رزرو از داده ذخیره‌شده قابل بازیابی است."});}
- return {passed:checks.filter(x=>x.passed).length,failed:checks.filter(x=>!x.passed).length,total:checks.length,checks,workspace:{industry:actualData?.verticalModuleType||"general",businessName:actualData?.businessInfo?.name||"",profileFields:profileValues.length,catalogItems:items.length,activeProducts:active.length,services:items.filter((x:any)=>x?.type==="service"&&x.available!==false).length,knowledgeItems:knowledgeItems.length,menuItems:menuItems.length,hours:hours.length,bookingEnabled:Boolean(booking.enabled),industryFields:fields,industryRecords:records},actualCatalog:items.map((x:any)=>({name:x.name,type:x.type,price:x.price,priceUnit:x.priceUnit,available:x.available}))};
+ return {passed:checks.filter(x=>x.passed).length,failed:checks.filter(x=>!x.passed).length,total:checks.length,checks,workspace:{industry:actualData?.verticalModuleType||"general",businessName:actualData?.businessInfo?.name||"",profileFields:profileValues.length,catalogItems:items.length,activeProducts:active.length,services:items.filter((x:any)=>x?.type==="service"&&x.available!==false).length,knowledgeItems:knowledgeItems.length,menuItems:menuItems.length,hours:hours.length,bookingEnabled:Boolean(booking.enabled),industryFields:fields,industryRecords:records},actualCatalog:items.map((x:any)=>({name:x.name,type:x.type,price:x.price,priceUnit:x.priceUnit,available:x.available})),actualIndustryRecords:(Array.isArray(module.records)?module.records:[]).map((x:any)=>({name:x?.name,type:actualData?.verticalModuleType||"general",price:x?.price,deposit:x?.deposit,rent:x?.rent,available:x?.available}))};
 }
 
 function retrieveBusinessKnowledge(data:any,userText:string):RetrievedBusinessKnowledge{
@@ -2057,7 +2080,7 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const workspaceId=workspace.id;
   const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
   if(body.selfTest===true)return json({success:true,diagnostics:runBusinessAssistantSelfTests(businessData)});
-  const directFact=buildCatalogFactReply(businessData,prompt)||buildIndustryFactReply(businessData,prompt);
+  const directFact=buildBusinessFactReply(businessData,prompt);
   if(directFact)return json({success:true,answer:directFact.answer,decision:"business_data_fact",modelCalled:false,confidence:1,knowledgeSources:[],diagnostics:{industry:businessData?.verticalModuleType||"general",catalogItems:Array.isArray(businessData?.catalogItems)?businessData.catalogItems.length:0}});
   if(isCatalogListRequest(prompt))return json({success:true,answer:"هنوز محصول فعالی در کاتالوگ این کسب‌وکار ثبت نشده است.",decision:"business_data_fact",modelCalled:false,confidence:1,knowledgeSources:[]});
   const entitlement=await workspaceEntitlements(pool,workspaceId);
@@ -2522,18 +2545,22 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const takeover=await pool.query("SELECT ai_paused FROM public.channel_conversations WHERE id=$1",[conversationId]);
       if(takeover.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
       const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
-      const bookingReply=await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData,env);
-      const menuReply=bookingReply?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
+      const businessFactRequest=isBusinessFactRequest(businessData,textBody);
+      const businessFactReply=businessFactRequest?buildBusinessFactReply(businessData,textBody):null;
+      const bookingReply=businessFactRequest?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData,env);
+      const menuReply=bookingReply||businessFactRequest?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
       const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
       const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
         WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-      let answer=bookingReply?.answer||menuReply?.answer||"";
+      let answer=bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
       if(!answer&&ai.rows[0]?.enabled&&aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies===true){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
           const sources=await retrieveInsuranceSources(textBody);
           const businessKnowledge=retrieveBusinessKnowledge(businessData,textBody);
+          const catalogContext=buildCatalogKnowledgeContext(businessData);
+          const completeBusinessContext=[businessKnowledge.context,catalogContext].filter(Boolean).join("\n\n");
           const confidence=Math.max(businessKnowledge.confidence,knowledgeCoverage(sources.map(source=>source.content),textBody));
           const threshold=Number(ai.rows[0]?.confidence_threshold??0.75);
           const fallback=ai.rows[0]?.fallback_behavior==="safe_reply"?"safe_reply":"handoff";
@@ -2544,7 +2571,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           }else if(!isConversationalGreeting(textBody)&&confidence<threshold&&fallback==="safe_reply"){
             answer="برای پاسخ دقیق، اطلاعات کافی در دسترس ندارم. لطفاً جزئیات بیشتری بفرست.";
           }else{
-            const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",textBody,sources,businessKnowledge.context),max_tokens:1400};
+            const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",textBody,sources,completeBusinessContext,businessData),max_tokens:1400};
             if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
             const generated=await env.AI.run(model,aiInput);
             answer=appendVerifiedSources(safePersianAnswer((generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||""),sources);
@@ -3034,7 +3061,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath'-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
   }
   const catalogReply=isMainMenuCommand?null:await handleBusinessCatalog(pool,conversationId,message.text,businessData);
-  const orderReply=(isMainMenuCommand||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData,env);
+  const businessFactRequest=isBusinessFactRequest(businessData,message.text);
+  const orderReply=(isMainMenuCommand||catalogReply||businessFactRequest)?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,message.text,businessData,env);
   if(orderReply?.options){
     const isCancel=/لغو شد|پیگیری لغو شد/.test(orderReply.answer||"");
     const isComplete=/با موفقیت ثبت شد/.test(orderReply.answer||"");
@@ -3046,7 +3074,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|صفحه عمومی|صفحه خدمات و سفارش|🌐 صفحه خدمات و سفارش|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizedIncoming);
   const isMenuNavigation=isMainMenuCommand||/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedIncoming);
   const catalogQuestion=isCatalogQuestion(message.text,businessData);
-  const menuReply=orderReply||bookingReply||catalogReply||catalogQuestion?null:(isMenuNavigation?await handleBusinessMenu(pool,conversationId,message.text,businessData):builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData));
+  const menuReply=orderReply||bookingReply||catalogReply||catalogQuestion||businessFactRequest?null:(isMenuNavigation?await handleBusinessMenu(pool,conversationId,message.text,businessData):builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,message.text,businessData));
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&!x.parent&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title)))).slice(0,12);
   const menuLabels=buildBusinessRootMenu(businessData);
   
@@ -3057,7 +3085,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   let answer=catalogReply?.answer||orderReply?.answer||bookingReply?.answer||catalogFactReply?.answer||industryFactReply?.answer||catalogListFallback||menuReply?.answer||"";
   let usedAi=false;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
-  if(menuReply?.answer)answer=menuReply.answer;
+  if(menuReply?.answer&&!catalogFactReply&&!industryFactReply&&!catalogListFallback)answer=menuReply.answer;
 
   if(!bookingReply&&!menuReply?.answer&&/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی|خانه|شروع|↩️ منوی اصلی)$/.test(normalizedText)){
     answer="به منوی اصلی برگشتی. از گزینه‌های زیر برای ادامه استفاده کن.";
@@ -3065,7 +3093,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     answer=hours.length
       ?"ساعات کاری مجموعه:\n"+hours.map((x:any)=>"• "+x.day+": "+x.open+" تا "+x.close).join("\n")
       :"ساعات کاری هنوز در بخش «منوساز و اطلاعات» ثبت نشده است.";
-  }else if(!catalogReply&&!bookingReply&&!orderReply&&/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات)$/.test(normalizedText)){
+  }else if(!catalogReply&&!bookingReply&&!orderReply&&!catalogFactReply&&!industryFactReply&&!catalogListFallback&&/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات)$/.test(normalizedText)){
     const items=(businessData?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false&&x.type!=="service");
     answer=items.length
       ?"🛍️ فهرست محصولات\n\n"+items.map((x:any,i:number)=>(i+1)+". "+String(x.name)+(x.price?" — "+x.price+" "+(x.priceUnit||"تومان"):"")+(x.colors?.length?"\n   رنگ‌بندی: "+x.colors.join("، "):"")+(x.description?"\n   "+String(x.description).slice(0,180):"")).join("\n\n")+"\n\nبرای انتخاب محصول، دکمه نام آن را از پایین انتخاب کن."
