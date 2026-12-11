@@ -1181,7 +1181,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       FROM public.workspace_members m JOIN public."user" u ON u.id=m.user_id
       WHERE m.workspace_id=$1 AND m.role IN ('owner','admin','operator')
       ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,u.name`,[workspace.id]):{rows:[]};
-    return json({conversations:rows.rows,assignees:assignees.rows,canReply,canAssign,workspaceRole:workspace.role});
+    return json({conversations:rows.rows,assignees:assignees.rows,canReply,canAssign,canReadCrm,workspaceRole:workspace.role});
   }
 
   if(!kind||!conversationId||!["channel","legacy"].includes(kind)||!/^[0-9a-f-]{36}$/i.test(conversationId)){
