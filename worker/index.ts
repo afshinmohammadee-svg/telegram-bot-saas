@@ -1129,8 +1129,9 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id)
         SELECT workspace_id,id FROM public.channel_contacts WHERE workspace_id=$1 ON CONFLICT DO NOTHING`,[workspace.id]);
       await pool.query(`INSERT INTO public.crm_leads(workspace_id,visitor_id)
-        SELECT b.workspace_id,v.id FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
-        WHERE b.workspace_id=$1 AND b.workspace_id IS NOT NULL ON CONFLICT DO NOTHING`,[workspace.id]);
+        SELECT $1,v.id FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
+        WHERE b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')
+        ON CONFLICT DO NOTHING`,[workspace.id,userId,workspace.role]);
     }
     const rows=await pool.query(`
       SELECT * FROM (
@@ -1815,7 +1816,10 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
   // while RLS correctly blocks them from creating or synchronizing CRM records.
   if(hasWorkspacePermission(workspace,"crm.write")){
    await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id) SELECT workspace_id,id FROM public.channel_contacts WHERE workspace_id=$1 ON CONFLICT DO NOTHING`,[workspace.id]);
-   await pool.query(`INSERT INTO public.crm_leads(workspace_id,visitor_id) SELECT b.workspace_id,v.id FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE b.workspace_id=$1 AND b.workspace_id IS NOT NULL ON CONFLICT DO NOTHING`,[workspace.id]);
+   await pool.query(`INSERT INTO public.crm_leads(workspace_id,visitor_id)
+    SELECT $1,v.id FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
+    WHERE b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')
+    ON CONFLICT DO NOTHING`,[workspace.id,session.user.id,workspace.role]);
   }
   const result=await pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS display_name,COALESCE(c.username,v.username) AS username,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.last_seen_at,v.last_seen_at) AS last_seen_at,COALESCE(cx.conversations,vx.conversations,0)::int AS conversations,l.stage,l.notes,l.next_followup_at,l.estimated_value,l.updated_at
    FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
