@@ -1876,7 +1876,7 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
    return "• "+String(row.name)+(values.length?" — "+values.join("؛ "):"")+" — "+priceLabel+status;
  };
  if(listIntent){
-   const listRows=type==="restaurant"&&menu.length?menu:services.length?services:products.length?products:records;
+   const listRows=type==="restaurant"&&records.length?records:type==="restaurant"&&menu.length?menu:services.length?services:products.length?products:records;
    if(listRows.length)return {answer:"فهرست ثبت‌شده "+(INDUSTRY_NAMES[type]||"کسب‌وکار")+" بر اساس اطلاعات پنل:\n\n"+listRows.filter((row:any)=>row.available!==false).map(render).join("\n"),intent:"list"};
    const context=buildIndustryKnowledgeContext(data);
    return {answer:context?"اطلاعات ثبت‌شده این بخش:\n"+context:"هنوز موردی در بخش تخصصی این صنف ثبت نشده است.",intent:"list"};
@@ -1938,6 +1938,9 @@ function runBusinessAssistantSelfTests(actualData:any){
  const servicePrice=buildIndustryFactReply(serviceFixture,"قیمت ویزیت قلب آزمایشی چنده؟");checks.push({name:"industry:service-price",passed:Boolean(servicePrice&&servicePrice.answer.includes("۵۰۰ تومان")),details:servicePrice?.answer||"قیمت خدمت ساخته نشد."});
  const menuFixture={verticalModuleType:"restaurant",menuItems:[{title:"چلوکباب آزمایشی",description:"برنج و کباب",parent:"غذای اصلی",enabled:true}]};
  const menuList=buildIndustryFactReply(menuFixture,"لیست منو رو بده");checks.push({name:"industry:restaurant-menu",passed:Boolean(menuList&&menuList.answer.includes("چلوکباب آزمایشی")&&menuList.answer.includes("قیمت: ثبت نشده")),details:menuList?.answer||"منوی رستوران ساخته نشد."});
+ const restaurantProfileFixture={verticalModuleType:"restaurant",verticalModule:{records:[{name:"غذای ثبت‌شده پنل آزمایشی",price:"۲۸۰"}]},menuItems:[{title:"دکمه ناوبری آزمایشی",description:"منوی ربات",enabled:true}]};
+ const restaurantProfileList=buildIndustryFactReply(restaurantProfileFixture,"لیست غذاها رو بده");
+ checks.push({name:"industry:restaurant-prefers-food-records",passed:Boolean(restaurantProfileList&&restaurantProfileList.answer.includes("غذای ثبت‌شده پنل آزمایشی")&&!restaurantProfileList.answer.includes("دکمه ناوبری آزمایشی")),details:restaurantProfileList?.answer||"رکورد منوی صنفی انتخاب نشد."});
  const price=buildCatalogFactReply(fixture,"قیمت کالای فعال آزمایشی چنده؟");checks.push({name:"catalog:exact-price",passed:Boolean(price&&price.answer.includes("۱۲۳ تومان")),details:price?.answer||"قیمت ساخته نشد."});
  const missing=buildCatalogFactReply(fixture,"قیمت کالای بدون قیمت آزمایشی چنده؟");checks.push({name:"catalog:missing-price",passed:Boolean(missing&&missing.answer.includes("قیمت: ثبت نشده")),details:missing?.answer||"قیمت ساخته نشد."});
  const inactive=buildCatalogFactReply(fixture,"این کالای غیرفعال آزمایشی رو دارید؟");checks.push({name:"catalog:inactive",passed:Boolean(inactive&&inactive.answer.includes("غیرفعال")&&inactive.answer.includes("نداریم")),details:inactive?.answer||"وضعیت ساخته نشد."});
