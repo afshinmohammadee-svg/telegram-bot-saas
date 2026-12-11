@@ -1999,3 +1999,11 @@ select option{
 .portal-action-empty span{flex:1}
 .portal-action-empty button{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:8px;padding:8px 10px;background:#f4eeee;color:#925f58;font-size:9px;cursor:pointer}
 @media(max-width:760px){.portal-action-center{padding:14px}.portal-action-head{align-items:flex-start}.portal-action-head h2{font-size:14px}.portal-action-all{padding:8px;font-size:9px;white-space:nowrap}.portal-action-grid{grid-template-columns:1fr;gap:9px}.portal-action-card{padding:12px}.portal-action-row em{display:none}}
+
+.inbox-crm-link{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 18px 0;padding:11px 13px;border:1px solid var(--line,#e5e9ef);border-radius:11px;background:var(--panel2,#f8f9fc)}
+.inbox-crm-link>div{display:grid;gap:4px;min-width:0}
+.inbox-crm-link b{font-size:12px;color:var(--text,#263044)}
+.inbox-crm-link span{font-size:10px;color:var(--muted,#778197)}
+.inbox-crm-link button{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;padding:8px 10px;border:1px solid #dcd9fa;border-radius:8px;background:#f2f0ff;color:#5e52d8;font:600 10px 'Vazirmatn',sans-serif;cursor:pointer}
+.inbox-crm-link button:hover{background:#e9e6ff}
+@media(max-width:600px){.inbox-crm-link{margin:10px 10px 0;align-items:flex-start;flex-direction:column}.inbox-crm-link button{width:100%;justify-content:center}}
