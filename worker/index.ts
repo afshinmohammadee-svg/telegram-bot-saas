@@ -1054,7 +1054,7 @@ async function legacyInboxReply(pool:Pool,env:Env,workspaceId:string,userId:stri
         WHERE id=$1`,[messageId,messageText,idempotencyKey,userId]);
     }else{
       const inserted=await client.query(`INSERT INTO public.messages(conversation_id,direction,sender_type,text_body,telegram_payload,delivery_status)
-        VALUES($1,'outbound','operator',$2,$3::jsonb,'queued') RETURNING id::text AS id`,
+        VALUES($1,'outbound','bot_owner',$2,$3::jsonb,'queued') RETURNING id::text AS id`,
         [conversationId,messageText,JSON.stringify({idempotency_key:idempotencyKey,actor_user_id:userId})]);
       messageId=String(inserted.rows[0].id);
     }
