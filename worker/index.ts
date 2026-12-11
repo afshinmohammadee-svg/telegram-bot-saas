@@ -2273,6 +2273,8 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const entitlement=await workspaceEntitlements(pool,workspaceId);
   if(!entitlement)return json({error:"برای آزمایش هوش مصنوعی ابتدا اشتراک فعال کن."},402);
   if(!hasWorkspaceFeature(entitlement,"aiReplies"))return json({error:"هوش مصنوعی در پلن فعلی فعال نیست."},403);
+  const inputLimit=configuredEntitlementLimit(entitlement,"ai_input_characters_max");
+  if(inputLimit!==null&&prompt.length>inputLimit)return json({error:"متن آزمایش از سقف طول ورودی پلن بیشتر است.",limit:inputLimit},413);
   const config=await pool.query("SELECT model,system_prompt,confidence_threshold,fallback_behavior FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const testableModels=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen3.8-27b"];
   const requestedModel=typeof body.model==="string"?body.model:config.rows[0]?.model;
@@ -2295,14 +2297,15 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     }
     const aiInput:Record<string,unknown>={messages:businessAssistantMessages(system,prompt,sources,completeBusinessContext,businessData),max_tokens:1400};
     if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
+    const usageEventId=await reserveAiRequest(pool,workspaceId,null,"internal_test",prompt.length,entitlement);
+    if(!usageEventId)return json({error:"سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است."},429);
     const result=await env.AI.run(model,aiInput);
     const raw=result as {response?:string;choices?:{message?:{content?:string}}[]};
     const modelText=raw.response||raw.choices?.[0]?.message?.content||"";
-    const answer=appendVerifiedSources(safePersianAnswer(modelText),sources);
-    await recordAiTokenUsage(pool,workspaceId,null,"test",model,readAiTokenUsage(result),prompt.length,modelText.length,"test_request");
-    await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters,output_characters)
-      VALUES($1,current_date,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,
-      [workspaceId,prompt.length,answer.length]);
+    const generatedAnswer=appendVerifiedSources(safePersianAnswer(modelText),sources);
+    const outputLimit=configuredEntitlementLimit(entitlement,"ai_output_characters_max");
+    const answer=outputLimit===null?generatedAnswer:generatedAnswer.slice(0,outputLimit);
+    await recordAiTokenUsage(pool,workspaceId,usageEventId,readAiTokenUsage(result),answer.length);
     return json({success:true,answer,model,confidence:Number(confidence.toFixed(3)),confidenceThreshold,decision:"answer",modelCalled:true,sources:sources.map(({title,url})=>({title,url})),knowledgeSources:businessKnowledge.sources});
   }catch(error){console.error("Workers AI test failed",{model,error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)});return json({error:"اجرای مدل هوش مصنوعی ناموفق بود. لطفاً کمی بعد دوباره آزمایش کن؛ جزئیات خطا برای بررسی فنی ثبت شد."},502)}
 }
