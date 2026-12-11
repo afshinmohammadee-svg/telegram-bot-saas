@@ -1187,9 +1187,11 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         LEFT JOIN public."user" u ON u.id=cc.assigned_to_user_id
         WHERE cc.id=$1 AND cc.workspace_id=$2 LIMIT 1`,[conversationId,workspace.id]);
       if(!conversation.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
-      const messages=await pool.query(`SELECT id::text AS id,direction,sender_type,text_body,attachments,
-        delivery_status,error_message,occurred_at,created_at
-        FROM public.channel_messages WHERE conversation_id=$1 ORDER BY created_at ASC LIMIT 300`,[conversationId]);
+      const messages=await pool.query(`SELECT id,direction,sender_type,text_body,attachments,delivery_status,error_message,occurred_at,created_at
+        FROM (
+          SELECT id::text AS id,direction,sender_type,text_body,attachments,delivery_status,error_message,occurred_at,created_at
+          FROM public.channel_messages WHERE conversation_id=$1 ORDER BY created_at DESC LIMIT 300
+        ) latest_messages ORDER BY created_at ASC`,[conversationId]);
       return json({conversation:conversation.rows[0],messages:messages.rows,notes:Array.isArray(conversation.rows[0].notes)?conversation.rows[0].notes:[],canReply,canAssign});
     }
     const conversation=await pool.query(`SELECT c.id::text AS id,'legacy'::text AS kind,b.workspace_id,'telegram'::text AS channel,
@@ -1205,9 +1207,12 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       WHERE c.id=$1 AND (b.workspace_id=$2 OR (b.workspace_id IS NULL AND b.owner_id=$3 AND $4='owner')) LIMIT 1`,
       [conversationId,workspace.id,userId,workspace.role]);
     if(!conversation.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
-    const messages=await pool.query(`SELECT id::text AS id,direction,sender_type,text_body,'[]'::jsonb AS attachments,
-      delivery_status,error_message,sent_at AS occurred_at,created_at
-      FROM public.messages WHERE conversation_id=$1 ORDER BY created_at ASC LIMIT 300`,[conversationId]);
+    const messages=await pool.query(`SELECT id,direction,sender_type,text_body,attachments,delivery_status,error_message,occurred_at,created_at
+      FROM (
+        SELECT id::text AS id,direction,sender_type,text_body,'[]'::jsonb AS attachments,
+          delivery_status,error_message,sent_at AS occurred_at,created_at
+        FROM public.messages WHERE conversation_id=$1 ORDER BY created_at DESC LIMIT 300
+      ) latest_messages ORDER BY created_at ASC`,[conversationId]);
     return json({conversation:conversation.rows[0],messages:messages.rows,canReply:canReply&&conversation.rows[0].reply_account_available===true,canAssign});
   }
 
