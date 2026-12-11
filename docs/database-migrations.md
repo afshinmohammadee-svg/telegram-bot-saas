@@ -71,3 +71,10 @@ an existing Preview database; record it with `mark-baseline` after verification.
 - `npm run test:preview:telegram-send` performs one idempotent reply from the Preview Inbox to the designated owner test chat only.
 - Before sending, the script verifies the exact legacy conversation, Telegram username, chat ID, bot display name, active account mapping, and owner reply permission.
 - The fixed idempotency key prevents repeated CI pushes from sending duplicate test messages. Production URLs are rejected.
+
+
+## 0017 — Legacy Inbox sender type alignment
+
+- Aligns the legacy `messages` insert/update RLS policies and update trigger with the existing `messages.sender_type` constraint.
+- Legacy owner/operator replies are stored as `sender_type='bot_owner'`; the channel Inbox continues using its own sender-type vocabulary.
+- Apply on Neon Preview only. Do not apply on Neon Main or Production.
