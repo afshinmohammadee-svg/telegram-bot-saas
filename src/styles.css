@@ -2007,3 +2007,7 @@ select option{
 .inbox-crm-link button{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;padding:8px 10px;border:1px solid #dcd9fa;border-radius:8px;background:#f2f0ff;color:#5e52d8;font:600 10px 'Vazirmatn',sans-serif;cursor:pointer}
 .inbox-crm-link button:hover{background:#e9e6ff}
 @media(max-width:600px){.inbox-crm-link{margin:10px 10px 0;align-items:flex-start;flex-direction:column}.inbox-crm-link button{width:100%;justify-content:center}}
+
+.inbox-retry-button{display:inline-flex;align-items:center;gap:5px;margin:5px 0 0;padding:5px 9px;border:1px solid #f0d7d2;border-radius:7px;background:#fff8f6;color:#a65346;font:600 10px 'Vazirmatn',sans-serif;cursor:pointer}
+.inbox-retry-button:hover{background:#ffefeb}
+.inbox-retry-button:disabled{opacity:.55;cursor:wait}
