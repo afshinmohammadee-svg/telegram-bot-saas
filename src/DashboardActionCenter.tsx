@@ -14,6 +14,8 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
   const [orders,setOrders]=useState<any[]>([]);
   const [reservations,setReservations]=useState<any[]>([]);
   const [integrations,setIntegrations]=useState<any[]>([]);
+  const [leads,setLeads]=useState<any[]>([]);
+  const [crmVisible,setCrmVisible]=useState(false);
   const [ordersVisible,setOrdersVisible]=useState(false);
   const [reservationsVisible,setReservationsVisible]=useState(false);
   const [integrationsVisible,setIntegrationsVisible]=useState(false);
@@ -31,12 +33,15 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
     void Promise.all([
       read("/api/business-orders"),
       read("/api/business-reservations"),
-      read("/api/integrations")
-    ]).then(([orderResult,reservationResult,integrationResult])=>{
+      read("/api/integrations"),
+      read("/api/crm/leads")
+    ]).then(([orderResult,reservationResult,integrationResult,crmResult])=>{
       if(!active)return;
       setOrdersVisible(orderResult.ok);
       setReservationsVisible(reservationResult.ok);
       setIntegrationsVisible(integrationResult.ok);
+      setCrmVisible(crmResult.ok);
+      setLeads(Array.isArray(crmResult.data?.leads)?crmResult.data.leads:[]);
       setOrders(Array.isArray(orderResult.data?.orders)?orderResult.data.orders:[]);
       setReservations(Array.isArray(reservationResult.data?.reservations)?reservationResult.data.reservations:[]);
       setIntegrations(Array.isArray(integrationResult.data?.integrations)?integrationResult.data.integrations:[]);
@@ -49,7 +54,8 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
   const openOrders=orders.filter(item=>!["completed","cancelled"].includes(String(item.status||"")));
   const pendingReservations=reservations.filter(item=>item.status==="requested");
   const channelIssues=integrations.filter(item=>item.status!=="active");
-  const total=requests.length+conversations.length+openOrders.length+pendingReservations.length;
+  const overdueFollowups=leads.filter(item=>item.next_followup_at&&new Date(item.next_followup_at).getTime()<=Date.now()&&!["won","lost"].includes(String(item.stage)));
+  const total=requests.length+conversations.length+openOrders.length+pendingReservations.length+overdueFollowups.length;
   const dashboardLoading=loading||extraLoading;
 
   return <section className="portal-action-center" dir="rtl">
@@ -68,6 +74,11 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
         {conversations.length?<div className="portal-action-list">{conversations.slice(0,4).map((item:any)=><button type="button" className="portal-action-row" key={item.id} onClick={()=>onNavigate("messages")}><span><b>{item.customer||"مشتری"}</b><small>{item.last_message||"گفت‌وگوی باز"}</small></span><em>{dateLabel(item.last_message_at)}</em><ArrowLeft size={14}/></button>)}</div>:<div className="portal-action-card-empty">گفت‌وگوی بازی برای نمایش وجود ندارد.</div>}
         <button type="button" className="portal-action-more" onClick={()=>onNavigate("messages")}>مشاهده صندوق گفتگوها <ArrowLeft size={14}/></button>
       </article>
+      {crmVisible&&<article className="portal-action-card">
+        <div className="portal-action-card-head"><span className="portal-action-icon action-orange"><CalendarClock size={18}/></span><div><b>پیگیری‌های سررسیدشده</b><small>اقدام‌هایی که موعدشان گذشته</small></div><strong>{overdueFollowups.length.toLocaleString("fa-IR")}</strong></div>
+        {overdueFollowups.length?<div className="portal-action-list">{overdueFollowups.slice(0,4).map((item:any)=><button type="button" className="portal-action-row" key={item.id} onClick={()=>onNavigate("customers")}><span><b>{item.display_name||"مشتری"}</b><small>{item.notes||"پیگیری مشتری"}</small></span><em>{dateLabel(item.next_followup_at)}</em><ArrowLeft size={14}/></button>)}</div>:<div className="portal-action-card-empty">پیگیری سررسیدگذشته‌ای ثبت نشده است.</div>}
+        <button type="button" className="portal-action-more" onClick={()=>onNavigate("customers")}>مدیریت پیگیری‌های مشتریان <ArrowLeft size={14}/></button>
+      </article>}
       {ordersVisible&&<article className="portal-action-card">
         <div className="portal-action-card-head"><span className="portal-action-icon action-blue"><ShoppingBag size={18}/></span><div><b>سفارش‌های باز</b><small>نیازمند پیگیری تا تکمیل</small></div><strong>{openOrders.length.toLocaleString("fa-IR")}</strong></div>
         {openOrders.length?<div className="portal-action-list">{openOrders.slice(0,4).map((item:any)=><button type="button" className="portal-action-row" key={item.id} onClick={()=>onNavigate("orders")}><span><b>{item.order_number||item.customer_name||"سفارش"}</b><small>{item.customer_name||"مشتری"} · {orderStatusLabel[item.status]||item.status}</small></span><em>{dateLabel(item.created_at)}</em><ArrowLeft size={14}/></button>)}</div>:<div className="portal-action-card-empty">سفارش بازی برای پیگیری وجود ندارد.</div>}
