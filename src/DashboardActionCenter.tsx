@@ -80,7 +80,7 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
       </article>}
       {integrationsVisible&&<article className="portal-action-card">
         <div className="portal-action-card-head"><span className="portal-action-icon action-blue"><PlugZap size={18}/></span><div><b>وضعیت کانال‌ها</b><small>{channelIssues.length? "اتصال نیازمند بررسی":"وضعیت اتصال‌های ثبت‌شده"}</small></div><strong>{integrations.length.toLocaleString("fa-IR")}</strong></div>
-        {integrations.length?<div className="portal-action-list">{integrations.slice(0,4).map((item:any)=><button type="button" className="portal-action-row" key={item.id} onClick={()=>onNavigate("integrations")}><span><b>{channelLabel[item.channel]||item.channel||"کانال"}</b><small>{item.status==="active"?"متصل و فعال":item.last_error||"اتصال نیازمند بررسی"}</small></span><em>{item.status==="active"?"فعال":"بررسی"}</em><ArrowLeft size={14}/></button>)}</div>:<div className="portal-action-card-empty">هنوز کانالی متصل نشده است.</div>}
+        {integrations.length?<div className="portal-action-list">{integrations.slice(0,4).map((item:any)=><button type="button" className="portal-action-row" key={item.id} onClick={()=>onNavigate("integrations")}><span><b>{channelLabel[item.channel]||item.channel||"کانال"}</b><small>{item.status==="active"?"متصل و فعال":"اتصال نیازمند بررسی"}</small></span><em>{item.status==="active"?"فعال":"بررسی"}</em><ArrowLeft size={14}/></button>)}</div>:<div className="portal-action-card-empty">هنوز کانالی متصل نشده است.</div>}
         <button type="button" className="portal-action-more" onClick={()=>onNavigate("integrations")}>مدیریت اتصال‌ها <ArrowLeft size={14}/></button>
       </article>}
     </div>}
