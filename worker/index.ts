@@ -1676,7 +1676,7 @@ async function customerPortalApi(request:Request,auth:ReturnType<typeof createAu
 }
 async function businessModulesApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
- if(request.method==="GET"){const [profile,bot,ws]=await Promise.all([pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT slug FROM public.workspaces WHERE id=$1",[workspace.id])]);const slug=String(ws.rows[0]?.slug||"");return json({templateKey:bot.rows[0]?.template_key||"general",module:profile.rows[0]?.configuration||{},profileType:profile.rows[0]?.profile_type||bot.rows[0]?.template_key||"general",storefrontUrl:slug?new URL("/s/"+slug,request.url).toString():"",canManage:workspace.owner});}
+ if(request.method==="GET"){const [profile,bot,ws]=await Promise.all([pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY CASE WHEN profile_type=(SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1) THEN 0 ELSE 1 END,updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT slug FROM public.workspaces WHERE id=$1",[workspace.id])]);const slug=String(ws.rows[0]?.slug||"");return json({templateKey:bot.rows[0]?.template_key||"general",module:profile.rows[0]?.configuration||{},profileType:profile.rows[0]?.profile_type||bot.rows[0]?.template_key||"general",storefrontUrl:slug?new URL("/s/"+slug,request.url).toString():"",canManage:workspace.owner});}
  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند ماژول کسب‌وکار را ویرایش کند."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}const template=typeof body.templateKey==="string"?body.templateKey:"general",module=body.module&&typeof body.module==="object"&&!Array.isArray(body.module)?body.module as Record<string,unknown>:{};
  if(!["insurance","realestate","beauty","shop","clinic","education","restaurant","general"].includes(template))return json({error:"قالب کسب‌وکار معتبر نیست."},400);
@@ -1751,16 +1751,16 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   return json({success:true,message:"اطلاعات کسب‌وکار ذخیره شد و به هوش مصنوعی متصل شد."});
 }
 async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl=""){
-  const [result,workspace]=await Promise.all([pool.query("SELECT business_name,config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]),pool.query("SELECT slug FROM public.workspaces WHERE id=$1",[workspaceId])]);
+  const [result,workspace]=await Promise.all([pool.query("SELECT business_name,template_key,config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]),pool.query("SELECT slug FROM public.workspaces WHERE id=$1",[workspaceId])]);
   if(!result.rowCount)return null;
   const data=result.rows[0]?.business_data||{};
   const info=data.businessInfo&&typeof data.businessInfo==="object"?data.businessInfo:{};
-  const profile=await pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+  const profile=await pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY CASE WHEN profile_type=$2 THEN 0 ELSE 1 END,updated_at DESC LIMIT 1",[workspaceId,result.rows[0]?.template_key||"general"]);
   const slug=String(workspace.rows[0]?.slug||"");
   const storefrontUrl=slug&&appUrl?new URL("/s/"+slug,appUrl).toString():"";
   const entitlement=await workspaceEntitlements(pool,workspaceId);
   const canOrder=hasWorkspaceFeature(entitlement,"orders");
-  return {...data,storefrontUrl,canOrder,businessInfo:{...info,name:info.name||result.rows[0]?.business_name||""},verticalModule:profile.rows[0]?.configuration||{},verticalModuleType:profile.rows[0]?.profile_type||"general"};
+  return {...data,storefrontUrl,canOrder,businessInfo:{...info,name:info.name||result.rows[0]?.business_name||""},verticalModule:profile.rows[0]?.configuration||{},verticalModuleType:profile.rows[0]?.profile_type||result.rows[0]?.template_key||"general"};
 }
 type RetrievedBusinessKnowledge={context:string;sources:{title:string;category:string;sourceLabel:string;updatedAt:string}[];confidence:number};
 function normalizeKnowledgeText(value:string){
@@ -1771,11 +1771,12 @@ function normalizeKnowledgeText(value:string){
 }
 function isCatalogListRequest(value:string){
   const text=normalizeKnowledgeText(value);
-  return /محصول|کالا|کاتالوگ/.test(text)&&/(?:لیست|فهرست|همه|تمام|چه|کدام|کدوما|بفرست|بفرستید|میخوام|میخواهم|میخام|قیمت)/.test(text);
+  return /محصول|کالا|کاتالوگ/.test(text)&&/(?:لیست|فهرست|همه|تمام|چه|کدام|کدوما|بده|بدین|بفرست|بفرستید|نمایش|نشون|معرفی|ارسال|میخوام|میخواهم|میخام|قیمت)/.test(text);
 }
 function isCatalogQuestion(value:string,data?:any){
   const text=normalizeKnowledgeText(value);
-  if(/محصول|کالا|کاتالوگ|لیست|فهرست/.test(text))return true;
+  if(/محصول|کالا|کاتالوگ/.test(text))return true;
+  if(/لیست|فهرست/.test(text))return false;
   const asksPriceOrAvailability=/قیمت|چنده|چقدره|چقدر|موجود|دارید|دارین|داریم|نداریم|هست|هستش|هزینه|نرخ/.test(text);
   if(!asksPriceOrAvailability)return false;
   return (Array.isArray(data?.catalogItems)?data.catalogItems:[]).some((item:any)=>{
@@ -1813,6 +1814,7 @@ function buildCatalogFactReply(data:any,userText:string):{answer:string;intent:"
   const listIntent=isCatalogListRequest(userText)||(/قیمت/.test(text)&&/(?:محصول|کالا)/.test(text));
   const priceIntent=/قیمت|چنده|چقدره|چقدر|هزینه|نرخ/.test(text);
   if(listIntent){
+    if(!active.length&&Array.isArray(data?.verticalModule?.records)&&data.verticalModule.records.some((row:any)=>String(row?.name||"").trim()))return null;
     if(!active.length)return {answer:"در حال حاضر محصول فعالی در کاتالوگ ثبت نشده است؛ بنابراین محصولی برای معرفی یا اعلام قیمت نداریم.",intent:"list"};
     const lines=active.map((item:any,index:number)=>(index+1)+". "+String(item.name).trim()+" — "+catalogItemPriceLabel(item).replace(/^قیمت ثبت‌شده: /,"").replace(/^قیمت: /,"")+(item.category?" · "+item.category:""));
     return {answer:"بله، این محصولات در کاتالوگ ثبت و فعال هستند:\n\n"+lines.join("\n"),intent:"list"};
@@ -1844,6 +1846,57 @@ function buildCatalogFactReply(data:any,userText:string):{answer:string;intent:"
   if(!active.length)return {answer:"در حال حاضر محصول فعالی در کاتالوگ ثبت نشده است؛ بنابراین این محصول را نداریم.",intent:priceIntent?"price":"availability"};
   return {answer:"نام این محصول را در کاتالوگ پیدا نکردم؛ بنابراین نمی‌توانم موجود بودن یا قیمتش را تأیید کنم. محصولات فعال ثبت‌شده: "+active.map((item:any)=>String(item.name)).join("، ")+"。",intent:priceIntent?"price":"availability"};
 }
+
+const INDUSTRY_NAMES:Record<string,string>={insurance:"نمایندگی بیمه",realestate:"مشاور املاک",beauty:"سالن زیبایی",shop:"فروشگاه",clinic:"کلینیک و مطب",education:"آموزشگاه",restaurant:"کافه و رستوران",general:"کسب‌وکار عمومی"};
+const INDUSTRY_FIELDS:Record<string,Record<string,string>>={insurance:{productLines:"رشته‌ها و محصولات بیمه‌ای",quoteRequirements:"اطلاعات لازم برای استعلام",renewalPolicy:"فرآیند تمدید",claimsContact:"راهنمای خسارت"},shop:{paymentMethods:"روش پرداخت",shippingPolicy:"ارسال و محدوده تحویل",returnPolicy:"تعویض و مرجوعی",orderNotes:"نکات سفارش"},clinic:{specialties:"تخصص‌ها و پزشکان",appointmentPolicy:"قوانین نوبت‌دهی",cancellationPolicy:"لغو نوبت",insuranceAccepted:"بیمه‌های طرف قرارداد"},beauty:{staffMembers:"پرسنل",bookingPolicy:"قوانین رزرو",prepInstructions:"آمادگی پیش از خدمت",cancellationPolicy:"لغو نوبت"},restaurant:{deliveryAreas:"محدوده ارسال",pickupPolicy:"بیرون‌بر و تحویل",tableCapacity:"ظرفیت میز",reservationPolicy:"قوانین رزرو میز"},realestate:{propertyTypes:"انواع فایل ملکی",serviceAreas:"محدوده فعالیت",visitPolicy:"قوانین بازدید",depositInfo:"اطلاعات قرارداد"},education:{courses:"دوره‌ها و مدرس‌ها",enrollmentPolicy:"شرایط ثبت‌نام",scheduleInfo:"برنامه و زمان‌بندی",certificateInfo:"مدرک و ارزیابی"},general:{serviceAreas:"محدوده خدمت‌رسانی",paymentMethods:"روش پرداخت",policies:"قوانین و شرایط",extraInfo:"اطلاعات تکمیلی"}};
+const INDUSTRY_RECORDS:Record<string,Record<string,string>>={insurance:{name:"نام بیمه یا طرح",company:"شرکت بیمه",coverage:"پوشش‌ها",price:"قیمت یا بازه قیمت"},shop:{name:"نام کالا",brand:"برند",warranty:"گارانتی"},clinic:{name:"نام پزشک یا خدمت",specialty:"تخصص",doctor:"نام پزشک",duration:"مدت نوبت",price:"هزینه",schedule:"زمان حضور",description:"توضیحات"},beauty:{name:"نام خدمت",specialist:"متخصص",duration:"مدت زمان",price:"قیمت",description:"توضیحات"},restaurant:{name:"نام آیتم منو",category:"دسته منو",price:"قیمت",description:"توضیحات"},realestate:{name:"عنوان فایل",transaction:"نوع معامله",propertyType:"نوع ملک",area:"متراژ",rooms:"تعداد اتاق",price:"قیمت فروش",deposit:"ودیعه",rent:"اجاره ماهانه",address:"نشانی",description:"امکانات"},education:{name:"نام دوره",teacher:"مدرس",duration:"مدت دوره",price:"شهریه",schedule:"زمان برگزاری",description:"توضیحات"},general:{name:"عنوان مورد",price:"قیمت",description:"توضیحات"}};
+function buildIndustryKnowledgeContext(data:any){
+ const type=String(data?.verticalModuleType||"general"),module=data?.verticalModule&&typeof data.verticalModule==="object"?data.verticalModule:{},fields=INDUSTRY_FIELDS[type]||INDUSTRY_FIELDS.general,labels=INDUSTRY_RECORDS[type]||INDUSTRY_RECORDS.general;
+ const lines=["نوع صنف: "+(INDUSTRY_NAMES[type]||INDUSTRY_NAMES.general)+" ("+type+")"];
+ for(const [key,value] of Object.entries(module))if(key!=="records"&&typeof value==="string"&&value.trim())lines.push((fields[key]||key)+": "+value.trim());
+ const records=Array.isArray(module.records)?module.records.slice(0,150):[];
+ records.forEach((row:any,index:number)=>{if(!row||typeof row!=="object")return;const values=Object.entries(row).filter(([key,value])=>key!=="id"&&typeof value==="string"&&String(value).trim()).map(([key,value])=>(labels[key]||key)+": "+String(value).trim());if(values.length)lines.push("رکورد صنفی "+(index+1)+": "+values.join("؛ "))});
+ return lines.length>1||records.length?"اطلاعات تخصصی ثبت‌شده برای "+(INDUSTRY_NAMES[type]||"این کسب‌وکار")+":\n"+lines.join("\n"):"";
+}
+function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:"list"|"price"}|null{
+ const type=String(data?.verticalModuleType||"general"),module=data?.verticalModule&&typeof data.verticalModule==="object"?data.verticalModule:{},records=Array.isArray(module.records)?module.records.filter((row:any)=>row&&String(row.name||"").trim()):[],text=normalizeKnowledgeText(userText);
+ const nouns:Record<string,RegExp>={insurance:/(?:بیمه|رشته|طرح|پوشش|محصول|کالا)/,realestate:/(?:ملک|فایل|آپارتمان|خانه|زمین|اجاره)/,beauty:/(?:خدمت|سرویس|سالن|زیبایی|آرایش)/,shop:/(?:محصول|کالا|اجناس)/,clinic:/(?:پزشک|دکتر|خدمت|تخصص|ویزیت)/,education:/(?:دوره|کلاس|آموزش|مدرس)/,restaurant:/(?:منو|غذا|نوشیدنی|آیتم)/,general:/(?:خدمت|سرویس|مورد|محصول)/};
+ const labels=INDUSTRY_RECORDS[type]||INDUSTRY_RECORDS.general,listIntent=/(?:لیست|فهرست|همه|تمام|معرفی|چه موارد|چه دوره|چه خدمات|چه غذا)/.test(text)&&(nouns[type]||nouns.general).test(text);
+ const render=(row:any)=>{const values=Object.entries(row).filter(([key,value])=>key!=="id"&&key!=="name"&&typeof value==="string"&&String(value).trim()).map(([key,value])=>(labels[key]||key)+": "+String(value).trim());return "• "+String(row.name)+(values.length?" — "+values.join("؛ "):"")};
+ if(listIntent){if(records.length)return {answer:"فهرست ثبت‌شده "+(INDUSTRY_NAMES[type]||"کسب‌وکار")+" بر اساس اطلاعات پنل:\n\n"+records.map(render).join("\n"),intent:"list"};const context=buildIndustryKnowledgeContext(data);return {answer:context?"اطلاعات ثبت‌شده این بخش:\n"+context:"هنوز موردی در بخش تخصصی این صنف ثبت نشده است.",intent:"list"}}
+ if(!/(?:قیمت|هزینه|شهریه|اجاره|ودیعه|چنده|چقدره|چقدر)/.test(text)||!records.length)return null;
+ const stop=new Set(["قیمت","هزینه","شهریه","اجاره","ودیعه","چنده","چقدره","چقدر","برای","این","اون","آن","همین","لطفا","لطفاً","بگید","بگو","ملک","فایل","خدمت","محصول","دوره","پزشک"]),tokens=text.split(/\s+/).filter((x:string)=>x.length>1&&!stop.has(x));
+ const matches=records.filter((row:any)=>{const name=normalizeKnowledgeText(String(row.name||""));return name&&tokens.some((x:string)=>name.includes(x)||x.includes(name))});if(matches.length!==1)return null;
+ const row=matches[0],keys=type==="realestate"?["price","deposit","rent"]:["price"],prices=keys.filter(key=>String(row[key]||"").trim()).map(key=>(labels[key]||key)+": "+String(row[key]).trim());
+ return {answer:"اطلاعات ثبت‌شده برای «"+String(row.name)+"»:\n"+(prices.length?prices.join("\n"):"قیمت در اطلاعات پنل ثبت نشده است."),intent:"price"};
+}
+function runBusinessAssistantSelfTests(actualData:any){
+ const fixtures=[
+ {type:"insurance",module:{productLines:"شخص ثالث",records:[{name:"بیمه آزمایشی",company:"شرکت نمونه",price:"۱۰۰"}]},expected:["نمایندگی بیمه","رشته‌ها و محصولات بیمه‌ای: شخص ثالث","نام بیمه یا طرح: بیمه آزمایشی","شرکت بیمه: شرکت نمونه"]},
+ {type:"shop",module:{shippingPolicy:"ارسال سراسری",records:[{name:"کالای آزمایشی",brand:"برند نمونه",warranty:"۱۲ ماه"}]},expected:["فروشگاه","ارسال و محدوده تحویل: ارسال سراسری","نام کالا: کالای آزمایشی","گارانتی: ۱۲ ماه"]},
+ {type:"clinic",module:{appointmentPolicy:"با تعیین وقت",records:[{name:"ویزیت آزمایشی",specialty:"قلب",doctor:"دکتر نمونه",price:"۵۰۰"}]},expected:["کلینیک و مطب","قوانین نوبت‌دهی: با تعیین وقت","نام پزشک یا خدمت: ویزیت آزمایشی","تخصص: قلب","هزینه: ۵۰۰"]},
+ {type:"beauty",module:{bookingPolicy:"رزرو با هماهنگی",records:[{name:"خدمت آزمایشی",specialist:"متخصص نمونه",price:"۳۰۰"}]},expected:["سالن زیبایی","قوانین رزرو: رزرو با هماهنگی","نام خدمت: خدمت آزمایشی","متخصص: متخصص نمونه"]},
+ {type:"restaurant",module:{deliveryAreas:"منطقه مرکزی",records:[{name:"غذای آزمایشی",category:"غذای اصلی",price:"۲۵۰"}]},expected:["کافه و رستوران","محدوده ارسال: منطقه مرکزی","نام آیتم منو: غذای آزمایشی","دسته منو: غذای اصلی"]},
+ {type:"realestate",module:{serviceAreas:"تهران",records:[{name:"آپارتمان آزمایشی",transaction:"اجاره",propertyType:"آپارتمان",deposit:"۵۰۰",rent:"۲۰"}]},expected:["مشاور املاک","محدوده فعالیت: تهران","عنوان فایل: آپارتمان آزمایشی","ودیعه: ۵۰۰","اجاره ماهانه: ۲۰"]},
+ {type:"education",module:{courses:"زبان انگلیسی",records:[{name:"دوره آزمایشی",teacher:"مدرس نمونه",price:"۷۰۰"}]},expected:["آموزشگاه","دوره‌ها و مدرس‌ها: زبان انگلیسی","نام دوره: دوره آزمایشی","مدرس: مدرس نمونه"]},
+ {type:"general",module:{policies:"ارائه با هماهنگی",records:[{name:"خدمت آزمایشی",price:"۱۰۰"}]},expected:["کسب‌وکار عمومی","قوانین و شرایط: ارائه با هماهنگی","عنوان مورد: خدمت آزمایشی","قیمت: ۱۰۰"]}
+ ];
+ const checks:any[]=[];for(const f of fixtures){const context=buildIndustryKnowledgeContext({verticalModuleType:f.type,verticalModule:f.module}),passed=f.expected.every((v:string)=>context.includes(v));checks.push({name:"industry:"+f.type,passed,details:passed?"داده و برچسب‌های صنف در زمینه AI حضور دارند.":f.expected.filter((v:string)=>!context.includes(v))})}
+ const fixture={catalogItems:[{type:"product",name:"کالای فعال آزمایشی",price:"۱۲۳",priceUnit:"تومان",available:true},{type:"product",name:"کالای بدون قیمت آزمایشی",price:"",priceUnit:"تومان",available:true},{type:"product",name:"کالای غیرفعال آزمایشی",price:"۹۹",priceUnit:"تومان",available:false}]};
+ const list=buildCatalogFactReply(fixture,"لیست محصولات رو بده");checks.push({name:"catalog:list-all-active",passed:Boolean(list&&list.answer.includes("کالای فعال آزمایشی")&&list.answer.includes("کالای بدون قیمت آزمایشی")&&!list.answer.includes("کالای غیرفعال آزمایشی")&&list.answer.includes("۱۲۳ تومان")&&list.answer.includes("ثبت نشده")),details:list?.answer||"فهرست ساخته نشد."});
+ const price=buildCatalogFactReply(fixture,"قیمت کالای فعال آزمایشی چنده؟");checks.push({name:"catalog:exact-price",passed:Boolean(price&&price.answer.includes("۱۲۳ تومان")),details:price?.answer||"قیمت ساخته نشد."});
+ const missing=buildCatalogFactReply(fixture,"قیمت کالای بدون قیمت آزمایشی چنده؟");checks.push({name:"catalog:missing-price",passed:Boolean(missing&&missing.answer.includes("قیمت: ثبت نشده")),details:missing?.answer||"قیمت ساخته نشد."});
+ const inactive=buildCatalogFactReply(fixture,"این کالای غیرفعال آزمایشی رو دارید؟");checks.push({name:"catalog:inactive",passed:Boolean(inactive&&inactive.answer.includes("غیرفعال")&&inactive.answer.includes("نداریم")),details:inactive?.answer||"وضعیت ساخته نشد."});
+ const items=Array.isArray(actualData?.catalogItems)?actualData.catalogItems:[],module=actualData?.verticalModule&&typeof actualData.verticalModule==="object"?actualData.verticalModule:{},context=buildIndustryKnowledgeContext(actualData),fields=Object.entries(module).filter(([k,v])=>k!=="records"&&typeof v==="string"&&String(v).trim()).length,records=Array.isArray(module.records)?module.records.length:0;
+ const values=[...Object.entries(module).filter(([k,v])=>k!=="records"&&typeof v==="string"&&String(v).trim()).map(([,v])=>String(v)),...(Array.isArray(module.records)?module.records:[]).flatMap((row:any)=>Object.entries(row||{}).filter(([k,v])=>k!=="id"&&typeof v==="string"&&String(v).trim()).map(([,v])=>String(v)))];
+ checks.push({name:"workspace:stored-industry-data",passed:!values.length||values.every((v:string)=>context.includes(v)),details:{industry:actualData?.verticalModuleType||"general",fields,records}});
+ const reply=buildCatalogFactReply(actualData,"لیست محصولات رو بده"),active=items.filter((x:any)=>x&&x.type!=="service"&&x.available!==false&&String(x.name||"").trim());
+ checks.push({name:"workspace:stored-catalog-list",passed:!active.length?(!reply||reply.answer.includes("محصول فعالی")):Boolean(reply&&active.every((x:any)=>reply.answer.includes(String(x.name)))),details:{total:items.length,active:active.length,industry:actualData?.verticalModuleType||"general"}});
+ const itemChecks=items.filter((x:any)=>x&&x.type!=="service"&&String(x.name||"").trim()).map((x:any)=>{const r=buildCatalogFactReply(actualData,"قیمت "+String(x.name)+" چنده؟"),expected=x.available===false?"غیرفعال":catalogItemPriceLabel(x),v=expected==="قیمت: توافقی"?"توافقی":expected==="قیمت: ثبت نشده"?"ثبت نشده":expected.replace("قیمت ثبت‌شده: ",""),passed=Boolean(r&&r.answer.includes(v));return {name:"workspace:catalog-item:"+String(x.name),passed,details:passed?"قیمت/وضعیت رکورد درست است.":r?.answer||"پاسخ قطعی ساخته نشد."}});
+ checks.push(...itemChecks);
+ return {passed:checks.filter(x=>x.passed).length,failed:checks.filter(x=>!x.passed).length,total:checks.length,checks,workspace:{industry:actualData?.verticalModuleType||"general",businessName:actualData?.businessInfo?.name||"",catalogItems:items.length,activeProducts:active.length,services:items.filter((x:any)=>x?.type==="service"&&x.available!==false).length,knowledgeItems:Array.isArray(actualData?.knowledgeItems)?actualData.knowledgeItems.filter((x:any)=>x?.enabled!==false).length:0,industryFields:fields,industryRecords:records},actualCatalog:items.map((x:any)=>({name:x.name,type:x.type,price:x.price,priceUnit:x.priceUnit,available:x.available}))};
+}
+
 function retrieveBusinessKnowledge(data:any,userText:string):RetrievedBusinessKnowledge{
   if(!data)return {context:"",sources:[],confidence:0};
   const chunks:{title:string;category:string;sourceLabel:string;updatedAt:string;content:string;always?:boolean}[]=[];
@@ -1872,14 +1925,8 @@ function retrieveBusinessKnowledge(data:any,userText:string):RetrievedBusinessKn
   if(hours.length)chunks.push({title:"ساعات کاری",category:"hours",sourceLabel:"تنظیمات ساعات کاری",updatedAt:"",content:hours.join("\n")});
   const booking=data.booking||{};
   if(booking.enabled||booking.notes)chunks.push({title:"رزرو و نوبت‌دهی",category:"booking",sourceLabel:"تنظیمات رزرو",updatedAt:"",content:"رزرو: "+(booking.enabled?"فعال":"غیرفعال")+"؛ مدت هر نوبت: "+(booking.slotMinutes||"ثبت نشده")+" دقیقه؛ امکان درخواست تا "+(booking.advanceDays||"ثبت نشده")+" روز آینده؛ توضیحات: "+(booking.notes||"ثبت نشده")});
-  const module=data.verticalModule||{};
-  const moduleLabels:Record<string,string>={productLines:"رشته‌ها و محصولات بیمه‌ای",quoteRequirements:"اطلاعات لازم برای استعلام",renewalPolicy:"فرآیند تمدید",claimsContact:"راهنمای خسارت و تماس",paymentMethods:"روش‌های پرداخت",shippingPolicy:"سیاست ارسال و محدوده تحویل",returnPolicy:"قوانین تعویض و مرجوعی",orderNotes:"نکات ثبت و پردازش سفارش",specialties:"تخصص‌ها و پزشکان",appointmentPolicy:"قوانین نوبت‌دهی و پذیرش",cancellationPolicy:"قوانین لغو و جابه‌جایی",insuranceAccepted:"بیمه‌های طرف قرارداد",staffMembers:"پرسنل و متخصصان",bookingPolicy:"قوانین رزرو",prepInstructions:"آمادگی پیش از خدمت",deliveryAreas:"محدوده ارسال",pickupPolicy:"قوانین بیرون‌بر و تحویل",tableCapacity:"ظرفیت میز",reservationPolicy:"قوانین رزرو میز",propertyTypes:"انواع فایل ملکی",serviceAreas:"محدوده فعالیت",visitPolicy:"قوانین بازدید",depositInfo:"اطلاعات قرارداد",courses:"دوره‌ها و مدرس‌ها",enrollmentPolicy:"شرایط ثبت‌نام",scheduleInfo:"برنامه و زمان‌بندی",certificateInfo:"مدرک و ارزیابی",policies:"قوانین و شرایط",extraInfo:"اطلاعات تکمیلی"};
-  const moduleLines=Object.entries(module).filter(([k,v])=>k!=="records"&&typeof v==="string"&&String(v).trim()).map(([k,v])=>(moduleLabels[k]||k)+": "+String(v).trim());
-  if(moduleLines.length)chunks.push({title:"اطلاعات تخصصی کسب‌وکار",category:"vertical",sourceLabel:"پروفایل تخصصی کسب‌وکار",updatedAt:"",content:moduleLines.join("\n")});
-  for(const row of Array.isArray(module.records)?module.records.slice(0,150):[]){
-    const values=Object.entries(row||{}).filter(([k,v])=>k!=="id"&&typeof v==="string"&&String(v).trim()).map(([k,v])=>String(v));
-    if(values.length)chunks.push({title:values.slice(0,2).join("؛ "),category:"vertical",sourceLabel:"رکوردهای تخصصی کسب‌وکار",updatedAt:"",content:values.join("؛ ")});
-  }
+  const industryContext=buildIndustryKnowledgeContext(data);
+  if(industryContext)chunks.push({title:"اطلاعات تخصصی صنف",category:"vertical",sourceLabel:"پروفایل و رکوردهای تخصصی همین کسب‌وکار",updatedAt:"",content:industryContext,always:true});
   const catalogListRequest=isCatalogListRequest(userText);
   const tokens=Array.from(new Set(normalizeKnowledgeText(userText).split(/\s+/).filter(x=>x.length>1&&!new Set(["برای","از","به","با","که","این","آن","را","رو","در","است","هست","می","من","شما","چطور","چگونه","چی","چه","آیا","لطفا","لطفاً"]).has(x))));
   const ranked=chunks.map((chunk,index)=>{
@@ -1964,6 +2011,11 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند آزمایش دستیار را اجرا کند."},403);
   const workspaceId=workspace.id;
+  const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
+  if(body.selfTest===true)return json({success:true,diagnostics:runBusinessAssistantSelfTests(businessData)});
+  const directFact=buildCatalogFactReply(businessData,prompt)||buildIndustryFactReply(businessData,prompt);
+  if(directFact)return json({success:true,answer:directFact.answer,decision:"business_data_fact",modelCalled:false,confidence:1,knowledgeSources:[],diagnostics:{industry:businessData?.verticalModuleType||"general",catalogItems:Array.isArray(businessData?.catalogItems)?businessData.catalogItems.length:0}});
+  if(isCatalogListRequest(prompt))return json({success:true,answer:"هنوز محصول فعالی در کاتالوگ این کسب‌وکار ثبت نشده است.",decision:"business_data_fact",modelCalled:false,confidence:1,knowledgeSources:[]});
   const entitlement=await workspaceEntitlements(pool,workspaceId);
   if(!entitlement)return json({error:"برای آزمایش هوش مصنوعی ابتدا اشتراک فعال کن."},402);
   if(!hasWorkspaceFeature(entitlement,"aiReplies"))return json({error:"هوش مصنوعی در پلن فعلی فعال نیست."},403);
@@ -1974,8 +2026,7 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const system=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):(config.rows[0]?.system_prompt||"") as string;
   try{
     const sources=await retrieveInsuranceSources(prompt);
-  const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
-    const businessKnowledge=retrieveBusinessKnowledge(businessData,prompt);
+      const businessKnowledge=retrieveBusinessKnowledge(businessData,prompt);
     const catalogContext=buildCatalogKnowledgeContext(businessData);
     const completeBusinessContext=[businessKnowledge.context,catalogContext].filter(Boolean).join("\n\n");
     const confidence=Math.max(businessKnowledge.confidence,knowledgeCoverage(sources.map(source=>source.content),prompt));
@@ -2957,7 +3008,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   
   const normalizedText=normalizeBookingText(message.text);
   const catalogFactReply=!catalogReply&&!orderReply&&!bookingReply?buildCatalogFactReply(businessData,message.text):null;
-  let answer=catalogReply?.answer||orderReply?.answer||bookingReply?.answer||catalogFactReply?.answer||menuReply?.answer||"";
+  const industryFactReply=!catalogReply&&!orderReply&&!bookingReply?buildIndustryFactReply(businessData,message.text):null;
+  const catalogListFallback=!catalogReply&&!orderReply&&!bookingReply&&isCatalogListRequest(message.text)&&!catalogFactReply&&!industryFactReply?"هنوز محصول فعالی در کاتالوگ این کسب‌وکار ثبت نشده است.":null;
+  let answer=catalogReply?.answer||orderReply?.answer||bookingReply?.answer||catalogFactReply?.answer||industryFactReply?.answer||catalogListFallback||menuReply?.answer||"";
   let usedAi=false;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
   if(menuReply?.answer)answer=menuReply.answer;

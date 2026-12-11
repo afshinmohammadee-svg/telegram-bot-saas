@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+const baseUrl=process.env.PREVIEW_BASE_URL,email=process.env.PREVIEW_OWNER_EMAIL,password=process.env.PREVIEW_OWNER_PASSWORD;
+if(!baseUrl||!email||!password)throw new Error("Set PREVIEW_BASE_URL, PREVIEW_OWNER_EMAIL and PREVIEW_OWNER_PASSWORD.");
+const base=new URL(baseUrl);
+if(base.protocol!=="https:"||!base.hostname.includes("cloudflare-preview")||!base.hostname.endsWith(".workers.dev"))throw new Error("Safety check: tests must target the Cloudflare Preview Worker.");
+const login=await fetch(new URL("/api/auth/sign-in/email",base),{method:"POST",headers:{"content-type":"application/json",origin:base.origin},body:JSON.stringify({email,password,rememberMe:true})});
+const loginBody=await login.json().catch(()=>({}));
+assert.equal(login.status,200,"Owner sign-in failed: HTTP "+login.status+" "+JSON.stringify(loginBody));
+const setCookies=typeof login.headers.getSetCookie==="function"?login.headers.getSetCookie():[login.headers.get("set-cookie")].filter(Boolean);
+const cookie=setCookies.flatMap(value=>value.split(/,(?=\s*[^;,\s]+=)/g)).map(value=>value.split(";")[0].trim()).filter(Boolean).join("; ");
+assert.ok(cookie,"Owner session cookie was not returned.");
+async function testApi(body){const response=await fetch(new URL("/api/ai/test",base),{method:"POST",headers:{"content-type":"application/json",cookie,origin:base.origin},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));assert.equal(response.status,200,"AI test endpoint failed: HTTP "+response.status+" "+JSON.stringify(result));return result}
+const suite=await testApi({prompt:"اجرای تست سلامت داده‌های کسب‌وکار",selfTest:true});
+assert.ok(suite.diagnostics,"Self-test diagnostics are missing.");
+assert.equal(suite.diagnostics.failed,0,"Business Assistant self-tests failed: "+JSON.stringify(suite.diagnostics.checks.filter(x=>!x.passed)));
+assert.ok(suite.diagnostics.total>=14,"Expected industry fixtures, catalog rules and actual workspace checks.");
+const actual=suite.diagnostics.workspace,list=await testApi({prompt:"لیست محصولات رو بده"}),active=Number(actual.activeProducts||0);
+if(active===0)assert.match(list.answer,/محصول فعالی|فهرست ثبت‌شده|اطلاعات ثبت‌شده/);
+else for(const item of suite.diagnostics.actualCatalog||[])if(item.type!=="service"&&item.available!==false&&item.name)assert.ok(list.answer.includes(item.name),"Active catalog item missing from list: "+item.name);
+console.log(JSON.stringify({message:"Preview Business Assistant tests passed.",diagnostics:suite.diagnostics,actualListAnswer:list.answer},null,2));

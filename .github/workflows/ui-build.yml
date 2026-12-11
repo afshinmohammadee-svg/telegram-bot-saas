@@ -90,6 +90,19 @@ jobs:
           echo "Preview smoke tests passed: SPA, auth, protected owner/admin APIs, workspace APIs, AI, webhook and unknown-route handling."
 
 
+      - name: Test authenticated Business Assistant data and industry coverage
+        if: ${{ github.event_name == 'push' }}
+        env:
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+        run: |
+          if [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ]; then
+            npm run test:preview:business-assistant
+          else
+            echo "Skipping authenticated Business Assistant tests: configure PREVIEW_OWNER_EMAIL and PREVIEW_OWNER_PASSWORD."
+          fi
+
       - name: Test authenticated Inbox permissions
         if: ${{ github.event_name == 'push' }}
         env:
