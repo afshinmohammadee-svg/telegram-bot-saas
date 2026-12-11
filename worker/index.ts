@@ -972,14 +972,58 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
   }
   return {id:await ownedWorkspace(pool,userId,name),owner:true,role:"owner",permissions:{} as Record<string,unknown>};
 }
-async function workspaceEntitlements(pool:Pool,workspaceId:string){
+type WorkspaceEntitlement={features:Record<string,unknown>;maxBots:number;maxMenus:number;maxVisitors:number|null};
+async function workspaceEntitlements(pool:Pool,workspaceId:string):Promise<WorkspaceEntitlement|null>{
   const result=await pool.query("SELECT features,max_bots,max_menus,max_visitors FROM public.app_get_workspace_entitlements($1)",[workspaceId]);
   if(!result.rowCount)return null;
   const row=result.rows[0];
   return {features:(row.features&&typeof row.features==="object"?row.features:{}) as Record<string,unknown>,maxBots:Number(row.max_bots),maxMenus:Number(row.max_menus),maxVisitors:row.max_visitors===null?null:Number(row.max_visitors)};
 }
-function hasWorkspaceFeature(entitlement:{features:Record<string,unknown>}|null,feature:string){
+function hasWorkspaceFeature(entitlement:WorkspaceEntitlement|null,feature:string){
   return entitlement?.features[feature]===true;
+}
+function configuredEntitlementLimit(entitlement:WorkspaceEntitlement|null,key:string):number|null{
+  const raw=entitlement?.features[key];
+  if(raw===undefined||raw===null||raw==="")return null;
+  const value=Number(raw);
+  return Number.isFinite(value)&&value>=0?Math.floor(value):null;
+}
+function aiEntitlementLimits(entitlement:WorkspaceEntitlement|null){
+  return {daily:configuredEntitlementLimit(entitlement,"ai_replies_daily"),monthly:configuredEntitlementLimit(entitlement,"ai_replies_monthly"),perMinute:configuredEntitlementLimit(entitlement,"ai_requests_per_minute"),inputCharacters:configuredEntitlementLimit(entitlement,"ai_input_characters_max"),outputCharacters:configuredEntitlementLimit(entitlement,"ai_output_characters_max")};
+}
+async function reserveAiRequest(pool:Pool,workspaceId:string,conversationId:string|null,channel:string,inputCharacters:number,entitlement:WorkspaceEntitlement|null):Promise<string|null>{
+  const limits=aiEntitlementLimits(entitlement);
+  const eventChannel=channel==="instagram"?"instagram":channel==="internal_test"?"internal_test":"telegram";
+  const result=await pool.query(`WITH request_lock AS MATERIALIZED (
+      SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))
+    ), current_usage AS MATERIALIZED (
+      SELECT
+        COALESCE((SELECT model_requests FROM public.workspace_ai_usage_daily WHERE workspace_id=$1 AND usage_date=current_date),0)::bigint AS daily_requests,
+        COALESCE((SELECT sum(model_requests) FROM public.workspace_ai_usage_daily WHERE workspace_id=$1 AND usage_date>=date_trunc('month',current_date::timestamp)::date),0)::bigint AS monthly_requests,
+        (SELECT count(*) FROM public.workspace_ai_usage_events WHERE workspace_id=$1 AND event_type='model_request' AND created_at>=now()-interval '1 minute')::bigint AS minute_requests
+      FROM request_lock
+    ), eligible AS MATERIALIZED (
+      SELECT 1 FROM current_usage
+      WHERE ($2::bigint IS NULL OR daily_requests<$2::bigint)
+        AND ($3::bigint IS NULL OR monthly_requests<$3::bigint)
+        AND ($4::bigint IS NULL OR minute_requests<$4::bigint)
+    ), daily_reservation AS (
+      INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters)
+      SELECT $1,current_date,1,$7 FROM eligible
+      ON CONFLICT(workspace_id,usage_date) DO UPDATE SET
+        model_requests=public.workspace_ai_usage_daily.model_requests+1,
+        input_characters=public.workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,
+        updated_at=now()
+      RETURNING workspace_id
+    ), event_reservation AS (
+      INSERT INTO public.workspace_ai_usage_events(workspace_id,conversation_id,channel,event_type,input_characters,reason_code)
+      SELECT $1,$5,$6,'model_request',$7,'quota_reserved'
+      FROM daily_reservation
+      RETURNING id
+    )
+    SELECT id FROM event_reservation`,
+    [workspaceId,limits.daily,limits.monthly,limits.perMinute,conversationId,eventChannel,Math.max(0,Math.floor(inputCharacters))]);
+  return result.rows[0]?.id?String(result.rows[0].id):null;
 }
 const DEFAULT_OPERATOR_PERMISSIONS:Record<string,boolean>={
   // New operators start with read-only access. The owner explicitly grants
@@ -2282,17 +2326,20 @@ function readAiTokenUsage(result:unknown){
   const prompt=Number(usage.prompt_tokens),completion=Number(usage.completion_tokens);
   return {promptTokens:Number.isFinite(prompt)?Math.max(0,Math.floor(prompt)):0,completionTokens:Number.isFinite(completion)?Math.max(0,Math.floor(completion)):0};
 }
-async function recordAiTokenUsage(pool:Pool,workspaceId:string,conversationId:string|null,channel:string,model:string,usage:{promptTokens:number;completionTokens:number},inputCharacters:number,outputCharacters:number,eventType:"model_request"|"test_request"){
+async function recordAiTokenUsage(pool:Pool,workspaceId:string,usageEventId:string,usage:{promptTokens:number;completionTokens:number},outputCharacters:number){
   try{
-    await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,prompt_tokens,completion_tokens)
-      VALUES($1,current_date,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET prompt_tokens=workspace_ai_usage_daily.prompt_tokens+EXCLUDED.prompt_tokens,completion_tokens=workspace_ai_usage_daily.completion_tokens+EXCLUDED.completion_tokens,updated_at=now()`,
-      [workspaceId,usage.promptTokens,usage.completionTokens]);
+    await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,output_characters,prompt_tokens,completion_tokens)
+      VALUES($1,current_date,$2,$3,$4) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET
+        output_characters=public.workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,
+        prompt_tokens=public.workspace_ai_usage_daily.prompt_tokens+EXCLUDED.prompt_tokens,
+        completion_tokens=public.workspace_ai_usage_daily.completion_tokens+EXCLUDED.completion_tokens,
+        updated_at=now()`,
+      [workspaceId,Math.max(0,Math.floor(outputCharacters)),usage.promptTokens,usage.completionTokens]);
   }catch(error){console.warn("AI token daily usage logging failed",error instanceof Error?error.message:String(error));}
   try{
-    await pool.query(`INSERT INTO public.workspace_ai_usage_events(workspace_id,conversation_id,channel,event_type,input_characters,output_characters,prompt_tokens,completion_tokens,reason_code)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [workspaceId,conversationId,channel,eventType,inputCharacters,outputCharacters,usage.promptTokens,usage.completionTokens,eventType==="test_request"?"playground":"inbound_reply"]);
-  }catch(error){console.warn("AI token usage event logging failed",error instanceof Error?error.message:String(error));}
+    await pool.query("UPDATE public.workspace_ai_usage_events SET output_characters=$2,prompt_tokens=$3,completion_tokens=$4,reason_code='completed' WHERE id=$1",
+      [usageEventId,Math.max(0,Math.floor(outputCharacters)),usage.promptTokens,usage.completionTokens]);
+  }catch(error){console.warn("AI token usage event update failed",error instanceof Error?error.message:String(error));}
 }
 async function recordAiHandoff(pool:Pool,workspaceId:string,conversationId:string,channel:string,model:string,reason:string,inputCharacters:number){
   await pool.query("UPDATE public.channel_conversations SET status=$4,ai_paused=true,handoff_requested_at=now(),handoff_reason=$2,updated_at=now() WHERE id=$1 AND workspace_id=$3",[conversationId,reason,workspaceId,"pending"]);
