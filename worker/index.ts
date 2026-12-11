@@ -2329,7 +2329,7 @@ function readAiTokenUsage(result:unknown){
   const prompt=Number(usage.prompt_tokens),completion=Number(usage.completion_tokens);
   return {promptTokens:Number.isFinite(prompt)?Math.max(0,Math.floor(prompt)):0,completionTokens:Number.isFinite(completion)?Math.max(0,Math.floor(completion)):0};
 }
-async function recordAiTokenUsage(pool:Pool,workspaceId:string,usageEventId:string,usage:{promptTokens:number;completionTokens:number},outputCharacters:number){
+async function recordAiTokenUsage(pool:Pool,workspaceId:string,usageEventId:string|null,usage:{promptTokens:number;completionTokens:number},outputCharacters:number){
   try{
     await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,output_characters,prompt_tokens,completion_tokens)
       VALUES($1,current_date,$2,$3,$4) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET
@@ -2339,7 +2339,7 @@ async function recordAiTokenUsage(pool:Pool,workspaceId:string,usageEventId:stri
         updated_at=now()`,
       [workspaceId,Math.max(0,Math.floor(outputCharacters)),usage.promptTokens,usage.completionTokens]);
   }catch(error){console.warn("AI token daily usage logging failed",error instanceof Error?error.message:String(error));}
-  try{
+  if(usageEventId)try{
     await pool.query("UPDATE public.workspace_ai_usage_events SET output_characters=$2,prompt_tokens=$3,completion_tokens=$4,reason_code='completed' WHERE id=$1",
       [usageEventId,Math.max(0,Math.floor(outputCharacters)),usage.promptTokens,usage.completionTokens]);
   }catch(error){console.warn("AI token usage event update failed",error instanceof Error?error.message:String(error));}
@@ -3322,9 +3322,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(selected)answer=selected.description||("گزینه «"+selected.title+"» انتخاب شد.");
   }
   const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-  const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
-    WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
-  const hasAiEntitlement=Boolean(aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies===true);
+  const aiEntitlement=await workspaceEntitlements(pool,workspaceId);
+  const hasAiEntitlement=hasWorkspaceFeature(aiEntitlement,"aiReplies");
   const freeGroupReply=Boolean(groupRepliesEnabled&&!hasAiEntitlement);
   const shouldUseAi=Boolean(ai.rows[0]?.enabled||groupRepliesEnabled);
   let freeGroupQuotaReserved=false;
@@ -3355,14 +3354,26 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       }else if(!isConversationalGreeting(message.text)&&confidence<threshold&&fallback==="safe_reply"){
         answer="برای پاسخ دقیق، اطلاعات کافی در دسترس ندارم. لطفاً جزئیات بیشتری بفرست یا از گزینه‌های منو استفاده کن.";
       }else{
-        const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",message.text,sources,completeBusinessContext,businessData),max_tokens:1400};
-        if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-        const result=await env.AI.run(model,aiInput);
-        const modelResult=result as {response?:string;choices?:{message?:{content?:string}}[]};
-        const modelText=modelResult.response||modelResult.choices?.[0]?.message?.content||"";
-        await recordAiTokenUsage(pool,workspaceId,conversationId,channel,model,readAiTokenUsage(result),message.text.length,modelText.length,"model_request");
-        answer=appendVerifiedSources(safePersianAnswer(modelText),sources);
-        usedAi=Boolean(answer);
+        const inputLimit=hasAiEntitlement?configuredEntitlementLimit(aiEntitlement,"ai_input_characters_max"):null;
+        if(inputLimit!==null&&message.text.length>inputLimit){
+          answer="متن پیام از سقف طول ورودی دستیار در پلن فعلی بیشتر است. لطفاً پیام کوتاه‌تری بفرست.";
+        }else{
+          const usageEventId=hasAiEntitlement?await reserveAiRequest(pool,workspaceId,conversationId,channel,message.text.length,aiEntitlement):null;
+          if(hasAiEntitlement&&!usageEventId){
+            answer="سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است. پیام شما برای بررسی اپراتور باقی می‌ماند.";
+          }else{
+            const aiInput:Record<string,unknown>={messages:businessAssistantMessages(ai.rows[0].system_prompt||"",message.text,sources,completeBusinessContext,businessData),max_tokens:1400};
+            if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
+            const result=await env.AI.run(model,aiInput);
+            const modelResult=result as {response?:string;choices?:{message?:{content?:string}}[]};
+            const modelText=modelResult.response||modelResult.choices?.[0]?.message?.content||"";
+            const generatedAnswer=appendVerifiedSources(safePersianAnswer(modelText),sources);
+            const outputLimit=hasAiEntitlement?configuredEntitlementLimit(aiEntitlement,"ai_output_characters_max"):null;
+            answer=outputLimit===null?generatedAnswer:generatedAnswer.slice(0,outputLimit);
+            await recordAiTokenUsage(pool,workspaceId,usageEventId,readAiTokenUsage(result),answer.length);
+            usedAi=Boolean(answer);
+          }
+        }
       }
     }catch(error){console.error("Channel AI reply failed",{channel,model:ai.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)})}
   }
