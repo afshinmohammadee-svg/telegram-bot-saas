@@ -104,7 +104,7 @@ export default function InboxPanel(){
   }
 
   async function sendNote(){
-    if(!selected||!detail||sending||!draft.trim()||!canReply)return;
+    if(!selected||!detail||sending||!draft.trim()||selected.kind!=="channel"||!canReply)return;
     if(draft.trim().length>2000){setModalError("یادداشت داخلی حداکثر ۲۰۰۰ نویسه است.");return;}
     setSending(true);setModalError("");setNotice("");
     try{
@@ -123,7 +123,7 @@ export default function InboxPanel(){
   }
 
   async function sendReply(){
-    if(!selected||!detail||sending||!draft.trim()||selected.kind!=="channel"||!canReply)return;
+    if(!selected||!detail||sending||!draft.trim()||!canReply)return;
     const key=idempotencyKey||crypto.randomUUID();
     setIdempotencyKey(key);setSending(true);setModalError("");setNotice("");
     try{
