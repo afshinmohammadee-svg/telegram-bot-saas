@@ -2474,7 +2474,7 @@ function buildBusinessRootMenu(data:any):string[]{
 }
 async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,data:any){
   const normalized=normalizeBookingText(text);
-  const main=/^(منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalized);
+  const main=/^(?:\/start(?:@[a-z0-9_]+)?(?:\s+.*)?|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/i.test(normalized);
   const back=/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized);
   const items=(data?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title))));
   const state=await pool.query("SELECT metadata->'menuPath' AS menu_path FROM public.channel_conversations WHERE id=$1",[conversationId]);
@@ -3171,7 +3171,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const normalizedIncoming=normalizeBookingText(message.text);
-  const isMainMenuCommand=/^(?:\/start|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalizedIncoming);
+  const isMainMenuCommand=/^(?:\/start(?:@[a-z0-9_]+)?(?:\s+.*)?|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/i.test(normalizedIncoming);
   const visitorStorefrontUrl=businessData?.storefrontUrl?new URL(businessData.storefrontUrl):null;
   if(visitorStorefrontUrl){const visitorToken=await createStorefrontVisitorToken(env,{workspaceId,channel,channelAccountId:accountId,conversationId,externalCustomerId:String(from.id),expiresAt:Date.now()+7*24*60*60*1000});visitorStorefrontUrl.searchParams.set("v",visitorToken)}
   // Home is a global navigation action: clear every active flow and stale submenu path atomically.
