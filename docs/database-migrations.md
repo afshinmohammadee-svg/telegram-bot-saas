@@ -64,3 +64,10 @@ an existing Preview database; record it with `mark-baseline` after verification.
 - Adds a trigger that restricts updates to legacy outbound operator messages and delivery-related columns.
 - The Worker sends only when an active Telegram `channel_accounts` credential matches the legacy bot's Telegram ID in the same workspace. Conversations without that mapping remain read-only until the bot is connected with the same token.
 - Apply on Neon Preview only. Do not apply on Neon Main or Production.
+
+
+### Preview Telegram send verification
+
+- `npm run test:preview:telegram-send` performs one idempotent reply from the Preview Inbox to the designated owner test chat only.
+- Before sending, the script verifies the exact legacy conversation, Telegram username, chat ID, bot display name, active account mapping, and owner reply permission.
+- The fixed idempotency key prevents repeated CI pushes from sending duplicate test messages. Production URLs are rejected.
