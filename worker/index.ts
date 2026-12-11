@@ -2801,7 +2801,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
               if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
               const usageEventId=await reserveAiRequest(pool,workspaceId,conversationId,"instagram",textBody.length,aiEntitlement);
               if(!usageEventId){
-                answer="سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است. پیام شما برای بررسی اپراتور باقی می‌ماند.";
+                answer="سهمیه پاسخ خودکار این پلن به پایان رسیده است. لطفاً بعداً دوباره پیام بده یا با مجموعه تماس بگیر.";
               }else{
                 const generated=await env.AI.run(model,aiInput);
                 const generatedText=(generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"";
@@ -3386,7 +3386,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
         }else{
           const usageEventId=hasAiEntitlement?await reserveAiRequest(pool,workspaceId,conversationId,channel,message.text.length,aiEntitlement):null;
           if(hasAiEntitlement&&!usageEventId){
-            answer="سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است. پیام شما برای بررسی اپراتور باقی می‌ماند.";
+            answer="سهمیه پاسخ خودکار این پلن به پایان رسیده است. لطفاً بعداً دوباره پیام بده یا با مجموعه تماس بگیر.";
           }else{
             const result=await env.AI.run(model,aiInput);
             const modelResult=result as {response?:string;choices?:{message?:{content?:string}}[]};
