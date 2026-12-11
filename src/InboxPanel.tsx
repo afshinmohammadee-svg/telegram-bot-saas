@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useState} from "react";
+import {useCallback,useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {MessageCircle,RefreshCw,Search,X,Send,CheckCheck,AlertCircle,NotebookPen,Tag} from "lucide-react";
 
@@ -74,6 +74,14 @@ export default function InboxPanel(){
   },[statusFilter,channelFilter,search]);
 
   useEffect(()=>{void load()},[load]);
+
+  // On first entry, open the most recently active conversation automatically.
+  const autoOpenedLatest=useRef(false);
+  useEffect(()=>{
+    if(loading||error||autoOpenedLatest.current||items.length===0)return;
+    autoOpenedLatest.current=true;
+    void openConversation(items[0]);
+  },[loading,error,items]);
 
   async function loadDetail(item:InboxConversation){
     setDetailLoading(true);setModalError("");
