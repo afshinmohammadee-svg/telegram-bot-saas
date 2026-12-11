@@ -1676,7 +1676,7 @@ async function customerPortalApi(request:Request,auth:ReturnType<typeof createAu
 }
 async function businessModulesApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
- if(request.method==="GET"){const [profile,bot,ws]=await Promise.all([pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY CASE WHEN profile_type=(SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1) THEN 0 ELSE 1 END,updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT slug FROM public.workspaces WHERE id=$1",[workspace.id])]);const slug=String(ws.rows[0]?.slug||"");return json({templateKey:bot.rows[0]?.template_key||"general",module:profile.rows[0]?.configuration||{},profileType:profile.rows[0]?.profile_type||bot.rows[0]?.template_key||"general",storefrontUrl:slug?new URL("/s/"+slug,request.url).toString():"",canManage:workspace.owner});}
+ if(request.method==="GET"){const [profile,bot,ws]=await Promise.all([pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true AND profile_type=(SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1) ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT slug FROM public.workspaces WHERE id=$1",[workspace.id])]);const slug=String(ws.rows[0]?.slug||"");return json({templateKey:bot.rows[0]?.template_key||"general",module:profile.rows[0]?.configuration||{},profileType:profile.rows[0]?.profile_type||bot.rows[0]?.template_key||"general",storefrontUrl:slug?new URL("/s/"+slug,request.url).toString():"",canManage:workspace.owner});}
  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند ماژول کسب‌وکار را ویرایش کند."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}const template=typeof body.templateKey==="string"?body.templateKey:"general",module=body.module&&typeof body.module==="object"&&!Array.isArray(body.module)?body.module as Record<string,unknown>:{};
  if(!["insurance","realestate","beauty","shop","clinic","education","restaurant","general"].includes(template))return json({error:"قالب کسب‌وکار معتبر نیست."},400);
@@ -1755,12 +1755,13 @@ async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl=""){
   if(!result.rowCount)return null;
   const data=result.rows[0]?.business_data||{};
   const info=data.businessInfo&&typeof data.businessInfo==="object"?data.businessInfo:{};
-  const profile=await pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY CASE WHEN profile_type=$2 THEN 0 ELSE 1 END,updated_at DESC LIMIT 1",[workspaceId,result.rows[0]?.template_key||"general"]);
+  const templateKey=String(result.rows[0]?.template_key||"general");
+  const profile=await pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true AND profile_type=$2 ORDER BY updated_at DESC LIMIT 1",[workspaceId,templateKey]);
   const slug=String(workspace.rows[0]?.slug||"");
   const storefrontUrl=slug&&appUrl?new URL("/s/"+slug,appUrl).toString():"";
   const entitlement=await workspaceEntitlements(pool,workspaceId);
   const canOrder=hasWorkspaceFeature(entitlement,"orders");
-  return {...data,storefrontUrl,canOrder,businessInfo:{...info,name:info.name||result.rows[0]?.business_name||""},verticalModule:profile.rows[0]?.configuration||{},verticalModuleType:profile.rows[0]?.profile_type||result.rows[0]?.template_key||"general"};
+  return {...data,storefrontUrl,canOrder,businessInfo:{...info,name:info.name||result.rows[0]?.business_name||""},verticalModule:profile.rows[0]?.configuration||{},verticalModuleType:templateKey};
 }
 type RetrievedBusinessKnowledge={context:string;sources:{title:string;category:string;sourceLabel:string;updatedAt:string}[];confidence:number};
 function normalizeKnowledgeText(value:string){
