@@ -1779,7 +1779,7 @@ function isCatalogQuestion(value:string,data?:any){
   if(/لیست|فهرست/.test(text))return false;
   const asksPriceOrAvailability=/قیمت|چنده|چقدره|چقدر|موجود|دارید|دارین|داریم|نداریم|هست|هستش|هزینه|نرخ/.test(text);
   if(!asksPriceOrAvailability)return false;
-  return (Array.isArray(data?.catalogItems)?data.catalogItems:[]).some((item:any)=>{
+  return (Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((item:any)=>item?.type!=="service").some((item:any)=>{
     const name=normalizeKnowledgeText(String(item?.name||""));
     return name&&name.split(/\s+/).some((token:string)=>token.length>2&&text.includes(token));
   });
@@ -1859,15 +1859,35 @@ function buildIndustryKnowledgeContext(data:any){
  return "زمینه صنفی: "+lines[0]+"\n"+(lines.length>1?lines.slice(1).join("\n"):"هنوز اطلاعات تخصصی بیشتری در پنل ثبت نشده است.");
 }
 function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:"list"|"price"}|null{
- const type=String(data?.verticalModuleType||"general"),module=data?.verticalModule&&typeof data.verticalModule==="object"?data.verticalModule:{},records=Array.isArray(module.records)?module.records.filter((row:any)=>row&&String(row.name||"").trim()):[],text=normalizeKnowledgeText(userText);
- const nouns:Record<string,RegExp>={insurance:/(?:بیمه|رشته|طرح|پوشش|محصول|کالا)/,realestate:/(?:ملک|فایل|آپارتمان|خانه|زمین|اجاره)/,beauty:/(?:خدمت|سرویس|سالن|زیبایی|آرایش)/,shop:/(?:محصول|کالا|اجناس)/,clinic:/(?:پزشک|دکتر|خدمت|تخصص|ویزیت)/,education:/(?:دوره|کلاس|آموزش|مدرس)/,restaurant:/(?:منو|غذا|نوشیدنی|آیتم)/,general:/(?:خدمت|سرویس|مورد|محصول)/};
+ const type=String(data?.verticalModuleType||"general"),module=data?.verticalModule&&typeof data.verticalModule==="object"?data.verticalModule:{},text=normalizeKnowledgeText(userText);
+ const records=Array.isArray(module.records)?module.records.filter((row:any)=>row&&String(row.name||"").trim()).map((row:any)=>({...row,__source:"record"})):[];
+ const services=(Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((row:any)=>row?.type==="service"&&String(row.name||"").trim()).map((row:any)=>({...row,__source:"catalog"}));
+ const products=type==="insurance"?(Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((row:any)=>row&&row.type!=="service"&&String(row.name||"").trim()&&row.available!==false).map((row:any)=>({...row,__source:"catalog"})):[];
+ const menu=Array.isArray(data?.menuItems)?data.menuItems.filter((row:any)=>row?.enabled!==false&&String(row.title||"").trim()).map((row:any)=>({...row,name:row.title,__source:"menu"})):[];
+ const nouns:Record<string,RegExp>={insurance:/(?:بیمه|رشته|طرح|پوشش|محصول|کالا)/,realestate:/(?:ملک|فایل|آپارتمان|خانه|زمین|اجاره)/,beauty:/(?:خدمت|سرویس|سالن|زیبایی|آرایش)/,shop:/(?:محصول|کالا|اجناس|خدمت|سرویس)/,clinic:/(?:پزشک|دکتر|خدمت|تخصص|ویزیت)/,education:/(?:دوره|کلاس|آموزش|مدرس|خدمت)/,restaurant:/(?:منو|غذا|نوشیدنی|آیتم)/,general:/(?:خدمت|سرویس|مورد|محصول)/};
  const labels=INDUSTRY_RECORDS[type]||INDUSTRY_RECORDS.general,listIntent=/(?:لیست|فهرست|همه|تمام|معرفی|چه موارد|چه دوره|چه خدمات|چه غذا)/.test(text)&&(nouns[type]||nouns.general).test(text);
- const render=(row:any)=>{const values=Object.entries(row).filter(([key,value])=>key!=="id"&&key!=="name"&&typeof value==="string"&&String(value).trim()).map(([key,value])=>(labels[key]||key)+": "+String(value).trim());const hasPrice=["price","deposit","rent"].some(key=>String(row[key]||"").trim());return "• "+String(row.name)+(values.length?" — "+values.join("؛ "):"")+(hasPrice?"":" — قیمت: ثبت نشده")};
- if(listIntent){if(records.length)return {answer:"فهرست ثبت‌شده "+(INDUSTRY_NAMES[type]||"کسب‌وکار")+" بر اساس اطلاعات پنل:\n\n"+records.map(render).join("\n"),intent:"list"};const context=buildIndustryKnowledgeContext(data);return {answer:context?"اطلاعات ثبت‌شده این بخش:\n"+context:"هنوز موردی در بخش تخصصی این صنف ثبت نشده است.",intent:"list"}}
- if(!/(?:قیمت|هزینه|شهریه|اجاره|ودیعه|چنده|چقدره|چقدر)/.test(text)||!records.length)return null;
- const stop=new Set(["قیمت","هزینه","شهریه","اجاره","ودیعه","چنده","چقدره","چقدر","برای","این","اون","آن","همین","لطفا","لطفاً","بگید","بگو","ملک","فایل","خدمت","محصول","دوره","پزشک"]),tokens=text.split(/\s+/).filter((x:string)=>x.length>1&&!stop.has(x));
- const matches=records.filter((row:any)=>{const name=normalizeKnowledgeText(String(row.name||""));return name&&tokens.some((x:string)=>name.includes(x)||x.includes(name))});if(matches.length!==1)return null;
- const row=matches[0],keys=type==="realestate"?["price","deposit","rent"]:["price"],prices=keys.filter(key=>String(row[key]||"").trim()).map(key=>(labels[key]||key)+": "+String(row[key]).trim());
+ const render=(row:any)=>{
+   const values=Object.entries(row).filter(([key,value])=>!["id","name","title","__source","available","enabled","price","priceUnit"].includes(key)&&typeof value==="string"&&String(value).trim()).map(([key,value])=>(labels[key]||key)+": "+String(value).trim());
+   const priceLabel=row.__source==="catalog"?catalogItemPriceLabel(row):(["price","deposit","rent"].some(key=>String(row[key]||"").trim())?"": "قیمت: ثبت نشده");
+   const status=row.available===false?" — فعلاً ارائه نمی‌شود":"";
+   return "• "+String(row.name)+(values.length?" — "+values.join("؛ "):"")+(priceLabel?" — "+priceLabel:"")+status;
+ };
+ if(listIntent){
+   const listRows=type==="restaurant"&&menu.length?menu:services.length?services:type==="insurance"&&products.length?products:records;
+   if(listRows.length)return {answer:"فهرست ثبت‌شده "+(INDUSTRY_NAMES[type]||"کسب‌وکار")+" بر اساس اطلاعات پنل:\n\n"+listRows.filter((row:any)=>row.available!==false).map(render).join("\n"),intent:"list"};
+   const context=buildIndustryKnowledgeContext(data);
+   return {answer:context?"اطلاعات ثبت‌شده این بخش:\n"+context:"هنوز موردی در بخش تخصصی این صنف ثبت نشده است.",intent:"list"};
+ }
+ const priceIntent=/(?:قیمت|هزینه|شهریه|اجاره|ودیعه|چنده|چقدره|چقدر)/.test(text),availabilityIntent=/(?:دارید|دارین|داریم|موجود|ارائه می|انجام می|هست|هستش)/.test(text);
+ if(!priceIntent&&!availabilityIntent)return null;
+ const candidates=[...services,...menu,...records,...products],stop=new Set(["قیمت","هزینه","شهریه","اجاره","ودیعه","چنده","چقدره","چقدر","برای","این","اون","آن","همین","لطفا","لطفاً","بگید","بگو","ملک","فایل","خدمت","خدمات","سرویس","محصول","دوره","پزشک","دکتر","دارید","دارین","موجود","چند"]);
+ const tokens=text.split(/\s+/).filter((x:string)=>x.length>1&&!stop.has(x));
+ const matches=candidates.filter((row:any)=>{const name=normalizeKnowledgeText(String(row.name||""));return name&&tokens.some((x:string)=>name.includes(x)||x.includes(name))});
+ if(matches.length!==1)return null;
+ const row=matches[0];
+ if(row.available===false)return {answer:"در حال حاضر «"+String(row.name)+"» غیرفعال است و ارائه نمی‌شود.",intent:"price"};
+ if(row.__source==="catalog")return {answer:"بله، «"+String(row.name)+"» در فهرست موارد فعال ثبت شده است.\n"+catalogItemPriceLabel(row),intent:"price"};
+ const keys=type==="realestate"?["price","deposit","rent"]:["price"],prices=keys.filter(key=>String(row[key]||"").trim()).map(key=>(labels[key]||key)+": "+String(row[key]).trim());
  return {answer:"اطلاعات ثبت‌شده برای «"+String(row.name)+"»:\n"+(prices.length?prices.join("\n"):"قیمت در اطلاعات پنل ثبت نشده است."),intent:"price"};
 }
 function runBusinessAssistantSelfTests(actualData:any){
@@ -1888,6 +1908,11 @@ function runBusinessAssistantSelfTests(actualData:any){
  checks.push({name:"industry:record-exact-price",passed:Boolean(industryPrice&&industryPrice.answer.includes("۵۰۰")),details:industryPrice?.answer||"قیمت رکورد صنفی ساخته نشد."});
  const fixture={catalogItems:[{type:"product",name:"کالای فعال آزمایشی",price:"۱۲۳",priceUnit:"تومان",available:true},{type:"product",name:"کالای بدون قیمت آزمایشی",price:"",priceUnit:"تومان",available:true},{type:"product",name:"کالای غیرفعال آزمایشی",price:"۹۹",priceUnit:"تومان",available:false}]};
  const list=buildCatalogFactReply(fixture,"لیست محصولات رو بده");checks.push({name:"catalog:list-all-active",passed:Boolean(list&&list.answer.includes("کالای فعال آزمایشی")&&list.answer.includes("کالای بدون قیمت آزمایشی")&&!list.answer.includes("کالای غیرفعال آزمایشی")&&list.answer.includes("۱۲۳ تومان")&&list.answer.includes("ثبت نشده")),details:list?.answer||"فهرست ساخته نشد."});
+ const serviceFixture={verticalModuleType:"clinic",catalogItems:[{type:"service",name:"ویزیت قلب آزمایشی",price:"۵۰۰",priceUnit:"تومان",available:true},{type:"service",name:"مشاوره آزمایشی",price:"",priceUnit:"",available:true}]};
+ const serviceList=buildIndustryFactReply(serviceFixture,"لیست خدمات رو بده");checks.push({name:"industry:service-list",passed:Boolean(serviceList&&serviceList.answer.includes("ویزیت قلب آزمایشی")&&serviceList.answer.includes("مشاوره آزمایشی")&&serviceList.answer.includes("۵۰۰ تومان")&&serviceList.answer.includes("ثبت نشده")),details:serviceList?.answer||"فهرست خدمات ساخته نشد."});
+ const servicePrice=buildIndustryFactReply(serviceFixture,"قیمت ویزیت قلب آزمایشی چنده؟");checks.push({name:"industry:service-price",passed:Boolean(servicePrice&&servicePrice.answer.includes("۵۰۰ تومان")),details:servicePrice?.answer||"قیمت خدمت ساخته نشد."});
+ const menuFixture={verticalModuleType:"restaurant",menuItems:[{title:"چلوکباب آزمایشی",description:"برنج و کباب",parent:"غذای اصلی",enabled:true}]};
+ const menuList=buildIndustryFactReply(menuFixture,"لیست منو رو بده");checks.push({name:"industry:restaurant-menu",passed:Boolean(menuList&&menuList.answer.includes("چلوکباب آزمایشی")&&menuList.answer.includes("قیمت: ثبت نشده")),details:menuList?.answer||"منوی رستوران ساخته نشد."});
  const price=buildCatalogFactReply(fixture,"قیمت کالای فعال آزمایشی چنده؟");checks.push({name:"catalog:exact-price",passed:Boolean(price&&price.answer.includes("۱۲۳ تومان")),details:price?.answer||"قیمت ساخته نشد."});
  const missing=buildCatalogFactReply(fixture,"قیمت کالای بدون قیمت آزمایشی چنده؟");checks.push({name:"catalog:missing-price",passed:Boolean(missing&&missing.answer.includes("قیمت: ثبت نشده")),details:missing?.answer||"قیمت ساخته نشد."});
  const inactive=buildCatalogFactReply(fixture,"این کالای غیرفعال آزمایشی رو دارید؟");checks.push({name:"catalog:inactive",passed:Boolean(inactive&&inactive.answer.includes("غیرفعال")&&inactive.answer.includes("نداریم")),details:inactive?.answer||"وضعیت ساخته نشد."});
@@ -1899,12 +1924,13 @@ function runBusinessAssistantSelfTests(actualData:any){
  const itemChecks=items.filter((x:any)=>x&&x.type!=="service"&&String(x.name||"").trim()).map((x:any)=>{const r=buildCatalogFactReply(actualData,"قیمت "+String(x.name)+" چنده؟"),expected=x.available===false?"غیرفعال":catalogItemPriceLabel(x),v=expected==="قیمت: توافقی"?"توافقی":expected==="قیمت: ثبت نشده"?"ثبت نشده":expected.replace("قیمت ثبت‌شده: ",""),passed=Boolean(r&&r.answer.includes(v));return {name:"workspace:catalog-item:"+String(x.name),passed,details:passed?"قیمت/وضعیت رکورد درست است.":r?.answer||"پاسخ قطعی ساخته نشد."}});
  checks.push(...itemChecks);
  const info=actualData?.businessInfo&&typeof actualData.businessInfo==="object"?actualData.businessInfo:{};
- const profileValues=Object.values(info).filter((value:any)=>typeof value==="string"&&value.trim()) as string[];
+ const profileKeys=["name","intro","phone","whatsapp","email","address","website","instagram"];
+ const profileValues=profileKeys.map(key=>info[key]).filter((value:any)=>typeof value==="string"&&value.trim()) as string[];
  const profileContext=retrieveBusinessKnowledge(actualData,"اطلاعات پایه کسب‌وکار").context;
  checks.push({name:"workspace:business-profile",passed:!profileValues.length||profileValues.every(value=>profileContext.includes(value)),details:{fields:profileValues.length}});
  const knowledgeItems=Array.isArray(actualData?.knowledgeItems)?actualData.knowledgeItems.filter((item:any)=>item?.enabled!==false&&item?.title&&item?.content):[];
  for(const item of knowledgeItems){const found=retrieveBusinessKnowledge(actualData,String(item.title)).context;checks.push({name:"workspace:knowledge:"+String(item.title),passed:found.includes(String(item.content).slice(0,Math.min(80,String(item.content).length))),details:"مورد دانش فعال از داده ذخیره‌شده قابل بازیابی است."});}
- const menuItems=Array.isArray(actualData?.menuItems)?actualData.menuItems.filter((item:any)=>item?.enabled!==false&&item?.title):[];
+ const menuItems=Array.isArray(actualData?.menuItems)?actualData.menuItems.filter((item:any)=>item?.enabled!==false&&item?.title&&!isCatalogListRequest(String(item.title))):[];
  for(const item of menuItems){const found=retrieveBusinessKnowledge(actualData,String(item.title)).context;checks.push({name:"workspace:menu:"+String(item.title),passed:found.includes(String(item.title)),details:"مورد منو از داده ذخیره‌شده قابل بازیابی است."});}
  const hours=Array.isArray(actualData?.hours)?actualData.hours.filter((item:any)=>item?.day):[];
  for(const item of hours){const found=retrieveBusinessKnowledge(actualData,"ساعات کاری "+String(item.day)).context;checks.push({name:"workspace:hours:"+String(item.day),passed:found.includes(String(item.day)),details:"ساعت کاری از داده ذخیره‌شده قابل بازیابی است."});}
