@@ -1,166 +1,116 @@
 # معماری و وضعیت فنی تلگرام‌یار
 
-> این سند وضعیت مشاهده‌شده در کد شاخه توسعه را توصیف می‌کند. وجود یک صفحه یا API به معنی آزمون کامل یا آماده‌بودن آن برای Production نیست. محیط مجاز توسعه، Cloudflare Preview و Neon Preview است.
+> این سند بر اساس کد و محیط Preview در commit `58c435b6676dfd5ed9e6c2a4e4efbb1a1298243a` در تاریخ ۱۱ دسامبر ۲۰۲۶ بازبینی شده است. وضعیت قابلیت‌ها از نتیجه تست واقعی تفکیک شده است. گزارش کامل پذیرش مرحله صفر در `docs/stage-zero-audit-fa.md` قرار دارد.
 
 ## ۱. تعریف محصول
 
-تلگرام‌یار یک محصول SaaS واحد برای مدیریت ارتباط با مشتری، پاسخ‌گویی، فروش و پیگیری کسب‌وکارهاست. هسته قابلیت‌ها مشترک است؛ انتخاب نوع کسب‌وکار فقط تجربه راه‌اندازی، اصطلاحات و اطلاعات زمینه‌ای مورد استفاده دستیار هوشمند را متناسب می‌کند و به معنی محصول یا ماژول عملیاتی مستقل برای هر صنعت نیست.
+تلگرام‌یار یک SaaS چندمستاجری برای مدیریت ارتباط با مشتری، پاسخ‌گویی، فروش، پیگیری و عملیات روزمره کسب‌وکار است. هسته محصول مشترک است؛ نوع کسب‌وکار برای مرتبط‌کردن راه‌اندازی و اطلاعات زمینه‌ای دستیار استفاده می‌شود و به‌تنهایی به معنی محصول مستقل صنعتی نیست.
 
 ## ۲. معماری اجرا
 
-- **Frontend:** React 18، Vite و TypeScript؛ ورودی رابط در src/main.tsx و پنل کاربر در src/App.tsx.
-- **Backend:** Cloudflare Worker با ورودی worker/index.ts؛ منطق مدیریت ربات‌های مرکزی در worker/central-management.ts.
-- **Static assets:** خروجی dist از طریق binding به نام ASSETS ارائه می‌شود.
-- **Database:** Neon PostgreSQL؛ Worker از طریق Cloudflare Hyperdrive با binding به نام HYPERDRIVE متصل می‌شود.
-- **Authentication:** Better Auth؛ تنظیمات مشترک در src/lib/auth-core.ts.
-- **AI:** Cloudflare Workers AI از طریق binding به نام AI.
-- **کانال‌ها:** Telegram، Bale و Rubika در مسیرهای webhook و مدیریت اتصال پیاده‌سازی شده‌اند. Instagram مسیر OAuth و webhook دارد، اما موفقیت اتصال واقعی به تنظیمات و مجوزهای Meta وابسته است.
-- **انتشار:** شاخه توسعه فقط روی Worker مربوط به Preview منتشر می‌شود. Vercel بخشی از مسیر انتشار جاری نیست.
+- **Frontend:** React 18، Vite و TypeScript؛ ورودی رابط `src/main.tsx` و پنل کاربر `src/App.tsx`.
+- **Backend:** Cloudflare Worker با ورودی `worker/index.ts`؛ منطق ربات‌های مدیریت مرکزی در `worker/central-management.ts`.
+- **Static assets:** خروجی `dist` از طریق binding به نام `ASSETS`.
+- **Database:** Neon PostgreSQL؛ اتصال Worker از طریق Cloudflare Hyperdrive با binding به نام `HYPERDRIVE`.
+- **Authentication:** Better Auth؛ پیکربندی مشترک در `src/lib/auth-core.ts`.
+- **AI:** Cloudflare Workers AI از طریق binding به نام `AI`.
+- **کانال‌ها:** Telegram، Bale و Rubika دارای API اتصال و webhook پیام هستند. Instagram مسیر OAuth و webhook پیام مستقیم دارد و به تنظیمات Meta وابسته است.
+- **انتشار جاری:** Cloudflare Preview؛ Vercel بخشی از مسیر انتشار جاری نیست.
 
-## ۳. محیط‌ها و مرز تغییر
+## ۳. مرز محیط‌ها و تغییرات
 
 | جزء | محیط مجاز توسعه | محیط محافظت‌شده |
 |---|---|---|
-| GitHub | redesign/role-separated-panels | main |
-| Cloudflare | telegram-bot-saas-cloudflare-preview | telegram-bot-saas |
-| Neon | شاخه cloudflare-preview | شاخه اصلی Neon |
+| GitHub | `redesign/role-separated-panels` | `main` |
+| Cloudflare | `telegram-bot-saas-cloudflare-preview` | `telegram-bot-saas` |
+| Neon | پروژه `purple-tooth-24886188`، شاخه `br-twilight-field-bhaplln6` | Neon Main |
 
-هر تغییر کد باید ابتدا branch و HEAD را دوباره بررسی کند. انتشار Production، ادغام PR و اجرای Migration روی Neon Main فقط با درخواست صریح مالک پروژه مجاز است.
+Preview URL: https://telegram-bot-saas-cloudflare-preview.afshinmohammadee.workers.dev
 
-## ۴. احراز هویت و نقش‌ها
+پیکربندی `wrangler.jsonc` مقدار `DEPLOY_ENV=preview`، bindingهای `HYPERDRIVE` و `AI` و ثبت Observability را فعال می‌کند. انتشار Production، ادغام PRها و هرگونه تغییر Neon Main فقط با تأیید صریح مالک پروژه مجاز است.
 
-- Better Auth نقش سراسری super_admin و user را مدیریت می‌کند.
-- نقش operator در جدول workspace_members و در محدوده یک Workspace تعریف شده است؛ این نقش، نقش سراسری حساب نیست.
-- قید دیتابیس برای workspace_members نقش‌های owner، admin، operator و viewer را می‌پذیرد؛ resolver مشترک Workspace اکنون همه این نقش‌ها را برای انتخاب Workspace می‌شناسد، اما مجوز نوشتن همچنان تا تعریف ماتریس granular فقط برای مالک فعال است.
-- Workspace با workspaces.owner_user_id به مالک متصل است و عضویت اپراتور از workspace_members خوانده می‌شود.
-- endpointهای مدیریتی Super Admin نقش ذخیره‌شده کاربر را در Backend بررسی می‌کنند.
-- عملیات نوشتن مهم Workspace در مسیرهای اتصال کانال، تیم، رزرو، سفارش، CRM، اطلاعات کسب‌وکار و درخواست‌های صفحه عمومی، مالکیت را در Backend کنترل می‌کنند؛ مخفی‌کردن دکمه در UI به‌تنهایی کنترل دسترسی محسوب نمی‌شود.
-- resolver دسترسی Workspace ابتدا Workspace متعلق به خود کاربر را انتخاب می‌کند و در نبود آن، عضویت‌های Workspace را بررسی می‌کند؛ بنابراین عضویت در فضای کاری دیگر دیگر Workspace مالک را بی‌صدا override نمی‌کند. انتخاب صریح Workspace برای کاربر عضو چند Workspace هنوز در همه APIها کامل نشده است.
-- در بررسی Neon Preview، Row Level Security روی همه جدول‌های public غیرفعال بود. بنابراین جداسازی داده‌ها در وضعیت فعلی کاملاً به کنترل دسترسی و فیلترهای SQL در Worker وابسته است؛ ممیزی استاتیک به‌تنهایی اثبات‌کننده نبود نشت بین Workspaceها نیست و تست احراز هویت‌شده با دو Workspace مستقل لازم است.
-- تنظیمات و آزمایش AI اکنون از resolver مشترک Workspace استفاده می‌کنند؛ تغییر تنظیمات و اجرای آزمایش فقط برای مالک مجاز است.
+## ۴. احراز هویت، Workspace و نقش‌ها
 
-## ۵. اتصال دیتابیس و وضعیت runtime
+- Better Auth نقش سراسری `super_admin` و `user` را مدیریت می‌کند.
+- نقش‌های Workspace در `workspace_members` قرار دارند؛ از جمله `admin`، `operator` و `viewer`. اپراتور نقش سراسری حساب نیست.
+- مالک واقعی با `workspaces.owner_user_id` مشخص می‌شود و Backend مالکیت و مجوز عملیات را بررسی می‌کند.
+- دسترسی پیش‌فرض اپراتورهای بدون تنظیمات نسخه‌دار فقط خواندنی است. پاسخ، تخصیص، ویرایش CRM، سفارش و رزرو به مجوزهای صریح وابسته‌اند.
+- تست احراز هویت‌شده Preview دسترسی مالک و اپراتور را بررسی می‌کند؛ اپراتور نمی‌تواند تنظیمات خصوصی AI، اتصال کانال، تیم، تنظیمات کسب‌وکار یا عملیات نوشتن غیرمجاز را انجام دهد.
+- `accessibleWorkspace` یک Workspace پیش‌فرض را انتخاب می‌کند؛ اولویت با Workspace دارای ربات است. انتخاب صریح و یکپارچه میان چند Workspace هنوز در محصول کامل نیست.
 
-- Worker برای هر درخواست یک pg.Pool درخواست‌محور با حداکثر ۵ اتصال ایجاد می‌کند و در پایان درخواست آن را می‌بندد؛ Pool سراسری در سطح ماژول استفاده نمی‌شود.
-- Hyperdrive به endpoint مستقیم Neon Preview متصل است؛ محدودیت اتصال مبدأ آن در زمان ممیزی ۲۰ بوده و caching غیرفعال است.
-- suspend_timeout_seconds در Compute مربوط به Neon Preview برابر صفر مشاهده شد. تلاش برای تغییر آن به ۳۰۰ ثانیه از سوی تنظیمات حساب Neon رد شد؛ بنابراین این تنظیم هنوز یک محدودیت محیطی باز است.
-- رخداد This socket has been closed از listener اتصال‌های idle در Pool ثبت می‌شد. در تغییر اخیر، این پیام مشخص به سطح warning تنزل داده شده است؛ خطاهای واقعی Query همچنان از مسیر خطای درخواست ثبت می‌شوند. این تغییر به‌تنهایی اثبات رفع قطعی مشکلات اتصال نیست و باید با لاگ‌های پس از انتشار سنجیده شود.
-- Cron پنج‌دقیقه‌ای که روی Preview ثبت شده بود، به دلیل نبود scheduled() در Worker حذف شد. تا زمانی که پردازش زمان‌بندی‌شده طراحی و پیاده‌سازی نشده، نباید Cron دوباره به این Worker متصل شود.
+## ۵. جداسازی داده و RLS
 
-## ۶. ساختار داده و Migrationها
+در Neon Preview:
 
-- مدل جدید چندمستاجری حول workspaces, workspace_members, bots, channel_accounts, channel_contacts, channel_conversations و channel_messages شکل گرفته است.
-- مدل‌های اشتراک، CRM، سفارش، رزرو، صفحه عمومی، پرتال مشتری، تنظیمات AI و audit نیز در Neon Preview مشاهده شده‌اند.
-- Migrationها در دو مسیر db/migrations/ و migrations/ قرار دارند.
-- در شاخه ممیزی‌شده، مسیر db/migrations/ از فایل 0002_unify_users_with_better_auth.sql شروع می‌شود و فایل 0001 در فهرست موجود نبود؛ Migrationهای تاریخ‌دار جدیدتر در پوشه جداگانه migrations/ قرار دارند.
-- در اسکریپت‌های package.json فرمان استاندارد و یکپارچه‌ای برای اجرای همه Migrationها تعریف نشده است.
-- این ساختار برای بازسازی قابل‌تکرار دیتابیس هنوز کافی و شفاف نیست. هیچ‌یک از Migrationها در این ممیزی اجرا نشده‌اند؛ پیش از هر اجرای واقعی باید ترتیب، پیش‌نیازها، وضعیت ثبت‌شده در دیتابیس، طرح بازسازی Preview و rollback مشخص شود.
+- ۷۳ جدول در schema عمومی وجود دارد؛ RLS روی ۶۸ جدول فعال است.
+- پنج جدول بدون RLS عبارت‌اند از `user`، `session`، `account`، `verification` و `schema_migrations`. چهار جدول Better Auth برای ورود و نشست سرورمحور باقی می‌مانند؛ جدول تاریخچه Migration نیز فقط برای ابزار استقرار است.
+- Worker در تراکنش درخواست، context هویتی را تنظیم و به نقش `app_preview_runtime` با `BYPASSRLS=false` سوئیچ می‌کند.
+- مجوزهای `SELECT`، `INSERT`، `UPDATE` و `DELETE` نقش Runtime روی `schema_migrations` لغو شده‌اند.
+- تست‌های احراز هویت‌شده مالک/اپراتور و تست‌های API در Preview موفق‌اند؛ این نتیجه جایگزین تست جامع همه ترکیب‌های Workspace و همه مسیرهای عمومی/وب‌هوک نیست.
 
-### وضعیت اعمال پلن و سهمیه
+## ۶. دیتابیس و Migrationها
 
-- در Backend فعلی، کنترل صریح پلن برای aiReplies، قابلیت‌های channels و سقف max_bots مشاهده شد.
-- max_menus و max_visitors در Worker فقط در خواندن/ذخیره تنظیمات پلن و snapshot اشتراک دیده شدند؛ کنترل اجرایی آن‌ها در مسیرهای فعلی پیدا نشد.
-- پرچم‌های autoReplies، menuBuilder، conversations، orders، humanHandoff، analytics، customBranding و exportData در فرم مدیریت پلن ذخیره و نمایش داده می‌شوند، اما کنترل اجرایی متناظر آن‌ها در Worker یا central-management.ts مشاهده نشد.
-- کنترل orders در API مدیریت سفارش، فروشگاه عمومی، جریان ثبت سفارش کانال‌ها و ربات مدیریت اضافه شده است؛ خواندن سفارش‌های قبلی همچنان ممکن است تا downgrade باعث از دست‌رفتن دسترسی به داده مشتری نشود.
-- پنل مدیریت ادعا می‌کند تغییر قابلیت‌ها و سهمیه‌ها فوراً روی اشتراک‌های فعال اعمال می‌شود؛ این ادعا برای پرچم‌ها و سهمیه‌های بالا در وضعیت فعلی کامل نیست. پیش از تجاری‌سازی باید تعریف دقیق هر پرچم، رفتار داده‌های موجود پس از downgrade و تست‌های entitlement مشخص و پیاده‌سازی شود.
+- Baseline مرجع Preview: `db/schema/preview-baseline-2026-12-09.sql`؛ این فایل schema-only است و روی دیتابیس موجود نباید دوباره اجرا شود.
+- ابزار استاندارد Migration: `npm run db:migrate`؛ اجرای آن فقط برای Preview مجاز است. Runner از baseline ثبت‌شده، Migrationهای شماره‌دار ۰۰۱۱ به بعد، تراکنش و SHA-256 checksum استفاده می‌کند.
+- فایل‌های تاریخی `0002` تا `0010` و پوشه تاریخ‌دار `migrations/` برای ممیزی نگه‌داری شده‌اند و توسط runner جدید replay نمی‌شوند.
+- در Neon Preview، baseline و Migrationهای `0011` تا `0019` ثبت شده‌اند. Migrationهای `0017` تا `0019` شامل هم‌ترازی نوع فرستنده پیام قدیمی، محدودسازی مجوز پیش‌فرض اپراتور و لغو دسترسی Runtime به جدول تاریخچه Migration هستند.
+- آخرین اجرای CI اعتبارسنجی runner را انجام داده است؛ هیچ Migrationی روی Neon Main یا Production اجرا نشده است.
 
-## ۷. وضعیت قابلیت‌ها در کد
+جزئیات و دستورهای مجاز در `docs/database-migrations.md` ثبت شده‌اند.
 
-| حوزه | وضعیت مشاهده‌شده |
-|---|---|
-| ورود و نشست | Better Auth در Worker؛ تست‌های بدون نشست در Smoke Test |
-| مدیریت Workspace | مدل مالک و عضویت اپراتور وجود دارد؛ انتخاب چند Workspace یکپارچه نیست |
-| اتصال Telegram/Bale/Rubika | API اتصال، ذخیره اعتبارنامه رمزنگاری‌شده و webhook وجود دارد؛ تست زنده هر کانال جداگانه لازم است |
-| Instagram | OAuth و webhook در کد وجود دارد؛ وابسته به پیکربندی Meta و تست واقعی |
-| محصولات و اطلاعات کسب‌وکار | داده‌ها در پیکربندی ربات و Workspace ذخیره می‌شوند |
-| سفارش و رزرو | API و منطق ثبت/پیگیری وجود دارد؛ مسیرهای واقعی کانال باید جداگانه آزمایش شوند |
-| CRM | API سرنخ‌ها و پرونده مشتری وجود دارد؛ برخی داده‌ها هنگام GET از مخاطبان/بازدیدکنندگان به CRM همگام می‌شوند |
-| Inbox | صفحه فعلی گفت‌وگوها فهرست خلاصه‌ای از گفتگوهاست؛ Inbox کامل با پاسخ اپراتور، تخصیص و وضعیت ارسال هنوز تأیید نشده است |
-| دانش ساختاریافته AI | جدول‌ها و تنظیمات AI وجود دارند، اما retrieval مستندات دانش Workspace در Worker فعلی مشاهده نشد |
-| اتوماسیون و پیگیری زمان‌بندی‌شده | پردازشگر زمان‌بندی‌شده در Worker فعلی مشاهده نشد؛ Cron قبلی حذف شده است |
-| گزارش مدیریتی | آمار و گزارش‌های پایه Super Admin در کد وجود دارند؛ شاخص‌های عملیاتی کامل نیازمند تعریف و آزمون‌اند |
+## ۷. اشتراک، قابلیت‌ها و سهمیه‌ها
 
-## ۸. کنترل کیفیت و تست
+Worker از تابع `app_get_workspace_entitlements` برای دریافت `license_plans.features` و سقف‌های `max_bots`، `max_menus` و `max_visitors` استفاده می‌کند. کنترل‌های اجرایی مشاهده‌شده شامل قابلیت‌های کانال، `aiReplies`، سفارش‌ها، ساخت ربات و تعداد منو است.
 
-- npm run build شامل tsc -b و vite build است.
-- CI شامل نصب وابستگی‌ها، Build، wrangler deploy --dry-run، انتشار Preview روی Push و Smoke Test است.
-- Smoke Test فعلی صفحه SPA، پلن‌ها، نشست، چند endpoint محافظت‌شده، مسیرهای مدیریتی و AI و webhook را بدون احراز هویت بررسی می‌کند.
-- تست‌های بدون نشست فقط ردشدن درخواست غیرمجاز را نشان می‌دهند؛ جایگزین آزمون نقش مالک، اپراتور، جداسازی داده دو Workspace، عملیات واقعی پیام‌رسان یا OAuth نیستند.
-- در Neon Preview، RLS و FORCE ROW LEVEL SECURITY روی جدول‌های public خاموش هستند. فعال‌سازی RLS بدون انتقال همه Queryها به تراکنش‌های tenant-aware و استفاده از نقش دیتابیس غیرمالک می‌تواند باعث اختلال یا سیاست‌های ناقص شود؛ این کار به طرح جداگانه و تست‌های دو Workspace نیاز دارد و در این تغییر اجرا نشده است.
-- تست زنده Telegram، Bale، Rubika و Instagram فقط با اجرای واقعی و مشاهده نتیجه قابل اعلام است.
+**محدودیت مهم:** داده‌های `plan_entitlements` در مسیر runtime خوانده نمی‌شوند. در Preview، پلن آزمایشی ۱۲ ردیف entitlement دارد، ولی پلن شش‌ماهه هیچ ردیف entitlement ندارد. همچنین قابلیت Instagram در JSON پلن آزمایشی فعال است، درحالی‌که entitlement ساختاریافته `channels.instagram` غیرفعال است. پلن شش‌ماهه با کد `-----` ثبت شده و تنها قیمت فعال مشاهده‌شده، یک‌باره و به مبلغ ۱۰٬۰۰۰٬۰۰۰ ریال است.
 
-## ۹. سوابق آخرین ممیزی پایه
+سهمیه‌های `ai_replies_daily`، `ai_replies_monthly`، `ai_requests_per_minute`، محدودیت نویسه ورودی/خروجی AI، `orders_monthly`، `operator_seats` و `max_visitors` در داده‌های entitlement وجود دارند، اما enforcement متناظر آن‌ها در Worker فعلی مشاهده نشد. پرچم `autoReplies` نیز در تنظیم پلن وجود دارد، اما کنترل اجرایی مستقل آن در مسیر پاسخ‌گویی دیده نشد. این موارد مانع تأیید تجاری‌سازی و دریافت وجه بر مبنای سهمیه‌های ادعاشده هستند و باید پیش از Production تعیین تکلیف شوند.
 
-- شاخه: redesign/role-separated-panels
-- HEAD پیش از اصلاحات ممیزی مرحله صفر: f5825a64bfad50190617e6175a8e13b41f4e6938
-- CI متناظر با آن HEAD: run شماره 48161399112؛ Build، dry-run، انتشار Preview و Smoke Test موفق بودند.
-- در ممیزی runtime، Cron بدون handler شناسایی و از Preview حذف شد.
-- Neon Preview در زمان بررسی به دلیل سیاست حساب اجازه تغییر زمان تعلیق خودکار را نداد.
-- وضعیت نهایی مرحله صفر تنها پس از پایان تست‌های پس از اصلاح، بررسی امنیت Workspace و ثبت گزارش پذیرش اعلام می‌شود.
+## ۸. وضعیت قابلیت‌ها
 
+| حوزه | وضعیت کد | شواهد تست / محدودیت |
+|---|---|---|
+| ورود و نشست | Better Auth در Worker | Smoke Test مسیرهای بدون نشست را رد می‌کند؛ تست احراز هویت‌شده مالک/اپراتور موفق |
+| Workspace و نقش‌ها | مالک، admin، operator و viewer | تست مجوزهای مالک/اپراتور موفق؛ انتخاب چند Workspace کامل نیست |
+| Telegram | اتصال، webhook پیام، Inbox و پاسخ قدیمی | یک پاسخ زنده به گفت‌وگوی آزمایشی مالک ارسال و توسط مالک دریافت شد |
+| Bale و Rubika | اتصال، reconnect و webhook پیام | در DB هرکدام یک حساب active و بدون last_error؛ ارسال زنده جدید انجام نشده |
+| Instagram | OAuth و webhook پیام مستقیم | در Preview حساب active وجود ندارد؛ تست OAuth/ارسال زنده انجام نشده |
+| کامنت شبکه‌های اجتماعی | در مسیر webhook فعلی مشاهده نشد | webhook اینستاگرام فقط رویدادهای messaging را می‌خواند؛ مسیر مستقل comment reply وجود ندارد |
+| Inbox | گفتگوهای کانال و legacy Telegram، پاسخ، تخصیص و وضعیت ارسال | تست مجوزهای Inbox موفق؛ ارسال زنده فقط Telegram تأیید شده |
+| دستیار و دانش کسب‌وکار | retrieval اطلاعات ذخیره‌شده، قواعد پاسخ، confidence و fallback | ۴۵ تست deterministic موفق؛ این تست‌ها به‌تنهایی تست زنده مدل نیستند |
+| Workers AI | binding و مدل‌های Llama/Qwen، ثبت مصرف token | دو model request در شمارنده روزانه Workspace آزمایشی ثبت شده؛ اجرای CI اخیر از self-test استفاده کرده و فراخوانی مدل را انجام نداده است |
+| CRM، سفارش و رزرو | API و کنترل مجوز Workspace | تست دسترسی و منع نوشتن اپراتور موفق |
+| فروشگاه و پرتال مشتری | مسیرهای عمومی و APIهای درخواست/سفارش | Smoke Test و تست‌های داده کسب‌وکار؛ تست جامع پرداخت/تراکنش مالی در این مرحله انجام نشده |
+| Super Admin و اشتراک | API کاربران، پلن‌ها، اشتراک و audit | endpointهای محافظت‌شده در Smoke Test؛ ماتریس entitlement نیازمند تکمیل |
 
-### اصلاحات تکمیلی entitlement در 2026-12-09
-- ذخیره اطلاعات کسب‌وکار اکنون تغییرات منو را با `menuBuilder` کنترل می‌کند و تعداد `menuItems` را با `max_menus` می‌سنجد؛ در downgrade کاهش منو مجاز است و افزایش/ویرایش جدید بدون مجوز رد می‌شود.
-- بررسی secret وب‌هوک Telegram/Bale/Rubika با مقایسه constant-time انجام می‌شود.
-- پنل مدیریت قابلیت‌های هنوز بدون enforcement (و سهمیه max_visitors) را به‌عنوان در حال تکمیل نشان می‌دهد و فعال‌سازی جدیدشان را مسدود می‌کند.
+### مرز پشتیبانی پیام و کامنت
 
+وجود migration تاریخی با نام `0009_group_comment_auto_replies.sql` اثبات نمی‌کند که پردازش کامنت در Worker فعلی فعال است. در کد جاری، webhook اینستاگرام `entry.messaging` را پردازش می‌کند و subscription Meta برای `messages,messaging_postbacks` است؛ رویداد کامنت یا پاسخ به کامنت مشاهده نشد. وب‌هوک Telegram/Bale/Rubika نیز بر پیام و callback متمرکز است.
 
-### قابلیت اطمینان وب‌هوک‌ها
-- رویدادهای کانال‌ها با وضعیت پردازش claim می‌شوند؛ رویداد تکمیل‌شده دوباره اجرا نمی‌شود و رویداد نیمه‌کاره با پاسخ 503 به پیام‌رسان فرصت retry می‌دهد. خطای پردازش ثبت می‌شود و claim بعدی می‌تواند رویداد را دوباره بگیرد.
-- درج پیام ورودی و افزایش unread_count در یک CTE اتمیک انجام می‌شود؛ رویداد تکراری که پیامش قبلاً ذخیره شده، دوباره وارد جریان سفارش/پاسخ نمی‌شود. این سازوکار هنوز نیازمند تست زنده هر پیام‌رسان است.
+## ۹. کنترل کیفیت و سلامت Preview
 
+آخرین اجرای Push روی commit کد `58c435b6676dfd5ed9e6c2a4e4efbb1a1298243a`:
 
-### کنترل کانال‌ها و تجربه سفارش
-- وب‌هوک‌های Telegram/Bale/Rubika/Instagram اکنون entitlement کانال را در زمان دریافت پیام هم بررسی می‌کنند؛ اتصال باقی‌مانده پس از downgrade باعث ادامه پردازش خارج از پلن نمی‌شود.
-- `canOrder` از Backend به فروشگاه عمومی و منوی ربات داده می‌شود؛ در صورت خاموش‌بودن orders، دکمه سبد خرید/ثبت سفارش پنهان است ولی فهرست و پیگیری سفارش‌های قبلی باقی می‌ماند.
+- GitHub Actions run: https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/48823228530
+- PR validation run: https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/48823237830
+- npm install، اعتبارسنجی Migration runner، `npm run build` و `wrangler deploy --dry-run`: موفق
+- Deploy Preview روی Cloudflare: موفق
+- Smoke Test: موفق
+- Business Assistant self-test: ۴۵ از ۴۵ موفق
+- Inbox permissions test: موفق؛ بدون تغییر پیام یا رکورد مشتری
+- Telegram test: اجرای مجدد به‌دلیل وجود پیام idempotent قبلی با وضعیت `sent` از ارسال دوباره خودداری کرد.
+- Cloudflare Observability: سه رخداد Error در ۲۴ ساعت منتهی به Deploy ثبت شده بود که همگی قبل از Deploy اخیر بودند؛ از زمان Deploy تا زمان ممیزی رخداد Error جدیدی ثبت نشد.
 
+## ۱۰. تصمیم‌های باز و اولویت ادامه
 
-### اصلاح bootstrap و نقش اعضای Workspace
-- AuthGate پس از هر ورود `/api/account/bootstrap` را صدا می‌زند؛ bootstrap اکنون برای کاربران دارای عضویت تیمی، Workspace شخصی و trial جدید نمی‌سازد. resolver نیز عضویت تیمی را قبل از Workspace شخصی انتخاب می‌کند تا اپراتور به فضای اشتباه هدایت نشود.
-- داشبورد overview اکنون بر اساس Workspace قابل‌دسترسی داده می‌خواند، نه فقط `owner_user_id`؛ نقش‌های عضو می‌توانند نمای خواندنی داشته باشند و subscription شخصی برای نقش‌های غیرمالک نمایش داده نمی‌شود.
+1. **P1 ـ entitlement و تجاری‌سازی:** منبع حقیقت پلن‌ها (JSON features یا plan_entitlements)، تناقض Instagram، کد پلن شش‌ماهه و سهمیه‌های قابل فروش باید یکپارچه و تست شوند.
+2. **P2 ـ کانال‌ها:** ارسال/دریافت زنده Bale و Rubika و اتصال OAuth/وب‌هوک Instagram با حساب آزمایشی مجاز جداگانه تست شود.
+3. **P2 ـ کامنت‌ها:** دامنه پشتیبانی کامنت برای هر پلتفرم مشخص و در صورت نیاز پیاده‌سازی شود؛ فعلاً نباید به‌عنوان قابلیت موجود معرفی شود.
+4. **P2 ـ AI:** یک تست زنده کنترل‌شده Workers AI با ثبت مصرف و هزینه انجام شود؛ self-test فعلی جای آن را نمی‌گیرد.
+5. **P2 ـ چند Workspace:** طراحی و پیاده‌سازی انتخاب Workspace برای حساب‌های چندعضوی/چندمالک تعیین تکلیف شود.
 
+## ۱۱. وضعیت پذیرش مرحله صفر
 
-### کنترل رابط اعضای تیم و نمایش پلن
-- داشبورد اپراتور/بیننده اکنون نمای خواندنی Workspace تیم را دریافت می‌کند؛ ایجاد/ویرایش دستیار در UI غیرفعال است و Backend همچنان مجوز مالک را enforce می‌کند.
-- subscription برای نقش‌های غیرمالک نمایش داده نمی‌شود؛ سهمیه max_visitors و قابلیت‌های بدون enforcement در کارت‌های پلن عمومی نیز «در حال تکمیل» نشان داده می‌شوند.
+**مرحله صفر ـ ممیزی و تثبیت پایه: تکمیل شد.** شاخه و HEAD مشخص، Preview و اتصال Neon بررسی، CI/Build/Smoke و تست‌های احراز هویت‌شده اجرا، جداسازی داده و مجوزهای مالک/اپراتور بررسی و یافته‌های باقیمانده با شدت و شواهد ثبت شدند.
 
-
-### کنترل مجوز AI در پنل
-- API تنظیمات AI وضعیت `canManage` را به UI می‌دهد؛ اپراتور/بیننده فقط تنظیمات را می‌بیند و کنترل‌های تغییر و آزمایش مدل برای نقش غیرمالک غیرفعال است.
-- نقش مؤثر Workspace از مالکیت واقعی `workspaces.owner_user_id` و عضویت محاسبه می‌شود تا داده role ناسازگار، مالک واقعی را به نقش admin تنزل ندهد.
-
-
-### شفافیت اتصال کانال‌ها
-- API اتصال‌ها وضعیت مجازبودن هر کانال در پلن را برمی‌گرداند؛ پنل اتصال، دکمه اتصال/اتصال مجدد را برای کانال خارج از پلن غیرفعال و وضعیت اتصال موجود را «غیرفعال در پلن» نمایش می‌دهد.
-
-
-### تجربه کاربری سهمیه‌ها
-- API اطلاعات کسب‌وکار `canEditMenus` و `maxMenus` را برمی‌گرداند؛ منوساز برای پلن فاقد مجوز فقط خواندنی است، حذف منوهای قدیمی مجاز می‌ماند و دکمه افزودن پس از تکمیل سهمیه غیرفعال می‌شود.
-- پنل سفارش‌ها `canOrder` را از Backend دریافت می‌کند؛ در پلن فاقد orders، ثبت/تغییر سفارش پنهان و تاریخچه قبلی فقط خواندنی نمایش داده می‌شود.
-
-
-### آماده‌سازی RLS و context درخواست
-- Worker برای هر درخواست یک Pool مستقل دارد و context هویتی را با `set_config(..., true)` در محدوده تراکنش اعمال می‌کند؛ context نشست فقط پس از اعتبارسنجی Better Auth از سمت سرور تنظیم می‌شود.
-- contextهای مستقل برای وب‌هوک کانال، شناسه حساب خارجی، گفت‌وگوی بازدیدکننده، صفحه عمومی فروشگاه، نشست مشتری فروشگاه، لینک پنل مشتری و وب‌هوک مدیریت مرکزی (پلتفرم، شناسه فرستنده و هش کد اتصال) در نظر گرفته شده‌اند. وب‌هوک مدیریت پس از اعتبارسنجی secret فقط حساب همان فرستنده را می‌بیند؛ اطلاعات عمومی ربات مرکزی از تابع محدود `app_public_management_bot_info` دریافت می‌شود و توکن رمز‌شده فقط برای مسیر وب‌هوک معتبر خوانده می‌شود.
-- نمونه اولیه RLS روی شاخه Neon جداگانه `rls-context-v2-20261209` آزمایش شده است؛ به Neon Preview واقعی یا Main منتقل نشده است. در این شاخه ۶۵ جدول از ۷۱ جدول RLS دارند؛ چهار جدول Better Auth (`user`, `session`, `account`, `verification`) و دو جدول idempotency وب‌هوک مدیریت مرکزی فعلاً خارج از RLS هستند.
-- RLS فعلاً یک لایه دفاعی در برابر queryهای بدون فیلتر tenant است و جایگزین احراز هویت/مجوز سمت Worker نیست. contextهای GUC امضای رمزنگاری‌شده ندارند؛ بنابراین DB credentials و جلوگیری از SQL injection همچنان مرز اعتماد حیاتی هستند.
-- روی Neon Preview فقط پیش‌نیازهای role switch و تابع metadata ربات مدیریت مرکزی اضافه شده‌اند؛ هیچ policy مربوط به RLS روی Preview فعال نشده و هیچ Migration داده‌ای اجرا نشده است. شاخه آزمایشی مستقل برای تست، شناسه `br-royal-credit-bh4n70zs` دارد.
-- قبل از فعال‌سازی روی Neon Preview باید تست end-to-end احراز هویت، signup/trial provisioning، customer portal، storefront، وب‌هوک‌های Telegram/Bale/Rubika/Instagram و عملیات اپراتور انجام شود؛ سپس baseline/rollback migration واحد تهیه شود.
-
-
-### نقش محدود دیتابیس در Hyperdrive
-- Hyperdrive به‌صورت فنی با نقش `telegram_saas_owner` متصل می‌شود که `BYPASSRLS` دارد؛ بنابراین فعال‌کردن RLS بدون تغییر نقش فعال، امنیت واقعی ایجاد نمی‌کرد.
-- Worker اکنون در شروع هر تراکنش `SET LOCAL ROLE app_preview_runtime` اجرا می‌کند. این نقش `BYPASSRLS=false` است؛ `SET LOCAL` با پایان تراکنش خودکار reset می‌شود و با transaction pooling سازگار است.
-- روی Neon Preview، عضویت `telegram_saas_owner` در `app_preview_runtime` با گزینه `SET TRUE` تنظیم شده است. این مجوز فقط برای امکان تغییر نقش درون تراکنش است؛ Main و Production دست‌نخورده‌اند.
-- هر مسیر دیتابیس باید از Pool واسط Worker عبور کند؛ ایجاد Pool خام یا اجرای query خارج از تراکنش context/RLS را دور می‌زند و ممنوع است.
-
-
-### ممیزی بازتولیدپذیری Migrationها — ۹ دسامبر ۲۰۲۶
-- `db/migrations/` از `0002` شروع می‌شود و فایل `0001` وجود ندارد؛ ۹ فایل شماره‌دار در این مسیر و ۷ فایل تاریخ‌دار در `migrations/` وجود دارد.
-- `package.json` فرمان اجرای Migration ندارد و در Neon Preview جدول ثبت تاریخچه Migration (`schema_migrations` یا معادل آن) پیدا نشد.
-- مقایسه ساختار Neon Preview با Neon Main، ۴۲ جدول و ۶۳ ایندکس اضافه در Preview، به‌علاوه ۲ تابع، ۱ trigger و ۱ sequence را نشان داد. ساختار `bots` نیز از نظر ستون `workspace_id` و قید یکتایی `owner_id` با Main متفاوت است.
-- از ۴۲ جدول اضافه‌شده در Preview، ۳۰ جدول در هیچ‌یک از فایل‌های Migration موجود با `CREATE TABLE` ساخته نمی‌شوند؛ از جمله `workspaces`, `workspace_members`, `channel_accounts`, `channel_contacts`, `channel_conversations`, `channel_messages`, `workspace_subscriptions`, `workspace_ai_settings` و جدول‌های دانش/کاتالوگ/مصرف AI.
-- بنابراین دیتابیس Preview از روی Migrationهای موجود قابل بازسازی قابل‌اعتماد نیست. تا زمان تولید baseline کامل از schema مرجع، تعریف ترتیب، ثبت نسخه و rollback، هیچ Migration روی Neon Preview یا Main اجرا نشود. اختلاف Preview و Main نیز نشان می‌دهد این دو schema را نباید هم‌ارز فرض کرد.
-
-- برای رفع نبود snapshot، فایل مرجع `db/schema/preview-baseline-2026-12-09.sql` از Neon Preview ساخته شد. این فایل در یک دیتابیس خالی مستقل روی شاخه آزمایشی با ۶۱۷ statement اجرا شد و امضای schema با Preview دقیقاً برابر شد: ۷۱ جدول، ۶۹۸ ستون، ۳۵۴ constraint، ۱۹۸ index، ۲ تابع، ۱ trigger، ۲ sequence، ۲ enum و ۱ extension. فایل صرفاً schema است و داده‌ای ندارد.
-- این baseline هنوز به migration runner و جدول تاریخچه متصل نشده است؛ فایل‌های تاریخی دو مسیر همچنان باقی‌اند. اجرای baseline روی دیتابیس موجود ممنوع است؛ برای Preview موجود فقط پس از تطبیق fingerprint باید baseline به‌عنوان نسخه موجود ثبت شود، نه اینکه دوباره اجرا شود.
+تکمیل مرحله صفر به معنی آماده‌بودن Production یا رفع تمام قابلیت‌های تجاری نیست. موارد P1/P2 بالا باید در مراحل بعدی رسیدگی شوند. تا تأیید صریح مالک، Production، Neon Main و ادغام PRها خارج از محدوده باقی می‌مانند.
