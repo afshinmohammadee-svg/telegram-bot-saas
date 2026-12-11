@@ -55,3 +55,12 @@ an existing Preview database; record it with `mark-baseline` after verification.
 - Adds the same token fields to AI usage events so individual runtime and playground model calls can be audited.
 - The Worker records token counts returned by the Workers AI binding; confidence fallback previews do not call the model and therefore do not create token usage.
 - Apply this additive migration on Neon Preview only before deploying the matching Worker. Do not apply it to Neon Main or Production as part of this phase.
+
+
+## 0016 — Legacy Telegram Inbox replies
+
+- Adds RLS insert/update policies for operator-originated outbound rows in the legacy `messages` table.
+- Allows `inbox.reply` to update only legacy conversation delivery state (`last_message_at`, `unread_count`, `updated_at`); assignment and status remain governed by `inbox.assign`.
+- Adds a trigger that restricts updates to legacy outbound operator messages and delivery-related columns.
+- The Worker sends only when an active Telegram `channel_accounts` credential matches the legacy bot's Telegram ID in the same workspace. Conversations without that mapping remain read-only until the bot is connected with the same token.
+- Apply on Neon Preview only. Do not apply on Neon Main or Production.
