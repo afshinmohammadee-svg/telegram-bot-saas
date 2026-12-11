@@ -1817,7 +1817,7 @@ function buildCatalogFactReply(data:any,userText:string):{answer:string;intent:"
   if(listIntent){
     if(!active.length&&Array.isArray(data?.verticalModule?.records)&&data.verticalModule.records.some((row:any)=>String(row?.name||"").trim()))return null;
     if(!active.length)return {answer:"در حال حاضر محصول فعالی در کاتالوگ ثبت نشده است؛ بنابراین محصولی برای معرفی یا اعلام قیمت نداریم.",intent:"list"};
-    const lines=active.map((item:any,index:number)=>(index+1)+". "+String(item.name).trim()+" — "+catalogItemPriceLabel(item).replace(/^قیمت ثبت‌شده: /,"").replace(/^قیمت: /,"")+(item.category&&normalizeKnowledgeText(String(item.category))!==normalizeKnowledgeText(String(item.name))?" · "+item.category:""));
+    const lines=active.map((item:any,index:number)=>{const label=catalogItemPriceLabel(item),price=label.startsWith("قیمت ثبت‌شده: ")?label.slice("قیمت ثبت‌شده: ".length):label==="قیمت: ثبت نشده"?"قیمت ثبت نشده":label==="قیمت: توافقی"?"قیمت توافقی":label;return (index+1)+". "+String(item.name).trim()+" — "+price+(item.category&&normalizeKnowledgeText(String(item.category))!==normalizeKnowledgeText(String(item.name))?" · "+item.category:"")});
     return {answer:"بله، این محصولات در کاتالوگ ثبت و فعال هستند:\n\n"+lines.join("\n"),intent:"list"};
   }
   const stop=new Set(["قیمت","محصول","محصولات","کالا","کالاها","چنده","چقدره","چقدر","هزینه","نرخ","دارید","دارین","داریم","موجود","هست","هستش","برای","رو","را","از","به","این","آن","اون","همین","میخوام","میخواهم","لطفا","لطفاً","بگید","بگو"]);
