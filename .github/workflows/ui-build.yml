@@ -118,6 +118,19 @@ jobs:
             echo "Skipping authenticated Inbox tests: configure the four PREVIEW_* GitHub environment secrets."
           fi
 
+      - name: Send one safe Telegram reply to the designated owner test chat
+        if: ${{ github.event_name == 'push' }}
+        env:
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+        run: |
+          if [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ]; then
+            npm run test:preview:telegram-send
+          else
+            echo "Skipping Telegram send test: Preview owner credentials are not configured."
+          fi
+
 
 # Preview redeploy from the current redesign branch; no runtime configuration changes.
 
