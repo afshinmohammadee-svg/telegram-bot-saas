@@ -1862,7 +1862,7 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
  const type=String(data?.verticalModuleType||"general"),module=data?.verticalModule&&typeof data.verticalModule==="object"?data.verticalModule:{},text=normalizeKnowledgeText(userText);
  const records=Array.isArray(module.records)?module.records.filter((row:any)=>row&&String(row.name||"").trim()).map((row:any)=>({...row,__source:"record"})):[];
  const services=(Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((row:any)=>row?.type==="service"&&String(row.name||"").trim()).map((row:any)=>({...row,__source:"catalog"}));
- const products=type==="insurance"?(Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((row:any)=>row&&row.type!=="service"&&String(row.name||"").trim()&&row.available!==false).map((row:any)=>({...row,__source:"catalog"})):[];
+ const products=(type==="insurance"||type==="general")?(Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((row:any)=>row&&row.type!=="service"&&String(row.name||"").trim()&&row.available!==false).map((row:any)=>({...row,__source:"catalog"})):[];
  const menu=Array.isArray(data?.menuItems)?data.menuItems.filter((row:any)=>row?.enabled!==false&&String(row.title||"").trim()).map((row:any)=>({...row,name:row.title,__source:"menu"})):[];
  const nouns:Record<string,RegExp>={insurance:/(?:بیمه|رشته|طرح|پوشش|محصول|کالا)/,realestate:/(?:ملک|فایل|آپارتمان|خانه|زمین|اجاره)/,beauty:/(?:خدمت|خدمات|سرویس|سالن|زیبایی|آرایش)/,shop:/(?:محصول|کالا|اجناس|خدمت|خدمات|سرویس)/,clinic:/(?:پزشک|دکتر|خدمت|خدمات|تخصص|ویزیت)/,education:/(?:دوره|کلاس|آموزش|مدرس|خدمت|خدمات)/,restaurant:/(?:منو|غذا|نوشیدنی|آیتم)/,general:/(?:خدمت|سرویس|مورد|محصول)/};
  const labels=INDUSTRY_RECORDS[type]||INDUSTRY_RECORDS.general,listIntent=/(?:لیست|فهرست|همه|تمام|معرفی|چه موارد|چه دوره|چه خدمات|چه غذا)/.test(text)&&(nouns[type]||nouns.general).test(text);
@@ -1875,7 +1875,7 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
    return "• "+String(row.name)+(values.length?" — "+values.join("؛ "):"")+" — "+priceLabel+status;
  };
  if(listIntent){
-   const listRows=type==="restaurant"&&menu.length?menu:services.length?services:type==="insurance"&&products.length?products:records;
+   const listRows=type==="restaurant"&&menu.length?menu:services.length?services:products.length?products:records;
    if(listRows.length)return {answer:"فهرست ثبت‌شده "+(INDUSTRY_NAMES[type]||"کسب‌وکار")+" بر اساس اطلاعات پنل:\n\n"+listRows.filter((row:any)=>row.available!==false).map(render).join("\n"),intent:"list"};
    const context=buildIndustryKnowledgeContext(data);
    return {answer:context?"اطلاعات ثبت‌شده این بخش:\n"+context:"هنوز موردی در بخش تخصصی این صنف ثبت نشده است.",intent:"list"};
