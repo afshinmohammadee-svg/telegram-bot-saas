@@ -972,21 +972,43 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
   }
   return {id:await ownedWorkspace(pool,userId,name),owner:true,role:"owner",permissions:{} as Record<string,unknown>};
 }
-type WorkspaceEntitlement={features:Record<string,unknown>;maxBots:number;maxMenus:number;maxVisitors:number|null};
+type WorkspaceEntitlement={features:Record<string,unknown>;limits:Record<string,number>;maxBots:number;maxMenus:number;maxVisitors:number|null};
 async function workspaceEntitlements(pool:Pool,workspaceId:string):Promise<WorkspaceEntitlement|null>{
   const result=await pool.query("SELECT features,max_bots,max_menus,max_visitors FROM public.app_get_workspace_entitlements($1)",[workspaceId]);
   if(!result.rowCount)return null;
   const row=result.rows[0];
-  return {features:(row.features&&typeof row.features==="object"?row.features:{}) as Record<string,unknown>,maxBots:Number(row.max_bots),maxMenus:Number(row.max_menus),maxVisitors:row.max_visitors===null?null:Number(row.max_visitors)};
+  // Boolean feature flags remain on license_plans.features. Numeric quotas are
+  // read from the normalized plan_entitlements catalog, which stores the
+  // configured trial limits without inventing defaults.
+  const quotaResult=await pool.query(`WITH active_plan AS (
+      SELECT s.plan_id FROM public.workspace_subscriptions s
+      WHERE s.workspace_id=$1 AND s.status IN ('trialing','active')
+        AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
+        AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
+      ORDER BY s.created_at DESC LIMIT 1
+    )
+    SELECT e.entitlement_key,e.quantity_limit
+    FROM active_plan a JOIN public.plan_entitlements e ON e.plan_id=a.plan_id
+    WHERE e.enabled=true AND e.quantity_limit IS NOT NULL`,[workspaceId]);
+  const limits:Record<string,number>={};
+  for(const item of quotaResult.rows){
+    const value=Number(item.quantity_limit);
+    if(typeof item.entitlement_key==="string"&&Number.isFinite(value)&&value>=0)limits[item.entitlement_key]=Math.floor(value);
+  }
+  return {
+    features:(row.features&&typeof row.features==="object"?row.features:{}) as Record<string,unknown>,
+    limits,
+    maxBots:limits.max_bots??Number(row.max_bots),
+    maxMenus:limits.max_menus??Number(row.max_menus),
+    maxVisitors:limits.max_visitors??(row.max_visitors===null?null:Number(row.max_visitors))
+  };
 }
 function hasWorkspaceFeature(entitlement:WorkspaceEntitlement|null,feature:string){
   return entitlement?.features[feature]===true;
 }
 function configuredEntitlementLimit(entitlement:WorkspaceEntitlement|null,key:string):number|null{
-  const raw=entitlement?.features[key];
-  if(raw===undefined||raw===null||raw==="")return null;
-  const value=Number(raw);
-  return Number.isFinite(value)&&value>=0?Math.floor(value):null;
+  const value=entitlement?.limits[key];
+  return typeof value==="number"&&Number.isFinite(value)&&value>=0?Math.floor(value):null;
 }
 function aiEntitlementLimits(entitlement:WorkspaceEntitlement|null){
   return {daily:configuredEntitlementLimit(entitlement,"ai_replies_daily"),monthly:configuredEntitlementLimit(entitlement,"ai_replies_monthly"),perMinute:configuredEntitlementLimit(entitlement,"ai_requests_per_minute"),inputCharacters:configuredEntitlementLimit(entitlement,"ai_input_characters_max"),outputCharacters:configuredEntitlementLimit(entitlement,"ai_output_characters_max")};
