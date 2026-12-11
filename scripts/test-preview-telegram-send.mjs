@@ -39,7 +39,7 @@ async function signIn() {
     ? response.headers.getSetCookie()
     : [response.headers.get("set-cookie")].filter(Boolean);
   const cookie = setCookies
-    .flatMap(value => value.split(/,(?=\\s*[^;,\\s]+=)/g))
+    .flatMap(value => value.split(/,(?=\s*[^;,\s]+=)/g))
     .map(value => value.split(";")[0].trim())
     .filter(Boolean)
     .join("; ");
@@ -72,6 +72,14 @@ assert.equal(conversation.account_name, test.expectedAccountName, "Safety check 
 assert.equal(conversation.reply_account_available, true, "No active Telegram account is linked to this legacy bot.");
 assert.equal(before.canReply, true, "Preview owner does not have permission to reply.");
 
+const priorTestMessage = (before.messages || []).find(message => message.text_body === test.message && message.sender_type === "bot_owner");
+if (priorTestMessage) {
+  assert.equal(priorTestMessage.delivery_status, "sent", "A prior test message exists but is not confirmed sent; refusing to send again.");
+  console.log("Preview Telegram send test already passed: the designated idempotent test message is present and marked sent.");
+  process.exit(0);
+}
+
+console.log("Preview test conversation verified; sending one owner-only test reply.");
 const sendResponse = await api(path, cookie, {
   method: "POST",
   body: JSON.stringify({ text: test.message, idempotencyKey: test.idempotencyKey })
