@@ -2649,7 +2649,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const businessFactReply=businessFactRequest?buildBusinessFactReply(businessData,textBody):null;
       const bookingReply=businessFactRequest?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData,env);
       const menuReply=bookingReply||businessFactRequest?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
-      const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+      const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
       const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
         WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
       let answer=bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
@@ -3208,7 +3208,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const selected=menuItems.find((x:any)=>normalizedText===String(x.title).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").trim().toLowerCase());
     if(selected)answer=selected.description||("گزینه «"+selected.title+"» انتخاب شد.");
   }
-  const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const aiEntitlement=await pool.query(`SELECT p.features FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
     WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1`,[workspaceId]);
   const hasAiEntitlement=Boolean(aiEntitlement.rowCount&&aiEntitlement.rows[0].features?.aiReplies===true);
