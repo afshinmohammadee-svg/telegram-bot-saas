@@ -75,6 +75,15 @@ for (const item of ownerInbox.conversations) {
     assert.ok(["new", "contacted", "qualified", "proposal", "won", "lost"].includes(item.crm_stage), "Linked CRM profile must expose a valid sales stage");
   }
 }
+if (ownerInbox.conversations.length) {
+  const latest = ownerInbox.conversations[0];
+  const detail = await expectStatus(await api(`/api/inbox/${latest.kind}/${latest.id}`, ownerCookie), 200, "Owner latest conversation history");
+  assert.ok(Array.isArray(detail.messages), "Inbox detail must return message history");
+  assert.ok(detail.messages.every(message => Object.hasOwn(message, "idempotency_key")), "Message history must expose idempotency keys for safe retry");
+  if (latest.crm_lead_id) {
+    assert.equal(detail.conversation.crm_lead_id, latest.crm_lead_id, "Conversation detail must retain the same CRM profile link");
+  }
+}
 
 const ownerAiSettings = await expectStatus(await api("/api/ai/settings", ownerCookie), 200, "Owner AI settings access");
 assert.equal(ownerAiSettings.canManage, true, "Owner must be allowed to manage AI settings");
