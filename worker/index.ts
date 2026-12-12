@@ -1873,6 +1873,28 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const item=[...items,...records].find((x:any)=>String(x?.id||"")===itemId);
  if(itemId&&!item)return json({error:"مورد انتخاب‌شده دیگر در دسترس نیست."},404);
  const itemName=String(item?.name||item?.title||"درخواست عمومی").slice(0,180),number="REQ-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,5).toUpperCase();
+ if(requestType==="appointment"){
+  const service=(items||[]).find((entry:any)=>String(entry?.id||"")===itemId&&entry?.type==="service"&&entry?.available!==false);
+  if(!data.booking?.enabled||!service)return json({error:"نوبت‌دهی برای این خدمت فعال نیست."},409);
+  if(!preferredAt)return json({error:"برای ثبت نوبت، یک زمان آزاد انتخاب کن."},400);
+  const timezone=bookingTimezone(data),date=localDateInZone(preferredAt,timezone),slots=await availableBusinessSlots(pool,wsId,data,service,date);
+  const selectedSlot=slots.find((slot:any)=>Math.abs(new Date(slot.startsAt).getTime()-preferredAt.getTime())<1000);
+  if(!selectedSlot)return json({error:"این زمان دیگر آزاد نیست؛ زمان‌های آزاد را تازه‌سازی و دوباره انتخاب کن."},409);
+  const client=await pool.connect();let savedReservation:any;
+  try{
+   await client.query("BEGIN");
+   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[wsId+":"+itemId+":"+date]);
+   const overlap=await client.query("SELECT count(*)::int AS used FROM public.business_reservations WHERE workspace_id=$1 AND service_id=$2 AND status IN ('requested','confirmed') AND starts_at<$4 AND ends_at>$3",[wsId,itemId,selectedSlot.startsAt,selectedSlot.endsAt]);
+   const capMatch=normalizeBookingText(String(service.capacity||"")).match(/\\d+/),capacity=capMatch?Math.max(1,Math.min(100,Number(capMatch[0]))):1;
+   if(Number(overlap.rows[0]?.used||0)>=capacity){await client.query("ROLLBACK");return json({error:"این زمان همین حالا رزرو شد؛ زمان دیگری انتخاب کن."},409);}
+   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12) RETURNING id,service_name,starts_at,ends_at,status,created_at",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,itemId,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note]);
+   savedReservation=saved.rows[0];await client.query("COMMIT");
+  }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
+  const when=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:timezone}).format(new Date(selectedSlot.startsAt));
+  try{await notifyManagementWorkspace(pool,env,wsId,"📅 درخواست نوبت جدید از صفحه عمومی\\nمشتری: "+customerName+"\\nتماس: "+(customerPhone||"از طریق "+String(visitor?.channel||"وب‌سایت"))+"\\nخدمت: "+itemName+"\\nزمان: "+when+"\\nوضعیت: در انتظار تأیید")}catch(error){console.error("Public booking management notification failed",error)}
+  if(visitor){try{await notifyCustomerConversation(pool,env,wsId,String(visitor.conversationId),"درخواست نوبت شما ثبت شد 🌷\\nخدمت: "+itemName+"\\nزمان: "+when+"\\nدر انتظار تأیید مجموعه.")}catch(error){console.error("Public booking customer notification failed",error)}}
+  return json({success:true,reservation:savedReservation,message:"درخواست نوبت ثبت شد و برای تأیید به مجموعه ارسال شد."},201);
+ }
  const saved=await pool.query("INSERT INTO public.public_storefront_requests(workspace_id,customer_id,request_number,request_type,item_id,item_name,customer_name,customer_phone,customer_note,preferred_at,conversation_id,channel_account_id,external_customer_id,channel) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,request_number,request_type,item_name,customer_name,created_at",[wsId,customerSession?customerSession.id:null,number,requestType,itemId||null,itemName,customerName,customerPhone,note,preferredAt,visitor?.conversationId||null,visitor?.channelAccountId||null,visitor?.externalCustomerId||null,visitor?.channel||null]);
  const labels:Record<string,string>={order:"سفارش جدید",appointment:"درخواست نوبت جدید",property_visit:"درخواست بازدید ملک",inquiry:"درخواست اطلاعات"},when=preferredAt?new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:"Asia/Tehran"}).format(preferredAt):"ثبت نشده";
  try{await notifyManagementWorkspace(pool,env,wsId,"🔔 "+labels[requestType]+" از صفحه عمومی\nکد: "+number+"\nمشتری: "+customerName+"\nتماس: "+(customerPhone||"از طریق "+String(visitor?.channel||"وب‌سایت"))+"\nمورد: "+itemName+"\nزمان پیشنهادی: "+when+"\nتوضیحات: "+(note||"—"))}catch(error){console.error("Storefront request management notification failed",error)}
