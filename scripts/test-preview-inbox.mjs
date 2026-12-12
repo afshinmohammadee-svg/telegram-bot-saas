@@ -171,6 +171,10 @@ await expectStatus(operatorOrderCreate, 403, "Read-only operator order creation 
 
 const operatorReservations = await expectStatus(await api("/api/business-reservations", operatorCookie), 200, "Read-only operator reservations access");
 assert.equal(operatorReservations.canManage, false, "Read-only operator must not manage reservations");
+assert.ok(operatorReservations.weeklyReport, "Read-only operator must be able to read the weekly reservation report.");
+for (const field of ["total", "pending", "confirmed", "cancelled", "completed", "bookedMinutes"]) {
+  assert.ok(Number.isFinite(Number(operatorReservations.weeklyReport[field])), "Operator weekly report field is missing: " + field);
+}
 const operatorReservationUpdate = await api("/api/business-reservations", operatorCookie, {
   method: "PUT",
   body: JSON.stringify({ id: missingId, status: "confirmed" }),
