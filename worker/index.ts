@@ -1617,7 +1617,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
   const reservation=current.rows[0];
   if(["confirmed","cancelled"].includes(status)&&reservation.status!==status){
-    const message="وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\\nخدمت: "+reservation.service_name+"\\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at));
+    const message="وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\nخدمت: "+reservation.service_name+"\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at));
     try{
       if(reservation.conversation_id)await notifyCustomerConversation(pool,env,workspaceId,String(reservation.conversation_id),message);
       else await notifyCustomerByPhone(pool,env,workspaceId,String(reservation.customer_phone||""),message);
@@ -1896,8 +1896,8 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    savedReservation=saved.rows[0];await client.query("COMMIT");
   }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
   const when=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:timezone}).format(new Date(selectedSlot.startsAt));
-  try{await notifyManagementWorkspace(pool,env,wsId,"📅 درخواست نوبت جدید از صفحه عمومی\\nمشتری: "+customerName+"\\nتماس: "+(customerPhone||"از طریق "+String(visitor?.channel||"وب‌سایت"))+"\\nخدمت: "+itemName+"\\nزمان: "+when+"\\nوضعیت: در انتظار تأیید")}catch(error){console.error("Public booking management notification failed",error)}
-  if(visitor){try{await notifyCustomerConversation(pool,env,wsId,String(visitor.conversationId),"درخواست نوبت شما ثبت شد 🌷\\nخدمت: "+itemName+"\\nزمان: "+when+"\\nدر انتظار تأیید مجموعه.")}catch(error){console.error("Public booking customer notification failed",error)}}
+  try{await notifyManagementWorkspace(pool,env,wsId,"📅 درخواست نوبت جدید از صفحه عمومی\nمشتری: "+customerName+"\nتماس: "+(customerPhone||"از طریق "+String(visitor?.channel||"وب‌سایت"))+"\nخدمت: "+itemName+"\nزمان: "+when+"\nوضعیت: در انتظار تأیید")}catch(error){console.error("Public booking management notification failed",error)}
+  if(visitor){try{await notifyCustomerConversation(pool,env,wsId,String(visitor.conversationId),"درخواست نوبت شما ثبت شد 🌷\nخدمت: "+itemName+"\nزمان: "+when+"\nدر انتظار تأیید مجموعه.")}catch(error){console.error("Public booking customer notification failed",error)}}
   return json({success:true,reservation:savedReservation,message:"درخواست نوبت ثبت شد و برای تأیید به مجموعه ارسال شد."},201);
  }
  const saved=await pool.query("INSERT INTO public.public_storefront_requests(workspace_id,customer_id,request_number,request_type,item_id,item_name,customer_name,customer_phone,customer_note,preferred_at,conversation_id,channel_account_id,external_customer_id,channel) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,request_number,request_type,item_name,customer_name,created_at",[wsId,customerSession?customerSession.id:null,number,requestType,itemId||null,itemName,customerName,customerPhone,note,preferredAt,visitor?.conversationId||null,visitor?.channelAccountId||null,visitor?.externalCustomerId||null,visitor?.channel||null]);
@@ -2535,7 +2535,7 @@ function safePersianAnswer(value:string){
 
 function formatChannelAnswer(value:string){
   // Normalize escaped line breaks returned by older channel reply branches.
-  const normalizedValue=String(value||"").replace(/\\r\\n/g,"\n").replace(/\\n/g,"\n").replace(/\\r/g,"\n");
+  const normalizedValue=String(value||"").replace(/\\r\n/g,"\n").replace(/\n/g,"\n").replace(/\\r/g,"\n");
   const lines=normalizedValue.split(/\r?\n/),output:string[]=[];
   for(let i=0;i<lines.length;){
     const line=lines[i].trim();
@@ -3163,7 +3163,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     await saveOrderFlow(pool,conversationId,flow);
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
     if(requestedItem.colors?.length)return {answer:"حتماً. «"+requestedItem.name+"» انتخاب شد. رنگ موردنظرت را مشخص کن:",options:[...requestedItem.colors.slice(0,18),"لغو سفارش","🏠 منوی اصلی"]};
-    return {answer:"حتماً. «"+requestedItem.name+"» برای سفارش انتخاب شد.\\n"+(price===null?"قیمت پس از بررسی مجموعه اعلام می‌شود.":"قیمت واحد: "+price.toLocaleString("fa-IR")+" ریال")+"\\nچه تعدادی می‌خواهی؟",options:["۱","۲","۳","۵","لغو سفارش","🏠 منوی اصلی"]};
+    return {answer:"حتماً. «"+requestedItem.name+"» برای سفارش انتخاب شد.\n"+(price===null?"قیمت پس از بررسی مجموعه اعلام می‌شود.":"قیمت واحد: "+price.toLocaleString("fa-IR")+" ریال")+"\nچه تعدادی می‌خواهی؟",options:["۱","۲","۳","۵","لغو سفارش","🏠 منوی اصلی"]};
   }
   if(!items.length){await saveOrderFlow(pool,conversationId,null);return {answer:"در حال حاضر محصول یا خدمتِ قیمت‌گذاری‌شده و قابل سفارش ثبت نشده است. لطفاً بعداً دوباره بررسی کن.",options:[]};}
   if(!flow||start||naturalOrderIntent){
@@ -3417,7 +3417,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       ?"🛍️ فهرست محصولات\n\n"+items.map((x:any,i:number)=>(i+1)+". "+String(x.name)+(x.price?" — "+x.price+" "+(x.priceUnit||"تومان"):"")+(x.colors?.length?"\n   رنگ‌بندی: "+x.colors.join("، "):"")+(x.description?"\n   "+String(x.description).slice(0,180):"")).join("\n\n")+"\n\nبرای انتخاب محصول، دکمه نام آن را از پایین انتخاب کن."
       :"هنوز محصول فعالی در فهرست ثبت نشده است.";
   }else if(!bookingReply&&/صفحه عمومی|صفحه خدمات و سفارش/.test(normalizedText)){
-    answer=(visitorStorefrontUrl?.toString()||businessData?.storefrontUrl)?"🌐 صفحه عمومی کسب‌وکار و ثبت درخواست:\\n"+(visitorStorefrontUrl?.toString()||businessData.storefrontUrl):"لینک صفحه عمومی هنوز آماده نشده است.";
+    answer=(visitorStorefrontUrl?.toString()||businessData?.storefrontUrl)?"🌐 صفحه عمومی کسب‌وکار و ثبت درخواست:\n"+(visitorStorefrontUrl?.toString()||businessData.storefrontUrl):"لینک صفحه عمومی هنوز آماده نشده است.";
   }else if(!bookingReply&&/پشتیبانی|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی/.test(normalizedText)){
     const info=businessData?.businessInfo||{};
     const lines=[["تلفن",info.phone],["واتساپ",info.whatsapp],["ایمیل",info.email],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]].filter((x:any)=>typeof x[1]==="string"&&x[1].trim());
