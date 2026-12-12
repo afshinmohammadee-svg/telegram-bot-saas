@@ -936,6 +936,7 @@ function normalizeBusinessData(input:unknown){
   const list=(v:unknown,max:number)=>Array.isArray(v)?v.slice(0,max):[];
   return {
     botBanner:typeof value.botBanner==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(value.botBanner)?value.botBanner:"",
+     serviceDefaultsSeeded:value.serviceDefaultsSeeded===true,
     menuItems:list(value.menuItems,100).map((x:any)=>({id:text(x?.id,40),title:text(x?.title,100),description:text(x?.description,1000),parent:text(x?.parent,100),enabled:x?.enabled!==false})),
     catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})),
     catalogCategories:list(value.catalogCategories,100).map((x:any)=>({id:text(x?.id,40),name:text(x?.name,100),icon:text(x?.icon,16)||"📦",image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})).filter((x:any)=>x.id&&x.name),
@@ -1610,9 +1611,45 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     const [result,workspaces,profile]=await Promise.all([
       pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]),
       pool.query(`SELECT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1 WHERE (w.owner_user_id=$1 OR m.user_id=$1) AND (m.role IS NULL OR m.role=ANY($2::text[])) ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at`,[session.user.id,["owner","admin","operator","viewer"]]),
-      pool.query("SELECT config->'businessData'->'businessInfo'->>'timezone' AS timezone FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId])
+      pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId])
     ]);
-    return json({reservations:result.rows,canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:workspaces.rows,timezone:profile.rows[0]?.timezone||"Asia/Tehran"});
+    const businessData=profile.rows[0]?.data||{},timezone=String(businessData.businessInfo?.timezone||"Asia/Tehran");
+    const localToday=localDateInZone(new Date(),timezone),weekday=new Date(localToday+"T12:00:00Z").getUTCDay(),weekStart=addIsoDays(localToday,-((weekday+1)%7)),weekEnd=addIsoDays(weekStart,7);
+    const rangeStart=localDateTimeToUtc(weekStart,"00:00",timezone),rangeEnd=localDateTimeToUtc(weekEnd,"00:00",timezone);
+    const weekly=await pool.query(`SELECT status,count(*)::int AS count,COALESCE(sum(extract(epoch from (ends_at-starts_at))/60),0)::int AS minutes
+      FROM public.business_reservations WHERE workspace_id=$1 AND starts_at>=$2 AND starts_at<$3 GROUP BY status`,[workspaceId,rangeStart.toISOString(),rangeEnd.toISOString()]);
+    const counts:Record<string,number>={requested:0,confirmed:0,cancelled:0,completed:0};
+    let bookedMinutes=0;for(const row of weekly.rows){counts[String(row.status)]=Number(row.count)||0;bookedMinutes+=Number(row.minutes)||0;}
+    const weeklyReport={weekStart,weekEnd,total:Object.values(counts).reduce((a,b)=>a+b,0),pending:counts.requested,confirmed:counts.confirmed,cancelled:counts.cancelled,completed:counts.completed,bookedMinutes};
+    return json({reservations:result.rows,canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:workspaces.rows,timezone,weeklyReport});
+  }
+  if(request.method==="POST"){
+    if(!hasWorkspacePermission(workspace,"reservations.manage"))return json({error:"مجوز ثبت نوبت برای شما فعال نیست."},403);
+    let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+    const customerName=typeof body.customerName==="string"?body.customerName.trim().slice(0,120):"",customerPhone=typeof body.customerPhone==="string"?body.customerPhone.trim().slice(0,40):"",serviceId=typeof body.serviceId==="string"?body.serviceId:"",date=typeof body.date==="string"?body.date:"",time=typeof body.time==="string"?body.time:"",notes=typeof body.notes==="string"?body.notes.trim().slice(0,1000):"";
+    if(customerName.length<2||!/^\+?[0-9۰-۹٠-٩ ()-]{7,24}$/.test(customerPhone)||!serviceId||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return json({error:"نام، شماره تماس، خدمت، تاریخ و ساعت را درست وارد کن."},400);
+    const profile=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+    const businessData=profile.rows[0]?.data||{},catalog=Array.isArray(businessData.catalogItems)?businessData.catalogItems:[];
+    const service=catalog.find((item:any)=>String(item?.id||"")===serviceId&&item?.type==="service"&&item?.available!==false);
+    if(!service)return json({error:"خدمت انتخاب‌شده فعال نیست یا پیدا نشد."},404);
+    const timezone=String(businessData.businessInfo?.timezone||"Asia/Tehran"),start=localDateTimeToUtc(date,time,timezone);
+    const parts=new Intl.DateTimeFormat("en-GB",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(start),clock=parts.find(x=>x.type==="hour")?.value+":"+parts.find(x=>x.type==="minute")?.value;
+    const day=(businessData.hours||[]).find((item:any)=>item.enabled===true&&item.day===bookingDayName(date));
+    if(start.getTime()<=Date.now()||localDateInZone(start,timezone)!==date||clock!==time||!day||!/^([01]\d|2[0-3]):[0-5]\d$/.test(day.open)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(day.close))return json({error:"تاریخ یا ساعت انتخاب‌شده خارج از ساعات کاری یا نامعتبر است."},409);
+    const duration=bookingDuration(service,30),end=new Date(start.getTime()+duration*60000),toMinutes=(v:string)=>Number(v.slice(0,2))*60+Number(v.slice(3,5)),startMinute=toMinutes(time),closeMinute=toMinutes(day.close);
+    if(startMinute<toMinutes(day.open)||startMinute+duration>closeMinute)return json({error:"مدت این خدمت از ساعت کاری باقی‌مانده بیشتر است."},409);
+    const capacityMatch=normalizeBookingText(String(service.capacity||"")).match(/\d+/),capacity=capacityMatch?Math.max(1,Math.min(100,Number(capacityMatch[0]))):1;
+    const client=await pool.connect();let saved:any;
+    try{
+      await client.query("BEGIN");await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[workspaceId+":"+serviceId+":"+date]);
+      const overlap=await client.query("SELECT count(*)::int AS used FROM public.app_get_booking_conflicts($1,$2,$3,$4)",[workspaceId,serviceId,start.toISOString(),end.toISOString()]);
+      if(Number(overlap.rows[0]?.used||0)>=capacity){await client.query("ROLLBACK");return json({error:"این بازه زمانی قبلاً رزرو شده است؛ ساعت دیگری انتخاب کن."},409);}
+      const result=await client.query(`INSERT INTO public.business_reservations(workspace_id,channel,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes)
+        VALUES($1,'web',$2,$3,$4,$5,$6,$7,'confirmed',$8) RETURNING id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,created_at`,
+        [workspaceId,customerName,customerPhone,serviceId,String(service.name||"خدمت"),start.toISOString(),end.toISOString(),("ثبت توسط مدیر/اپراتور"+(notes?" — "+notes:"")).slice(0,2000)]);
+      saved=result.rows[0];await client.query("COMMIT");
+    }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
+    return json({success:true,reservation:saved,message:"نوبت مشتری ثبت و تأیید شد."},201);
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
   if(!hasWorkspacePermission(workspace,"reservations.manage"))return json({error:"مجوز مدیریت رزروها برای شما فعال نیست."},403);
@@ -2000,9 +2037,26 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   const workspaceId=workspace.id;
   if(request.method==="GET"){
-    const result=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+    const result=await pool.query("SELECT config->'businessData' AS business_data,template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+    let businessData=result.rows[0]?.business_data||null;
+    if(result.rowCount&&result.rows[0]?.template_key==="beauty"&&businessData?.serviceDefaultsSeeded!==true){
+      const current=businessData&&typeof businessData==="object"?businessData:{};
+      const items=Array.isArray(current.catalogItems)?current.catalogItems:[];
+      const hasServices=items.some((item:any)=>item?.type==="service");
+      const defaults=hasServices?[]:[
+        {id:"beauty-default-haircut",type:"service",name:"کوتاهی مو",description:"کوتاهی و فرم‌دهی مو متناسب با مدل انتخابی",price:"",priceUnit:"تومان",available:true,duration:"45",capacity:"1",category:"",categoryId:"",subcategory:"",image:"",colors:[]},
+        {id:"beauty-default-blowdry",type:"service",name:"براشینگ و حالت‌دهی",description:"شست‌وشو و حالت‌دهی مو",price:"",priceUnit:"تومان",available:true,duration:"45",capacity:"1",category:"",categoryId:"",subcategory:"",image:"",colors:[]},
+        {id:"beauty-default-haircolor",type:"service",name:"رنگ مو",description:"رنگ کامل مو؛ قیمت نهایی با توجه به قد و حجم مو تعیین می‌شود",price:"",priceUnit:"تومان",available:true,duration:"120",capacity:"1",category:"",categoryId:"",subcategory:"",image:"",colors:[]},
+        {id:"beauty-default-highlights",type:"service",name:"مش و هایلایت",description:"مش یا هایلایت مو؛ زمان و هزینه نهایی پس از مشاوره مشخص می‌شود",price:"",priceUnit:"تومان",available:true,duration:"180",capacity:"1",category:"",categoryId:"",subcategory:"",image:"",colors:[]},
+        {id:"beauty-default-brows",type:"service",name:"اصلاح و فرم‌دهی ابرو",description:"اصلاح و مرتب‌سازی ابرو",price:"",priceUnit:"تومان",available:true,duration:"20",capacity:"1",category:"",categoryId:"",subcategory:"",image:"",colors:[]},
+        {id:"beauty-default-facial",type:"service",name:"پاکسازی پوست",description:"پاکسازی و مراقبت پایه پوست",price:"",priceUnit:"تومان",available:true,duration:"60",capacity:"1",category:"",categoryId:"",subcategory:"",image:"",colors:[]},
+        {id:"beauty-default-keratin",type:"service",name:"احیا و کراتین مو",description:"احیا و کراتین؛ زمان و هزینه نهایی با توجه به حجم و قد مو تعیین می‌شود",price:"",priceUnit:"تومان",available:true,duration:"180",capacity:"1",category:"",categoryId:"",subcategory:"",image:"",colors:[]}
+      ];
+      businessData={...current,catalogItems:[...items,...defaults],serviceDefaultsSeeded:true};
+      await pool.query("UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),updated_at=now() WHERE workspace_id=$2",[JSON.stringify(businessData),workspaceId]);
+    }
     const entitlement=await workspaceEntitlements(pool,workspaceId);
-    return json({hasBot:result.rowCount>0,businessData:result.rows[0]?.business_data||null,canManage:workspace.owner,canEditMenus:hasWorkspaceFeature(entitlement,"menuBuilder"),maxMenus:entitlement?.maxMenus??0});
+    return json({hasBot:result.rowCount>0,businessData,canManage:workspace.owner,canEditMenus:hasWorkspaceFeature(entitlement,"menuBuilder"),maxMenus:entitlement?.maxMenus??0});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
   if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند اطلاعات کسب‌وکار را ویرایش کند."},403);
