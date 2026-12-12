@@ -93,7 +93,7 @@ jobs:
       - name: Test public salon booking and duplicate-slot protection
         if: ${{ github.event_name == 'push' }}
         env:
-          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshinmohammadee.workers.dev
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_BOOKING_SLUG: preview-beauty-qa-69332542
           PREVIEW_BOOKING_SESSION_TOKEN: ${{ secrets.PREVIEW_BOOKING_SESSION_TOKEN }}
         run: |
@@ -119,7 +119,7 @@ jobs:
       - name: Test authenticated services, weekly report and manual booking
         if: ${{ github.event_name == 'push' }}
         env:
-          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshinmohammadee.workers.dev
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
           PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
         run: |
