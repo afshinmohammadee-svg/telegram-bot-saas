@@ -21,7 +21,7 @@ assert.equal(login.status, 200, "Preview owner sign-in failed: " + JSON.stringif
 const setCookies = typeof login.headers.getSetCookie === "function"
   ? login.headers.getSetCookie()
   : [login.headers.get("set-cookie")].filter(Boolean);
-const cookie = setCookies.flatMap(value => value.split(/,(?=\\s*[^;,\\s]+=)/g))
+const cookie = setCookies.flatMap(value => value.split(/,(?=\s*[^;,\s]+=)/g))
   .map(value => value.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.ok(cookie, "Preview owner session cookie was not returned.");
 
@@ -70,7 +70,7 @@ const timezone = originalData.businessInfo?.timezone || "Asia/Tehran";
 const reportBeforeResponse = await api("/api/business-reservations");
 assert.equal(reportBeforeResponse.status, 200, "Weekly reservation report read failed: " + JSON.stringify(reportBeforeResponse.body));
 const reportBefore = reportBeforeResponse.body.weeklyReport;
-assert.ok(reportBefore && /^\\d{4}-\\d{2}-\\d{2}$/.test(reportBefore.weekStart) && /^\\d{4}-\\d{2}-\\d{2}$/.test(reportBefore.weekEnd), "Weekly report date range is missing.");
+assert.ok(reportBefore && /^\d{4}-\d{2}-\d{2}$/.test(reportBefore.weekStart) && /^\d{4}-\d{2}-\d{2}$/.test(reportBefore.weekEnd), "Weekly report date range is missing.");
 for (const key of ["total", "pending", "confirmed", "cancelled", "completed", "bookedMinutes"]) {
   assert.ok(Number.isFinite(Number(reportBefore[key])), "Weekly report field is not numeric: " + key);
 }
@@ -92,9 +92,9 @@ try {
     ...originalData,
     catalogItems: [...originalData.catalogItems, makeService(firstServiceId, "QA رزرو ۴۵ دقیقه‌ای", 45), makeService(secondServiceId, "QA رزرو ۲۰ دقیقه‌ای", 20)],
   };
+  dataWasChanged = true;
   const saveServices = await api("/api/business-data", { method: "PUT", body: { businessData: withServices } });
   assert.equal(saveServices.status, 200, "Adding temporary services failed: " + JSON.stringify(saveServices.body));
-  dataWasChanged = true;
 
   let current = await api("/api/business-data");
   assert.equal(current.status, 200);
@@ -128,7 +128,7 @@ try {
   const reservationsResponse = await api("/api/business-reservations");
   assert.equal(reservationsResponse.status, 200);
   const reservations = reservationsResponse.body.reservations || [];
-  const hours = originalData.hours.filter(day => day.enabled === true && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(day.open) && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(day.close));
+  const hours = originalData.hours.filter(day => day.enabled === true && /^([01]\d|2[0-3]):[0-5]\d$/.test(day.open) && /^([01]\d|2[0-3]):[0-5]\d$/.test(day.close));
   assert.ok(hours.length, "No enabled business hours are configured for manual booking.");
 
   let selected = null;
@@ -167,9 +167,10 @@ try {
     },
   });
   assert.equal(booking.status, 201, "Manual booking failed: " + JSON.stringify(booking.body));
+  reservationId = booking.body.reservation?.id || "";
+  assert.ok(reservationId, "Manual booking response did not include a reservation id.");
   assert.equal(booking.body.reservation?.status, "confirmed", "Manual booking must be immediately confirmed.");
   assert.equal(booking.body.reservation?.service_name, "QA رزرو ۴۵ دقیقه‌ای");
-  reservationId = booking.body.reservation.id;
 
   const conflictingBooking = await api("/api/business-reservations", {
     method: "POST",
@@ -191,10 +192,22 @@ try {
   assert.equal(reportAfter.weekEnd, reportBefore.weekEnd);
   assert.equal(reportAfter.total, reportBefore.total, "A booking outside the current week must not change this week's report.");
 
+  const beforeDelete = await api("/api/business-data");
+  const withoutFixtures = {
+    ...beforeDelete.body.businessData,
+    catalogItems: beforeDelete.body.businessData.catalogItems.filter(item => item.id !== firstServiceId && item.id !== secondServiceId),
+  };
+  const deleteResponse = await api("/api/business-data", { method: "PUT", body: { businessData: withoutFixtures } });
+  assert.equal(deleteResponse.status, 200, "Deleting temporary services failed: " + JSON.stringify(deleteResponse.body));
+  const afterDelete = await api("/api/business-data");
+  assert.equal(afterDelete.status, 200);
+  assert.ok(!(afterDelete.body.businessData.catalogItems || []).some(item => item.id === firstServiceId || item.id === secondServiceId), "Deleted services are still present.");
+
   console.log(JSON.stringify({
     result: "passed",
     serviceCreate: "passed",
     serviceEditPriceAndDuration: "passed",
+    serviceDelete: "passed",
     serviceDurations: [45, 20],
     weeklyReport: "passed",
     manualBooking: booking.body.reservation.status,
