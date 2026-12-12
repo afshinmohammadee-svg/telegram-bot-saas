@@ -1889,7 +1889,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   try{
    await client.query("BEGIN");
    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[wsId+":"+itemId+":"+date]);
-   const overlap=await client.query("SELECT count(*)::int AS used FROM public.business_reservations WHERE workspace_id=$1 AND service_id=$2 AND status IN ('requested','confirmed') AND starts_at<$4 AND ends_at>$3",[wsId,itemId,selectedSlot.startsAt,selectedSlot.endsAt]);
+   const overlap=await client.query("SELECT count(*)::int AS used FROM public.app_get_booking_conflicts($1,$2,$3,$4)",[wsId,itemId,selectedSlot.startsAt,selectedSlot.endsAt]);
    const capMatch=normalizeBookingText(String(service.capacity||"")).match(/\d+/),capacity=capMatch?Math.max(1,Math.min(100,Number(capMatch[0]))):1;
    if(Number(overlap.rows[0]?.used||0)>=capacity){await client.query("ROLLBACK");return json({error:"این زمان همین حالا رزرو شد؛ زمان دیگری انتخاب کن."},409);}
    const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12) RETURNING id,service_name,starts_at,ends_at,status,created_at",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,itemId,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note]);
@@ -2612,7 +2612,7 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
   const startDate=onlyDate||today, endDate=onlyDate||addIsoDays(today,advance);
   const rangeStart=localDateTimeToUtc(startDate,"00:00",timezone);
   const rangeEnd=localDateTimeToUtc(addIsoDays(endDate,1),"00:00",timezone);
-  const existing=await pool.query("SELECT service_id,starts_at,ends_at FROM public.business_reservations WHERE workspace_id=$1 AND status IN ('requested','confirmed') AND starts_at<$3 AND ends_at>$2",[workspaceId,rangeStart.toISOString(),rangeEnd.toISOString()]);
+  const existing=await pool.query("SELECT service_id,starts_at,ends_at FROM public.app_get_booking_conflicts($1,$2,$3,$4)",[workspaceId,String(service.id),rangeStart.toISOString(),rangeEnd.toISOString()]);
   const rows:any[]=[];
   const days=(data?.hours||[]).filter((x:any)=>x.enabled===true);
   const capacityText=normalizeBookingText(String(service?.capacity||""));
