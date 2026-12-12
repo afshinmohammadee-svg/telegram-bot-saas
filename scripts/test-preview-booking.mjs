@@ -4,9 +4,10 @@ import { execFileSync } from "node:child_process";
 const baseUrl = process.env.PREVIEW_BASE_URL;
 const slug = process.env.PREVIEW_BOOKING_SLUG;
 const sessionToken = process.env.PREVIEW_BOOKING_SESSION_TOKEN;
+const previewIp = process.env.PREVIEW_RESOLVED_IP;
 
-if (!baseUrl || !slug || !sessionToken) {
-  throw new Error("Set PREVIEW_BASE_URL, PREVIEW_BOOKING_SLUG and PREVIEW_BOOKING_SESSION_TOKEN.");
+if (!baseUrl || !slug || !sessionToken || !previewIp) {
+  throw new Error("Set PREVIEW_BASE_URL, PREVIEW_BOOKING_SLUG, PREVIEW_BOOKING_SESSION_TOKEN and PREVIEW_RESOLVED_IP.");
 }
 
 const base = new URL(baseUrl);
@@ -19,6 +20,7 @@ const api = (path, options = {}) => {
   const args = [
     "--silent", "--show-error", "--max-time", "30", "--connect-timeout", "10",
     "-w", "\\n%{http_code}",
+    "--resolve", `${base.hostname}:443:${previewIp}`,
     "-H", `Cookie: ${cookie}`,
     "-H", `Origin: ${base.origin}`,
   ];
