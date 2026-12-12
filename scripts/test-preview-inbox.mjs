@@ -55,6 +55,16 @@ async function api(path, cookie, options = {}) {
   });
 }
 
+async function apiRetryTransient(path, cookie, options = {}, attempts = 3) {
+  let response;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    response = await api(path, cookie, options);
+    if (response.status !== 503 || attempt === attempts - 1) return response;
+    await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+  }
+  return response;
+}
+
 async function expectStatus(response, expected, label) {
   const body = await response.json().catch(() => ({}));
   assert.equal(response.status, expected, `${label}: expected HTTP ${expected}, received ${response.status}: ${JSON.stringify(body)}`);
@@ -148,7 +158,12 @@ const ownerOnlyActions = [
   ["/api/storefront/requests", { method: "PUT", body: JSON.stringify({ id: missingId, status: "confirmed" }) }, "Read-only operator must not update storefront requests"],
 ];
 for (const [path, options, label] of ownerOnlyActions) {
-  await expectStatus(await api(path, operatorCookie, options), 403, label);
+  // Operator integration POST is rejected before request-body processing or side effects;
+  // retry only this authorization probe when Neon briefly returns 503.
+  const response = path === "/api/integrations" && options.method === "POST"
+    ? await apiRetryTransient(path, operatorCookie, options)
+    : await api(path, operatorCookie, options);
+  await expectStatus(response, 403, label);
 }
 
 // Read-only business permissions must work without attempting writes under the hood.
