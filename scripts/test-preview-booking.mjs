@@ -14,15 +14,30 @@ if (base.protocol !== "https:" || !base.hostname.includes("cloudflare-preview") 
 }
 
 const cookie = `storefront_customer=${encodeURIComponent(sessionToken)}`;
-const api = async (path, options = {}) => fetch(new URL(path, base), {
-  ...options,
-  headers: {
-    ...(options.body ? { "content-type": "application/json" } : {}),
-    cookie,
-    origin: base.origin,
-    ...options.headers,
-  },
-});
+const api = async (path, options = {}) => {
+  const maxAttempts = options.method === "POST" ? 1 : 5;
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const response = await fetch(new URL(path, base), {
+        ...options,
+        headers: {
+          ...(options.body ? { "content-type": "application/json" } : {}),
+          cookie,
+          origin: base.origin,
+          ...options.headers,
+        },
+      });
+      if (response.status < 500 || attempt === maxAttempts) return response;
+      lastError = new Error(`Preview returned HTTP ${response.status}`);
+    } catch (error) {
+      lastError = error;
+      if (attempt === maxAttempts) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+  }
+  throw lastError;
+};
 const localDatePlusDays = (days) => {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Tehran",
