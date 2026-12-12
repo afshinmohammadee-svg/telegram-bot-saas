@@ -1611,14 +1611,18 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
-  const current=await pool.query(`SELECT r.id,r.status,r.channel,r.external_customer_id,r.customer_name,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id,(SELECT b.config->'businessData'->'businessInfo'->>'timezone' FROM public.bots b WHERE b.workspace_id=r.workspace_id ORDER BY b.updated_at DESC LIMIT 1) AS timezone
-    FROM public.business_reservations r JOIN public.channel_accounts ca ON ca.id=r.channel_account_id
+  const current=await pool.query(`SELECT r.id,r.status,r.channel,r.external_customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id,(SELECT b.config->'businessData'->'businessInfo'->>'timezone' FROM public.bots b WHERE b.workspace_id=r.workspace_id ORDER BY b.updated_at DESC LIMIT 1) AS timezone
+    FROM public.business_reservations r LEFT JOIN public.channel_accounts ca ON ca.id=COALESCE(r.channel_account_id,(SELECT cc.channel_account_id FROM public.channel_conversations cc WHERE cc.id=r.conversation_id))
     WHERE r.id=$1 AND r.workspace_id=$2 LIMIT 1`,[id,workspaceId]);
   if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
   const reservation=current.rows[0];
   if(["confirmed","cancelled"].includes(status)&&reservation.status!==status){
-    try{await sendCustomerStatus(pool,env,workspaceId,"reservation",id,status);}
-    catch(error){console.error("Reservation notification failed",error);return json({error:"وضعیت رزرو تغییر نکرد؛ ارسال پیام به مشتری ناموفق بود. اتصال کانال را بررسی و دوباره تلاش کن."},502);}
+    if(reservation.channel==="web"&&!reservation.credentials_ciphertext){
+      try{await notifyCustomerByPhone(pool,env,workspaceId,String(reservation.customer_phone||""),"وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\\nخدمت: "+reservation.service_name+"\\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at)));}catch(error){console.error("Web reservation notification failed",error)}
+    }else{
+      try{await sendCustomerStatus(pool,env,workspaceId,"reservation",id,status);}
+      catch(error){console.error("Reservation notification failed",error);return json({error:"وضعیت رزرو تغییر نکرد؛ ارسال پیام به مشتری ناموفق بود. اتصال کانال را بررسی و دوباره تلاش کن."},502);}
+    }
   }
   const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status",[id,workspaceId,status]);
   if(!updated.rowCount)return json({error:"به‌روزرسانی وضعیت رزرو انجام نشد."},409);
