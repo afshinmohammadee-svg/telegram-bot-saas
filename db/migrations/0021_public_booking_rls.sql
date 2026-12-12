@@ -27,6 +27,7 @@ DROP POLICY IF EXISTS business_reservations_read ON public.business_reservations
 CREATE POLICY business_reservations_read ON public.business_reservations FOR SELECT USING (
   public.app_can_access_workspace_private(workspace_id)
   OR public.app_can_access_customer_portal_reservation(workspace_id, channel, external_customer_id)
+  OR (conversation_id IS NOT NULL AND public.app_can_operate_conversation(conversation_id))
   OR (
     channel = 'web'
     AND EXISTS (
