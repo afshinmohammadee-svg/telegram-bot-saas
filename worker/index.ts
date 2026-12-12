@@ -1478,8 +1478,12 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
   // keep the directory owner-only. Inbox assignment will expose a narrower list.
   if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند فهرست و تنظیمات اپراتورها را مشاهده کند."},403);
   if(request.method==="GET"){
-    const rows=await pool.query("SELECT u.id,u.name,u.email,true AS is_active,m.created_at,m.permissions FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY m.created_at DESC",[workspace.id]);
-    return json({operators:rows.rows.map((row:any)=>({...row,permissions:effectiveWorkspacePermissions({owner:false,role:"operator",permissions:(row.permissions||{}) as Record<string,unknown>})})),permissionKeys:Object.keys(DEFAULT_OPERATOR_PERMISSIONS),canManage:workspace.owner});
+    const [rows,entitlement,seatUsage]=await Promise.all([
+      pool.query("SELECT u.id,u.name,u.email,true AS is_active,m.created_at,m.permissions FROM public.workspace_members m JOIN public.user u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role='operator' ORDER BY m.created_at DESC",[workspace.id]),
+      workspaceEntitlements(pool,workspace.id),
+      pool.query("SELECT count(*)::int AS used FROM public.workspace_members WHERE workspace_id=$1 AND role='operator'",[workspace.id])
+    ]);
+    return json({operators:rows.rows.map((row:any)=>({...row,permissions:effectiveWorkspacePermissions({owner:false,role:"operator",permissions:(row.permissions||{}) as Record<string,unknown>})})),permissionKeys:Object.keys(DEFAULT_OPERATOR_PERMISSIONS),canManage:workspace.owner,seatLimit:configuredEntitlementLimit(entitlement,"operator_seats"),seatsUsed:Number(seatUsage.rows[0]?.used||0)});
   }
   if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند اپراتور اضافه یا حذف کند."},403);
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
@@ -1515,7 +1519,17 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
       const elsewhere=await pool.query("SELECT 1 FROM public.workspace_members WHERE user_id=$1 LIMIT 1",[existing.id]);
       const recentUnverified=existing.email_verified===false&&new Date(existing.created_at).getTime()>Date.now()-24*60*60*1000;
       if(!elsewhere.rowCount&&recentUnverified){
-        await pool.query("INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by) VALUES($1,$2,'operator',$3::jsonb,$4)",[workspace.id,existing.id,JSON.stringify({version:1,...DEFAULT_OPERATOR_PERMISSIONS}),session.user.id]);
+        const entitlement=await workspaceEntitlements(pool,workspace.id);
+        const seatLimit=configuredEntitlementLimit(entitlement,"operator_seats");
+        const inserted=await pool.query(`WITH workspace_lock AS MATERIALIZED (
+          SELECT pg_advisory_xact_lock(hashtextextended($1::text||':operator_seats',0))
+        ),usage AS MATERIALIZED (
+          SELECT count(*)::bigint AS used FROM public.workspace_members,workspace_lock WHERE workspace_id=$1 AND role='operator'
+        )
+        INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by)
+        SELECT $1,$2,'operator',$3::jsonb,$4 WHERE $5::bigint IS NULL OR (SELECT used FROM usage)<$5::bigint
+        RETURNING user_id`,[workspace.id,existing.id,JSON.stringify({version:1,...DEFAULT_OPERATOR_PERMISSIONS}),session.user.id,seatLimit]);
+        if(!inserted.rowCount)return json({error:"ظرفیت اپراتورهای پلن تکمیل شده است.",limit:seatLimit},429);
         return json({success:true,recovered:true,operator:{id:existing.id,name,email,is_active:true}});
       }
       return json({error:"این ایمیل متعلق به یک حساب موجود است. برای افزودن آن باید از حساب فعلی خارج از این فرایند استفاده شود."},409);
@@ -1527,7 +1541,17 @@ async function businessTeamApi(request:Request,auth:ReturnType<typeof createAuth
       // Better Auth may switch the request-scoped RLS identity to the newly
       // registered user. Restore the manager identity before granting workspace access.
       setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
-      await pool.query("INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by) VALUES($1,$2,'operator',$3::jsonb,$4)",[workspace.id,operatorId,JSON.stringify({version:1,...DEFAULT_OPERATOR_PERMISSIONS}),session.user.id]);
+      const entitlement=await workspaceEntitlements(pool,workspace.id);
+      const seatLimit=configuredEntitlementLimit(entitlement,"operator_seats");
+      const inserted=await pool.query(`WITH workspace_lock AS MATERIALIZED (
+        SELECT pg_advisory_xact_lock(hashtextextended($1::text||':operator_seats',0))
+      ),usage AS MATERIALIZED (
+        SELECT count(*)::bigint AS used FROM public.workspace_members,workspace_lock WHERE workspace_id=$1 AND role='operator'
+      )
+      INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by)
+      SELECT $1,$2,'operator',$3::jsonb,$4 WHERE $5::bigint IS NULL OR (SELECT used FROM usage)<$5::bigint
+      RETURNING user_id`,[workspace.id,operatorId,JSON.stringify({version:1,...DEFAULT_OPERATOR_PERMISSIONS}),session.user.id,seatLimit]);
+      if(!inserted.rowCount)return json({error:"ظرفیت اپراتورهای پلن تکمیل شده است.",limit:seatLimit},429);
       return json({success:true,operator:{id:operatorId,name,email,is_active:true}});
     }catch(error){
       const message=error instanceof Error?error.message:"";
@@ -1600,6 +1624,21 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(!updated.rowCount)return json({error:"به‌روزرسانی وضعیت رزرو انجام نشد."},409);
   return json({success:true,reservation:updated.rows[0],notificationSent:["confirmed","cancelled"].includes(status)});
 }
+async function insertBusinessOrderWithQuota(pool:Pool,input:{workspaceId:string;crmLeadId?:string|null;customerId?:string|null;conversationId?:string|null;orderNumber:string;customerName:string;customerPhone:string;channel:string;items:unknown[];totalAmount:number;notes:string;monthlyLimit:number|null}){
+ const result=await pool.query(`WITH workspace_lock AS MATERIALIZED (
+   SELECT pg_advisory_xact_lock(hashtextextended($1::text||':orders_monthly',0))
+  ),current_usage AS MATERIALIZED (
+   SELECT count(*)::bigint AS used FROM public.business_orders,workspace_lock
+   WHERE workspace_id=$1 AND created_at>=date_trunc('month',now())
+  ),eligible AS MATERIALIZED (
+   SELECT 1 FROM current_usage WHERE $12::bigint IS NULL OR used<$12::bigint
+  )
+  INSERT INTO public.business_orders(workspace_id,crm_lead_id,customer_id,conversation_id,order_number,customer_name,customer_phone,channel,items,total_amount,notes)
+  SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11 FROM eligible
+  RETURNING id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at`,
+  [input.workspaceId,input.crmLeadId||null,input.customerId||null,input.conversationId||null,input.orderNumber,input.customerName,input.customerPhone,input.channel,JSON.stringify(input.items),input.totalAmount,input.notes,input.monthlyLimit]);
+ return result.rows[0]||null;
+}
 async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
@@ -1627,7 +1666,10 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
   const items:any[]=[];let total=0;for(const item of raw){const x=item as Record<string,unknown>,title=typeof x.name==="string"?x.name.trim():"",quantity=Number(x.quantity),unitPrice=Number(x.unitPrice);if(!title||title.length>160||!Number.isInteger(quantity)||quantity<1||quantity>100000||!Number.isFinite(unitPrice)||unitPrice<0||unitPrice>9000000000000000)return json({error:"یکی از اقلام سفارش معتبر نیست."},400);total+=quantity*unitPrice;if(!Number.isFinite(total)||total>9000000000000000)return json({error:"مبلغ سفارش بیش از حد مجاز است."},400);items.push({name:title,quantity,unitPrice});}
   const leadId=typeof body.crmLeadId==="string"?body.crmLeadId:null;if(leadId){const own=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2",[leadId,workspace.id]);if(!own.rowCount)return json({error:"مشتری انتخاب‌شده معتبر نیست."},404);}
   const number="ORD-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,4).toUpperCase();
-  const saved=await pool.query("INSERT INTO public.business_orders(workspace_id,crm_lead_id,order_number,customer_name,customer_phone,channel,items,total_amount,notes) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at",[workspace.id,leadId,number,name,phone,channel,JSON.stringify(items),total,notes]);return json({success:true,order:saved.rows[0]});
+  const monthlyLimit=configuredEntitlementLimit(entitlement,"orders_monthly");
+  const saved=await insertBusinessOrderWithQuota(pool,{workspaceId:workspace.id,crmLeadId:leadId,orderNumber:number,customerName:name,customerPhone:phone,channel,items,totalAmount:total,notes,monthlyLimit});
+  if(!saved)return json({error:monthlyLimit===null?"ثبت سفارش انجام نشد.":"سهمیه سفارش ماهانه پلن تکمیل شده است.",limit:monthlyLimit},429);
+  return json({success:true,order:saved});
  }
  if(request.method==="PUT"){const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"",notes=typeof body.notes==="string"?body.notes.trim():null;if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","confirmed","processing","ready","completed","cancelled"].includes(status)||(notes!==null&&notes.length>3000))return json({error:"شناسه یا وضعیت سفارش معتبر نیست."},400);const before=await pool.query("SELECT status FROM public.business_orders WHERE id=$1 AND workspace_id=$2",[id,workspace.id]);if(!before.rowCount)return json({error:"سفارش پیدا نشد."},404);const changed=before.rows[0].status!==status;const saved=await pool.query("UPDATE public.business_orders SET status=$3,notes=COALESCE($4,notes),updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,notes,updated_at",[id,workspace.id,status,notes]);if(!saved.rowCount)return json({error:"سفارش پیدا نشد."},404);if(changed&&["confirmed","cancelled","processing","ready","completed"].includes(status)){try{await sendCustomerStatus(pool,env,workspace.id,"order",id,status);}catch(error){console.error("Order notification failed after status was saved",error);}}return json({success:true,order:saved.rows[0]});}
  return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
@@ -1805,7 +1847,9 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const notes=typeof body.notes==="string"?body.notes.trim().slice(0,3000):"";
   const number="ORD-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,5).toUpperCase();
   const channel=visitor?String(visitor.channel):"web",conversationId=visitor?String(visitor.conversationId):null,customerId=customerSession?String(customerSession.id):null;
-  const saved=await pool.query("INSERT INTO public.business_orders(workspace_id,customer_id,order_number,customer_name,customer_phone,channel,items,total_amount,notes,conversation_id) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10) RETURNING id,order_number,customer_name,items,total_amount,currency,status,created_at",[wsId,customerId,number,customerName,customerPhone,channel,JSON.stringify(orderItems),total,notes,conversationId]);
+  const monthlyLimit=configuredEntitlementLimit(entitlement,"orders_monthly");
+  const saved=await insertBusinessOrderWithQuota(pool,{workspaceId:wsId,customerId,conversationId,orderNumber:number,customerName,customerPhone,channel,items:orderItems,totalAmount:total,notes,monthlyLimit});
+  if(!saved)return json({error:monthlyLimit===null?"ثبت سفارش انجام نشد.":"سهمیه سفارش ماهانه پلن تکمیل شده است.",limit:monthlyLimit},429);
   const summary=orderItems.map(x=>x.name+" × "+x.quantity).join("\n");
   try{await notifyManagementWorkspace(pool,env,wsId,"🛒 سفارش جدید از فروشگاه آنلاین\nشماره: "+number+"\nمشتری: "+customerName+"\nتماس: "+(customerPhone||"از طریق "+channel)+"\nاقلام:\n"+summary+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال\nوضعیت: در انتظار تأیید");}catch(error){console.error("Storefront order management notification failed",error)}
   if(visitor){try{await notifyCustomerConversation(pool,env,wsId,String(visitor.conversationId),"سلام "+customerName+" 🌷\nسفارش شما ثبت شد.\nشماره پیگیری: "+number+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال\nوضعیت: در انتظار تأیید")}catch(error){console.error("Storefront order customer notification failed",error)}}
@@ -3156,7 +3200,9 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     if(!cart.length){await saveOrderFlow(pool,conversationId,null);return {answer:"سبد خرید خالی است. از منوی اصلی دوباره شروع کن.",options:buildBusinessRootMenu(data)};}
     const total=cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
     const number="ORD-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,4).toUpperCase();
-    const saved=await pool.query("INSERT INTO public.business_orders(workspace_id,conversation_id,order_number,customer_name,customer_phone,channel,items,total_amount,notes) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id,order_number",[workspaceId,conversationId,number,String(flow.customerName||defaultCustomerName||"مشتری").slice(0,120),String(flow.customerPhone||""),channel,JSON.stringify(cart),total,cart.some((x:any)=>x.pricePending)?"ثبت‌شده از ربات پیام‌رسان؛ قیمت یک یا چند قلم نیازمند اعلام مجموعه است.":"ثبت‌شده از ربات پیام‌رسان"]);
+    const monthlyLimit=configuredEntitlementLimit(entitlement,"orders_monthly");
+    const saved=await insertBusinessOrderWithQuota(pool,{workspaceId,conversationId,orderNumber:number,customerName:String(flow.customerName||defaultCustomerName||"مشتری").slice(0,120),customerPhone:String(flow.customerPhone||""),channel,items:cart,totalAmount:total,notes:cart.some((x:any)=>x.pricePending)?"ثبت‌شده از ربات پیام‌رسان؛ قیمت یک یا چند قلم نیازمند اعلام مجموعه است.":"ثبت‌شده از ربات پیام‌رسان",monthlyLimit});
+    if(!saved)return {answer:monthlyLimit===null?"ثبت سفارش انجام نشد.":"سهمیه سفارش ماهانه پلن تکمیل شده است. برای ادامه با مدیر مجموعه تماس بگیر.",options:buildBusinessRootMenu(data)};
     const itemLines=cart.map((x:any)=>"• "+x.name+" × "+x.quantity).join("\n");
     await notifyManagementWorkspace(pool,env,workspaceId,"🛒 سفارش جدید ثبت شد\nشماره: "+saved.rows[0].order_number+"\nمشتری: "+String(flow.customerName||defaultCustomerName||"مشتری")+"\nموبایل: "+String(flow.customerPhone||"")+"\nاقلام:\n"+itemLines+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال");
     await saveOrderFlow(pool,conversationId,null);
