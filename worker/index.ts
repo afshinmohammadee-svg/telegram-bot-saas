@@ -2847,8 +2847,8 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     const client=await pool.connect();
     try{
       await client.query("BEGIN");
-      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[workspaceId+":"+flow.serviceId+":"+slot.iso]);
-      const overlap=await client.query("SELECT count(*)::int AS used FROM public.business_reservations WHERE workspace_id=$1 AND service_id=$2 AND status IN ('requested','confirmed') AND starts_at<$4 AND ends_at>$3",[workspaceId,flow.serviceId,slot.startsAt,slot.endsAt]);
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[workspaceId+":"+slot.iso]);
+      const overlap=await client.query("SELECT count(*)::int AS used FROM public.business_reservations WHERE workspace_id=$1 AND status IN ('requested','confirmed') AND starts_at<$3 AND ends_at>$2",[workspaceId,slot.startsAt,slot.endsAt]);
       const capMatch=normalizeBookingText(String(flow.service?.capacity||"")).match(/\d+/);
       const capacity=capMatch?Math.max(1,Math.min(100,Number(capMatch[0]))):1;
       if(Number(overlap.rows[0]?.used||0)>=capacity){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"این زمان همین الان رزرو شد. دوباره پیام «رزرو» را بفرست تا زمان‌های آزاد نزدیک را ببینی.",options:[]};}
