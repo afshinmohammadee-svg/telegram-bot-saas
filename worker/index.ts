@@ -1743,7 +1743,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    if(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date))return json({error:"تاریخ انتخاب‌شده معتبر نیست."},400);
    const service=(Array.isArray(data.catalogItems)?data.catalogItems:[]).find((item:any)=>String(item?.id||"")===itemId&&item?.type==="service"&&item?.available!==false);
    if(!service)return json({error:"خدمت انتخاب‌شده در دسترس نیست."},404);
-   const slots=await availableBusinessSlots(pool,workspaceId,data,service,date||undefined);
+   const slots=await availableBusinessSlots(pool,workspaceId,data,service,date||undefined,true);
    return json({slots,timezone:bookingTimezone(data)});
   }
   const visitorToken=url.searchParams.get("v")||"",visitor=visitorToken?await verifyStorefrontVisitorToken(env,visitorToken,workspaceId):null;
@@ -1882,7 +1882,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const service=(items||[]).find((entry:any)=>String(entry?.id||"")===itemId&&entry?.type==="service"&&entry?.available!==false);
   if(!data.booking?.enabled||!service)return json({error:"نوبت‌دهی برای این خدمت فعال نیست."},409);
   if(!preferredAt)return json({error:"برای ثبت نوبت، یک زمان آزاد انتخاب کن."},400);
-  const timezone=bookingTimezone(data),date=localDateInZone(preferredAt,timezone),slots=await availableBusinessSlots(pool,wsId,data,service,date);
+  const timezone=bookingTimezone(data),date=localDateInZone(preferredAt,timezone),slots=await availableBusinessSlots(pool,wsId,data,service,date,true);
   const selectedSlot=slots.find((slot:any)=>Math.abs(new Date(slot.startsAt).getTime()-preferredAt.getTime())<1000);
   if(!selectedSlot)return json({error:"این زمان دیگر آزاد نیست؛ زمان‌های آزاد را تازه‌سازی و دوباره انتخاب کن."},409);
   const client=await pool.connect();let savedReservation:any;
@@ -2604,7 +2604,7 @@ function bookingDateLabel(iso:string,today:string){
   const p=new Intl.DateTimeFormat("fa-IR-u-ca-persian",{timeZone:"UTC",day:"numeric"}).format(new Date(iso+"T12:00:00Z"));
   return bookingDayName(iso)+" "+p;
 }
-async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,service:any,onlyDate?:string){
+async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,service:any,onlyDate?:string,publicScope=false){
   const booking=data?.booking||{},timezone=bookingTimezone(data);
   const advance=Math.max(1,Math.min(90,Number(booking.advanceDays)||14));
   const step=Math.max(5,Math.min(240,Number(booking.slotMinutes)||30));
@@ -2612,7 +2612,7 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
   const startDate=onlyDate||today, endDate=onlyDate||addIsoDays(today,advance);
   const rangeStart=localDateTimeToUtc(startDate,"00:00",timezone);
   const rangeEnd=localDateTimeToUtc(addIsoDays(endDate,1),"00:00",timezone);
-  const existing=await pool.query("SELECT service_id,starts_at,ends_at FROM public.app_get_booking_conflicts($1,$2,$3,$4)",[workspaceId,String(service.id),rangeStart.toISOString(),rangeEnd.toISOString()]);
+  const existing=publicScope?await pool.query("SELECT service_id,starts_at,ends_at FROM public.app_get_booking_conflicts($1,$2,$3,$4)",[workspaceId,String(service.id),rangeStart.toISOString(),rangeEnd.toISOString()]):await pool.query("SELECT service_id,starts_at,ends_at FROM public.business_reservations WHERE workspace_id=$1 AND status IN ('requested','confirmed') AND starts_at<$3 AND ends_at>$2",[workspaceId,rangeStart.toISOString(),rangeEnd.toISOString()]);
   const rows:any[]=[];
   const days=(data?.hours||[]).filter((x:any)=>x.enabled===true);
   const capacityText=normalizeBookingText(String(service?.capacity||""));
