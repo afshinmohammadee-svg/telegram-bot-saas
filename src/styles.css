@@ -2011,3 +2011,14 @@ select option{
 .inbox-retry-button{display:inline-flex;align-items:center;gap:5px;margin:5px 0 0;padding:5px 9px;border:1px solid #f0d7d2;border-radius:7px;background:#fff8f6;color:#a65346;font:600 10px 'Vazirmatn',sans-serif;cursor:pointer}
 .inbox-retry-button:hover{background:#ffefeb}
 .inbox-retry-button:disabled{opacity:.55;cursor:wait}
+
+
+/* Weekly reservation summary and salon service management */
+.business-weekly-report{margin:14px 0 18px;padding:15px;border:1px solid #e6ece9;border-radius:13px;background:#fbfdfc;display:grid;gap:12px}
+.business-weekly-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#294a42;font-size:12px}
+.business-weekly-head small{color:#82918d;font-size:10px}
+.business-weekly-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.business-weekly-grid>div{display:grid;gap:5px;padding:11px 9px;border-radius:10px;background:#f1f6f3;min-width:0}
+.business-weekly-grid b{font-size:19px;color:#245c4b;font-variant-numeric:tabular-nums}
+.business-weekly-grid small{font-size:10px;color:#71847c}
+@media(max-width:600px){.business-weekly-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.business-weekly-head{align-items:flex-start;flex-direction:column}}
