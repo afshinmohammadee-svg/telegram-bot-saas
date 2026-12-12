@@ -90,6 +90,14 @@ jobs:
           echo "Preview smoke tests passed: SPA, auth, protected owner/admin APIs, workspace APIs, AI, webhook and unknown-route handling."
 
 
+      - name: Test public salon booking and duplicate-slot protection
+        if: ${{ github.event_name == 'push' }}
+        env:
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshinmohammadee.workers.dev
+          PREVIEW_BOOKING_SLUG: preview-beauty-qa-69332542
+          PREVIEW_BOOKING_SESSION_TOKEN: -u4gv2xTqhDZ5iX8q9eow01zd9LovEFg8DZFiFdt5HI
+        run: npm run test:preview:booking
+
       - name: Test authenticated Business Assistant data and industry coverage
         if: ${{ github.event_name == 'push' }}
         env:
