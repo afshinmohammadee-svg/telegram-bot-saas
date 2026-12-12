@@ -1767,7 +1767,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    const reservationRequests=reservations.rows.map((r:any)=>({request_number:"RES-"+String(r.id).slice(0,8).toUpperCase(),request_type:"appointment",item_name:r.service_name,status:r.status==="requested"?"new":r.status,preferred_at:r.starts_at,created_at:r.created_at}));
    customer={authenticated:true,name:String(customerSession.customer_name),phone:String(customerSession.phone),orders:orders.rows,requests:[...requests.rows,...reservationRequests].sort((a:any,b:any)=>new Date(b.created_at).getTime()-new Date(a.created_at).getTime()).slice(0,50)};
   }
-  return json({business:{name:info.name||row.business_name||row.workspace_name,phone:info.phone||"",address:info.address||"",intro:info.intro||"",website:info.website||"",banner:data.botBanner||"",timezone:info.timezone||"Asia/Tehran",templateKey:row.template_key},catalog,records,module:row.module||{},canOrder,visitor:visitorProfile,customer});
+  return json({business:{name:info.name||row.business_name||row.workspace_name,phone:info.phone||"",address:info.address||"",intro:info.intro||"",website:info.website||"",banner:data.botBanner||"",timezone:info.timezone||"Asia/Tehran",templateKey:row.template_key},catalog,records,module:row.module||{},bookingEnabled:data.booking?.enabled===true,canOrder,visitor:visitorProfile,customer});
  }
  if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
@@ -1878,7 +1878,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const item=[...items,...records].find((x:any)=>String(x?.id||"")===itemId);
  if(itemId&&!item)return json({error:"مورد انتخاب‌شده دیگر در دسترس نیست."},404);
  const itemName=String(item?.name||item?.title||"درخواست عمومی").slice(0,180),number="REQ-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,5).toUpperCase();
- if(requestType==="appointment"){
+ if(requestType==="appointment"&&data.booking?.enabled){
   const service=(items||[]).find((entry:any)=>String(entry?.id||"")===itemId&&entry?.type==="service"&&entry?.available!==false);
   if(!data.booking?.enabled||!service)return json({error:"نوبت‌دهی برای این خدمت فعال نیست."},409);
   if(!preferredAt)return json({error:"برای ثبت نوبت، یک زمان آزاد انتخاب کن."},400);
