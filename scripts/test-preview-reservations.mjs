@@ -1,0 +1,224 @@
+import assert from "node:assert/strict";
+
+const baseUrl = process.env.PREVIEW_BASE_URL;
+const email = process.env.PREVIEW_OWNER_EMAIL;
+const password = process.env.PREVIEW_OWNER_PASSWORD;
+if (!baseUrl || !email || !password) {
+  throw new Error("Set PREVIEW_BASE_URL, PREVIEW_OWNER_EMAIL and PREVIEW_OWNER_PASSWORD.");
+}
+const base = new URL(baseUrl);
+if (base.protocol !== "https:" || !base.hostname.includes("cloudflare-preview") || !base.hostname.endsWith(".workers.dev")) {
+  throw new Error("Safety check: reservation acceptance tests may run only against the Cloudflare Preview Worker.");
+}
+
+const login = await fetch(new URL("/api/auth/sign-in/email", base), {
+  method: "POST",
+  headers: { "content-type": "application/json", origin: base.origin },
+  body: JSON.stringify({ email, password, rememberMe: true }),
+});
+const loginBody = await login.json().catch(() => ({}));
+assert.equal(login.status, 200, "Preview owner sign-in failed: " + JSON.stringify(loginBody));
+const setCookies = typeof login.headers.getSetCookie === "function"
+  ? login.headers.getSetCookie()
+  : [login.headers.get("set-cookie")].filter(Boolean);
+const cookie = setCookies.flatMap(value => value.split(/,(?=\\s*[^;,\\s]+=)/g))
+  .map(value => value.split(";")[0].trim()).filter(Boolean).join("; ");
+assert.ok(cookie, "Preview owner session cookie was not returned.");
+
+async function api(path, options = {}) {
+  const response = await fetch(new URL(path, base), {
+    method: options.method || "GET",
+    headers: { cookie, origin: base.origin, ...(options.body ? { "content-type": "application/json" } : {}) },
+    ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+  });
+  const body = await response.json().catch(() => ({}));
+  return { status: response.status, body };
+}
+const localDate = (date, timezone) => {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const get = key => parts.find(part => part.type === key)?.value || "";
+  return get("year") + "-" + get("month") + "-" + get("day");
+};
+const addDays = (iso, count) => {
+  const date = new Date(iso + "T12:00:00Z");
+  date.setUTCDate(date.getUTCDate() + count);
+  return date.toISOString().slice(0, 10);
+};
+const dayName = iso => ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"][new Date(iso + "T12:00:00Z").getUTCDay()];
+const localDateTimeToUtc = (iso, clock, timezone) => {
+  const [year, month, day] = iso.split("-").map(Number);
+  const [hour, minute] = clock.split(":").map(Number);
+  const wanted = Date.UTC(year, month - 1, day, hour, minute);
+  let candidate = wanted;
+  for (let i = 0; i < 3; i++) {
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(candidate));
+    const get = key => Number(parts.find(part => part.type === key)?.value || 0);
+    candidate += wanted - Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
+  }
+  return new Date(candidate);
+};
+const timeMinutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+const clockText = value => String(Math.floor(value / 60)).padStart(2, "0") + ":" + String(value % 60).padStart(2, "0");
+
+const initialDataResponse = await api("/api/business-data");
+assert.equal(initialDataResponse.status, 200, "Business data read failed: " + JSON.stringify(initialDataResponse.body));
+assert.equal(initialDataResponse.body.canManage, true, "The configured Preview account must own its workspace.");
+const originalData = initialDataResponse.body.businessData;
+assert.ok(originalData && Array.isArray(originalData.catalogItems) && Array.isArray(originalData.hours), "Business data is incomplete.");
+const timezone = originalData.businessInfo?.timezone || "Asia/Tehran";
+
+const reportBeforeResponse = await api("/api/business-reservations");
+assert.equal(reportBeforeResponse.status, 200, "Weekly reservation report read failed: " + JSON.stringify(reportBeforeResponse.body));
+const reportBefore = reportBeforeResponse.body.weeklyReport;
+assert.ok(reportBefore && /^\\d{4}-\\d{2}-\\d{2}$/.test(reportBefore.weekStart) && /^\\d{4}-\\d{2}-\\d{2}$/.test(reportBefore.weekEnd), "Weekly report date range is missing.");
+for (const key of ["total", "pending", "confirmed", "cancelled", "completed", "bookedMinutes"]) {
+  assert.ok(Number.isFinite(Number(reportBefore[key])), "Weekly report field is not numeric: " + key);
+}
+assert.equal(reportBefore.total, reportBefore.pending + reportBefore.confirmed + reportBefore.cancelled + reportBefore.completed, "Weekly report status totals do not reconcile.");
+
+const testId = "qa-manual-" + Date.now().toString(36);
+const firstServiceId = testId + "-45";
+const secondServiceId = testId + "-20";
+const makeService = (id, name, duration) => ({
+  id, type: "service", name, description: "Temporary automated Preview acceptance fixture",
+  price: "1000", priceUnit: "تومان", available: true, duration: String(duration), capacity: "1",
+  category: "", categoryId: "", subcategory: "", image: "", colors: [],
+});
+let reservationId = "";
+let dataWasChanged = false;
+let cleanupError = null;
+try {
+  const withServices = {
+    ...originalData,
+    catalogItems: [...originalData.catalogItems, makeService(firstServiceId, "QA رزرو ۴۵ دقیقه‌ای", 45), makeService(secondServiceId, "QA رزرو ۲۰ دقیقه‌ای", 20)],
+  };
+  const saveServices = await api("/api/business-data", { method: "PUT", body: { businessData: withServices } });
+  assert.equal(saveServices.status, 200, "Adding temporary services failed: " + JSON.stringify(saveServices.body));
+  dataWasChanged = true;
+
+  let current = await api("/api/business-data");
+  assert.equal(current.status, 200);
+  let first = current.body.businessData.catalogItems.find(item => item.id === firstServiceId);
+  let second = current.body.businessData.catalogItems.find(item => item.id === secondServiceId);
+  assert.equal(first?.duration, "45", "New service duration was not persisted.");
+  assert.equal(second?.duration, "20", "Different service duration was not persisted.");
+
+  const editedData = {
+    ...current.body.businessData,
+    catalogItems: current.body.businessData.catalogItems.map(item =>
+      item.id === firstServiceId ? { ...item, price: "2000", duration: "60" } : item
+    ),
+  };
+  const editResponse = await api("/api/business-data", { method: "PUT", body: { businessData: editedData } });
+  assert.equal(editResponse.status, 200, "Editing service price/duration failed: " + JSON.stringify(editResponse.body));
+  current = await api("/api/business-data");
+  first = current.body.businessData.catalogItems.find(item => item.id === firstServiceId);
+  assert.equal(first?.price, "2000", "Edited service price was not persisted.");
+  assert.equal(first?.duration, "60", "Edited service duration was not persisted.");
+
+  const readyForBooking = {
+    ...current.body.businessData,
+    catalogItems: current.body.businessData.catalogItems.map(item =>
+      item.id === firstServiceId ? { ...item, duration: "45" } : item
+    ),
+  };
+  const durationReset = await api("/api/business-data", { method: "PUT", body: { businessData: readyForBooking } });
+  assert.equal(durationReset.status, 200, "Restoring test duration failed.");
+
+  const reservationsResponse = await api("/api/business-reservations");
+  assert.equal(reservationsResponse.status, 200);
+  const reservations = reservationsResponse.body.reservations || [];
+  const hours = originalData.hours.filter(day => day.enabled === true && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(day.open) && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(day.close));
+  assert.ok(hours.length, "No enabled business hours are configured for manual booking.");
+
+  let selected = null;
+  const today = localDate(new Date(), timezone);
+  for (let offset = 30; offset <= 60 && !selected; offset++) {
+    const date = addDays(today, offset);
+    const day = hours.find(item => item.day === dayName(date));
+    if (!day) continue;
+    const opening = timeMinutes(day.open), closing = timeMinutes(day.close);
+    for (let minute = opening; minute + 45 <= closing; minute += 15) {
+      const time = clockText(minute);
+      const start = localDateTimeToUtc(date, time, timezone);
+      const end = new Date(start.getTime() + 45 * 60_000);
+      if (start.getTime() <= Date.now()) continue;
+      const roundTrip = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(start);
+      if (roundTrip !== time) continue;
+      const overlap = reservations.some(row =>
+        ["requested", "confirmed"].includes(row.status) &&
+        new Date(row.starts_at).getTime() < end.getTime() &&
+        new Date(row.ends_at).getTime() > start.getTime()
+      );
+      if (!overlap) { selected = { date, time }; break; }
+    }
+  }
+  assert.ok(selected, "Could not find an isolated future 45-minute slot for the Preview test.");
+
+  const booking = await api("/api/business-reservations", {
+    method: "POST",
+    body: {
+      customerName: "مشتری آزمایشی",
+      customerPhone: "09000000000",
+      serviceId: firstServiceId,
+      date: selected.date,
+      time: selected.time,
+      notes: "Automated Preview acceptance test; no SMS or channel notification.",
+    },
+  });
+  assert.equal(booking.status, 201, "Manual booking failed: " + JSON.stringify(booking.body));
+  assert.equal(booking.body.reservation?.status, "confirmed", "Manual booking must be immediately confirmed.");
+  assert.equal(booking.body.reservation?.service_name, "QA رزرو ۴۵ دقیقه‌ای");
+  reservationId = booking.body.reservation.id;
+
+  const conflictingBooking = await api("/api/business-reservations", {
+    method: "POST",
+    body: {
+      customerName: "مشتری آزمایشی دوم",
+      customerPhone: "09000000001",
+      serviceId: secondServiceId,
+      date: selected.date,
+      time: selected.time,
+      notes: "Automated Preview cross-service conflict test.",
+    },
+  });
+  assert.equal(conflictingBooking.status, 409, "Overlapping booking for a different service must be rejected: " + JSON.stringify(conflictingBooking.body));
+
+  const reportAfterResponse = await api("/api/business-reservations");
+  assert.equal(reportAfterResponse.status, 200);
+  const reportAfter = reportAfterResponse.body.weeklyReport;
+  assert.equal(reportAfter.weekStart, reportBefore.weekStart);
+  assert.equal(reportAfter.weekEnd, reportBefore.weekEnd);
+  assert.equal(reportAfter.total, reportBefore.total, "A booking outside the current week must not change this week's report.");
+
+  console.log(JSON.stringify({
+    result: "passed",
+    serviceCreate: "passed",
+    serviceEditPriceAndDuration: "passed",
+    serviceDurations: [45, 20],
+    weeklyReport: "passed",
+    manualBooking: booking.body.reservation.status,
+    crossServiceOverlap: conflictingBooking.status,
+    testDate: selected.date,
+    externalNotifications: false,
+  }, null, 2));
+} finally {
+  if (reservationId) {
+    const finish = await api("/api/business-reservations", {
+      method: "PUT",
+      body: { id: reservationId, status: "completed" },
+    });
+    if (finish.status !== 200) cleanupError = new Error("Could not close the temporary test reservation: " + JSON.stringify(finish.body));
+  }
+  if (dataWasChanged) {
+    const restore = await api("/api/business-data", { method: "PUT", body: { businessData: originalData } });
+    if (restore.status !== 200) cleanupError = new Error("Could not restore the original Preview business data: " + JSON.stringify(restore.body));
+    else {
+      const verify = await api("/api/business-data");
+      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => item.id === firstServiceId || item.id === secondServiceId)) {
+        cleanupError = new Error("Temporary service fixtures remained after cleanup.");
+      }
+    }
+  }
+  if (cleanupError) throw cleanupError;
+}
