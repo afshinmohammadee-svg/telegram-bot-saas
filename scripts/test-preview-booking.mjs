@@ -23,7 +23,7 @@ const api = (path, options = {}) => {
     "-H", `Origin: ${base.origin}`,
   ];
   if (options.method === "POST") {
-    args.push("-X", "POST", "-H", "Content-Type: application/json", "--data", options.body);
+    args.push("-X", "POST", "-H", "Content-Type: application/json", "-H", "x-preview-test-no-notifications: 1", "--data", options.body);
   } else {
     args.push("--retry", "10", "--retry-all-errors", "--retry-delay", "2");
   }
@@ -80,6 +80,7 @@ assert.equal(firstResponse.status, 201, `First booking must be created: ${JSON.s
 assert.equal(first.success, true, "Booking API must report success.");
 assert.equal(first.reservation?.status, "requested", "New booking must wait for business approval.");
 assert.equal(first.reservation?.service_name, service.name, "Reservation must retain the selected service.");
+assert.equal(first.notificationsSuppressed, true, "Preview booking test must confirm that external notifications were suppressed.");
 
 const duplicateResponse = await api("/api/storefront", {
   method: "POST",
