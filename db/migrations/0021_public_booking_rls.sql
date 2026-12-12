@@ -27,15 +27,17 @@ DROP POLICY IF EXISTS business_reservations_read ON public.business_reservations
 CREATE POLICY business_reservations_read ON public.business_reservations FOR SELECT USING (
   public.app_can_access_workspace_private(workspace_id)
   OR public.app_can_access_customer_portal_reservation(workspace_id, channel, external_customer_id)
-  OR (conversation_id IS NOT NULL AND public.app_can_operate_conversation(conversation_id))
   OR (
     channel = 'web'
-    AND EXISTS (
-      SELECT 1
-      FROM public.public_storefront_customers c
-      WHERE c.workspace_id = business_reservations.workspace_id
-        AND c.phone = business_reservations.customer_phone
-        AND public.app_can_access_customer(c.id)
+    AND (
+      public.app_can_submit_storefront_request(workspace_id, NULL::uuid, conversation_id)
+      OR EXISTS (
+        SELECT 1
+        FROM public.public_storefront_customers c
+        WHERE c.workspace_id = business_reservations.workspace_id
+          AND c.phone = business_reservations.customer_phone
+          AND public.app_can_access_customer(c.id)
+      )
     )
   )
 );
@@ -43,16 +45,27 @@ CREATE POLICY business_reservations_read ON public.business_reservations FOR SEL
 DROP POLICY IF EXISTS business_reservations_insert ON public.business_reservations;
 CREATE POLICY business_reservations_insert ON public.business_reservations FOR INSERT WITH CHECK (
   public.app_can_operate_workspace(workspace_id)
-  OR (conversation_id IS NOT NULL AND public.app_can_operate_conversation(conversation_id))
+  OR (
+    conversation_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM public.channel_conversations cc
+      WHERE cc.id = business_reservations.conversation_id
+        AND cc.workspace_id = business_reservations.workspace_id
+        AND public.app_can_operate_conversation(cc.id)
+    )
+  )
   OR (
     channel = 'web'
     AND public.app_can_public_storefront_workspace(workspace_id)
-    AND EXISTS (
-      SELECT 1
-      FROM public.public_storefront_customers c
-      WHERE c.workspace_id = business_reservations.workspace_id
-        AND c.phone = business_reservations.customer_phone
-        AND public.app_can_access_customer(c.id)
+    AND (
+      public.app_can_submit_storefront_request(workspace_id, NULL::uuid, conversation_id)
+      OR EXISTS (
+        SELECT 1
+        FROM public.public_storefront_customers c
+        WHERE c.workspace_id = business_reservations.workspace_id
+          AND c.phone = business_reservations.customer_phone
+          AND public.app_can_access_customer(c.id)
+      )
     )
   )
 );
