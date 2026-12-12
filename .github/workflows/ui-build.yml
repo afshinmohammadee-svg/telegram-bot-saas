@@ -1,0 +1,137 @@
+name: UI build check
+
+on:
+  push:
+    branches: [redesign/role-separated-panels]
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "worker/**"
+      - "migrations/**"
+      - "db/migrations/**"
+      - "wrangler.jsonc"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - "tsconfig*.json"
+      - ".github/workflows/ui-build.yml"
+
+concurrency:
+  group: cloudflare-preview-redesign-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: cloudflare-preview
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 7712ea92c0cd4ad5203bef267109dd30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Validate database migration runner
+        run: |
+          node --check scripts/db-migrate.mjs
+          npm run db:migrate -- --help
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-preview-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+      - run: npx wrangler deploy --dry-run
+      - name: Deploy preview to Cloudflare
+        if: ${{ github.event_name == 'push' && env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npx wrangler deploy
+      - name: Smoke test preview
+        if: ${{ github.event_name == 'push' && env.CLOUDFLARE_API_TOKEN != '' }}
+        env:
+          PREVIEW_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+        run: |
+          set -x
+          curl --fail --silent --show-error --retry 10 --retry-delay 2 "$PREVIEW_URL/" -o /tmp/preview.html
+          grep -q 'assets/index-' /tmp/preview.html
+          curl --fail --silent --show-error "$PREVIEW_URL/api/plans" -o /tmp/plans.json
+          cat /tmp/plans.json
+          grep -q 'trial-3d' /tmp/plans.json
+          curl --fail --silent --show-error "$PREVIEW_URL/api/auth/get-session" -o /tmp/session.json
+          status=$(curl --silent --show-error -o /tmp/bots.json -w '%{http_code}' "$PREVIEW_URL/api/bots")
+          test "$status" = "401"
+          for endpoint in /api/admin/users /api/admin/stats /api/admin/plans /api/admin/subscriptions /api/admin/audit /api/admin/reports /api/integrations /api/ai/settings /api/business-data /api/business-reservations /api/business-orders /api/business-team /api/business-modules /api/crm/leads /api/storefront/requests /api/subscription /api/inbox /api/inbox/channel/00000000-0000-0000-0000-000000000000 /api/admin/management-bots; do
+            status=$(curl --silent --show-error -o /tmp/protected.json -w '%{http_code}' "$PREVIEW_URL$endpoint")
+            echo "$endpoint -> $status"
+            test "$status" = "401"
+          done
+          status=$(curl --silent --show-error -o /tmp/management-link.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"platform":"telegram"}' "$PREVIEW_URL/api/management/link-challenge")
+          echo "Management link challenge -> $status"
+          test "$status" = "401"
+          status=$(curl --silent --show-error -o /tmp/subscription-action.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$PREVIEW_URL/api/admin/subscriptions/action")
+          echo "Subscription action -> $status"
+          test "$status" = "401"
+          status=$(curl --silent --show-error -o /tmp/plan-save.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$PREVIEW_URL/api/admin/plans/save")
+          echo "Plan save -> $status"
+          test "$status" = "401"
+          status=$(curl --silent --show-error -o /tmp/ai-test.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{"prompt":"smoke"}' "$PREVIEW_URL/api/ai/test")
+          echo "AI test -> $status"
+          test "$status" = "401"
+          status=$(curl --silent --show-error -o /tmp/telegram-hook.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$PREVIEW_URL/api/webhooks/telegram/00000000-0000-0000-0000-000000000000")
+          echo "Telegram webhook -> $status"
+          test "$status" = "404"
+          status=$(curl --silent --show-error -o /tmp/unknown-api.json -w '%{http_code}' "$PREVIEW_URL/api/__stage0_unknown_route__")
+          echo "Unknown API route -> $status"
+          test "$status" = "404"
+          grep -q 'مسیر درخواستی API پیدا نشد' /tmp/unknown-api.json
+          echo "Preview smoke tests passed: SPA, auth, protected owner/admin APIs, workspace APIs, AI, webhook and unknown-route handling."
+
+
+      - name: Test authenticated Business Assistant data and industry coverage
+        if: ${{ github.event_name == 'push' }}
+        env:
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+        run: |
+          if [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ]; then
+            npm run test:preview:business-assistant
+          else
+            echo "Skipping authenticated Business Assistant tests: configure PREVIEW_OWNER_EMAIL and PREVIEW_OWNER_PASSWORD."
+          fi
+
+      - name: Test authenticated Inbox permissions
+        if: ${{ github.event_name == 'push' }}
+        env:
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+          PREVIEW_OPERATOR_EMAIL: ${{ secrets.PREVIEW_OPERATOR_EMAIL }}
+          PREVIEW_OPERATOR_PASSWORD: ${{ secrets.PREVIEW_OPERATOR_PASSWORD }}
+        run: |
+          if [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ] && [ -n "$PREVIEW_OPERATOR_EMAIL" ] && [ -n "$PREVIEW_OPERATOR_PASSWORD" ]; then
+            npm run test:preview:inbox
+          else
+            echo "Skipping authenticated Inbox tests: configure the four PREVIEW_* GitHub environment secrets."
+          fi
+
+      - name: Send one safe Telegram reply to the designated owner test chat
+        if: ${{ github.event_name == 'push' }}
+        env:
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+        run: |
+          if [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ]; then
+            npm run test:preview:telegram-send
+          else
+            echo "Skipping Telegram send test: Preview owner credentials are not configured."
+          fi
+
+
+# Preview redeploy from the current redesign branch; no runtime configuration changes.
+
+# Trigger Preview validation for formatted prices and catalog-based orders.

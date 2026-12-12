@@ -1,0 +1,55 @@
+import {useEffect,useState} from "react";
+import {ArrowLeft,ArrowUpLeft,CheckCircle2,Circle,ClipboardList,Package,Plug,Brain,Users,Building2,Sparkles} from "lucide-react";
+
+type Props={
+  bot:any;
+  businessData:any;
+  integrations:any[];
+  workspaceRole:string;
+  setupProgress:any;
+  onWizard:()=>void;
+  onNavigate:(page:string)=>void;
+  onAddOperator:()=>void;
+};
+export default function SetupGuide({bot,businessData,integrations,workspaceRole,setupProgress,onWizard,onNavigate,onAddOperator}:Props){
+  const [aiEnabled,setAiEnabled]=useState(false);
+  const [operatorCount,setOperatorCount]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    Promise.all([
+      fetch("/api/ai/settings",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).catch(()=>null),
+      fetch("/api/business-team",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).catch(()=>null)
+    ]).then(([ai,team])=>{
+      if(!active)return;
+      setAiEnabled(ai?.settings?.enabled===true);
+      setOperatorCount(Array.isArray(team?.operators)?team.operators.length:0);
+    });
+    return()=>{active=false};
+  },[]);
+  const info=businessData?.businessInfo||{};
+  const profileDone=Boolean(bot&&String(info.name||bot.business_name||"").trim()&&String(info.phone||"").trim()&&String(info.intro||"").trim());
+  const catalogDone=Array.isArray(businessData?.catalogItems)&&businessData.catalogItems.length>0;
+  const channelDone=integrations.some((item:any)=>item.status==="active");
+  const isOwner=workspaceRole==="owner";
+  const tasks:{id:string;title:string;description:string;done:boolean;icon:any;page?:string;action?:()=>void;actionLabel:string}[]=[
+    {id:"profile",title:bot?"مشخصات کسب‌وکارت را کامل کن":"دستیار کسب‌وکارت را بساز",description:bot?"نام، راه تماس و معرفی کسب‌وکار را تکمیل کن تا دستیار پاسخ دقیق‌تری بدهد.":"نوع فعالیت و اطلاعات اولیه را در چند قدم ساده ثبت کن.",done:profileDone,icon:Building2,action:onWizard,actionLabel:bot?"تکمیل مشخصات":"شروع راه‌اندازی"},
+    {id:"catalog",title:"محصولات و خدماتت را معرفی کن",description:"نام، توضیحات و قیمت موارد قابل ارائه را ثبت کن تا دستیار اطلاعات درست بدهد.",done:catalogDone,icon:Package,page:"business",actionLabel:"افزودن محصول یا خدمت"},
+    {id:"channels",title:"یک پیام‌رسان را متصل کن",description:"با اتصال تلگرام، بله، روبیکا یا کانال‌های در دسترس، گفت‌وگوها را وارد پنل کن.",done:channelDone,icon:Plug,page:"integrations",actionLabel:"اتصال پیام‌رسان"},
+    {id:"ai",title:"پاسخ‌گویی هوشمند را فعال کن",description:"لحن و دستورالعمل دستیار را تنظیم کن و پاسخ‌ها را آزمایش کن.",done:aiEnabled,icon:Brain,page:"ai",actionLabel:"تنظیم هوش مصنوعی"},
+    {id:"team",title:"همکارت را به پنل دعوت کن",description:"در چند قدم کوتاه حساب اپراتور را بساز و او را به فضای کاری اضافه کن.",done:operatorCount>0,icon:Users,action:onAddOperator,actionLabel:"شروع ویزارد افزودن اپراتور"}
+  ];
+  const completed=tasks.filter(task=>task.done).length;
+  const next=tasks.find(task=>!task.done);
+  const hasDraft=!bot&&setupProgress?.draft&&Object.keys(setupProgress.draft).length>0;
+  const percent=Math.round(completed/tasks.length*100);
+  if(!isOwner)return null;
+  return <section className="portal-setup-guide" dir="rtl">
+    <div className="portal-setup-head">
+      <div><span className="portal-setup-kicker"><Sparkles size={14}/> راهنمای هوشمند راه‌اندازی</span><h3>قدم بعدی شما</h3><p>هر مرحله را انجام بده؛ تنظیمات بعداً هم از بخش مربوط به خودش قابل ویرایش است.</p></div>
+      <div className="portal-setup-progress"><b>{completed.toLocaleString("fa-IR")} از {tasks.length.toLocaleString("fa-IR")}</b><small>مرحله تکمیل‌شده</small><span><i style={{width:percent+"%"}}/></span></div>
+    </div>
+    {hasDraft&&<div className="portal-setup-resume"><span><ClipboardList size={18}/></span><div><b>راه‌اندازی ناتمام ذخیره شده</b><small>از همان مرحله‌ای که متوقف شدی ادامه بده؛ اطلاعات قبلی حفظ شده‌اند.</small></div><button onClick={onWizard}>ادامه راه‌اندازی <ArrowLeft size={15}/></button></div>}
+    {!hasDraft&&next?<div className="portal-setup-next"><div className="portal-setup-next-icon"><next.icon size={22}/></div><div className="portal-setup-next-copy"><small>پیشنهاد بعدی</small><b>{next.title}</b><p>{next.description}</p></div><button onClick={next.action||(()=>onNavigate(next.page||"home"))}>{next.actionLabel} <ArrowUpLeft size={16}/></button></div> :!hasDraft?<div className="portal-setup-complete"><CheckCircle2 size={22}/><div><b>آفرین! راه‌اندازی پایه کامل شد.</b><small>حالا می‌توانی گفت‌وگوها را بررسی کنی و عملکرد دستیار را در عمل بسنجی.</small></div><button onClick={()=>onNavigate("messages")}>رفتن به گفت‌وگوها <ArrowLeft size={15}/></button></div>:null}
+    <div className="portal-setup-tasks">{tasks.map(task=><button key={task.id} className={task.done?"is-done":""} onClick={task.action||(()=>onNavigate(task.page||"home"))}><span className="portal-setup-task-status">{task.done?<CheckCircle2 size={17}/>:<Circle size={17}/>}</span><task.icon size={17}/><span>{task.title}</span><small>{task.done?"تکمیل شده":task.actionLabel}</small><ArrowLeft size={14}/></button>)}</div>
+  </section>;
+}
