@@ -945,23 +945,23 @@ function normalizeBusinessData(input:unknown){
     knowledgeItems:list(value.knowledgeItems,200).map((x:any)=>({id:text(x?.id,40),title:text(x?.title,180),content:text(x?.content,5000),category:text(x?.category,60)||"faq",sourceLabel:text(x?.sourceLabel,160)||"ثبت‌شده توسط مدیر",updatedAt:text(x?.updatedAt,40)||new Date().toISOString(),enabled:x?.enabled!==false})).filter((x:any)=>x.id&&x.title&&x.content)
   };
 }
-async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری"){
+async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری",requestedWorkspaceId?:string){
   // Keep the workspace that already owns the user's bot as the default context.
-  // This prevents a second owner workspace (for example one created during
-  // account bootstrap) from hiding existing bots and their business data.
+  // An explicit workspace id is honored only when the user is a member or owner.
   const member=await pool.query(
     `SELECT w.id,w.owner_user_id,m.role,m.permissions
      FROM public.workspaces w
      LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
      WHERE (w.owner_user_id=$1 OR m.user_id=$1)
        AND (m.role IS NULL OR m.role=ANY($2::text[]))
+       AND ($3::uuid IS NULL OR w.id=$3::uuid)
      ORDER BY
        EXISTS(SELECT 1 FROM public.bots b WHERE b.workspace_id=w.id) DESC,
        CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,
        CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,
        w.created_at
      LIMIT 1`,
-    [userId,["owner","admin","operator","viewer"]],
+    [userId,["owner","admin","operator","viewer"],requestedWorkspaceId||null],
   );
   if(member.rowCount){
     const role=String(member.rows[0].role||"owner");
@@ -1599,12 +1599,20 @@ async function setupProgressApi(request:Request,auth:ReturnType<typeof createAut
 async function businessReservationsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
-  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
+  const url=new URL(request.url),requestedWorkspaceId=url.searchParams.get("workspaceId")||undefined;
+  if(requestedWorkspaceId&&!/^[0-9a-f-]{36}$/i.test(requestedWorkspaceId))return json({error:"شناسه فضای کاری معتبر نیست."},400);
+  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری",requestedWorkspaceId);
+  if(requestedWorkspaceId&&workspace.id!==requestedWorkspaceId)return json({error:"به این فضای کاری دسترسی نداری."},403);
   const workspaceId=workspace.id;
   if(request.method==="GET"){
     if(!hasWorkspacePermission(workspace,"reservations.read"))return json({error:"مجوز مشاهده رزروها برای شما فعال نیست."},403);
-    const result=await pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]);
-    return json({reservations:result.rows,canManage:hasWorkspacePermission(workspace,"reservations.manage")});
+    const [result,workspaces,profile]=await Promise.all([
+      pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]),
+      pool.query(`SELECT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1 WHERE (w.owner_user_id=$1 OR m.user_id=$1) AND (m.role IS NULL OR m.role=ANY($2::text[])) ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at`,[session.user.id,["owner","admin","operator","viewer"]]),
+      pool.query("SELECT config->'businessData'->'businessInfo'->>'timezone' AS timezone FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId])
+    ]);
+    return json({reservations:result.rows,canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:workspaces.rows,timezone:profile.rows[0]?.timezone||"Asia/Tehran"});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
   if(!hasWorkspacePermission(workspace,"reservations.manage"))return json({error:"مجوز مدیریت رزروها برای شما فعال نیست."},403);
