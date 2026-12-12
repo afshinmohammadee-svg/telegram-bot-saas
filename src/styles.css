@@ -2024,3 +2024,25 @@ select option{
 @media(max-width:600px){.business-weekly-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.business-weekly-head{align-items:flex-start;flex-direction:column}}
 
 .storefront-item-duration{display:block;margin:4px 0 8px;color:#71847c;font-size:11px}
+
+
+/* Dashboard readability: keep operational summaries comfortable at common viewport sizes. */
+.portal-action-kicker{font-size:11px}
+.portal-action-head h2{font-size:18px}
+.portal-action-head p{font-size:12px}
+.portal-action-all{font-size:11px}
+.portal-action-card-head b{font-size:13px}
+.portal-action-card-head small{font-size:10px}
+.portal-action-card-head strong{font-size:20px}
+.portal-action-row b{font-size:12px}
+.portal-action-row small{font-size:10px}
+.portal-action-row em{font-size:10px}
+.portal-action-card-empty{font-size:12px}
+.portal-action-more{font-size:10px}
+.portal-action-foot{font-size:11px}
+@media(max-width:760px){
+  .portal-action-head h2{font-size:15px}
+  .portal-action-head p{font-size:11px}
+  .portal-action-card-head b{font-size:12px}
+  .portal-action-row b{font-size:11px}
+}
