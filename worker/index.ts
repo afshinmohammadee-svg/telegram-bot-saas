@@ -1760,11 +1760,13 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const records=Array.isArray(row.module?.records)?row.module.records.filter((x:any)=>x&&typeof x==="object").slice(0,200).map((x:any)=>({...x,description:x.description||[x.transaction,x.propertyType,x.area&&String(x.area)+" متر",x.rooms&&String(x.rooms)+" اتاق",x.specialty,x.doctor&&"پزشک: "+x.doctor,x.duration,x.schedule,x.address].filter(Boolean).join(" · ")})):[];
   let customer:any=null;
   if(customerSession){
-   const [orders,requests]=await Promise.all([
+   const [orders,requests,reservations]=await Promise.all([
     pool.query("SELECT order_number,items,total_amount,currency,status,created_at FROM public.business_orders WHERE customer_id=$1 AND workspace_id=$2 ORDER BY created_at DESC LIMIT 50",[customerSession.id,workspaceId]),
-    pool.query("SELECT request_number,request_type,item_name,status,preferred_at,created_at FROM public.public_storefront_requests WHERE customer_id=$1 AND workspace_id=$2 ORDER BY created_at DESC LIMIT 50",[customerSession.id,workspaceId])
+    pool.query("SELECT request_number,request_type,item_name,status,preferred_at,created_at FROM public.public_storefront_requests WHERE customer_id=$1 AND workspace_id=$2 ORDER BY created_at DESC LIMIT 50",[customerSession.id,workspaceId]),
+    pool.query("SELECT id,service_name,starts_at,status,created_at FROM public.business_reservations WHERE workspace_id=$1 AND channel='web' AND customer_phone=$2 ORDER BY starts_at DESC LIMIT 50",[workspaceId,customerSession.phone])
    ]);
-   customer={authenticated:true,name:String(customerSession.customer_name),phone:String(customerSession.phone),orders:orders.rows,requests:requests.rows};
+   const reservationRequests=reservations.rows.map((r:any)=>({request_number:"RES-"+String(r.id).slice(0,8).toUpperCase(),request_type:"appointment",item_name:r.service_name,status:r.status==="requested"?"new":r.status,preferred_at:r.starts_at,created_at:r.created_at}));
+   customer={authenticated:true,name:String(customerSession.customer_name),phone:String(customerSession.phone),orders:orders.rows,requests:[...requests.rows,...reservationRequests].sort((a:any,b:any)=>new Date(b.created_at).getTime()-new Date(a.created_at).getTime()).slice(0,50)};
   }
   return json({business:{name:info.name||row.business_name||row.workspace_name,phone:info.phone||"",address:info.address||"",intro:info.intro||"",website:info.website||"",banner:data.botBanner||"",timezone:info.timezone||"Asia/Tehran",templateKey:row.template_key},catalog,records,module:row.module||{},canOrder,visitor:visitorProfile,customer});
  }
