@@ -1611,18 +1611,17 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
-  const current=await pool.query(`SELECT r.id,r.status,r.channel,r.external_customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id,(SELECT b.config->'businessData'->'businessInfo'->>'timezone' FROM public.bots b WHERE b.workspace_id=r.workspace_id ORDER BY b.updated_at DESC LIMIT 1) AS timezone
+  const current=await pool.query(`SELECT r.id,r.status,r.channel,r.conversation_id,r.external_customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id,(SELECT b.config->'businessData'->'businessInfo'->>'timezone' FROM public.bots b WHERE b.workspace_id=r.workspace_id ORDER BY b.updated_at DESC LIMIT 1) AS timezone
     FROM public.business_reservations r LEFT JOIN public.channel_accounts ca ON ca.id=COALESCE(r.channel_account_id,(SELECT cc.channel_account_id FROM public.channel_conversations cc WHERE cc.id=r.conversation_id))
     WHERE r.id=$1 AND r.workspace_id=$2 LIMIT 1`,[id,workspaceId]);
   if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
   const reservation=current.rows[0];
   if(["confirmed","cancelled"].includes(status)&&reservation.status!==status){
-    if(reservation.channel==="web"&&!reservation.credentials_ciphertext){
-      try{await notifyCustomerByPhone(pool,env,workspaceId,String(reservation.customer_phone||""),"وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\\nخدمت: "+reservation.service_name+"\\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at)));}catch(error){console.error("Web reservation notification failed",error)}
-    }else{
-      try{await sendCustomerStatus(pool,env,workspaceId,"reservation",id,status);}
-      catch(error){console.error("Reservation notification failed",error);return json({error:"وضعیت رزرو تغییر نکرد؛ ارسال پیام به مشتری ناموفق بود. اتصال کانال را بررسی و دوباره تلاش کن."},502);}
-    }
+    const message="وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\\nخدمت: "+reservation.service_name+"\\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at));
+    try{
+      if(reservation.conversation_id)await notifyCustomerConversation(pool,env,workspaceId,String(reservation.conversation_id),message);
+      else await notifyCustomerByPhone(pool,env,workspaceId,String(reservation.customer_phone||""),message);
+    }catch(error){console.error("Reservation notification failed",error)}
   }
   const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status",[id,workspaceId,status]);
   if(!updated.rowCount)return json({error:"به‌روزرسانی وضعیت رزرو انجام نشد."},409);
@@ -1893,7 +1892,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    const overlap=await client.query("SELECT count(*)::int AS used FROM public.business_reservations WHERE workspace_id=$1 AND service_id=$2 AND status IN ('requested','confirmed') AND starts_at<$4 AND ends_at>$3",[wsId,itemId,selectedSlot.startsAt,selectedSlot.endsAt]);
    const capMatch=normalizeBookingText(String(service.capacity||"")).match(/\\d+/),capacity=capMatch?Math.max(1,Math.min(100,Number(capMatch[0]))):1;
    if(Number(overlap.rows[0]?.used||0)>=capacity){await client.query("ROLLBACK");return json({error:"این زمان همین حالا رزرو شد؛ زمان دیگری انتخاب کن."},409);}
-   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12) RETURNING id,service_name,starts_at,ends_at,status,created_at",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,itemId,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note]);
+   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12) RETURNING id,service_name,starts_at,ends_at,status,created_at",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,itemId,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note]);
    savedReservation=saved.rows[0];await client.query("COMMIT");
   }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
   const when=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:timezone}).format(new Date(selectedSlot.startsAt));
