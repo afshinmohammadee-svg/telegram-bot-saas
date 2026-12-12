@@ -31,7 +31,7 @@ const api = (path, options = {}) => {
   }
   args.push(new URL(path, base).toString());
   const output = execFileSync("curl", args, { encoding: "utf8", maxBuffer: 1024 * 1024 });
-  const separator = output.lastIndexOf("\\n");
+  const separator = output.lastIndexOf("\n");
   assert.ok(separator >= 0, "Preview response did not include an HTTP status.");
   return {
     status: Number(output.slice(separator + 1).trim()),
