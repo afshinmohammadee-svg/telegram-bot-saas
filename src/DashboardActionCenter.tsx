@@ -55,7 +55,7 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
   const pendingReservations=reservations.filter(item=>item.status==="requested");
   const channelIssues=integrations.filter(item=>item.status!=="active");
   const overdueFollowups=leads.filter(item=>item.next_followup_at&&new Date(item.next_followup_at).getTime()<=Date.now()&&!["won","lost"].includes(String(item.stage)));
-  const total=requests.length+conversations.length+openOrders.length+pendingReservations.length+overdueFollowups.length;
+  const total=requests.length+conversations.length+openOrders.length+pendingReservations.length+overdueFollowups.length+channelIssues.length;
   const dashboardLoading=loading||extraLoading;
 
   return <section className="portal-action-center" dir="rtl">
@@ -70,7 +70,7 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
         {requests.length>4&&<button type="button" className="portal-action-more" onClick={()=>onNavigate("requests")}>مشاهده همه درخواست‌ها <ArrowLeft size={14}/></button>}
       </article>
       <article className="portal-action-card">
-        <div className="portal-action-card-head"><span className="portal-action-icon action-blue"><MessageCircle size={18}/></span><div><b>گفت‌وگوهای باز</b><small>در انتظار ادامه یا پاسخ</small></div><strong>{Number(overview?.counts?.open_conversations??conversations.length).toLocaleString("fa-IR")}</strong></div>
+        <div className="portal-action-card-head"><span className="portal-action-icon action-blue"><MessageCircle size={18}/></span><div><b>گفت‌وگوهای باز</b><small>گفت‌وگوهایی که هنوز بسته نشده‌اند</small></div><strong>{Number(overview?.counts?.open_conversations??conversations.length).toLocaleString("fa-IR")}</strong></div>
         {conversations.length?<div className="portal-action-list">{conversations.slice(0,4).map((item:any)=><button type="button" className="portal-action-row" key={item.id} onClick={()=>onNavigate("messages")}><span><b>{item.customer||"مشتری"}</b><small>{item.last_message||"گفت‌وگوی باز"}</small></span><em>{dateLabel(item.last_message_at)}</em><ArrowLeft size={14}/></button>)}</div>:<div className="portal-action-card-empty">گفت‌وگوی بازی برای نمایش وجود ندارد.</div>}
         <button type="button" className="portal-action-more" onClick={()=>onNavigate("messages")}>مشاهده صندوق گفتگوها <ArrowLeft size={14}/></button>
       </article>
