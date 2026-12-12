@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 
 const baseUrl = process.env.PREVIEW_BASE_URL;
 const slug = process.env.PREVIEW_BOOKING_SLUG;
@@ -14,29 +15,26 @@ if (base.protocol !== "https:" || !base.hostname.includes("cloudflare-preview") 
 }
 
 const cookie = `storefront_customer=${encodeURIComponent(sessionToken)}`;
-const api = async (path, options = {}) => {
-  const maxAttempts = options.method === "POST" ? 1 : 5;
-  let lastError;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      const response = await fetch(new URL(path, base), {
-        ...options,
-        headers: {
-          ...(options.body ? { "content-type": "application/json" } : {}),
-          cookie,
-          origin: base.origin,
-          ...options.headers,
-        },
-      });
-      if (response.status < 500 || attempt === maxAttempts) return response;
-      lastError = new Error(`Preview returned HTTP ${response.status}`);
-    } catch (error) {
-      lastError = error;
-      if (attempt === maxAttempts) throw error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+const api = (path, options = {}) => {
+  const args = [
+    "--silent", "--show-error", "--max-time", "30", "--connect-timeout", "10",
+    "-w", "\\n%{http_code}",
+    "-H", `Cookie: ${cookie}`,
+    "-H", `Origin: ${base.origin}`,
+  ];
+  if (options.method === "POST") {
+    args.push("-X", "POST", "-H", "Content-Type: application/json", "--data", options.body);
+  } else {
+    args.push("--retry", "5", "--retry-all-errors", "--retry-delay", "2");
   }
-  throw lastError;
+  args.push(new URL(path, base).toString());
+  const output = execFileSync("curl", args, { encoding: "utf8", maxBuffer: 1024 * 1024 });
+  const separator = output.lastIndexOf("\\n");
+  assert.ok(separator >= 0, "Preview response did not include an HTTP status.");
+  return {
+    status: Number(output.slice(separator + 1).trim()),
+    body: JSON.parse(output.slice(0, separator)),
+  };
 };
 const localDatePlusDays = (days) => {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -50,7 +48,7 @@ const localDatePlusDays = (days) => {
 };
 
 const pageResponse = await api(`/api/storefront?slug=${encodeURIComponent(slug)}`);
-const page = await pageResponse.json();
+const page = pageResponse.body;
 assert.equal(pageResponse.status, 200, `Public salon page failed: ${JSON.stringify(page)}`);
 assert.equal(page.bookingEnabled, true, "Online booking must be enabled.");
 assert.equal(page.business?.templateKey, "beauty", "Test workspace must use the beauty template.");
@@ -61,7 +59,7 @@ assert.equal(service.price, "250000", "Service price must be returned to the sto
 
 const date = localDatePlusDays(2);
 const slotsResponse = await api(`/api/storefront?slug=${encodeURIComponent(slug)}&action=slots&itemId=qa-haircut&date=${date}`);
-const slotsBody = await slotsResponse.json();
+const slotsBody = slotsResponse.body;
 assert.equal(slotsResponse.status, 200, `Availability lookup failed: ${JSON.stringify(slotsBody)}`);
 assert.ok(Array.isArray(slotsBody.slots) && slotsBody.slots.length > 0, "At least one future slot must be available.");
 const selected = slotsBody.slots[0];
@@ -77,7 +75,7 @@ const firstResponse = await api("/api/storefront", {
   method: "POST",
   body: JSON.stringify(bookingBody),
 });
-const first = await firstResponse.json();
+const first = firstResponse.body;
 assert.equal(firstResponse.status, 201, `First booking must be created: ${JSON.stringify(first)}`);
 assert.equal(first.success, true, "Booking API must report success.");
 assert.equal(first.reservation?.status, "requested", "New booking must wait for business approval.");
@@ -87,11 +85,11 @@ const duplicateResponse = await api("/api/storefront", {
   method: "POST",
   body: JSON.stringify(bookingBody),
 });
-const duplicate = await duplicateResponse.json();
+const duplicate = duplicateResponse.body;
 assert.equal(duplicateResponse.status, 409, `Duplicate booking must be rejected: ${JSON.stringify(duplicate)}`);
 
 const refreshedResponse = await api(`/api/storefront?slug=${encodeURIComponent(slug)}`);
-const refreshed = await refreshedResponse.json();
+const refreshed = refreshedResponse.body;
 assert.equal(refreshedResponse.status, 200, "Public customer page must reload after booking.");
 assert.ok(
   refreshed.customer?.requests?.some((request) =>
