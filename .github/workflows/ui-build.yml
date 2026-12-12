@@ -55,7 +55,9 @@ jobs:
           PREVIEW_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
         run: |
           set -x
-          curl --fail --silent --show-error --retry 10 --retry-delay 2 "$PREVIEW_URL/" -o /tmp/preview.html
+          PREVIEW_IP=$(curl -4 --fail --silent --show-error --retry 10 --retry-delay 2 "$PREVIEW_URL/" -o /tmp/preview.html -w '%{remote_ip}')
+          test -n "$PREVIEW_IP"
+          echo "PREVIEW_RESOLVED_IP=$PREVIEW_IP" >> "$GITHUB_ENV"
           grep -q 'assets/index-' /tmp/preview.html
           curl --fail --silent --show-error "$PREVIEW_URL/api/plans" -o /tmp/plans.json
           cat /tmp/plans.json
