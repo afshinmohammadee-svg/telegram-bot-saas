@@ -145,7 +145,8 @@ jobs:
           fi
 
       - name: Send one safe Telegram reply to the designated owner test chat
-        if: ${{ github.event_name == 'push' }}
+        # Live messaging is opt-in; never send a Telegram message during routine Preview CI.
+        if: ${{ github.event_name == 'push' && vars.PREVIEW_ALLOW_TELEGRAM_SEND_TEST == 'true' }}
         env:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
