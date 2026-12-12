@@ -90,11 +90,14 @@ let cleanupError = null;
 try {
   const withServices = {
     ...originalData,
-    catalogItems: [...originalData.catalogItems, makeService(firstServiceId, "QA رزرو ۴۵ دقیقه‌ای", 45), makeService(secondServiceId, "QA رزرو ۲۰ دقیقه‌ای", 20)],
+    catalogItems: [...originalData.catalogItems, makeService(firstServiceId, "QA رزرو ۴۵ دقیقه‌ای", "۴۵ دقیقه"), makeService(secondServiceId, "QA رزرو ۲۰ دقیقه‌ای", "۲۰ دقیقه")],
   };
   dataWasChanged = true;
   const saveServices = await api("/api/business-data", { method: "PUT", body: { businessData: withServices } });
   assert.equal(saveServices.status, 200, "Adding temporary services failed: " + JSON.stringify(saveServices.body));
+  const invalidDurationData = { ...withServices, catalogItems: withServices.catalogItems.map(item => item.id === firstServiceId ? { ...item, duration: "0" } : item) };
+  const invalidDurationSave = await api("/api/business-data", { method: "PUT", body: { businessData: invalidDurationData } });
+  assert.equal(invalidDurationSave.status, 400, "Server must reject service durations below five minutes.");
 
   let current = await api("/api/business-data");
   assert.equal(current.status, 200);
