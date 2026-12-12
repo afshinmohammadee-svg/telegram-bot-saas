@@ -2064,7 +2064,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const rawData=body.businessData&&typeof body.businessData==="object"&&!Array.isArray(body.businessData)?body.businessData as Record<string,unknown>:{};
   const data=normalizeBusinessData(rawData);
-  data.catalogItems=data.catalogItems.map((item:any)=>item.type==="service"?{...item,duration:normalizeBookingText(item.duration)}:item);
+  data.catalogItems=data.catalogItems.map((item:any)=>{if(item.type!=="service")return item;const match=normalizeBookingText(item.duration).match(/[0-9]+/);return {...item,duration:match?.[0]||""};});
   const invalidService=data.catalogItems.find((item:any)=>item.type==="service"&&(!Number.isInteger(Number(item.duration))||Number(item.duration)<5||Number(item.duration)>480));
   if(invalidService)return json({error:"مدت هر خدمت باید عددی بین ۵ تا ۴۸۰ دقیقه باشد."},400);
   const existing=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
