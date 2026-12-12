@@ -3931,7 +3931,7 @@ export default {
         return await setupProgressApi(request, auth, pool);
       }
 
-      if (url.pathname === "/api/business-reservations" && (request.method === "GET" || request.method === "PUT")) {
+      if (url.pathname === "/api/business-reservations" && ["GET","POST","PUT"].includes(request.method)) {
         const { auth, pool } = runtime();
         return await businessReservationsApi(request, auth, pool, env);
       }
