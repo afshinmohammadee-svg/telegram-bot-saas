@@ -46,6 +46,7 @@ export default function InboxPanel({onOpenCustomer}:Props){
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [search,setSearch]=useState("");
+  const [appliedSearch,setAppliedSearch]=useState("");
   const [statusFilter,setStatusFilter]=useState("");
   const [channelFilter,setChannelFilter]=useState("");
   const [selected,setSelected]=useState<InboxConversation|null>(null);
@@ -66,7 +67,7 @@ export default function InboxPanel({onOpenCustomer}:Props){
       const url=new URL("/api/inbox",window.location.origin);
       if(statusFilter)url.searchParams.set("status",statusFilter);
       if(channelFilter)url.searchParams.set("channel",channelFilter);
-      if(search.trim())url.searchParams.set("q",search.trim());
+      if(appliedSearch)url.searchParams.set("q",appliedSearch);
       const response=await fetch(url.toString(),{credentials:"same-origin"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"دریافت گفت‌وگوها ناموفق بود.");
@@ -75,17 +76,9 @@ export default function InboxPanel({onOpenCustomer}:Props){
       setCanReply(data.canReply===true);setCanAssign(data.canAssign===true);
     }catch(e){setError(e instanceof Error?e.message:"خطا در دریافت گفت‌وگوها.");}
     finally{setLoading(false);}
-  },[statusFilter,channelFilter,search]);
+  },[statusFilter,channelFilter,appliedSearch]);
 
   useEffect(()=>{void load()},[load]);
-
-  // On first entry, open the most recently active conversation automatically.
-  const autoOpenedLatest=useRef(false);
-  useEffect(()=>{
-    if(loading||error||autoOpenedLatest.current||items.length===0)return;
-    autoOpenedLatest.current=true;
-    void openConversation(items[0]);
-  },[loading,error,items]);
 
   useEffect(()=>{
     const list=messageListRef.current;
@@ -175,7 +168,7 @@ export default function InboxPanel({onOpenCustomer}:Props){
       <button type="button" className="business-edit" onClick={()=>void load()} disabled={loading}><RefreshCw size={14}/> تازه‌سازی</button>
     </div>
     <div className="inbox-toolbar">
-      <form className="inbox-search" onSubmit={e=>{e.preventDefault();void load()}}>
+      <form className="inbox-search" onSubmit={e=>{e.preventDefault();setAppliedSearch(search.trim())}}>
         <Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="جست‌وجوی مشتری یا متن پیام"/>
         <button type="submit" aria-label="جست‌وجو"><Search size={14}/></button>
       </form>
