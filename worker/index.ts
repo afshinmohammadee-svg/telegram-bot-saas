@@ -10,6 +10,7 @@ interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   AI: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
   CREDENTIALS_ENCRYPTION_KEY: string;
+  DEPLOY_ENV?: string;
   KAVENEGAR_API_KEY?: string;
   KAVENEGAR_SENDER?: string;
   META_APP_ID?: string;
@@ -1941,9 +1942,12 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    savedReservation=saved.rows[0];await client.query("COMMIT");
   }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
   const when=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:timezone}).format(new Date(selectedSlot.startsAt));
-  try{await notifyManagementWorkspace(pool,env,wsId,"📅 درخواست نوبت جدید از صفحه عمومی\nمشتری: "+customerName+"\nتماس: "+(customerPhone||"از طریق "+String(visitor?.channel||"وب‌سایت"))+"\nخدمت: "+itemName+"\nزمان: "+when+"\nوضعیت: در انتظار تأیید")}catch(error){console.error("Public booking management notification failed",error)}
-  if(visitor){try{await notifyCustomerConversation(pool,env,wsId,String(visitor.conversationId),"درخواست نوبت شما ثبت شد 🌷\nخدمت: "+itemName+"\nزمان: "+when+"\nدر انتظار تأیید مجموعه.")}catch(error){console.error("Public booking customer notification failed",error)}}
-  return json({success:true,reservation:savedReservation,message:"درخواست نوبت ثبت شد و برای تأیید به مجموعه ارسال شد."},201);
+  const notificationsSuppressed=env.DEPLOY_ENV==="preview"&&request.headers.get("x-preview-test-no-notifications")==="1";
+  if(!notificationsSuppressed){
+    try{await notifyManagementWorkspace(pool,env,wsId,"📅 درخواست نوبت جدید از صفحه عمومی\nمشتری: "+customerName+"\nتماس: "+(customerPhone||"از طریق "+String(visitor?.channel||"وب‌سایت"))+"\nخدمت: "+itemName+"\nزمان: "+when+"\nوضعیت: در انتظار تأیید")}catch(error){console.error("Public booking management notification failed",error)}
+    if(visitor){try{await notifyCustomerConversation(pool,env,wsId,String(visitor.conversationId),"درخواست نوبت شما ثبت شد 🌷\nخدمت: "+itemName+"\nزمان: "+when+"\nدر انتظار تأیید مجموعه.")}catch(error){console.error("Public booking customer notification failed",error)}}
+  }
+  return json({success:true,reservation:savedReservation,notificationsSuppressed,message:"درخواست نوبت ثبت شد و برای تأیید به مجموعه ارسال شد."},201);
  }
  const saved=await pool.query("INSERT INTO public.public_storefront_requests(workspace_id,customer_id,request_number,request_type,item_id,item_name,customer_name,customer_phone,customer_note,preferred_at,conversation_id,channel_account_id,external_customer_id,channel) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,request_number,request_type,item_name,customer_name,created_at",[wsId,customerSession?customerSession.id:null,number,requestType,itemId||null,itemName,customerName,customerPhone,note,preferredAt,visitor?.conversationId||null,visitor?.channelAccountId||null,visitor?.externalCustomerId||null,visitor?.channel||null]);
  const labels:Record<string,string>={order:"سفارش جدید",appointment:"درخواست نوبت جدید",property_visit:"درخواست بازدید ملک",inquiry:"درخواست اطلاعات"},when=preferredAt?new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:"Asia/Tehran"}).format(preferredAt):"ثبت نشده";
