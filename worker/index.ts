@@ -1734,6 +1734,15 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const row=result.rows[0],config=row.config||{},data=config.businessData||{},info=data.businessInfo||{},workspaceId=String(row.workspace_id);
   const entitlement=await workspaceEntitlements(pool,workspaceId);
   const canOrder=hasWorkspaceFeature(entitlement,"orders");
+  if(url.searchParams.get("action")==="slots"){
+   if(!data?.booking?.enabled)return json({error:"نوبت‌دهی آنلاین فعال نیست."},403);
+   const itemId=url.searchParams.get("itemId")||"",date=url.searchParams.get("date")||"";
+   if(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date))return json({error:"تاریخ انتخاب‌شده معتبر نیست."},400);
+   const service=(Array.isArray(data.catalogItems)?data.catalogItems:[]).find((item:any)=>String(item?.id||"")===itemId&&item?.type==="service"&&item?.available!==false);
+   if(!service)return json({error:"خدمت انتخاب‌شده در دسترس نیست."},404);
+   const slots=await availableBusinessSlots(pool,workspaceId,data,service,date||undefined);
+   return json({slots,timezone:bookingTimezone(data)});
+  }
   const visitorToken=url.searchParams.get("v")||"",visitor=visitorToken?await verifyStorefrontVisitorToken(env,visitorToken,workspaceId):null;
   if(visitorToken&&!visitor)return json({error:"پیوند اتصال به ربات معتبر نیست؛ صفحه را از داخل ربات دوباره باز کن."},401);
   if(visitor)setRequestDbContext(pool,{channelAccountId:String(visitor.channelAccountId),conversationId:String(visitor.conversationId)});
