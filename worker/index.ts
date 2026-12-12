@@ -1619,7 +1619,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     const weekly=await pool.query(`SELECT status,count(*)::int AS count,COALESCE(sum(extract(epoch from (ends_at-starts_at))/60),0)::int AS minutes
       FROM public.business_reservations WHERE workspace_id=$1 AND starts_at>=$2 AND starts_at<$3 GROUP BY status`,[workspaceId,rangeStart.toISOString(),rangeEnd.toISOString()]);
     const counts:Record<string,number>={requested:0,confirmed:0,cancelled:0,completed:0};
-    let bookedMinutes=0;for(const row of weekly.rows){counts[String(row.status)]=Number(row.count)||0;bookedMinutes+=Number(row.minutes)||0;}
+    let bookedMinutes=0;for(const row of weekly.rows){counts[String(row.status)]=Number(row.count)||0;if(String(row.status)!=="cancelled")bookedMinutes+=Number(row.minutes)||0;}
     const weeklyReport={weekStart,weekEnd,total:Object.values(counts).reduce((a,b)=>a+b,0),pending:counts.requested,confirmed:counts.confirmed,cancelled:counts.cancelled,completed:counts.completed,bookedMinutes};
     return json({reservations:result.rows,canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:workspaces.rows,timezone,weeklyReport});
   }
