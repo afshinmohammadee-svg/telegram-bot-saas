@@ -4,10 +4,9 @@ import { execFileSync } from "node:child_process";
 const baseUrl = process.env.PREVIEW_BASE_URL;
 const slug = process.env.PREVIEW_BOOKING_SLUG;
 const sessionToken = process.env.PREVIEW_BOOKING_SESSION_TOKEN;
-const previewIp = process.env.PREVIEW_RESOLVED_IP;
 
-if (!baseUrl || !slug || !sessionToken || !previewIp) {
-  throw new Error("Set PREVIEW_BASE_URL, PREVIEW_BOOKING_SLUG, PREVIEW_BOOKING_SESSION_TOKEN and PREVIEW_RESOLVED_IP.");
+if (!baseUrl || !slug || !sessionToken) {
+  throw new Error("Set PREVIEW_BASE_URL, PREVIEW_BOOKING_SLUG and PREVIEW_BOOKING_SESSION_TOKEN.");
 }
 
 const base = new URL(baseUrl);
@@ -18,16 +17,15 @@ if (base.protocol !== "https:" || !base.hostname.includes("cloudflare-preview") 
 const cookie = `storefront_customer=${encodeURIComponent(sessionToken)}`;
 const api = (path, options = {}) => {
   const args = [
-    "--silent", "--show-error", "--max-time", "30", "--connect-timeout", "10", "--http1.1", "--noproxy", "*",
+    "--silent", "--show-error", "--max-time", "30", "--connect-timeout", "10",
     "-w", "\\n%{http_code}",
-    "--resolve", `${base.hostname}:443:${previewIp}`,
     "-H", `Cookie: ${cookie}`,
     "-H", `Origin: ${base.origin}`,
   ];
   if (options.method === "POST") {
     args.push("-X", "POST", "-H", "Content-Type: application/json", "--data", options.body);
   } else {
-    args.push("--retry", "5", "--retry-all-errors", "--retry-delay", "2");
+    args.push("--retry", "10", "--retry-all-errors", "--retry-delay", "2");
   }
   args.push(new URL(path, base).toString());
   const output = execFileSync("curl", args, { encoding: "utf8", maxBuffer: 1024 * 1024 });
