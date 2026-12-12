@@ -18,7 +18,7 @@ if (base.protocol !== "https:" || !base.hostname.includes("cloudflare-preview") 
 const cookie = `storefront_customer=${encodeURIComponent(sessionToken)}`;
 const api = (path, options = {}) => {
   const args = [
-    "--silent", "--show-error", "--max-time", "30", "--connect-timeout", "10",
+    "--silent", "--show-error", "--max-time", "30", "--connect-timeout", "10", "--http1.1", "--noproxy", "*",
     "-w", "\\n%{http_code}",
     "--resolve", `${base.hostname}:443:${previewIp}`,
     "-H", `Cookie: ${cookie}`,
