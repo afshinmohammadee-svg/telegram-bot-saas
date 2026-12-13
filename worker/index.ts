@@ -2315,6 +2315,25 @@ function runBusinessAssistantSelfTests(actualData:any){
  for(const item of hours){const found=retrieveBusinessKnowledge(actualData,"ساعات کاری "+String(item.day)).context;checks.push({name:"workspace:hours:"+String(item.day),passed:found.includes(String(item.day)),details:"ساعت کاری از داده ذخیره‌شده قابل بازیابی است."});}
  const booking=actualData?.booking||{};
  if(booking.enabled||booking.notes){const found=retrieveBusinessKnowledge(actualData,"رزرو و نوبت‌دهی").context;checks.push({name:"workspace:booking-settings",passed:found.includes("رزرو و نوبت‌دهی"),details:"تنظیمات رزرو از داده ذخیره‌شده قابل بازیابی است."});}
+ const menuFixture={menuItems:[{id:"menu-a",title:"بازکردن دسته ویژه",description:"",parent:"",actionType:"catalog_category",sourceId:"category-a",enabled:true,sortOrder:1}],catalogCategories:[{id:"category-a",name:"دسته واقعی آزمایشی"}],catalogItems:[],hours:[],booking:{enabled:false,resources:[]},verticalModuleType:"shop"};
+ const resolvedMenu=resolveBusinessMenuAction(menuFixture,"بازکردن دسته ویژه");
+ checks.push({name:"menu:typed-category-action",passed:resolvedMenu?.commandText==="دسته واقعی آزمایشی",details:"گزینه منو با شناسه پایدار به نام واقعی دسته‌بندی متصل است."});
+ checks.push({name:"menu:actual-category-label",passed:buildBusinessRootMenu(menuFixture).includes("دسته واقعی آزمایشی"),details:"نام دسته‌بندی واقعی در منوی ریشه نمایش داده می‌شود."});
+ for(const [type,expectedTitle] of [["insurance","طرح‌ها و خدمات بیمه‌ای"],["realestate","فایل‌های ملک و بازدید"],["education","دوره‌ها و ثبت‌نام"]]){
+   const entries=businessMenuEntries({verticalModuleType:type,verticalModule:{records:[{name:"رکورد آزمایشی"}]},catalogItems:[],hours:[],booking:{enabled:false,resources:[]}});
+   checks.push({name:"menu:industry-template:"+type,passed:entries.some((entry:any)=>entry.title===expectedTitle&&entry.actionType==="industry_records"),details:"قالب صنفی فقط به مسیر داده‌محور همان صنف متصل می‌شود."});
+ }
+ const resourceFixture={booking:{resources:[{id:"resource-a",name:"منبع الف",enabled:true,capacity:1},{id:"resource-b",name:"منبع ب",enabled:true,capacity:1}]}};
+ const assignedResources=bookingResourcesForService(resourceFixture,{id:"service-a",resourceIds:["resource-b"]});
+ checks.push({name:"booking:service-resource-assignment",passed:assignedResources.length===1&&assignedResources[0].id==="resource-b",details:"خدمت فقط منابع مجاز متصل به خودش را دریافت می‌کند."});
+ const overlapStart=new Date("2026-01-10T10:00:00.000Z"),overlapEnd=new Date("2026-01-10T11:00:00.000Z");
+ const overlapRows=[{resource_id:"resource-b",starts_at:overlapStart.toISOString(),ends_at:overlapEnd.toISOString(),buffer_before_minutes:0,buffer_after_minutes:0}];
+ checks.push({name:"booking:independent-resources",passed:resourceHasCapacity(overlapRows,{id:"resource-a",capacity:1},overlapStart,overlapEnd)&&!resourceHasCapacity(overlapRows,{id:"resource-b",capacity:1},overlapStart,overlapEnd),details:"تداخل یک منبع، منبع مستقل دیگر را مسدود نمی‌کند."});
+ const bufferedRows=[{resource_id:"resource-a",starts_at:overlapStart.toISOString(),ends_at:overlapEnd.toISOString(),buffer_before_minutes:0,buffer_after_minutes:15}];
+ checks.push({name:"booking:resource-buffer",passed:!resourceHasCapacity(bufferedRows,{id:"resource-a",capacity:1,bufferBeforeMinutes:0,bufferAfterMinutes:0},overlapEnd,new Date("2026-01-10T11:20:00.000Z")),details:"فاصله پس از رزرو از تداخل بلافاصله بعد جلوگیری می‌کند."});
+ const exceptionDate="2026-01-10",exceptionDay=bookingDayName(exceptionDate);
+ const exceptionHours=bookingHoursForDate({hours:[{day:exceptionDay,enabled:false,open:"09:00",close:"17:00"}],booking:{exceptions:[{date:exceptionDate,closed:false,open:"11:00",close:"13:00"}]}},{hours:[]},exceptionDate);
+ checks.push({name:"booking:calendar-exception-open",passed=Boolean(exceptionHours&&exceptionHours.open==="11:00"&&exceptionHours.close==="13:00"),details:"استثنای تقویم می‌تواند روز تعطیل هفتگی را به‌صورت موردی باز کند."});
  return {passed:checks.filter(x=>x.passed).length,failed:checks.filter(x=>!x.passed).length,total:checks.length,checks,workspace:{industry:actualData?.verticalModuleType||"general",businessName:actualData?.businessInfo?.name||"",profileFields:profileValues.length,catalogItems:items.length,activeProducts:active.length,services:items.filter((x:any)=>x?.type==="service"&&x.available!==false).length,knowledgeItems:knowledgeItems.length,menuItems:menuItems.length,hours:hours.length,bookingEnabled:Boolean(booking.enabled),industryFields:fields,industryRecords:records},actualCatalog:items.map((x:any)=>({name:x.name,type:x.type,price:x.price,priceUnit:x.priceUnit,available:x.available})),actualIndustryRecords:(Array.isArray(module.records)?module.records:[]).map((x:any)=>({name:x?.name,type:actualData?.verticalModuleType||"general",price:x?.price,deposit:x?.deposit,rent:x?.rent,available:x?.available})),actualMenuItems:(Array.isArray(actualData?.menuItems)?actualData.menuItems:[]).map((x:any)=>({title:x?.title,enabled:x?.enabled,price:x?.price,priceUnit:x?.priceUnit}))};
 }
 
