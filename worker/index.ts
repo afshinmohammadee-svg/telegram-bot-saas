@@ -938,7 +938,7 @@ function normalizeBusinessData(input:unknown){
   return {
     botBanner:typeof value.botBanner==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(value.botBanner)?value.botBanner:"",
      serviceDefaultsSeeded:value.serviceDefaultsSeeded===true,
-    menuItems:list(value.menuItems,100).map((x:any,index:number)=>({id:text(x?.id,40),title:text(x?.title,100),description:text(x?.description,1000),parent:text(x?.parent,100),parentId:text(x?.parentId,40),actionType:["custom_message","catalog","catalog_category","booking","my_bookings","order","order_tracking","contact","hours","storefront","industry_records"].includes(String(x?.actionType))?String(x.actionType):"custom_message",sourceType:text(x?.sourceType,40),sourceId:text(x?.sourceId,80),icon:text(x?.icon,16),sortOrder:Number.isFinite(Number(x?.sortOrder))?Math.max(0,Math.min(10000,Number(x.sortOrder))):index,enabled:x?.enabled!==false})),
+    menuItems:list(value.menuItems,100).map((x:any,index:number)=>({id:text(x?.id,40),title:text(x?.title,64),description:text(x?.description,1000),parent:text(x?.parent,64),parentId:text(x?.parentId,40),actionType:["custom_message","catalog","catalog_category","booking","my_bookings","order","order_tracking","contact","hours","storefront","industry_records"].includes(String(x?.actionType))?String(x.actionType):"custom_message",sourceType:text(x?.sourceType,40),sourceId:text(x?.sourceId,80),icon:text(x?.icon,16),sortOrder:Number.isFinite(Number(x?.sortOrder))?Math.max(0,Math.min(10000,Number(x.sortOrder))):index,enabled:x?.enabled!==false})),
     catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),resourceIds:list(x?.resourceIds,50).map((id:any)=>text(id,80)).filter(Boolean),image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})),
     catalogCategories:list(value.catalogCategories,100).map((x:any)=>({id:text(x?.id,40),name:text(x?.name,100),icon:text(x?.icon,16)||"📦",image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})).filter((x:any)=>x.id&&x.name),
     businessInfo:(()=>{const x=value.businessInfo&&typeof value.businessInfo==="object"?value.businessInfo as Record<string,unknown>:{};return {name:text(x.name,120),phone:text(x.phone,80),whatsapp:text(x.whatsapp,80),email:text(x.email,160),address:text(x.address,500),website:text(x.website,300),instagram:text(x.instagram,120),intro:text(x.intro,2000),timezone:text(x.timezone,80)||"Asia/Tehran"}})(),
@@ -2738,7 +2738,7 @@ function businessMenuEntries(data:any){
   const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&!String(item?.parent||"").trim()).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
   for(const item of custom)add({...item,actionType:item.actionType||"custom_message"});
   const categories:any[]=[];
-  const addCategory=(id:string,name:string)=>{const clean=String(name||"").trim();if(clean&&!categories.some(x=>normalizeBookingText(x.title)===normalizeBookingText(clean)))categories.push({title:clean,actionType:"catalog_category",sourceType:"catalog_category",sourceId:String(id||"")});};
+  const addCategory=(id:string,name:string)=>{const clean=String(name||"").trim(),label=clean.slice(0,64);if(clean&&!categories.some(x=>normalizeBookingText(x.title)===normalizeBookingText(label)))categories.push({title:label,actionType:"catalog_category",sourceType:"catalog_category",sourceId:String(id||"")});};
   for(const category of Array.isArray(data?.catalogCategories)?data.catalogCategories:[])addCategory(String(category?.id||""),String(category?.name||""));
   for(const item of Array.isArray(data?.catalogItems)?data.catalogItems:[])if(item?.type!=="service")addCategory(String(item?.categoryId||""),String(item?.category||""));
   for(const category of categories.slice(0,4))add(category);
@@ -2772,7 +2772,7 @@ function resolveBusinessMenuAction(data:any,text:string){
   const actionType=String(selected.actionType||"custom_message"),sourceId=String(selected.sourceId||"");
   if(actionType==="custom_message")return {actionType,commandText:text,answer:String(selected.description||"گزینه «"+selected.title+"» انتخاب شد.")};
   if(actionType==="catalog_category"){
-    const category=(data?.catalogCategories||[]).find((x:any)=>String(x.id||"")===sourceId);
+    const category=(data?.catalogCategories||[]).find((x:any)=>String(x.id||"")===sourceId)||((data?.catalogItems||[]).find((x:any)=>normalizeBookingText(String(x?.category||"")).startsWith(normalized))?{name:(data?.catalogItems||[]).find((x:any)=>normalizeBookingText(String(x?.category||"")).startsWith(normalized))?.category}:null);
     return {actionType,commandText:String(category?.name||selected.title)};
   }
   if(actionType==="contact"){
