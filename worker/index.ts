@@ -2679,10 +2679,11 @@ function bookingResourcesForService(data:any,service:any){
 }
 function bookingHoursForDate(data:any,resource:any,iso:string){
   const weekday=bookingDayName(iso),resourceHours=Array.isArray(resource?.hours)&&resource.hours.length?resource.hours:data?.hours||[];
-  const weekly=resourceHours.find((h:any)=>h.day===weekday&&h.enabled===true);if(!weekly)return null;
+  const weekly=resourceHours.find((h:any)=>h.day===weekday&&h.enabled===true);
   const exception=[...(Array.isArray(data?.booking?.exceptions)?data.booking.exceptions:[]),...(Array.isArray(resource?.exceptions)?resource.exceptions:[])].find((e:any)=>e.date===iso);
   if(exception?.closed)return null;
-  const open=exception?.open||weekly.open,close=exception?.close||weekly.close;
+  if(!weekly&&!(exception?.open&&exception?.close))return null;
+  const open=exception?.open||weekly?.open,close=exception?.close||weekly?.close;
   if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(open))||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(close)))return null;
   return {open:String(open),close:String(close)};
 }
