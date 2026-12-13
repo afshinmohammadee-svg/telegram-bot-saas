@@ -2747,7 +2747,7 @@ function businessMenuEntries(data:any){
   const services=(data?.catalogItems||[]).filter((x:any)=>x&&x.type==="service"&&x.available!==false&&x.name);
   const records=Array.isArray(data?.verticalModule?.records)?data.verticalModule.records.filter((x:any)=>x&&String(x.name||x.title||"").trim()):[];
   if(products.length)add({title:template==="restaurant"?"مشاهده منو":template==="shop"?"مشاهده محصولات":"معرفی محصولات",actionType:"catalog"});
-  if(["insurance","realestate","education"].includes(template)&&records.length)add({title:template==="insurance"?"طرح‌ها و خدمات بیمه‌ای":template==="realestate"?"فایل‌های ملک و بازدید":"دوره‌ها و ثبت‌نام",actionType:"storefront"});
+  if(["insurance","realestate","education"].includes(template)&&records.length)add({title:template==="insurance"?"طرح‌ها و خدمات بیمه‌ای":template==="realestate"?"فایل‌های ملک و بازدید":"دوره‌ها و ثبت‌نام",actionType:"industry_records"});
   if(services.length&&data?.booking?.enabled){
     if(template==="restaurant"&&(data?.booking?.resources||[]).some((r:any)=>r.type==="table"))add({title:"رزرو میز",actionType:"booking"});
     else add({title:template==="clinic"?"رزرو ویزیت":template==="beauty"?"رزرو نوبت":"رزرو وقت",actionType:"booking"});
@@ -2775,7 +2775,21 @@ function resolveBusinessMenuAction(data:any,text:string){
     const category=(data?.catalogCategories||[]).find((x:any)=>String(x.id||"")===sourceId);
     return {actionType,commandText:String(category?.name||selected.title)};
   }
-  const commands:Record<string,string>={catalog:"معرفی محصولات",booking:"رزرو",my_bookings:"رزروهای من",order:"سفارش",order_tracking:"پیگیری سفارش",contact:"تماس با ما",hours:"ساعات کاری",storefront:"صفحه عمومی",industry_records:"صفحه عمومی"};
+  if(actionType==="contact"){
+    const info=data?.businessInfo||{},details=[["تلفن",info.phone],["واتساپ",info.whatsapp],["ایمیل",info.email],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]].filter((x:any)=>String(x[1]||"").trim());
+    return {actionType,commandText:text,answer:details.length?"راه‌های ارتباط با مجموعه:\\n"+details.map((x:any)=>x[0]+": "+x[1]).join("\\n"):"اطلاعات تماس مجموعه هنوز ثبت نشده است."};
+  }
+  if(actionType==="hours"){
+    const rows=(data?.hours||[]).filter((x:any)=>x.enabled===true).map((x:any)=>x.day+": "+x.open+" تا "+x.close);
+    return {actionType,commandText:text,answer:rows.length?"ساعات کاری مجموعه:\\n"+rows.join("\\n"):"ساعات کاری هنوز ثبت نشده است."};
+  }
+  if(actionType==="storefront"){
+    const url=String(data?.storefrontUrl||"").trim();
+    return {actionType,commandText:text,answer:url?"صفحه عمومی کسب‌وکار:\\n"+url:"صفحه عمومی برای این کسب‌وکار فعال نشده است."};
+  }
+  const template=String(data?.verticalModuleType||"general");
+  const industryCommands:Record<string,string>={insurance:"معرفی همه طرح‌های بیمه",realestate:"معرفی همه فایل‌های ملک",education:"معرفی همه دوره‌های آموزشی"};
+  const commands:Record<string,string>={catalog:"معرفی محصولات",booking:"رزرو",my_bookings:"رزروهای من",order:"سفارش",order_tracking:"پیگیری سفارش",industry_records:industryCommands[template]||"معرفی همه خدمات"};
   return {actionType,commandText:commands[actionType]||text};
 }
 async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,data:any){
