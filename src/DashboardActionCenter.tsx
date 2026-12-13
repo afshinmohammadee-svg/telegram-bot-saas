@@ -19,33 +19,48 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
   const [ordersVisible,setOrdersVisible]=useState(false);
   const [reservationsVisible,setReservationsVisible]=useState(false);
   const [integrationsVisible,setIntegrationsVisible]=useState(false);
+  const [resourceErrors,setResourceErrors]=useState({orders:false,reservations:false,integrations:false,crm:false});
   const [extraLoading,setExtraLoading]=useState(true);
 
-  useEffect(()=>{
-    let active=true;
+  async function loadExtra(isActive:()=>boolean=()=>true){
+    setExtraLoading(true);
+    setResourceErrors({orders:false,reservations:false,integrations:false,crm:false});
     const read=async(path:string)=>{
       try{
         const response=await fetch(path,{credentials:"same-origin"});
-        if(!response.ok)return {ok:false,data:null};
-        return {ok:true,data:await response.json()};
-      }catch{return {ok:false,data:null};}
+        if(!response.ok)return {ok:false,status:response.status,data:null};
+        return {ok:true,status:response.status,data:await response.json()};
+      }catch{return {ok:false,status:0,data:null};}
     };
-    void Promise.all([
-      read("/api/business-orders"),
-      read("/api/business-reservations"),
-      read("/api/integrations"),
-      read("/api/crm/leads")
-    ]).then(([orderResult,reservationResult,integrationResult,crmResult])=>{
-      if(!active)return;
-      setOrdersVisible(orderResult.ok);
-      setReservationsVisible(reservationResult.ok);
-      setIntegrationsVisible(integrationResult.ok);
-      setCrmVisible(crmResult.ok);
-      setLeads(Array.isArray(crmResult.data?.leads)?crmResult.data.leads:[]);
-      setOrders(Array.isArray(orderResult.data?.orders)?orderResult.data.orders:[]);
-      setReservations(Array.isArray(reservationResult.data?.reservations)?reservationResult.data.reservations:[]);
-      setIntegrations(Array.isArray(integrationResult.data?.integrations)?integrationResult.data.integrations:[]);
-    }).finally(()=>{if(active)setExtraLoading(false)});
+    try{
+      const [orderResult,reservationResult,integrationResult,crmResult]=await Promise.all([
+        read("/api/business-orders"),
+        read("/api/business-reservations"),
+        read("/api/integrations"),
+        read("/api/crm/leads")
+      ]);
+      if(!isActive())return;
+      const available=(result:{ok:boolean;status:number})=>result.ok||![403,404].includes(result.status);
+      setOrdersVisible(available(orderResult));
+      setReservationsVisible(available(reservationResult));
+      setIntegrationsVisible(available(integrationResult));
+      setCrmVisible(available(crmResult));
+      setResourceErrors({
+        orders:!orderResult.ok&&available(orderResult),
+        reservations:!reservationResult.ok&&available(reservationResult),
+        integrations:!integrationResult.ok&&available(integrationResult),
+        crm:!crmResult.ok&&available(crmResult)
+      });
+      if(orderResult.ok)setOrders(Array.isArray(orderResult.data?.orders)?orderResult.data.orders:[]);
+      if(reservationResult.ok)setReservations(Array.isArray(reservationResult.data?.reservations)?reservationResult.data.reservations:[]);
+      if(integrationResult.ok)setIntegrations(Array.isArray(integrationResult.data?.integrations)?integrationResult.data.integrations:[]);
+      if(crmResult.ok)setLeads(Array.isArray(crmResult.data?.leads)?crmResult.data.leads:[]);
+    }finally{if(isActive())setExtraLoading(false);}
+  }
+
+  useEffect(()=>{
+    let active=true;
+    void loadExtra(()=>active);
     return()=>{active=false};
   },[]);
 
