@@ -2771,12 +2771,13 @@ function businessMenuEntries(data:any){
   if(services.length&&data?.booking?.enabled){
     if(template==="restaurant"&&(data?.booking?.resources||[]).some((r:any)=>r.type==="table"))add({title:"رزرو میز",actionType:"booking"});
     else add({title:template==="clinic"?"رزرو ویزیت":template==="beauty"?"رزرو نوبت":"رزرو وقت",actionType:"booking"});
-    add({title:"رزروهای من",actionType:"my_bookings"});
   }
-  if(data?.canOrder&&products.length){add({title:"ثبت سفارش",actionType:"order"});add({title:"پیگیری سفارش",actionType:"order_tracking"});}
-  if(data?.storefrontUrl)add({title:"صفحه عمومی",actionType:"storefront"});
-  if((data?.hours||[]).some((x:any)=>x.enabled===true))add({title:"ساعات کاری",actionType:"hours"});
+  if(data?.canOrder&&products.length)add({title:"ثبت سفارش",actionType:"order"});
   add({title:template==="insurance"?"تماس با کارشناس":"تماس با ما",actionType:"contact"});
+  if(services.length&&data?.booking?.enabled)add({title:"رزروهای من",actionType:"my_bookings"});
+  if(data?.canOrder&&products.length)add({title:"پیگیری سفارش",actionType:"order_tracking"});
+  if((data?.hours||[]).some((x:any)=>x.enabled===true))add({title:"ساعات کاری",actionType:"hours"});
+  if(data?.storefrontUrl)add({title:"صفحه عمومی",actionType:"storefront"});
   return entries;
 }
 function buildBusinessRootMenu(data:any):string[]{
