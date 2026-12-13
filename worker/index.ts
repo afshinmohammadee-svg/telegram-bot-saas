@@ -3039,8 +3039,36 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   const save=async(state:any)=>pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{catalogBrowse}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(state)]);
   if(isHome){await clear();return null;}
   const products=(data?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false&&x.type!=="service");
-  const categories=Array.from(new Set(products.map((x:any)=>String(x.category||"").trim()).filter(Boolean))).sort((a:string,b:string)=>a.localeCompare(b,"fa"));
-  if(products.some((x:any)=>!String(x.category||"").trim()))categories.push("سایر محصولات");
+  // Category identity is the catalog category ID, never its mutable display name.
+  // Keep explicitly-created empty categories visible and add legacy product categories.
+  const categories:any[]=[];
+  const categoryById=new Map<string,any>();
+  const categoryByName=new Map<string,any>();
+  const addCategory=(id:string,name:string)=>{
+    const cleanId=String(id||"").trim(),cleanName=String(name||"").trim();
+    if(!cleanId||!cleanName)return null;
+    const existing=categoryById.get(cleanId)||categoryByName.get(normalizeBookingText(cleanName));
+    if(existing){categoryById.set(cleanId,existing);categoryByName.set(normalizeBookingText(cleanName),existing);return existing;}
+    const category={id:cleanId,name:cleanName};
+    categories.push(category);categoryById.set(cleanId,category);categoryByName.set(normalizeBookingText(cleanName),category);
+    return category;
+  };
+  for(const category of Array.isArray(data?.catalogCategories)?data.catalogCategories:[]){
+    addCategory(String(category?.id||""),String(category?.name||""));
+  }
+  for(const item of products){
+    const name=String(item.category||"").trim()||"سایر محصولات";
+    const categoryId=String(item.categoryId||"").trim();
+    if(categoryId&&!categoryById.has(categoryId))addCategory(categoryId,name);
+    else if(!categoryByName.has(normalizeBookingText(name)))addCategory("legacy:"+normalizeBookingText(name),name);
+  }
+  const productCategory=(item:any)=>{
+    const id=String(item?.categoryId||"").trim();
+    if(id&&categoryById.has(id))return categoryById.get(id);
+    const name=String(item?.category||"").trim()||"سایر محصولات";
+    return categoryByName.get(normalizeBookingText(name))||null;
+  };
+  const categoryProductCount=(category:any)=>products.filter((item:any)=>productCategory(item)?.id===category.id).length;
   const stateResult=await pool.query("SELECT metadata->'catalogBrowse' AS browse FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let state=stateResult.rows[0]?.browse||null;
   if(!isIntro&&isBusinessFactRequest(data,text)){await clear();return null;}
@@ -3055,8 +3083,23 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
     const pageSize=12;
     const start=Math.max(0,Number(state.categoryPage||0))*pageSize;
     const visible=categories.slice(start,start+pageSize);
-    const lines=visible.map((category:string,i:number)=>(start+i+1)+". "+category+" ("+(category==="سایر محصولات"?products.filter((x:any)=>!String(x.category||"").trim()).length:products.filter((x:any)=>String(x.category||"").trim()===category).length)+")");
-    const options=visible.map((_:string,i:number)=>"دسته "+(i+1));
+    const lines=visible.map((category:any,i:number)=>(start+i+1)+". "+category.name+" ("+categoryProductCount(category)+")");
+    // Instagram quick replies are limited to 20 characters; keep labels unique
+    // and persist their category IDs so selection never depends on a mutable name.
+    const usedLabels=new Set<string>();
+    const categoryOptions=visible.map((category:any)=>{
+      const chars=Array.from(category.name);
+      const base=chars.length<=20?category.name:chars.slice(0,19).join("")+"…";
+      let label=base,ordinal=2;
+      while(usedLabels.has(normalizeBookingText(label))){
+        const suffix=" "+ordinal++;
+        label=Array.from(base).slice(0,Math.max(1,20-Array.from(suffix).length)).join("")+suffix;
+      }
+      usedLabels.add(normalizeBookingText(label));
+      return {id:category.id,label};
+    });
+    state.categoryOptions=categoryOptions;
+    const options=categoryOptions.map((option:any)=>option.label);
     if(start>0)options.push("دسته‌های قبلی");
     if(start+pageSize<categories.length)options.push("دسته‌های بعدی");
     options.push("همه محصولات","جستجوی محصولات","🏠 منوی اصلی");
@@ -3086,27 +3129,32 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
     state.category=null;
     state.page=0;
     state.searching=false;
-  }else if(/^دسته\s+\d+$/.test(normalized)){
-    const index=Number(normalized.match(/\d+/)?.[0]||0)-1;
-    const category=categories[Math.max(0,Number(state.categoryPage||0))*12+index];
-    if(category){state.category=category;state.query="";state.page=0;}
-  }else if(normalized==="همه محصولات"){
-    state.category=null;state.query="";state.page=0;
-  }else if(normalized==="صفحه بعد"){
-    state.page=Number(state.page||0)+1;
-  }else if(normalized==="صفحه قبل"){
-    state.page=Math.max(0,Number(state.page||0)-1);
-  }else if(normalized&&!/^(?:🏠 منوی اصلی|منوی اصلی)$/.test(normalized)){
-    state.query=String(text||"").trim().slice(0,100);
-    state.category=null;
-    state.page=0;
+  }else{
+    const categoryOption=Array.isArray(state.categoryOptions)?state.categoryOptions.find((option:any)=>normalizeBookingText(String(option?.label||""))===normalized):null;
+    const legacyIndex=/^دسته\s+\d+$/.test(normalized)?Number(normalized.match(/\d+/)?.[0]||0)-1:-1;
+    const selectedCategory=categoryOption
+      ?categories.find((category:any)=>category.id===String(categoryOption.id))
+      :legacyIndex>=0?categories[Math.max(0,Number(state.categoryPage||0))*12+legacyIndex]
+      :categories.find((category:any)=>normalizeBookingText(category.name)===normalized);
+    if(selectedCategory){state.categoryId=selectedCategory.id;state.category=selectedCategory.name;state.query="";state.page=0;}
+    else if(normalized==="همه محصولات"){state.categoryId=null;state.category=null;state.query="";state.page=0;}
+    else if(normalized==="صفحه بعد"){state.page=Number(state.page||0)+1;}
+    else if(normalized==="صفحه قبل"){state.page=Math.max(0,Number(state.page||0)-1);}
+    else if(normalized&&!/^(?:🏠 منوی اصلی|منوی اصلی)$/.test(normalized)){state.query=String(text||"").trim().slice(0,100);state.categoryId=null;state.category=null;state.page=0;}
   }
   let filtered=products;
   if(state.query){
     const q=normalizeBookingText(String(state.query));
     filtered=filtered.filter((x:any)=>normalizeBookingText([x.name,x.category,x.subcategory,x.description].filter(Boolean).join(" ")).includes(q));
-  }else if(state.category){
-    filtered=state.category==="سایر محصولات"?filtered.filter((x:any)=>!String(x.category||"").trim()):filtered.filter((x:any)=>String(x.category||"").trim()===String(state.category));
+  }else if(state.categoryId||state.category){
+    const selectedCategory=categories.find((category:any)=>category.id===String(state.categoryId||""))||categories.find((category:any)=>normalizeBookingText(category.name)===normalizeBookingText(String(state.category||"")));
+    if(!selectedCategory){
+      state={category:null,categoryId:null,page:0,query:"",searching:false,categoryPage:0};
+      return await renderCategories();
+    }
+    state.categoryId=selectedCategory.id;
+    state.category=selectedCategory.name;
+    filtered=filtered.filter((item:any)=>productCategory(item)?.id===selectedCategory.id);
   }
   const pageSize=4;
   const pageCount=Math.max(1,Math.ceil(filtered.length/pageSize));
@@ -3118,7 +3166,8 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   if(state.page>0)options.push("صفحه قبل");
   if(state.page<pageCount-1)options.push("صفحه بعد");
   options.push("دسته‌بندی‌ها","جستجوی محصولات","🏠 منوی اصلی");
-  const title=state.query?"نتایج جستجو برای «"+state.query+"»":state.category?"دسته «"+state.category+"»":"همه محصولات";
+  const selectedCategory=categories.find((category:any)=>category.id===String(state.categoryId||""));
+  const title=state.query?"نتایج جستجو برای «"+state.query+"»":selectedCategory?"دسته «"+selectedCategory.name+"»":"همه محصولات";
   const lines=noPhoto.map((x:any)=>String(x.name)+(x.price?" — "+x.price+" "+(x.priceUnit||"تومان"):" — قیمت توافقی/ثبت نشده"));
   const answer=filtered.length
     ?"🛍️ "+title+"\nصفحه "+(state.page+1)+" از "+pageCount+" · "+filtered.length+" محصول"
