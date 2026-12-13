@@ -2325,6 +2325,10 @@ function runBusinessAssistantSelfTests(actualData:any){
    const entries=businessMenuEntries({verticalModuleType:type,verticalModule:{records:[{name:"رکورد آزمایشی"}]},catalogItems:[],hours:[],booking:{enabled:false,resources:[]}});
    checks.push({name:"menu:industry-template:"+type,passed:entries.some((entry:any)=>entry.title===expectedTitle&&entry.actionType==="industry_records"),details:"قالب صنفی فقط به مسیر داده‌محور همان صنف متصل می‌شود."});
  }
+ for(const [type,expectedTitle] of [["shop","فهرست کالاها"],["beauty","خدمات زیبایی"],["clinic","خدمات پزشکی"],["restaurant","منوی غذا"],["general","خدمات و اطلاعات"]]){
+   const entries=businessMenuEntries({verticalModuleType:type,verticalModule:{records:[{name:"رکورد آزمایشی"}]},catalogItems:[],hours:[],booking:{enabled:false,resources:[]}});
+   checks.push({name:"menu:industry-record-fallback:"+type,passed:entries.some((entry:any)=>entry.title===expectedTitle&&entry.actionType==="industry_records"),details:"اگر کاتالوگ عملیاتی خالی باشد، منوی صنفی به رکوردهای واقعی متصل می‌شود."});
+ }
  const resourceFixture={booking:{resources:[{id:"resource-a",name:"منبع الف",enabled:true,capacity:1},{id:"resource-b",name:"منبع ب",enabled:true,capacity:1}]}};
  const assignedResources=bookingResourcesForService(resourceFixture,{id:"service-a",resourceIds:["resource-b"]});
  checks.push({name:"booking:service-resource-assignment",passed:assignedResources.length===1&&assignedResources[0].id==="resource-b",details:"خدمت فقط منابع مجاز متصل به خودش را دریافت می‌کند."});
