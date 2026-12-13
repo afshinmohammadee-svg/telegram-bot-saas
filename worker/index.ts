@@ -2319,6 +2319,8 @@ function runBusinessAssistantSelfTests(actualData:any){
  const resolvedMenu=resolveBusinessMenuAction(typedMenuFixture,"بازکردن دسته ویژه");
  checks.push({name:"menu:typed-category-action",passed:resolvedMenu?.commandText==="دسته واقعی آزمایشی",details:"گزینه منو با شناسه پایدار به نام واقعی دسته‌بندی متصل است."});
  checks.push({name:"menu:actual-category-label",passed:buildBusinessRootMenu(typedMenuFixture).includes("دسته واقعی آزمایشی"),details:"نام دسته‌بندی واقعی در منوی ریشه نمایش داده می‌شود."});
+ const deletedCategoryFixture={catalogCategoriesManaged:true,catalogCategories:[],catalogItems:[{id:"orphan-product",type:"product",name:"کالای بدون دسته",categoryId:"deleted-category",category:"دسته حذف‌شده",available:true}],menuItems:[{id:"stale-menu",title:"دسته حذف‌شده",actionType:"catalog_category",sourceId:"deleted-category",enabled:true}],hours:[],booking:{resources:[]}};
+ checks.push({name:"menu:deleted-category-hidden",passed:!buildBusinessRootMenu(deletedCategoryFixture).includes("دسته حذف‌شده"),details:"حذف دسته، گزینه قدیمی و ارجاع یتیم را از منوی ربات حذف می‌کند."});
  for(const [type,expectedTitle] of [["insurance","طرح‌ها و خدمات بیمه‌ای"],["realestate","فایل‌های ملک و بازدید"],["education","دوره‌ها و ثبت‌نام"]]){
    const entries=businessMenuEntries({verticalModuleType:type,verticalModule:{records:[{name:"رکورد آزمایشی"}]},catalogItems:[],hours:[],booking:{enabled:false,resources:[]}});
    checks.push({name:"menu:industry-template:"+type,passed:entries.some((entry:any)=>entry.title===expectedTitle&&entry.actionType==="industry_records"),details:"قالب صنفی فقط به مسیر داده‌محور همان صنف متصل می‌شود."});
@@ -2755,7 +2757,8 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
 function businessMenuEntries(data:any){
   const entries:any[]=[],seen=new Set<string>();
   const add=(entry:any)=>{const title=String(entry?.title||"").trim(),key=normalizeBookingText(title);if(!title||!key||seen.has(key))return;seen.add(key);entries.push({...entry,title});};
-  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&!String(item?.parent||"").trim()).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
+  const knownCategoryIds=new Set((Array.isArray(data?.catalogCategories)?data.catalogCategories:[]).map((category:any)=>String(category?.id||"")));
+  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&!String(item?.parent||"").trim()&&(item.actionType!=="catalog_category"||!data?.catalogCategoriesManaged||knownCategoryIds.has(String(item.sourceId||"")))).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
   for(const item of custom)add({...item,actionType:item.actionType||"custom_message"});
   const categories:any[]=[];
   const addCategory=(id:string,name:string)=>{const clean=String(name||"").trim(),label=clean.slice(0,64);if(clean&&!categories.some(x=>normalizeBookingText(x.title)===normalizeBookingText(label)))categories.push({title:label,actionType:"catalog_category",sourceType:"catalog_category",sourceId:String(id||"")});};
@@ -2786,7 +2789,9 @@ function buildBusinessRootMenu(data:any):string[]{
 }
 function resolveBusinessMenuAction(data:any,text:string){
   const normalized=normalizeBookingText(text);
-  const entries=[...(Array.isArray(data?.menuItems)?data.menuItems.filter((item:any)=>item?.enabled!==false):[]),...businessMenuEntries(data)];
+  const knownCategoryIds=new Set((Array.isArray(data?.catalogCategories)?data.catalogCategories:[]).map((category:any)=>String(category?.id||"")));
+  const validMenuItems=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&(item.actionType!=="catalog_category"||!data?.catalogCategoriesManaged||knownCategoryIds.has(String(item.sourceId||""))));
+  const entries=[...validMenuItems,...businessMenuEntries(data)];
   const selected=entries.find((item:any)=>normalizeBookingText(String(item?.title||""))===normalized);
   if(!selected)return null;
   const children=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&String(item?.parent||"")===String(selected.title));
