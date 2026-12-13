@@ -2046,3 +2046,12 @@ select option{
   .portal-action-card-head b{font-size:12px}
   .portal-action-row b{font-size:11px}
 }
+
+
+/* Dashboard resource failures stay visible and offer a direct retry. */
+.portal-action-resource-error{display:grid;gap:6px;padding:14px 10px;margin-top:8px;border:1px solid #f0d7d2;border-radius:9px;background:#fff8f6;color:#98584f;font-size:11px}
+.portal-action-resource-error b{font-size:11px;color:#8f493f}
+.portal-action-resource-error span{color:#92756f;font-size:10px;line-height:1.7}
+.portal-action-resource-error button{display:inline-flex;align-items:center;justify-content:center;gap:6px;justify-self:start;min-height:30px;padding:5px 9px;border:1px solid #e8c9c3;border-radius:7px;background:#fff;color:#96574d;font:inherit;font-size:10px;cursor:pointer}
+.portal-action-resource-error button:hover{background:#fff0ed}
+.portal-action-resource-error button:disabled{opacity:.55;cursor:wait}
