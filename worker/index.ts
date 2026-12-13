@@ -2836,9 +2836,10 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   else if(back){if(path.length)path.pop();}
   else{
     const parentKey=path[path.length-1]||"";
+    const legacyChild=items.find((item:any)=>String(item.parent||"")===parentKey&&item.parentId);
     const parentItem=items.find((item:any)=>String(item.id||"")===parentKey)
       ||items.find((item:any)=>String(item.title||"")===parentKey)
-      ||items.find((candidate:any)=>String(candidate.parent||"")===parentKey&&candidate.parentId&&items.some((parent:any)=>String(parent.id)===String(candidate.parentId)&&String(parent.title)!==parentKey));
+      ||(legacyChild?items.find((item:any)=>String(item.id||"")===String(legacyChild.parentId)):null);
     const parentId=String(parentItem?.id||parentKey),parentTitle=String(parentItem?.title||parentKey);
     const selected=items.find((item:any)=>{
       const itemParentId=String(item.parentId||"");
