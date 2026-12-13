@@ -2763,7 +2763,7 @@ function businessMenuEntries(data:any){
   const entries:any[]=[],seen=new Set<string>();
   const add=(entry:any)=>{const title=String(entry?.title||"").trim(),key=normalizeBookingText(title);if(!title||!key||seen.has(key))return;seen.add(key);entries.push({...entry,title});};
   const knownCategoryIds=new Set((Array.isArray(data?.catalogCategories)?data.catalogCategories:[]).map((category:any)=>String(category?.id||"")));
-  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&!String(item?.parent||"").trim()&&(item.actionType!=="catalog_category"||!data?.catalogCategoriesManaged||knownCategoryIds.has(String(item.sourceId||"")))).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
+  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&!String(item?.parentId||item?.parent||"").trim()&&(item.actionType!=="catalog_category"||!data?.catalogCategoriesManaged||knownCategoryIds.has(String(item.sourceId||"")))).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
   for(const item of custom)add({...item,actionType:item.actionType||"custom_message"});
   const categories:any[]=[];
   const addCategory=(id:string,name:string)=>{const clean=String(name||"").trim(),label=clean.slice(0,64);if(clean&&!categories.some(x=>normalizeBookingText(x.title)===normalizeBookingText(label)))categories.push({title:label,actionType:"catalog_category",sourceType:"catalog_category",sourceId:String(id||"")});};
@@ -2799,7 +2799,7 @@ function resolveBusinessMenuAction(data:any,text:string){
   const entries=[...validMenuItems,...businessMenuEntries(data)];
   const selected=entries.find((item:any)=>normalizeBookingText(String(item?.title||""))===normalized);
   if(!selected)return null;
-  const children=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&String(item?.parent||"")===String(selected.title));
+  const children=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&(item.parentId?String(item.parentId)===String(selected.id):String(item?.parent||"")===String(selected.title)));
   if(children.length)return null;
   const actionType=String(selected.actionType||"custom_message"),sourceId=String(selected.sourceId||"");
   if(actionType==="custom_message")return {actionType,commandText:text,answer:String(selected.description||"گزینه «"+selected.title+"» انتخاب شد.")};
@@ -2826,7 +2826,7 @@ function resolveBusinessMenuAction(data:any,text:string){
 }
 async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,data:any){
   const normalized=normalizeBookingText(text);
-  const main=/^(?:\/start(?:@[a-z0-9_]+)?(?:\s+.*)?|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/i.test(normalized);
+  const main=/^(?:\\/start(?:@[a-z0-9_]+)?(?:\\s+.*)?|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/i.test(normalized);
   const back=/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized);
   const items=(data?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title))));
   const state=await pool.query("SELECT metadata->'menuPath' AS menu_path FROM public.channel_conversations WHERE id=$1",[conversationId]);
@@ -2835,21 +2835,30 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   if(main)path=[];
   else if(back){if(path.length)path.pop();}
   else{
-    const parent=path[path.length-1]||"";
-    const selected=items.find((x:any)=>String(x.parent||"")===parent&&normalizeBookingText(String(x.title))===normalized);
+    const parentKey=path[path.length-1]||"";
+    const parentItem=items.find((item:any)=>String(item.id||"")===parentKey)
+      ||items.find((item:any)=>String(item.title||"")===parentKey)
+      ||items.find((candidate:any)=>String(candidate.parent||"")===parentKey&&candidate.parentId&&items.some((parent:any)=>String(parent.id)===String(candidate.parentId)&&String(parent.title)!==parentKey));
+    const parentId=String(parentItem?.id||parentKey),parentTitle=String(parentItem?.title||parentKey);
+    const selected=items.find((item:any)=>{
+      const itemParentId=String(item.parentId||"");
+      const parentMatches=parentKey?(itemParentId?itemParentId===parentId:String(item.parent||"")===parentTitle):(!itemParentId&&!String(item.parent||"").trim());
+      return parentMatches&&normalizeBookingText(String(item.title))===normalized;
+    });
     if(!selected)return null;
-    const children=items.filter((x:any)=>String(x.parent||"")===String(selected.title));
-    if(children.length){path.push(String(selected.title));answer="زیرمنوی «"+selected.title+"» را انتخاب کن:";}
+    const children=items.filter((item:any)=>item.parentId?String(item.parentId)===String(selected.id):String(item.parent||"")===String(selected.title));
+    if(children.length){path.push(String(selected.id||selected.title));answer="زیرمنوی «"+selected.title+"» را انتخاب کن:";}
     else answer=String(selected.description||("گزینه «"+selected.title+"» انتخاب شد."));
   }
   if(path.length)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{menuPath}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(path)]);
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'menuPath',updated_at=now() WHERE id=$1",[conversationId]);
-  const parent=path[path.length-1]||"";
+  const parentKey=path[path.length-1]||"";
+  const parentItem=items.find((item:any)=>String(item.id||"")===parentKey)||items.find((item:any)=>String(item.title||"")===parentKey);
+  const parentId=String(parentItem?.id||parentKey),parentTitle=String(parentItem?.title||parentKey);
   const options=path.length
-    ?items.filter((x:any)=>String(x.parent||"")===parent).slice(0,10).map((x:any)=>String(x.title))
+    ?items.filter((item:any)=>item.parentId?String(item.parentId)===parentId:String(item.parent||"")===parentTitle).slice(0,10).map((x:any)=>String(x.title))
     :buildBusinessRootMenu(data);
   if(!answer)answer=path.length?"به این زیرمنو برگشتی. یکی از گزینه‌ها را انتخاب کن.":"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن.";
-  // The root has no navigation buttons; submenus expose both Back and Home.
   return {answer,options:[...options,...(path.length?["↩️ بازگشت","🏠 منوی اصلی"]:[])]};
 }
 async function saveBookingFlow(pool:Pool,conversationId:string,flow:any|null){
