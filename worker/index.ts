@@ -2516,7 +2516,7 @@ async function recordAiTokenUsage(pool:Pool,workspaceId:string,usageEventId:stri
   }catch(error){console.warn("AI token usage event update failed",error instanceof Error?error.message:String(error));}
 }
 async function recordAiHandoff(pool:Pool,workspaceId:string,conversationId:string,channel:string,model:string,reason:string,inputCharacters:number){
-  await pool.query("UPDATE public.channel_conversations SET status=$4,ai_paused=true,handoff_requested_at=now(),handoff_reason=$2,updated_at=now() WHERE id=$1 AND workspace_id=$3",[conversationId,reason,workspaceId,"pending"]);
+  await pool.query("UPDATE public.channel_conversations SET status=$4,ai_paused=false,handoff_requested_at=now(),handoff_reason=$2,updated_at=now() WHERE id=$1 AND workspace_id=$3",[conversationId,reason,workspaceId,"pending"]);
   try{await pool.query("INSERT INTO public.workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,$4,$5,$6)",[workspaceId,conversationId,channel,"handoff","low_knowledge_confidence",model]);}
   catch(error){console.warn("AI handoff decision logging failed",error instanceof Error?error.message:String(error));}
   try{await pool.query("INSERT INTO public.workspace_ai_usage_events(workspace_id,conversation_id,channel,event_type,input_characters,output_characters,reason_code) VALUES($1,$2,$3,$4,$5,0,$6)",[workspaceId,conversationId,channel,"handoff",inputCharacters,"low_knowledge_confidence"]);}
@@ -3418,7 +3418,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET username=EXCLUDED.username,display_name=EXCLUDED.display_name,last_seen_at=now()
     RETURNING id`,[workspaceId,String(from.id),from.username||null,[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||(channel==="bale"?"کاربر بله":channel==="rubika"?"کاربر روبیکا":"کاربر تلگرام"),from.first_name||null,from.last_name||null,from.language_code||null,channel]);
   const conversation=await pool.query(`INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
-    VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status=CASE WHEN channel_conversations.ai_paused THEN channel_conversations.status ELSE 'open' END,updated_at=now() RETURNING id`,
+    VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status=CASE WHEN channel_conversations.ai_paused OR channel_conversations.handoff_requested_at IS NOT NULL THEN channel_conversations.status ELSE 'open' END,updated_at=now() RETURNING id`,
     [workspaceId,accountId,contact.rows[0].id,String(message.chat.id)]);
   const conversationId=conversation.rows[0].id;
   if(isButtonEvent){
