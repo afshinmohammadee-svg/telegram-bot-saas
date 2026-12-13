@@ -2753,11 +2753,10 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
         seenStarts.add(starts.toISOString());
         const displayTime=new Intl.DateTimeFormat("fa-IR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(starts),resourceLabel=resources.length>1&&resource.name?" · "+String(resource.name).slice(0,20):"";
         rows.push({label:bookingDateLabel(iso,today)+" · "+displayTime+resourceLabel,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString(),resourceId:String(resource.id),resourceName:String(resource.name||""),bufferBeforeMinutes:Number(resource.bufferBeforeMinutes)||0,bufferAfterMinutes:Number(resource.bufferAfterMinutes)||0});
-        if(rows.length>=12)return rows;
       }
     }
   }
-  return rows.sort((a,b)=>a.startsAt.localeCompare(b.startsAt));
+  return rows.sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).slice(0,12);
 }
 function businessMenuEntries(data:any){
   const entries:any[]=[],seen=new Set<string>();
