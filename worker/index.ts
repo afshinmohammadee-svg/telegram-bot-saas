@@ -936,7 +936,7 @@ function normalizeBusinessData(input:unknown){
   const text=(v:unknown,max=1200)=>typeof v==="string"?v.trim().slice(0,max):"";
   const list=(v:unknown,max:number)=>Array.isArray(v)?v.slice(0,max):[];
   return {
-    botBanner:typeof value.botBanner==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(value.botBanner)?value.botBanner:"",
+    botBanner:typeof value.botBanner==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(value.botBanner)?value.botBanner:"",catalogCategoriesManaged:value.catalogCategoriesManaged===true,
      serviceDefaultsSeeded:value.serviceDefaultsSeeded===true,
     menuItems:list(value.menuItems,100).map((x:any,index:number)=>({id:text(x?.id,40),title:text(x?.title,64),description:text(x?.description,1000),parent:text(x?.parent,64),parentId:text(x?.parentId,40),actionType:["custom_message","catalog","catalog_category","booking","my_bookings","order","order_tracking","contact","hours","storefront","industry_records"].includes(String(x?.actionType))?String(x.actionType):"custom_message",sourceType:text(x?.sourceType,40),sourceId:text(x?.sourceId,80),icon:text(x?.icon,16),sortOrder:Number.isFinite(Number(x?.sortOrder))?Math.max(0,Math.min(10000,Number(x.sortOrder))):index,enabled:x?.enabled!==false})),
     catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),resourceIds:list(x?.resourceIds,50).map((id:any)=>text(id,80)).filter(Boolean),image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})),
@@ -2759,8 +2759,9 @@ function businessMenuEntries(data:any){
   for(const item of custom)add({...item,actionType:item.actionType||"custom_message"});
   const categories:any[]=[];
   const addCategory=(id:string,name:string)=>{const clean=String(name||"").trim(),label=clean.slice(0,64);if(clean&&!categories.some(x=>normalizeBookingText(x.title)===normalizeBookingText(label)))categories.push({title:label,actionType:"catalog_category",sourceType:"catalog_category",sourceId:String(id||"")});};
-  for(const category of Array.isArray(data?.catalogCategories)?data.catalogCategories:[])addCategory(String(category?.id||""),String(category?.name||""));
-  for(const item of Array.isArray(data?.catalogItems)?data.catalogItems:[])if(item?.type!=="service")addCategory(String(item?.categoryId||""),String(item?.category||""));
+  const storedCategories=Array.isArray(data?.catalogCategories)?data.catalogCategories:[];
+  for(const category of storedCategories)addCategory(String(category?.id||""),String(category?.name||""));
+  if(!data?.catalogCategoriesManaged&&!storedCategories.length)for(const item of Array.isArray(data?.catalogItems)?data.catalogItems:[])if(item?.type!=="service")addCategory(String(item?.categoryId||""),String(item?.category||""));
   for(const category of categories.slice(0,4))add(category);
   const template=String(data?.verticalModuleType||"general");
   const products=(data?.catalogItems||[]).filter((x:any)=>x&&x.type!=="service"&&x.available!==false&&x.name);
@@ -3137,9 +3138,8 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   for(const category of Array.isArray(data?.catalogCategories)?data.catalogCategories:[]){
     addCategory(String(category?.id||""),String(category?.name||""));
   }
-  for(const product of products){
-    const categoryName=String(product.category||"").trim();
-    if(categoryName)addCategory(String(product.categoryId||""),categoryName);
+  if(!data?.catalogCategoriesManaged&&!Array.isArray(data?.catalogCategories)||(!data?.catalogCategoriesManaged&&!data?.catalogCategories?.length)){
+    for(const product of products){const categoryName=String(product.category||"").trim();if(categoryName)addCategory(String(product.categoryId||""),categoryName);}
   }
   const hasUncategorized=products.some((x:any)=>!String(x.categoryId||"").trim()&&!String(x.category||"").trim());
   if(hasUncategorized)addCategory("__uncategorized__","سایر محصولات");
