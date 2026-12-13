@@ -82,6 +82,9 @@ const secondServiceId = testId + "-20";
 const bufferServiceId = testId + "-buffer";
 const resourceAId = testId + "-resource-a";
 const resourceBId = testId + "-resource-b";
+const testCategoryId = testId + "-category";
+const testMenuItemId = testId + "-menu-action";
+const canEditMenus = initialDataResponse.body.canEditMenus === true;
 const makeService = (id, name, duration, resourceIds = []) => ({
   id, type: "service", name, description: "Temporary automated Preview acceptance fixture",
   price: "1000", priceUnit: "تومان", available: true, duration: String(duration), capacity: "1",
@@ -101,6 +104,8 @@ try {
       ...(originalData.booking || {}),
       resources: [...(originalData.booking?.resources || []), makeResource(resourceAId, "QA منبع الف", 15), makeResource(resourceBId, "QA منبع ب")],
     },
+    catalogCategories: [...(originalData.catalogCategories || []), { id: testCategoryId, name: "دسته منوی آزمایشی", icon: "🧪", image: "" }],
+    menuItems: canEditMenus ? [...(originalData.menuItems || []), { id: testMenuItemId, title: "نمایش دسته آزمایشی", description: "", parent: "", actionType: "catalog_category", sourceType: "catalog_category", sourceId: testCategoryId, sortOrder: 9999, enabled: true }] : (originalData.menuItems || []),
     catalogItems: [
       ...originalData.catalogItems,
       makeService(firstServiceId, "QA رزرو ۴۵ دقیقه‌ای", "۴۵ دقیقه", [resourceAId]),
@@ -119,6 +124,12 @@ try {
   assert.equal(current.status, 200);
   let first = current.body.businessData.catalogItems.find(item => item.id === firstServiceId);
   let second = current.body.businessData.catalogItems.find(item => item.id === secondServiceId);
+  if (canEditMenus) {
+    const menuAction = (current.body.businessData.menuItems || []).find(item => item.id === testMenuItemId);
+    assert.equal(menuAction?.actionType, "catalog_category", "Typed menu action was not persisted.");
+    assert.equal(menuAction?.sourceId, testCategoryId, "Menu action lost its stable category ID.");
+    assert.ok((current.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId), "Empty catalog category was not persisted.");
+  }
   assert.equal(first?.duration, "45", "New service duration was not persisted.");
   assert.equal(second?.duration, "20", "Different service duration was not persisted.");
 
@@ -248,6 +259,8 @@ try {
   const withoutFixtures = {
     ...beforeDelete.body.businessData,
     catalogItems: beforeDelete.body.businessData.catalogItems.filter(item => ![firstServiceId, secondServiceId, bufferServiceId].includes(item.id)),
+    catalogCategories: (beforeDelete.body.businessData.catalogCategories || []).filter(category => category.id !== testCategoryId),
+    menuItems: (beforeDelete.body.businessData.menuItems || []).filter(item => item.id !== testMenuItemId),
   };
   const deleteResponse = await api("/api/business-data", { method: "PUT", body: { businessData: withoutFixtures } });
   assert.equal(deleteResponse.status, 200, "Deleting temporary services failed: " + JSON.stringify(deleteResponse.body));
@@ -262,6 +275,7 @@ try {
     serviceDelete: "passed",
     serviceDurations: [45, 20],
     resourceAssignment: "passed",
+    typedMenuAction: canEditMenus ? "passed" : "skipped (menu builder entitlement unavailable)",
     parallelResources: parallelResourceBooking.status,
     sameResourceConflict: sameResourceBooking.status,
     resourceBufferConflict: bufferedBooking.status,
@@ -283,7 +297,7 @@ try {
     if (restore.status !== 200) cleanupError = new Error("Could not restore the original Preview business data: " + JSON.stringify(restore.body));
     else {
       const verify = await api("/api/business-data");
-      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)) || (verify.body.businessData.booking?.resources || []).some(resource => [resourceAId, resourceBId].includes(resource.id))) {
+      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)) || (verify.body.businessData.booking?.resources || []).some(resource => [resourceAId, resourceBId].includes(resource.id)) || (verify.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId) || (verify.body.businessData.menuItems || []).some(item => item.id === testMenuItemId)) {
         cleanupError = new Error("Temporary service fixtures remained after cleanup.");
       }
     }
