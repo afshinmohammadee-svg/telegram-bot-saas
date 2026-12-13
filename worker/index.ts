@@ -2776,7 +2776,8 @@ function businessMenuEntries(data:any){
   const services=(data?.catalogItems||[]).filter((x:any)=>x&&x.type==="service"&&x.available!==false&&x.name);
   const records=Array.isArray(data?.verticalModule?.records)?data.verticalModule.records.filter((x:any)=>x&&String(x.name||x.title||"").trim()):[];
   if(products.length)add({title:template==="restaurant"?"مشاهده منو":template==="shop"?"مشاهده محصولات":"معرفی محصولات",actionType:"catalog"});
-  if(["insurance","realestate","education"].includes(template)&&records.length)add({title:template==="insurance"?"طرح‌ها و خدمات بیمه‌ای":template==="realestate"?"فایل‌های املاک":"دوره‌های آموزشی",actionType:"industry_records"});
+  const recordLabels:Record<string,string>={insurance:"طرح‌ها و خدمات بیمه‌ای",realestate:"فایل‌های املاک",education:"دوره‌های آموزشی",shop:"فهرست کالاها",beauty:"خدمات زیبایی",clinic:"خدمات پزشکی",restaurant:"منوی غذا",general:"خدمات و اطلاعات"};
+  if(records.length&&(["insurance","realestate","education"].includes(template)||(!products.length&&!services.length)))add({title:recordLabels[template]||"اطلاعات صنفی",actionType:"industry_records"});
   if(services.length&&data?.booking?.enabled){
     if(template==="restaurant"&&(data?.booking?.resources||[]).some((r:any)=>r.type==="table"))add({title:"رزرو میز",actionType:"booking"});
     else add({title:template==="clinic"?"رزرو ویزیت":template==="beauty"?"رزرو نوبت":"رزرو وقت",actionType:"booking"});
@@ -2820,7 +2821,7 @@ function resolveBusinessMenuAction(data:any,text:string){
     return {actionType,commandText:text,answer:url?"صفحه عمومی کسب‌وکار:\n"+url:"صفحه عمومی برای این کسب‌وکار فعال نشده است."};
   }
   const template=String(data?.verticalModuleType||"general");
-  const industryCommands:Record<string,string>={insurance:"معرفی همه طرح‌های بیمه",realestate:"معرفی همه فایل‌های ملک",education:"معرفی همه دوره‌های آموزشی"};
+  const industryCommands:Record<string,string>={insurance:"فهرست بیمه‌ها",realestate:"لیست فایل‌های ملکی",education:"لیست دوره‌ها",shop:"لیست محصولات",beauty:"لیست خدمات",clinic:"لیست خدمات",restaurant:"لیست غذاها",general:"لیست خدمات"};
   const commands:Record<string,string>={catalog:"معرفی محصولات",booking:"رزرو",my_bookings:"رزروهای من",order:"سفارش",order_tracking:"پیگیری سفارش",industry_records:industryCommands[template]||"معرفی همه خدمات"};
   return {actionType,commandText:commands[actionType]||text};
 }
