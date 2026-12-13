@@ -2315,10 +2315,10 @@ function runBusinessAssistantSelfTests(actualData:any){
  for(const item of hours){const found=retrieveBusinessKnowledge(actualData,"ساعات کاری "+String(item.day)).context;checks.push({name:"workspace:hours:"+String(item.day),passed:found.includes(String(item.day)),details:"ساعت کاری از داده ذخیره‌شده قابل بازیابی است."});}
  const booking=actualData?.booking||{};
  if(booking.enabled||booking.notes){const found=retrieveBusinessKnowledge(actualData,"رزرو و نوبت‌دهی").context;checks.push({name:"workspace:booking-settings",passed:found.includes("رزرو و نوبت‌دهی"),details:"تنظیمات رزرو از داده ذخیره‌شده قابل بازیابی است."});}
- const menuFixture={menuItems:[{id:"menu-a",title:"بازکردن دسته ویژه",description:"",parent:"",actionType:"catalog_category",sourceId:"category-a",enabled:true,sortOrder:1}],catalogCategories:[{id:"category-a",name:"دسته واقعی آزمایشی"}],catalogItems:[],hours:[],booking:{enabled:false,resources:[]},verticalModuleType:"shop"};
- const resolvedMenu=resolveBusinessMenuAction(menuFixture,"بازکردن دسته ویژه");
+ const typedMenuFixture={menuItems:[{id:"menu-a",title:"بازکردن دسته ویژه",description:"",parent:"",actionType:"catalog_category",sourceId:"category-a",enabled:true,sortOrder:1}],catalogCategories:[{id:"category-a",name:"دسته واقعی آزمایشی"}],catalogItems:[],hours:[],booking:{enabled:false,resources:[]},verticalModuleType:"shop"};
+ const resolvedMenu=resolveBusinessMenuAction(typedMenuFixture,"بازکردن دسته ویژه");
  checks.push({name:"menu:typed-category-action",passed:resolvedMenu?.commandText==="دسته واقعی آزمایشی",details:"گزینه منو با شناسه پایدار به نام واقعی دسته‌بندی متصل است."});
- checks.push({name:"menu:actual-category-label",passed:buildBusinessRootMenu(menuFixture).includes("دسته واقعی آزمایشی"),details:"نام دسته‌بندی واقعی در منوی ریشه نمایش داده می‌شود."});
+ checks.push({name:"menu:actual-category-label",passed:buildBusinessRootMenu(typedMenuFixture).includes("دسته واقعی آزمایشی"),details:"نام دسته‌بندی واقعی در منوی ریشه نمایش داده می‌شود."});
  for(const [type,expectedTitle] of [["insurance","طرح‌ها و خدمات بیمه‌ای"],["realestate","فایل‌های ملک و بازدید"],["education","دوره‌ها و ثبت‌نام"]]){
    const entries=businessMenuEntries({verticalModuleType:type,verticalModule:{records:[{name:"رکورد آزمایشی"}]},catalogItems:[],hours:[],booking:{enabled:false,resources:[]}});
    checks.push({name:"menu:industry-template:"+type,passed:entries.some((entry:any)=>entry.title===expectedTitle&&entry.actionType==="industry_records"),details:"قالب صنفی فقط به مسیر داده‌محور همان صنف متصل می‌شود."});
