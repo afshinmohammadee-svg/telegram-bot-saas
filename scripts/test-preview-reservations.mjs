@@ -79,18 +79,34 @@ assert.equal(reportBefore.total, reportBefore.pending + reportBefore.confirmed +
 const testId = "qa-manual-" + Date.now().toString(36);
 const firstServiceId = testId + "-45";
 const secondServiceId = testId + "-20";
-const makeService = (id, name, duration) => ({
+const bufferServiceId = testId + "-buffer";
+const resourceAId = testId + "-resource-a";
+const resourceBId = testId + "-resource-b";
+const makeService = (id, name, duration, resourceIds = []) => ({
   id, type: "service", name, description: "Temporary automated Preview acceptance fixture",
   price: "1000", priceUnit: "تومان", available: true, duration: String(duration), capacity: "1",
-  category: "", categoryId: "", subcategory: "", image: "", colors: [],
+  category: "", categoryId: "", subcategory: "", image: "", colors: [], resourceIds,
 });
-let reservationId = "";
+const makeResource = (id, name, bufferAfterMinutes = 0) => ({
+  id, name, type: "staff", enabled: true, capacity: 1, serviceIds: [],
+  bufferBeforeMinutes: 0, bufferAfterMinutes, hours: [], exceptions: [],
+});
+let reservationIds = [];
 let dataWasChanged = false;
 let cleanupError = null;
 try {
   const withServices = {
     ...originalData,
-    catalogItems: [...originalData.catalogItems, makeService(firstServiceId, "QA رزرو ۴۵ دقیقه‌ای", "۴۵ دقیقه"), makeService(secondServiceId, "QA رزرو ۲۰ دقیقه‌ای", "۲۰ دقیقه")],
+    booking: {
+      ...(originalData.booking || {}),
+      resources: [...(originalData.booking?.resources || []), makeResource(resourceAId, "QA منبع الف", 15), makeResource(resourceBId, "QA منبع ب")],
+    },
+    catalogItems: [
+      ...originalData.catalogItems,
+      makeService(firstServiceId, "QA رزرو ۴۵ دقیقه‌ای", "۴۵ دقیقه", [resourceAId]),
+      makeService(secondServiceId, "QA رزرو ۲۰ دقیقه‌ای", "۲۰ دقیقه", [resourceBId]),
+      makeService(bufferServiceId, "QA آزمون فاصله رزرو", "۲۰ دقیقه", [resourceAId]),
+    ],
   };
   dataWasChanged = true;
   const saveServices = await api("/api/business-data", { method: "PUT", body: { businessData: withServices } });
@@ -141,7 +157,7 @@ try {
     const day = hours.find(item => item.day === dayName(date));
     if (!day) continue;
     const opening = timeMinutes(day.open), closing = timeMinutes(day.close);
-    for (let minute = opening; minute + 45 <= closing; minute += 15) {
+    for (let minute = opening; minute + 65 <= closing; minute += 15) {
       const time = clockText(minute);
       const start = localDateTimeToUtc(date, time, timezone);
       const end = new Date(start.getTime() + 45 * 60_000);
@@ -170,23 +186,56 @@ try {
     },
   });
   assert.equal(booking.status, 201, "Manual booking failed: " + JSON.stringify(booking.body));
-  reservationId = booking.body.reservation?.id || "";
-  assert.ok(reservationId, "Manual booking response did not include a reservation id.");
+  const firstReservationId = booking.body.reservation?.id || "";
+  if (firstReservationId) reservationIds.push(firstReservationId);
+  assert.ok(firstReservationId, "Manual booking response did not include a reservation id.");
   assert.equal(booking.body.reservation?.status, "confirmed", "Manual booking must be immediately confirmed.");
   assert.equal(booking.body.reservation?.service_name, "QA رزرو ۴۵ دقیقه‌ای");
+  assert.equal(booking.body.reservation?.resource_id, resourceAId, "The service must be assigned to its selected resource.");
 
-  const conflictingBooking = await api("/api/business-reservations", {
+  const parallelResourceBooking = await api("/api/business-reservations", {
     method: "POST",
     body: {
-      customerName: "مشتری آزمایشی دوم",
+      customerName: "مشتری منبع دوم",
       customerPhone: "09000000001",
       serviceId: secondServiceId,
       date: selected.date,
       time: selected.time,
-      notes: "Automated Preview cross-service conflict test.",
+      notes: "Automated Preview independent-resource concurrency test.",
     },
   });
-  assert.equal(conflictingBooking.status, 409, "Overlapping booking for a different service must be rejected: " + JSON.stringify(conflictingBooking.body));
+  assert.equal(parallelResourceBooking.status, 201, "Two different resources must be bookable at the same time: " + JSON.stringify(parallelResourceBooking.body));
+  const secondReservationId = parallelResourceBooking.body.reservation?.id || "";
+  if (secondReservationId) reservationIds.push(secondReservationId);
+  assert.equal(parallelResourceBooking.body.reservation?.resource_id, resourceBId);
+
+  const sameResourceBooking = await api("/api/business-reservations", {
+    method: "POST",
+    body: {
+      customerName: "مشتری همان منبع",
+      customerPhone: "09000000002",
+      serviceId: bufferServiceId,
+      date: selected.date,
+      time: selected.time,
+      notes: "Automated Preview same-resource conflict test.",
+    },
+  });
+  assert.equal(sameResourceBooking.status, 409, "The same resource must reject overlapping bookings even for a different service.");
+
+  const [hour, minute] = selected.time.split(":").map(Number);
+  const bufferedStart = hour * 60 + minute + 45;
+  const bufferedBooking = await api("/api/business-reservations", {
+    method: "POST",
+    body: {
+      customerName: "مشتری فاصله زمانی",
+      customerPhone: "09000000003",
+      serviceId: bufferServiceId,
+      date: selected.date,
+      time: clockText(bufferedStart),
+      notes: "Automated Preview resource buffer test.",
+    },
+  });
+  assert.equal(bufferedBooking.status, 409, "Resource post-buffer must prevent an immediately adjacent booking.");
 
   const reportAfterResponse = await api("/api/business-reservations");
   assert.equal(reportAfterResponse.status, 200);
@@ -198,13 +247,13 @@ try {
   const beforeDelete = await api("/api/business-data");
   const withoutFixtures = {
     ...beforeDelete.body.businessData,
-    catalogItems: beforeDelete.body.businessData.catalogItems.filter(item => item.id !== firstServiceId && item.id !== secondServiceId),
+    catalogItems: beforeDelete.body.businessData.catalogItems.filter(item => ![firstServiceId, secondServiceId, bufferServiceId].includes(item.id)),
   };
   const deleteResponse = await api("/api/business-data", { method: "PUT", body: { businessData: withoutFixtures } });
   assert.equal(deleteResponse.status, 200, "Deleting temporary services failed: " + JSON.stringify(deleteResponse.body));
   const afterDelete = await api("/api/business-data");
   assert.equal(afterDelete.status, 200);
-  assert.ok(!(afterDelete.body.businessData.catalogItems || []).some(item => item.id === firstServiceId || item.id === secondServiceId), "Deleted services are still present.");
+  assert.ok(!(afterDelete.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)), "Deleted services are still present.");
 
   console.log(JSON.stringify({
     result: "passed",
@@ -212,26 +261,29 @@ try {
     serviceEditPriceAndDuration: "passed",
     serviceDelete: "passed",
     serviceDurations: [45, 20],
+    resourceAssignment: "passed",
+    parallelResources: parallelResourceBooking.status,
+    sameResourceConflict: sameResourceBooking.status,
+    resourceBufferConflict: bufferedBooking.status,
     weeklyReport: "passed",
     manualBooking: booking.body.reservation.status,
-    crossServiceOverlap: conflictingBooking.status,
     testDate: selected.date,
     externalNotifications: false,
   }, null, 2));
 } finally {
-  if (reservationId) {
+  for (const reservationId of reservationIds) {
     const finish = await api("/api/business-reservations", {
       method: "PUT",
       body: { id: reservationId, status: "completed" },
     });
-    if (finish.status !== 200) cleanupError = new Error("Could not close the temporary test reservation: " + JSON.stringify(finish.body));
+    if (finish.status !== 200) cleanupError = new Error("Could not close a temporary test reservation: " + JSON.stringify(finish.body));
   }
   if (dataWasChanged) {
     const restore = await api("/api/business-data", { method: "PUT", body: { businessData: originalData } });
     if (restore.status !== 200) cleanupError = new Error("Could not restore the original Preview business data: " + JSON.stringify(restore.body));
     else {
       const verify = await api("/api/business-data");
-      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => item.id === firstServiceId || item.id === secondServiceId)) {
+      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)) || (verify.body.businessData.booking?.resources || []).some(resource => [resourceAId, resourceBId].includes(resource.id))) {
         cleanupError = new Error("Temporary service fixtures remained after cleanup.");
       }
     }
