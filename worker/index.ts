@@ -2718,9 +2718,17 @@ function buildBusinessRootMenu(data:any):string[]{
     .filter((item:any)=>item?.enabled!==false&&String(item?.title||"").trim()&&!String(item?.parent||"").trim())
     .map((item:any)=>String(item.title).trim())
     .filter((title:string)=>!reserved.test(normalizeBookingText(title)))
-    .slice(0,8)
-    .map((title:string)=>title);
-  const menu=[...custom,"معرفی محصولات"];
+    .slice(0,6);
+  // Real catalog categories are first-class root-menu entries. The full catalog
+  // browser remains available for categories beyond the compact root menu.
+  const categoryNames:string[]=[];
+  const addCategory=(value:any)=>{
+    const name=String(value||"").trim();
+    if(name&&!categoryNames.some(x=>normalizeBookingText(x)===normalizeBookingText(name)))categoryNames.push(name);
+  };
+  for(const category of Array.isArray(data?.catalogCategories)?data.catalogCategories:[])addCategory(category?.name);
+  for(const item of Array.isArray(data?.catalogItems)?data.catalogItems:[])if(item?.type!=="service")addCategory(item?.category);
+  const menu=[...custom,...categoryNames.slice(0,5),"معرفی محصولات"];
   if(data?.canOrder)menu.push("ثبت سفارش");
   menu.push("پیگیری سفارش","پشتیبانی");
   return [...new Set(menu)].slice(0,12);
@@ -3067,7 +3075,14 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   if(isIntro){
     state={categoryId:null,category:null,page:0,query:"",searching:false,categoryPage:0,categoryOptions:[]};
     await save(state);
-  }else if(!state)return null;
+  }else if(!state){
+    // A category button on the root menu should open that category directly,
+    // without forcing the customer through an extra generic "products" step.
+    const rootCategory=categories.find(x=>normalizeBookingText(x.name)===normalized);
+    if(!rootCategory)return null;
+    state={categoryId:rootCategory.id,category:rootCategory.name,page:0,query:"",searching:false,categoryPage:0,categoryOptions:[]};
+    await save(state);
+  }
 
   const isProductChoice=normalized.startsWith("انتخاب:");
   const isOrderAction=/^(?:ثبت سفارش|سفارش|سفارش جدید|خرید|خرید محصولات|شروع سفارش|سبد خرید|لغو سفارش|انصراف از سفارش|پیگیری سفارش|پیگیری|وضعیت سفارش|رزرو|رزرو وقت|پشتیبانی|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|ساعات کاری|ساعت کاری)$/.test(normalized);
