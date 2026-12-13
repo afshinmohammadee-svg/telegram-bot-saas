@@ -2988,9 +2988,9 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
       const resolvedMenuAction=resolveBusinessMenuAction(businessData,incomingText);
       const commandText=resolvedMenuAction?.commandText||incomingText;
-      const businessFactRequest=isBusinessFactRequest(businessData,commandText);
+      const catalogReply=await handleBusinessCatalog(pool,conversationId,commandText,businessData);
+      const businessFactRequest=!catalogReply&&isBusinessFactRequest(businessData,commandText);
       const businessFactReply=businessFactRequest?buildBusinessFactReply(businessData,commandText):null;
-      const catalogReply=businessFactRequest?null:await handleBusinessCatalog(pool,conversationId,commandText,businessData);
       const orderReply=(businessFactRequest||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,"instagram",senderId,senderId,commandText,businessData,env);
       const bookingReply=(businessFactRequest||catalogReply||orderReply)?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,commandText,businessData,env);
       const menuReply=bookingReply||orderReply||catalogReply||businessFactRequest||resolvedMenuAction?null:await handleBusinessMenu(pool,conversationId,commandText,businessData);
