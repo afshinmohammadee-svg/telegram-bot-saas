@@ -1610,7 +1610,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(request.method==="GET"){
     if(!hasWorkspacePermission(workspace,"reservations.read"))return json({error:"مجوز مشاهده رزروها برای شما فعال نیست."},403);
     const [result,workspaces,profile]=await Promise.all([
-      pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]),
+      pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]),
       pool.query(`SELECT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1 WHERE (w.owner_user_id=$1 OR m.user_id=$1) AND (m.role IS NULL OR m.role=ANY($2::text[])) ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at`,[session.user.id,["owner","admin","operator","viewer"]]),
       pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId])
     ]);
@@ -2735,7 +2735,7 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
 function businessMenuEntries(data:any){
   const entries:any[]=[],seen=new Set<string>();
   const add=(entry:any)=>{const title=String(entry?.title||"").trim(),key=normalizeBookingText(title);if(!title||!key||seen.has(key))return;seen.add(key);entries.push({...entry,title});};
-  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&!String(item?.parent||"").trim()).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0));
+  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&!String(item?.parent||"").trim()).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
   for(const item of custom)add({...item,actionType:item.actionType||"custom_message"});
   const categories:any[]=[];
   const addCategory=(id:string,name:string)=>{const clean=String(name||"").trim();if(clean&&!categories.some(x=>normalizeBookingText(x.title)===normalizeBookingText(clean)))categories.push({title:clean,actionType:"catalog_category",sourceType:"catalog_category",sourceId:String(id||"")});};
@@ -2767,6 +2767,8 @@ function resolveBusinessMenuAction(data:any,text:string){
   const entries=[...(Array.isArray(data?.menuItems)?data.menuItems.filter((item:any)=>item?.enabled!==false):[]),...businessMenuEntries(data)];
   const selected=entries.find((item:any)=>normalizeBookingText(String(item?.title||""))===normalized);
   if(!selected)return null;
+  const children=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&String(item?.parent||"")===String(selected.title));
+  if(children.length)return null;
   const actionType=String(selected.actionType||"custom_message"),sourceId=String(selected.sourceId||"");
   if(actionType==="custom_message")return {actionType,commandText:text,answer:String(selected.description||"گزینه «"+selected.title+"» انتخاب شد.")};
   if(actionType==="catalog_category"){
