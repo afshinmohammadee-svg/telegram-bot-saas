@@ -3727,7 +3727,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const activeReply=orderReply||bookingReply;
   // One keyboard contract for all channels: flow options stay exact; root menus never show Back.
   const replyLabels=activeReply?.options?.length?activeReply.options:(catalogReply?.options?.length?catalogReply.options:menuReply?.options||menuLabels);
-  if(isMainMenuCommand&&visitorStorefrontUrl&&!replyLabels.includes("🌐 صفحه خدمات و سفارش"))replyLabels.push("🌐 صفحه خدمات و سفارش");
+  if(isMainMenuCommand&&visitorStorefrontUrl&&!replyLabels.some((label:string)=>/صفحه عمومی|صفحه خدمات و سفارش/.test(label)))replyLabels.push("🌐 صفحه خدمات و سفارش");
   const photoItemsForButtons=(catalogReply?.photoItems||[]).slice(0,4);
   const allButtonLabels=Array.from(new Set([...replyLabels,...photoItemsForButtons.map((item:any)=>"انتخاب: "+String(item.name).slice(0,48))]));
   const buttonMap:Record<string,string>={},buttonIds:Record<string,string>={};
