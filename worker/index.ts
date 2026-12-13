@@ -2701,10 +2701,11 @@ function bookingResourcesForService(data:any,service:any){
 function bookingHoursForDate(data:any,resource:any,iso:string){
   const weekday=bookingDayName(iso),resourceHours=Array.isArray(resource?.hours)&&resource.hours.length?resource.hours:data?.hours||[];
   const weekly=resourceHours.find((h:any)=>h.day===weekday&&h.enabled===true);
-  const exception=[...(Array.isArray(data?.booking?.exceptions)?data.booking.exceptions:[]),...(Array.isArray(resource?.exceptions)?resource.exceptions:[])].find((e:any)=>e.date===iso);
-  if(exception?.closed)return null;
-  if(!weekly&&!(exception?.open&&exception?.close))return null;
-  const open=exception?.open||weekly?.open,close=exception?.close||weekly?.close;
+  const globalException=(Array.isArray(data?.booking?.exceptions)?data.booking.exceptions:[]).find((e:any)=>e.date===iso);
+  const resourceException=(Array.isArray(resource?.exceptions)?resource.exceptions:[]).find((e:any)=>e.date===iso);
+  if(globalException?.closed||resourceException?.closed)return null;
+  if(!weekly&&!((globalException?.open||resourceException?.open)&&(globalException?.close||resourceException?.close)))return null;
+  const open=resourceException?.open||globalException?.open||weekly?.open,close=resourceException?.close||globalException?.close||weekly?.close;
   if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(open))||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(close)))return null;
   return {open:String(open),close:String(close)};
 }
