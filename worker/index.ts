@@ -2966,45 +2966,50 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id`,
       [conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
       if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
+      const quickPayload=String(event.message?.quick_reply?.payload||"");
+      const quickMapResult=quickPayload?await pool.query("SELECT metadata->'instagramQuickReplies' AS quick_replies FROM public.channel_conversations WHERE id=$1",[conversationId]):{rows:[]};
+      const incomingText=String(quickMapResult.rows[0]?.quick_replies?.[quickPayload]||textBody);
       const takeover=await pool.query("SELECT ai_paused FROM public.channel_conversations WHERE id=$1",[conversationId]);
       if(takeover.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
       const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
-      const businessFactRequest=isBusinessFactRequest(businessData,textBody);
-      const businessFactReply=businessFactRequest?buildBusinessFactReply(businessData,textBody):null;
-      const bookingReply=businessFactRequest?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,textBody,businessData,env);
-      const menuReply=bookingReply||businessFactRequest?null:await handleBusinessMenu(pool,conversationId,textBody,businessData);
+      const resolvedMenuAction=resolveBusinessMenuAction(businessData,incomingText);
+      const commandText=resolvedMenuAction?.commandText||incomingText;
+      const businessFactRequest=isBusinessFactRequest(businessData,commandText);
+      const businessFactReply=businessFactRequest?buildBusinessFactReply(businessData,commandText):null;
+      const catalogReply=businessFactRequest?null:await handleBusinessCatalog(pool,conversationId,commandText,businessData);
+      const orderReply=(businessFactRequest||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,"instagram",senderId,senderId,commandText,businessData,env);
+      const bookingReply=(businessFactRequest||catalogReply||orderReply)?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,commandText,businessData,env);
+      const menuReply=bookingReply||orderReply||catalogReply||businessFactRequest||resolvedMenuAction?null:await handleBusinessMenu(pool,conversationId,commandText,businessData);
       const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
       const aiEntitlement=await workspaceEntitlements(pool,workspaceId);
-      let answer=bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
+      let answer=resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
       if(!answer&&ai.rows[0]?.enabled&&hasWorkspaceFeature(aiEntitlement,"aiReplies")){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
           const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
-          const sources=await retrieveInsuranceSources(textBody);
-          const businessKnowledge=retrieveBusinessKnowledge(businessData,textBody);
+          const sources=await retrieveInsuranceSources(incomingText);
+          const businessKnowledge=retrieveBusinessKnowledge(businessData,incomingText);
           const catalogContext=buildCatalogKnowledgeContext(businessData);
-          const completeBusinessContext=[businessKnowledge.context,catalogContext].filter(Boolean).join("\n\n");
-          const confidence=Math.max(businessKnowledge.confidence,knowledgeCoverage(sources.map(source=>source.content),textBody));
+          const completeBusinessContext=[businessKnowledge.context,catalogContext].filter(Boolean).join("\\n\\n");
+          const confidence=Math.max(businessKnowledge.confidence,knowledgeCoverage(sources.map(source=>source.content),incomingText));
           const threshold=Number(ai.rows[0]?.confidence_threshold??0.75);
           const fallback=ai.rows[0]?.fallback_behavior==="safe_reply"?"safe_reply":"handoff";
-          if(!isConversationalGreeting(textBody)&&confidence<threshold&&fallback==="handoff"){
+          if(!isConversationalGreeting(incomingText)&&confidence<threshold&&fallback==="handoff"){
             const reason="اطلاعات ثبت‌شده برای پاسخ مطمئن کافی نبود؛ میزان تطابق منابع "+Math.round(confidence*100)+"٪ است.";
-            await recordAiHandoff(pool,workspaceId,conversationId,"instagram",model,reason,textBody.length);
+            await recordAiHandoff(pool,workspaceId,conversationId,"instagram",model,reason,incomingText.length);
             answer="برای اینکه اطلاعات نادرست ندهم، پیام شما را به کارشناس ارجاع دادم. پس از بررسی، پاسخ‌تان را همین‌جا دریافت می‌کنید.";
-          }else if(!isConversationalGreeting(textBody)&&confidence<threshold&&fallback==="safe_reply"){
+          }else if(!isConversationalGreeting(incomingText)&&confidence<threshold&&fallback==="safe_reply"){
             answer="برای پاسخ دقیق، اطلاعات کافی در دسترس ندارم. لطفاً جزئیات بیشتری بفرست.";
           }else{
             const inputLimit=configuredEntitlementLimit(aiEntitlement,"ai_input_characters_max");
-            if(inputLimit!==null&&textBody.length>inputLimit){
-              answer="متن پیام از سقف طول ورودی دستیار در پلن فعلی بیشتر است. لطفاً پیام کوتاه‌تری بفرست.";
-            }else{
-              const aiMessages=businessAssistantMessages(ai.rows[0].system_prompt||"",textBody,sources,completeBusinessContext,businessData);
+            if(inputLimit!==null&&incomingText.length>inputLimit)answer="متن پیام از سقف طول ورودی دستیار در پلن فعلی بیشتر است. لطفاً پیام کوتاه‌تری بفرست.";
+            else{
+              const aiMessages=businessAssistantMessages(ai.rows[0].system_prompt||"",incomingText,sources,completeBusinessContext,businessData);
               const aiInput:Record<string,unknown>={messages:aiMessages,max_tokens:1400};
               if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-              const usageEventId=await reserveAiRequest(pool,workspaceId,conversationId,"instagram",textBody.length,aiEntitlement);
-              if(!usageEventId){
-                answer="سهمیه پاسخ خودکار این پلن به پایان رسیده است. لطفاً بعداً دوباره پیام بده یا با مجموعه تماس بگیر.";
-              }else{
+              const usageEventId=await reserveAiRequest(pool,workspaceId,conversationId,"instagram",incomingText.length,aiEntitlement);
+              if(!usageEventId)answer="سهمیه پاسخ خودکار این پلن به پایان رسیده است. لطفاً بعداً دوباره پیام بده یا با مجموعه تماس بگیر.";
+              else{
                 const generated=await env.AI.run(model,aiInput);
                 const generatedText=(generated as {response?:string;choices?:{message?:{content?:string}}[]}).response||(generated as {choices?:{message?:{content?:string}}[]}).choices?.[0]?.message?.content||"";
                 const outputLimit=configuredEntitlementLimit(aiEntitlement,"ai_output_characters_max");
@@ -3014,38 +3019,29 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
               }
             }
           }
-          if(answer){
-            const menu=(businessData?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,13);
-            const labels=[...(menu.length?menu.map((x:any)=>x.title):["محصولات و خدمات","ساعات کاری","تماس با ما"]),"↩️ بازگشت","🏠 منوی اصلی"];
-            if(businessData?.booking?.enabled){if(!labels.some((x:string)=>/رزرو وقت|نوبت/.test(x)))labels.push("رزرو وقت");if(!labels.some((x:string)=>/رزروهای من|نوبت های من|نوبت‌های من/.test(x)))labels.push("رزروهای من");}
-            const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
-            const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),quick_replies:labels.map((title:string,i:number)=>({content_type:"text",title:title.slice(0,20),payload:"BUSINESS_MENU_"+i}))}})});
-            const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
-            if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer)]);
-          }
         }catch(error){console.error("Instagram AI reply failed",error)}
       }
-      if(menuReply?.answer){
-        try{
-          const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
-          const labels=(menuReply.options||[]).slice(0,13);
-          const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),...(labels.length?{quick_replies:labels.map((title:string,i:number)=>({content_type:"text",title:title.slice(0,20),payload:"MENU_"+i}))}:{})}})});
-          const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
-          if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer)]);
-          else console.error("Instagram menu reply failed",sentData.error?.message||"unknown Meta API error");
-        }catch(error){console.error("Instagram menu reply delivery failed",error)}
-      }
-      if(bookingReply?.answer){
-        try{
-          const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
-          const labels=[...(bookingReply.options||[]).filter((x:string)=>x!=="↩️ بازگشت"&&x!=="🏠 منوی اصلی"),"↩️ بازگشت","🏠 منوی اصلی"].slice(0,13);
-          const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:senderId},message:{text:formatChannelAnswer(answer),...(labels.length?{quick_replies:labels.map((title:string,i:number)=>({content_type:"text",title:title.slice(0,20),payload:"BOOKING_"+i}))}:{})}})});
-          const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
-          if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer)]);
-          else console.error("Instagram booking reply failed",sentData.error?.message||"unknown Meta API error");
-        }catch(error){console.error("Instagram booking reply delivery failed",error)}
-      }
-      await completeChannelWebhookEvent(pool,activeEventId);
+      if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های زیر را انتخاب کن.";
+      const replyOptions=bookingReply?.options?.length?bookingReply.options:orderReply?.options?.length?orderReply.options:catalogReply?.options?.length?catalogReply.options:menuReply?.options?.length?menuReply.options:businessMenuEntries(businessData).slice(0,13).map((item:any)=>String(item.title));
+      const usedTitles=new Set<string>(),quickReplyMap:Record<string,string>={};
+      const quickReplies=replyOptions.slice(0,13).map((label:string)=>{
+        let title=String(label).trim().slice(0,20),baseTitle=title;
+        if(usedTitles.has(title)){const suffix=" "+String(usedTitles.size+1);title=baseTitle.slice(0,20-suffix.length)+suffix;}
+        usedTitles.add(title);
+        const payload="MENU_"+crypto.randomUUID().replace(/-/g,"").slice(0,16);
+        quickReplyMap[payload]=String(label);
+        return {content_type:"text",title,payload};
+      });
+      await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{instagramQuickReplies}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(quickReplyMap)]);
+      try{
+        const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
+        const messagePayload={recipient:{id:senderId},message:{text:formatChannelAnswer(answer),...(quickReplies.length?{quick_replies:quickReplies}:{})}};
+        const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(messagePayload)});
+        const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
+        if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer)]);
+        else console.error("Instagram reply delivery failed",sentData.error?.message||"unknown Meta API error");
+      }catch(error){console.error("Instagram reply delivery failed",error)}
+            await completeChannelWebhookEvent(pool,activeEventId);
       activeEventId=null;
     }
   }
