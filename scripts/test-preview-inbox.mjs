@@ -137,7 +137,7 @@ const operatorBots = await expectStatus(await api("/api/bots", operatorCookie), 
 assert.equal(operatorBots.canManage, false, "Operator must not manage bots");
 const operatorIntegrations = await expectStatus(await api("/api/integrations", operatorCookie), 200, "Read-only operator integrations access");
 assert.equal(operatorIntegrations.canManage, false, "Operator must not manage channel connections");
-const operatorBusinessData = await expectStatus(await api("/api/business-data", operatorCookie), 200, "Read-only operator business data access");
+const operatorBusinessData = await expectStatus(await apiRetryTransient("/api/business-data", operatorCookie), 200, "Read-only operator business data access");
 assert.equal(operatorBusinessData.canManage, false, "Operator must not edit business data");
 const operatorBusinessModules = await expectStatus(await api("/api/business-modules", operatorCookie), 200, "Read-only operator business module access");
 assert.equal(operatorBusinessModules.canManage, false, "Operator must not edit business modules");
