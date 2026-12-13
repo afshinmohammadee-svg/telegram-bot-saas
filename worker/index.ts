@@ -2718,7 +2718,7 @@ function buildBusinessRootMenu(data:any):string[]{
     .filter((item:any)=>item?.enabled!==false&&String(item?.title||"").trim()&&!String(item?.parent||"").trim())
     .map((item:any)=>String(item.title).trim())
     .filter((title:string)=>!reserved.test(normalizeBookingText(title)))
-    .slice(0,6);
+    .slice(0,4);
   // Real catalog categories are first-class root-menu entries. The full catalog
   // browser remains available for categories beyond the compact root menu.
   const categoryNames:string[]=[];
@@ -2728,7 +2728,7 @@ function buildBusinessRootMenu(data:any):string[]{
   };
   for(const category of Array.isArray(data?.catalogCategories)?data.catalogCategories:[])addCategory(category?.name);
   for(const item of Array.isArray(data?.catalogItems)?data.catalogItems:[])if(item?.type!=="service")addCategory(item?.category);
-  const menu=[...custom,...categoryNames.slice(0,5),"معرفی محصولات"];
+  const menu=[...custom,...categoryNames.slice(0,4),"معرفی محصولات"];
   if(data?.canOrder)menu.push("ثبت سفارش");
   menu.push("پیگیری سفارش","پشتیبانی");
   return [...new Set(menu)].slice(0,12);
