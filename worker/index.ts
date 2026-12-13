@@ -2825,7 +2825,7 @@ function resolveBusinessMenuAction(data:any,text:string){
 }
 async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,data:any){
   const normalized=normalizeBookingText(text);
-  const main=/^(?:\\/start(?:@[a-z0-9_]+)?(?:\\s+.*)?|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/i.test(normalized);
+  const main=/^(?:\/start(?:@[a-z0-9_]+)?(?:\s+.*)?|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/i.test(normalized);
   const back=/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized);
   const items=(data?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title))));
   const state=await pool.query("SELECT metadata->'menuPath' AS menu_path FROM public.channel_conversations WHERE id=$1",[conversationId]);
