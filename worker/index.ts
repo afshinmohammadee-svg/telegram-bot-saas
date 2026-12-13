@@ -2321,7 +2321,7 @@ function runBusinessAssistantSelfTests(actualData:any){
  checks.push({name:"menu:actual-category-label",passed:buildBusinessRootMenu(typedMenuFixture).includes("دسته واقعی آزمایشی"),details:"نام دسته‌بندی واقعی در منوی ریشه نمایش داده می‌شود."});
  const deletedCategoryFixture={catalogCategoriesManaged:true,catalogCategories:[],catalogItems:[{id:"orphan-product",type:"product",name:"کالای بدون دسته",categoryId:"deleted-category",category:"دسته حذف‌شده",available:true}],menuItems:[{id:"stale-menu",title:"دسته حذف‌شده",actionType:"catalog_category",sourceId:"deleted-category",enabled:true}],hours:[],booking:{resources:[]}};
  checks.push({name:"menu:deleted-category-hidden",passed:!buildBusinessRootMenu(deletedCategoryFixture).includes("دسته حذف‌شده"),details:"حذف دسته، گزینه قدیمی و ارجاع یتیم را از منوی ربات حذف می‌کند."});
- for(const [type,expectedTitle] of [["insurance","طرح‌ها و خدمات بیمه‌ای"],["realestate","فایل‌های ملک و بازدید"],["education","دوره‌ها و ثبت‌نام"]]){
+ for(const [type,expectedTitle] of [["insurance","طرح‌ها و خدمات بیمه‌ای"],["realestate","فایل‌های املاک"],["education","دوره‌های آموزشی"]]){
    const entries=businessMenuEntries({verticalModuleType:type,verticalModule:{records:[{name:"رکورد آزمایشی"}]},catalogItems:[],hours:[],booking:{enabled:false,resources:[]}});
    checks.push({name:"menu:industry-template:"+type,passed:entries.some((entry:any)=>entry.title===expectedTitle&&entry.actionType==="industry_records"),details:"قالب صنفی فقط به مسیر داده‌محور همان صنف متصل می‌شود."});
  }
@@ -2776,7 +2776,7 @@ function businessMenuEntries(data:any){
   const services=(data?.catalogItems||[]).filter((x:any)=>x&&x.type==="service"&&x.available!==false&&x.name);
   const records=Array.isArray(data?.verticalModule?.records)?data.verticalModule.records.filter((x:any)=>x&&String(x.name||x.title||"").trim()):[];
   if(products.length)add({title:template==="restaurant"?"مشاهده منو":template==="shop"?"مشاهده محصولات":"معرفی محصولات",actionType:"catalog"});
-  if(["insurance","realestate","education"].includes(template)&&records.length)add({title:template==="insurance"?"طرح‌ها و خدمات بیمه‌ای":template==="realestate"?"فایل‌های ملک و بازدید":"دوره‌ها و ثبت‌نام",actionType:"industry_records"});
+  if(["insurance","realestate","education"].includes(template)&&records.length)add({title:template==="insurance"?"طرح‌ها و خدمات بیمه‌ای":template==="realestate"?"فایل‌های املاک":"دوره‌های آموزشی",actionType:"industry_records"});
   if(services.length&&data?.booking?.enabled){
     if(template==="restaurant"&&(data?.booking?.resources||[]).some((r:any)=>r.type==="table"))add({title:"رزرو میز",actionType:"booking"});
     else add({title:template==="clinic"?"رزرو ویزیت":template==="beauty"?"رزرو نوبت":"رزرو وقت",actionType:"booking"});
