@@ -938,12 +938,12 @@ function normalizeBusinessData(input:unknown){
   return {
     botBanner:typeof value.botBanner==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(value.botBanner)?value.botBanner:"",
      serviceDefaultsSeeded:value.serviceDefaultsSeeded===true,
-    menuItems:list(value.menuItems,100).map((x:any)=>({id:text(x?.id,40),title:text(x?.title,100),description:text(x?.description,1000),parent:text(x?.parent,100),enabled:x?.enabled!==false})),
-    catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})),
+    menuItems:list(value.menuItems,100).map((x:any,index:number)=>({id:text(x?.id,40),title:text(x?.title,100),description:text(x?.description,1000),parent:text(x?.parent,100),parentId:text(x?.parentId,40),actionType:["custom_message","catalog","catalog_category","booking","my_bookings","order","order_tracking","contact","hours","storefront","industry_records"].includes(String(x?.actionType))?String(x.actionType):"custom_message",sourceType:text(x?.sourceType,40),sourceId:text(x?.sourceId,80),icon:text(x?.icon,16),sortOrder:Number.isFinite(Number(x?.sortOrder))?Math.max(0,Math.min(10000,Number(x.sortOrder))):index,enabled:x?.enabled!==false})),
+    catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),resourceIds:list(x?.resourceIds,50).map((id:any)=>text(id,80)).filter(Boolean),image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})),
     catalogCategories:list(value.catalogCategories,100).map((x:any)=>({id:text(x?.id,40),name:text(x?.name,100),icon:text(x?.icon,16)||"📦",image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})).filter((x:any)=>x.id&&x.name),
     businessInfo:(()=>{const x=value.businessInfo&&typeof value.businessInfo==="object"?value.businessInfo as Record<string,unknown>:{};return {name:text(x.name,120),phone:text(x.phone,80),whatsapp:text(x.whatsapp,80),email:text(x.email,160),address:text(x.address,500),website:text(x.website,300),instagram:text(x.instagram,120),intro:text(x.intro,2000),timezone:text(x.timezone,80)||"Asia/Tehran"}})(),
     hours:list(value.hours,7).map((x:any)=>({day:text(x?.day,20),enabled:x?.enabled===true,open:text(x?.open,5),close:text(x?.close,5)})),
-    booking:(()=>{const x=value.booking&&typeof value.booking==="object"?value.booking as Record<string,unknown>:{};return {enabled:x.enabled===true,slotMinutes:text(x.slotMinutes,4),advanceDays:text(x.advanceDays,4),notes:text(x.notes,1000)}})(),
+    booking:(()=>{const x=value.booking&&typeof value.booking==="object"?value.booking as Record<string,unknown>:{};const resources=list(x.resources,50).map((r:any)=>({id:text(r?.id,80),name:text(r?.name,100),type:["staff","doctor","room","table","equipment","vehicle","other"].includes(String(r?.type))?String(r.type):"other",enabled:r?.enabled!==false,capacity:Math.max(1,Math.min(100,Number(r?.capacity)||1)),serviceIds:list(r?.serviceIds,100).map((id:any)=>text(id,80)).filter(Boolean),bufferBeforeMinutes:Math.max(0,Math.min(240,Number(r?.bufferBeforeMinutes)||0)),bufferAfterMinutes:Math.max(0,Math.min(240,Number(r?.bufferAfterMinutes)||0)),hours:list(r?.hours,7).map((h:any)=>({day:text(h?.day,20),enabled:h?.enabled===true,open:text(h?.open,5),close:text(h?.close,5)})),exceptions:list(r?.exceptions,100).map((e:any)=>({date:text(e?.date,10),closed:e?.closed===true,open:text(e?.open,5),close:text(e?.close,5)}))})).filter((r:any)=>r.id&&r.name);const exceptions=list(x.exceptions,200).map((e:any)=>({date:text(e?.date,10),closed:e?.closed===true,open:text(e?.open,5),close:text(e?.close,5)})).filter((e:any)=>/^\\d{4}-\\d{2}-\\d{2}$/.test(e.date));return {enabled:x.enabled===true,slotMinutes:text(x.slotMinutes,4),advanceDays:text(x.advanceDays,4),notes:text(x.notes,1000),resources,exceptions}})(),
     knowledgeItems:list(value.knowledgeItems,200).map((x:any)=>({id:text(x?.id,40),title:text(x?.title,180),content:text(x?.content,5000),category:text(x?.category,60)||"faq",sourceLabel:text(x?.sourceLabel,160)||"ثبت‌شده توسط مدیر",updatedAt:text(x?.updatedAt,40)||new Date().toISOString(),enabled:x?.enabled!==false})).filter((x:any)=>x.id&&x.title&&x.content)
   };
 }
@@ -2673,44 +2673,65 @@ function bookingDateLabel(iso:string,today:string){
   const p=new Intl.DateTimeFormat("fa-IR-u-ca-persian",{timeZone:"UTC",day:"numeric"}).format(new Date(iso+"T12:00:00Z"));
   return bookingDayName(iso)+" "+p;
 }
+function bookingResourcesForService(data:any,service:any){
+  const configured=Array.isArray(data?.booking?.resources)?data.booking.resources.filter((r:any)=>r&&r.enabled!==false&&r.id&&r.name):[];
+  if(!configured.length){const match=normalizeBookingText(String(service?.capacity||"")).match(/\\d+/);return [{id:"__default__",name:"",capacity:match?Math.max(1,Math.min(100,Number(match[0]))):1,bufferBeforeMinutes:0,bufferAfterMinutes:0,hours:[]}];}
+  const assigned=Array.isArray(service?.resourceIds)?service.resourceIds.map(String):[];
+  return configured.filter((r:any)=>(!assigned.length||assigned.includes(String(r.id)))&&(!Array.isArray(r.serviceIds)||!r.serviceIds.length||r.serviceIds.includes(String(service?.id||"")))).map((r:any)=>({...r,capacity:Math.max(1,Math.min(100,Number(r.capacity)||1))}));
+}
+function bookingHoursForDate(data:any,resource:any,iso:string){
+  const weekday=bookingDayName(iso),resourceHours=Array.isArray(resource?.hours)&&resource.hours.length?resource.hours:data?.hours||[];
+  const weekly=resourceHours.find((h:any)=>h.day===weekday&&h.enabled===true);if(!weekly)return null;
+  const exception=[...(Array.isArray(data?.booking?.exceptions)?data.booking.exceptions:[]),...(Array.isArray(resource?.exceptions)?resource.exceptions:[])].find((e:any)=>e.date===iso);
+  if(exception?.closed)return null;
+  const open=exception?.open||weekly.open,close=exception?.close||weekly.close;
+  if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(open))||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(close)))return null;
+  return {open:String(open),close:String(close)};
+}
+async function bookingConflictRows(db:any,workspaceId:string,resources:any[],rangeStart:Date,rangeEnd:Date,publicScope=false){
+  const ids=resources.map((r:any)=>String(r.id));
+  if(publicScope)return db.query("SELECT resource_id,starts_at,ends_at,buffer_before_minutes,buffer_after_minutes FROM public.app_get_booking_resource_conflicts($1,$2::text[],$3,$4)",[workspaceId,ids,rangeStart.toISOString(),rangeEnd.toISOString()]);
+  return db.query("SELECT resource_id,starts_at,ends_at,buffer_before_minutes,buffer_after_minutes FROM public.business_reservations WHERE workspace_id=$1 AND (resource_id=ANY($2::text[]) OR resource_id IS NULL) AND status IN ('requested','confirmed') AND starts_at<$4+interval '4 hours' AND ends_at>$3-interval '4 hours'",[workspaceId,ids,rangeStart.toISOString(),rangeEnd.toISOString()]);
+}
+function resourceHasCapacity(existing:any[],resource:any,starts:Date,ends:Date){
+  const before=Math.max(0,Math.min(240,Number(resource.bufferBeforeMinutes)||0)),after=Math.max(0,Math.min(240,Number(resource.bufferAfterMinutes)||0));
+  const candidateStart=starts.getTime()-before*60000,candidateEnd=ends.getTime()+after*60000;
+  const used=existing.filter((r:any)=>{
+    const rowResource=r.resource_id==null?"__legacy__":String(r.resource_id);if(rowResource!==String(resource.id)&&rowResource!=="__legacy__")return false;
+    const rowStart=new Date(r.starts_at).getTime()-Math.max(0,Number(r.buffer_before_minutes)||0)*60000,rowEnd=new Date(r.ends_at).getTime()+Math.max(0,Number(r.buffer_after_minutes)||0)*60000;
+    return rowStart<candidateEnd&&rowEnd>candidateStart;
+  }).length;
+  return used<Math.max(1,Number(resource.capacity)||1);
+}
+async function findAvailableBookingResource(db:any,workspaceId:string,data:any,service:any,startsAt:string|Date,endsAt:string|Date,publicScope=false){
+  const resources=bookingResourcesForService(data,service);if(!resources.length)return null;
+  const starts=new Date(startsAt),ends=new Date(endsAt),rows=await bookingConflictRows(db,workspaceId,resources,starts,ends,publicScope);
+  return resources.find((resource:any)=>resourceHasCapacity(rows.rows||[],resource,starts,ends))||null;
+}
 async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,service:any,onlyDate?:string,publicScope=false){
-  const booking=data?.booking||{},timezone=bookingTimezone(data);
-  const advance=Math.max(1,Math.min(90,Number(booking.advanceDays)||14));
-  const step=Math.max(5,Math.min(240,Number(booking.slotMinutes)||30));
-  const duration=bookingDuration(service,step),today=localDateInZone(new Date(),timezone);
-  const startDate=onlyDate||today, endDate=onlyDate||addIsoDays(today,advance);
-  const rangeStart=localDateTimeToUtc(startDate,"00:00",timezone);
-  const rangeEnd=localDateTimeToUtc(addIsoDays(endDate,1),"00:00",timezone);
-  const existing=publicScope?await pool.query("SELECT service_id,starts_at,ends_at FROM public.app_get_booking_conflicts($1,NULL::text,$2,$3)",[workspaceId,rangeStart.toISOString(),rangeEnd.toISOString()]):await pool.query("SELECT service_id,starts_at,ends_at FROM public.business_reservations WHERE workspace_id=$1 AND status IN ('requested','confirmed') AND starts_at<$3 AND ends_at>$2",[workspaceId,rangeStart.toISOString(),rangeEnd.toISOString()]);
-  const rows:any[]=[];
-  const days=(data?.hours||[]).filter((x:any)=>x.enabled===true);
-  const capacityText=normalizeBookingText(String(service?.capacity||""));
-  const capMatch=capacityText.match(/\d+/);
-  const capacity=capMatch?Math.max(1,Math.min(100,Number(capMatch[0]))):1;
-  for(let offset=0;offset<=advance;offset++){
-    const iso=addIsoDays(today,offset);
-    if(iso<startDate||iso>endDate)continue;
-    const day=days.find((x:any)=>x.day===bookingDayName(iso));
-    if(!day||!/^([01]\d|2[0-3]):[0-5]\d$/.test(day.open)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(day.close))continue;
-    const [oh,om]=day.open.split(":").map(Number),[ch,cm]=day.close.split(":").map(Number);
-    const open=oh*60+om,close=ch*60+cm;
-    for(let minute=open;minute+duration<=close;minute+=step){
-      const clock=String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
-      const starts=localDateTimeToUtc(iso,clock,timezone),ends=new Date(starts.getTime()+duration*60000);
-      if(starts.getTime()<Date.now()+5*60000)continue;
-      // Reject wall-clock times that cannot round-trip in this timezone (for example DST gaps).
-      const localParts=new Intl.DateTimeFormat("en-GB",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(starts);
-      const localValue=(key:string)=>localParts.find((part:any)=>part.type===key)?.value||"";
-      if(localValue("year")+"-"+localValue("month")+"-"+localValue("day")!==iso||localValue("hour")+":"+localValue("minute")!==clock)continue;
-      const used=existing.rows.filter((r:any)=>new Date(r.starts_at).getTime()<ends.getTime()&&new Date(r.ends_at).getTime()>starts.getTime()).length;
-      if(used>=capacity)continue;
-      const displayTime=new Intl.DateTimeFormat("fa-IR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(starts);
-      const label=bookingDateLabel(iso,today)+" · "+displayTime;
-      rows.push({label,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString()});
-      if(rows.length>=12)return rows;
+  const booking=data?.booking||{},timezone=bookingTimezone(data),advance=Math.max(1,Math.min(90,Number(booking.advanceDays)||14));
+  const step=Math.max(5,Math.min(240,Number(booking.slotMinutes)||30)),duration=bookingDuration(service,step),today=localDateInZone(new Date(),timezone);
+  const startDate=onlyDate||today,endDate=onlyDate||addIsoDays(today,advance),rangeStart=localDateTimeToUtc(startDate,"00:00",timezone),rangeEnd=localDateTimeToUtc(addIsoDays(endDate,1),"00:00",timezone);
+  const resources=bookingResourcesForService(data,service);if(!resources.length)return [];
+  const existing=await bookingConflictRows(pool,workspaceId,resources,rangeStart,rangeEnd,publicScope),rows:any[]=[];
+  for(const resource of resources){
+    for(let offset=0;offset<=advance;offset++){
+      const iso=addIsoDays(today,offset);if(iso<startDate||iso>endDate)continue;
+      const schedule=bookingHoursForDate(data,resource,iso);if(!schedule)continue;
+      const [oh,om]=schedule.open.split(":").map(Number),[ch,cm]=schedule.close.split(":").map(Number),open=oh*60+om,close=ch*60+cm;
+      for(let minute=open;minute+duration<=close;minute+=step){
+        const clock=String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0"),starts=localDateTimeToUtc(iso,clock,timezone),ends=new Date(starts.getTime()+duration*60000);
+        if(starts.getTime()<Date.now()+5*60000)continue;
+        const parts=new Intl.DateTimeFormat("en-GB",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(starts),get=(key:string)=>parts.find((part:any)=>part.type===key)?.value||"";
+        if(get("year")+"-"+get("month")+"-"+get("day")!==iso||get("hour")+":"+get("minute")!==clock)continue;
+        if(!resourceHasCapacity(existing.rows||[],resource,starts,ends))continue;
+        const displayTime=new Intl.DateTimeFormat("fa-IR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(starts),resourceLabel=resources.length>1&&resource.name?" · "+resource.name:"";
+        rows.push({label:bookingDateLabel(iso,today)+" · "+displayTime+resourceLabel,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString(),resourceId:String(resource.id),resourceName:String(resource.name||""),bufferBeforeMinutes:Number(resource.bufferBeforeMinutes)||0,bufferAfterMinutes:Number(resource.bufferAfterMinutes)||0});
+        if(rows.length>=12)return rows;
+      }
     }
   }
-  return rows;
+  return rows.sort((a,b)=>a.startsAt.localeCompare(b.startsAt));
 }
 function buildBusinessRootMenu(data:any):string[]{
   const reserved=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ثبت سفارش|پیگیری سفارش|پشتیبانی|بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i;
