@@ -110,6 +110,6 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
         <button type="button" className="portal-action-more" onClick={()=>onNavigate("integrations")}>مدیریت اتصال‌ها <ArrowLeft size={14}/></button>
       </article>}
     </div>}
-    {!dashboardLoading&&!error&&<div className={total? "portal-action-foot":"portal-action-foot is-clear"}><Inbox size={15}/>{total?<>در مجموع <b>{total.toLocaleString("fa-IR")}</b> مورد برای بررسی در بخش‌های عملیاتی وجود دارد.</>: "فعلاً مورد فوری برای رسیدگی ثبت نشده است."}{channelIssues.length>0&&<> · <b>{channelIssues.length.toLocaleString("fa-IR")}</b> اتصال نیازمند بررسی است.</>}</div>}
+    {!dashboardLoading&&!error&&!Object.values(resourceErrors).some(Boolean)&&<div className={total? "portal-action-foot":"portal-action-foot is-clear"}><Inbox size={15}/>{total?<>در مجموع <b>{total.toLocaleString("fa-IR")}</b> مورد برای بررسی در بخش‌های عملیاتی وجود دارد.</>: "فعلاً مورد فوری برای رسیدگی ثبت نشده است."}{channelIssues.length>0&&<> · <b>{channelIssues.length.toLocaleString("fa-IR")}</b> اتصال نیازمند بررسی است.</>}</div>}
   </section>;
 }
