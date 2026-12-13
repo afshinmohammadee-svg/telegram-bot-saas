@@ -2769,7 +2769,8 @@ function businessMenuEntries(data:any){
   const storedCategories=Array.isArray(data?.catalogCategories)?data.catalogCategories:[];
   for(const category of storedCategories)addCategory(String(category?.id||""),String(category?.name||""));
   if(!data?.catalogCategoriesManaged&&!storedCategories.length)for(const item of Array.isArray(data?.catalogItems)?data.catalogItems:[])if(item?.type!=="service")addCategory(String(item?.categoryId||""),String(item?.category||""));
-  for(const category of categories.slice(0,4))add(category);
+  const linkedCategoryIds=new Set(custom.filter((item:any)=>item.actionType==="catalog_category"&&item.sourceId).map((item:any)=>String(item.sourceId)));
+  for(const category of categories.filter((item:any)=>!linkedCategoryIds.has(String(item.sourceId||""))).slice(0,4))add(category);
   const template=String(data?.verticalModuleType||"general");
   const products=(data?.catalogItems||[]).filter((x:any)=>x&&x.type!=="service"&&x.available!==false&&x.name);
   const services=(data?.catalogItems||[]).filter((x:any)=>x&&x.type==="service"&&x.available!==false&&x.name);
