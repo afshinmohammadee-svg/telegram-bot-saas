@@ -2777,15 +2777,15 @@ function resolveBusinessMenuAction(data:any,text:string){
   }
   if(actionType==="contact"){
     const info=data?.businessInfo||{},details=[["تلفن",info.phone],["واتساپ",info.whatsapp],["ایمیل",info.email],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]].filter((x:any)=>String(x[1]||"").trim());
-    return {actionType,commandText:text,answer:details.length?"راه‌های ارتباط با مجموعه:\\n"+details.map((x:any)=>x[0]+": "+x[1]).join("\\n"):"اطلاعات تماس مجموعه هنوز ثبت نشده است."};
+    return {actionType,commandText:text,answer:details.length?"راه‌های ارتباط با مجموعه:\n"+details.map((x:any)=>x[0]+": "+x[1]).join("\n"):"اطلاعات تماس مجموعه هنوز ثبت نشده است."};
   }
   if(actionType==="hours"){
     const rows=(data?.hours||[]).filter((x:any)=>x.enabled===true).map((x:any)=>x.day+": "+x.open+" تا "+x.close);
-    return {actionType,commandText:text,answer:rows.length?"ساعات کاری مجموعه:\\n"+rows.join("\\n"):"ساعات کاری هنوز ثبت نشده است."};
+    return {actionType,commandText:text,answer:rows.length?"ساعات کاری مجموعه:\n"+rows.join("\n"):"ساعات کاری هنوز ثبت نشده است."};
   }
   if(actionType==="storefront"){
     const url=String(data?.storefrontUrl||"").trim();
-    return {actionType,commandText:text,answer:url?"صفحه عمومی کسب‌وکار:\\n"+url:"صفحه عمومی برای این کسب‌وکار فعال نشده است."};
+    return {actionType,commandText:text,answer:url?"صفحه عمومی کسب‌وکار:\n"+url:"صفحه عمومی برای این کسب‌وکار فعال نشده است."};
   }
   const template=String(data?.verticalModuleType||"general");
   const industryCommands:Record<string,string>={insurance:"معرفی همه طرح‌های بیمه",realestate:"معرفی همه فایل‌های ملک",education:"معرفی همه دوره‌های آموزشی"};
