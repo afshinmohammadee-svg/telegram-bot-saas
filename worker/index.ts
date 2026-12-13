@@ -1420,7 +1420,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
           [conversationId,"pending:"+idempotencyKey,messageText,JSON.stringify({idempotency_key:idempotencyKey,actor_user_id:userId})]);
         messageId=String(inserted.rows[0].id);
       }
-      await client.query("UPDATE public.channel_conversations SET ai_paused=true,last_operator_activity_at=now(),updated_at=now() WHERE id=$1",[conversationId]);
+      await client.query("UPDATE public.channel_conversations SET ai_paused=CASE WHEN handoff_requested_at IS NOT NULL THEN false ELSE true END,status=CASE WHEN handoff_requested_at IS NOT NULL AND status='pending' THEN 'open' ELSE status END,handoff_requested_at=CASE WHEN handoff_requested_at IS NOT NULL THEN NULL ELSE handoff_requested_at END,handoff_reason=CASE WHEN handoff_requested_at IS NOT NULL THEN NULL ELSE handoff_reason END,last_operator_activity_at=now(),updated_at=now() WHERE id=$1",[conversationId]);
       await client.query("COMMIT");
     }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}
     finally{client.release()}
