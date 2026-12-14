@@ -2766,20 +2766,13 @@ function businessMenuEntries(data:any){
   const entries:any[]=[],seen=new Set<string>();
   const add=(entry:any)=>{const title=String(entry?.title||"").trim(),key=normalizeBookingText(title);if(!title||!key||seen.has(key))return;seen.add(key);entries.push({...entry,title});};
   const knownCategoryIds=new Set((Array.isArray(data?.catalogCategories)?data.catalogCategories:[]).map((category:any)=>String(category?.id||"")));
-  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&!String(item?.parentId||item?.parent||"").trim()&&(item.actionType!=="catalog_category"||!data?.catalogCategoriesManaged||knownCategoryIds.has(String(item.sourceId||"")))).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
+  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog_category"&&!String(item?.parentId||item?.parent||"").trim()).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
   for(const item of custom)add({...item,actionType:item.actionType||"custom_message"});
-  const categories:any[]=[];
-  const addCategory=(id:string,name:string)=>{const clean=String(name||"").trim(),label=clean.slice(0,64);if(clean&&!categories.some(x=>normalizeBookingText(x.title)===normalizeBookingText(label)))categories.push({title:label,actionType:"catalog_category",sourceType:"catalog_category",sourceId:String(id||"")});};
-  const storedCategories=Array.isArray(data?.catalogCategories)?data.catalogCategories:[];
-  for(const category of storedCategories)addCategory(String(category?.id||""),String(category?.name||""));
-  if(!data?.catalogCategoriesManaged&&!storedCategories.length)for(const item of Array.isArray(data?.catalogItems)?data.catalogItems:[])if(item?.type!=="service")addCategory(String(item?.categoryId||""),String(item?.category||""));
-  const linkedCategoryIds=new Set(custom.filter((item:any)=>item.actionType==="catalog_category"&&item.sourceId).map((item:any)=>String(item.sourceId)));
-  for(const category of categories.filter((item:any)=>!linkedCategoryIds.has(String(item.sourceId||""))).slice(0,4))add(category);
   const template=String(data?.verticalModuleType||"general");
   const products=(data?.catalogItems||[]).filter((x:any)=>x&&x.type!=="service"&&x.available!==false&&x.name);
   const services=(data?.catalogItems||[]).filter((x:any)=>x&&x.type==="service"&&x.available!==false&&x.name);
   const records=Array.isArray(data?.verticalModule?.records)?data.verticalModule.records.filter((x:any)=>x&&String(x.name||x.title||"").trim()):[];
-  if(products.length)add({title:template==="restaurant"?"مشاهده منو":template==="shop"?"مشاهده محصولات":"معرفی محصولات",actionType:"catalog"});
+  if(products.length||(Array.isArray(data?.catalogCategories)&&data.catalogCategories.length))add({title:template==="restaurant"?"مشاهده منو":template==="shop"?"مشاهده محصولات":"معرفی محصولات",actionType:"catalog"});
   const recordLabels:Record<string,string>={insurance:"طرح‌ها و خدمات بیمه‌ای",realestate:"فایل‌های املاک",education:"دوره‌های آموزشی",shop:"فهرست کالاها",beauty:"خدمات زیبایی",clinic:"خدمات پزشکی",restaurant:"منوی غذا",general:"خدمات و اطلاعات"};
   if(records.length&&(["insurance","realestate","education"].includes(template)||!(products.length||(services.length&&data?.booking?.enabled))))add({title:recordLabels[template]||"اطلاعات صنفی",actionType:"industry_records"});
   if(services.length&&data?.booking?.enabled){
@@ -3168,7 +3161,6 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   }
   const hasUncategorized=products.some((x:any)=>!String(x.categoryId||"").trim()&&!String(x.category||"").trim());
   if(hasUncategorized)addCategory("__uncategorized__","سایر محصولات");
-  categories.sort((a,b)=>a.id==="__uncategorized__"?1:b.id==="__uncategorized__"?-1:a.name.localeCompare(b.name,"fa"));
 
   const stateResult=await pool.query("SELECT metadata->'catalogBrowse' AS browse FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let state=stateResult.rows[0]?.browse||null;
@@ -3190,7 +3182,7 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   if(!isIntro&&(isProductChoice||isOrderAction)){await clear();return null;}
 
   const renderCategories=async()=>{
-    const pageSize=12;
+    const pageSize=6;
     const start=Math.max(0,Number(state.categoryPage||0))*pageSize;
     const visible=categories.slice(start,start+pageSize);
     const lines=visible.map((category:{id:string,name:string})=>{
@@ -3210,12 +3202,17 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
       return {id:category.id,label};
     });
     state.categoryOptions=categoryOptions;
-    const options=categoryOptions.map((x:any)=>x.label);
-    if(start>0)options.push("دسته‌های قبلی");
-    if(start+pageSize<categories.length)options.push("دسته‌های بعدی");
+    const categoryLabels=categoryOptions.map((x:any)=>x.label);
+    const options=[...categoryLabels];
+    const navigation:string[]=[];
+    if(start>0){options.push("دسته‌های قبلی");navigation.push("دسته‌های قبلی");}
+    if(start+pageSize<categories.length){options.push("دسته‌های بعدی");navigation.push("دسته‌های بعدی");}
     options.push("همه محصولات","جستجوی محصولات","🏠 منوی اصلی");
+    const columns=categories.length<=2?1:2;
+    const categoryRows=Array.from({length:Math.ceil(categoryLabels.length/columns)},(_,i)=>categoryLabels.slice(i*columns,(i+1)*columns));
+    const keyboardRows=[...categoryRows,...(navigation.length?[navigation]:[]),["همه محصولات","جستجوی محصولات"],["🏠 منوی اصلی"]];
     await save(state);
-    return {answer:"📚 دسته‌بندی محصولات\n\n"+(lines.length?lines.join("\n"):"هنوز دسته‌بندی ثبت نشده است.")+"\n\nیک دسته را با نام خودش انتخاب کن یا همه محصولات را ببین.",options,photoItems:[]};
+    return {answer:"📚 دسته‌بندی محصولات\\n\\n"+(lines.length?lines.join("\\n"):"هنوز دسته‌بندی ثبت نشده است.")+"\\n\\nیک دسته را انتخاب کن یا همه محصولات را ببین.",options,keyboardRows,photoItems:[]};
   };
 
   if(isIntro)return await renderCategories();
@@ -3748,8 +3745,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   // All navigation and flow options use the regular reply keyboard.
   // The only inline buttons are attached separately to each catalog product photo below.
   const useInlineKeyboard=false;
-  const regularKeyboard=Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2).map((label:string)=>({text:label})));
-  const rubikaRegularKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string,j:number)=>({id:"home_"+(i*2+j),type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
+  const keyboardRows=Array.isArray(catalogReply?.keyboardRows)?catalogReply.keyboardRows: Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2));
+  const regularKeyboard=keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label})));
+  const rubikaRegularKeypad={rows:keyboardRows.map((row:string[],i:number)=>({buttons:row.map((label:string,j:number)=>({id:"home_"+i+"_"+j,type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
