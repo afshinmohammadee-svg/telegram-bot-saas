@@ -24,18 +24,22 @@ export default function AuthGate(){
     const result=await authClient.signIn.email({email:email.trim(),password});
     if(result.error){const status=Number((result.error as any).status||0);const code=String((result.error as any).code||"");if(status===401||code==="INVALID_EMAIL_OR_PASSWORD")throw new Error("ایمیل یا رمز عبور درست نیست. دوباره بررسی کن.");throw new Error("سرویس ورود موقتاً پاسخ‌گو نیست؛ چند لحظه بعد دوباره تلاش کن.");}
    }
+   // Refresh the session first so the bootstrap request always carries the newly
+   // issued cookie, including on mobile browsers with stricter cookie timing.
+   await refetch();
    // Retry the idempotent workspace bootstrap after login too. This repairs accounts
    // whose initial signup completed but whose trial provisioning did not.
-   try{
-    const bootstrap=await fetch("/api/account/bootstrap",{method:"POST",credentials:"same-origin"});
-    if(mode==="signup"){
-     if(bootstrap.ok)setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه فعال است.");
-     else setSuccess("حساب ساخته شد و ورود آزاد است؛ فقط فعال‌سازی پلن کامل نشد. دوباره تلاش کن یا با پشتیبانی تماس بگیر.");
+   if(mode==="signup"){
+    try{
+     const bootstrap=await fetch("/api/account/bootstrap",{method:"POST",credentials:"same-origin",cache:"no-store"});
+     const data=await bootstrap.json().catch(()=>({}));
+     if(!bootstrap.ok)throw new Error(data.error||"فعال‌سازی پلن کامل نشد.");
+     if(!["trialing","active"].includes(String(data.subscription?.status||"")))throw new Error("پلن فعالی برای فضای کاری پیدا نشد.");
+     setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه فعال است.");
+    }catch{
+     setSuccess("حساب ساخته شد؛ فعال‌سازی پلن کامل نشد. پس از ورود، راه‌اندازی دوباره تلاش می‌کند.");
     }
-   }catch{
-    if(mode==="signup")setSuccess("حساب ساخته شد؛ فعال‌سازی پلن آزمایشی کامل نشد. پس از ورود دوباره تلاش کن.");
    }
-   await refetch();
   }catch(cause){const message=cause instanceof Error?cause.message:"";setError(message.includes("already")||message.includes("unique")?"این ایمیل قبلاً ثبت شده است.":message.includes("password")?"رمز عبور باید حداقل ۸ نویسه باشد.":message||"ارتباط با سامانه برقرار نشد؛ دوباره تلاش کن.");}
   finally{setBusy(false)}
  }
