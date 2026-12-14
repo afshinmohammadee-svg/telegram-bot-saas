@@ -2765,8 +2765,7 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
 function businessMenuEntries(data:any){
   const entries:any[]=[],seen=new Set<string>();
   const add=(entry:any)=>{const title=String(entry?.title||"").trim(),key=normalizeBookingText(title);if(!title||!key||seen.has(key))return;seen.add(key);entries.push({...entry,title});};
-  const knownCategoryIds=new Set((Array.isArray(data?.catalogCategories)?data.catalogCategories:[]).map((category:any)=>String(category?.id||"")));
-  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog_category"&&!String(item?.parentId||item?.parent||"").trim()).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
+  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog_category"&&item.actionType!=="catalog"&&!String(item?.parentId||item?.parent||"").trim()).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
   for(const item of custom)add({...item,actionType:item.actionType||"custom_message"});
   const template=String(data?.verticalModuleType||"general");
   const products=(data?.catalogItems||[]).filter((x:any)=>x&&x.type!=="service"&&x.available!==false&&x.name);
@@ -3212,7 +3211,7 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
     const categoryRows=Array.from({length:Math.ceil(categoryLabels.length/columns)},(_,i)=>categoryLabels.slice(i*columns,(i+1)*columns));
     const keyboardRows=[...categoryRows,...(navigation.length?[navigation]:[]),["همه محصولات","جستجوی محصولات"],["🏠 منوی اصلی"]];
     await save(state);
-    return {answer:"📚 دسته‌بندی محصولات\\n\\n"+(lines.length?lines.join("\\n"):"هنوز دسته‌بندی ثبت نشده است.")+"\\n\\nیک دسته را انتخاب کن یا همه محصولات را ببین.",options,keyboardRows,photoItems:[]};
+    return {answer:"📚 دسته‌بندی محصولات\n\n"+(lines.length?lines.join("\n"):"هنوز دسته‌بندی ثبت نشده است.")+"\n\nیک دسته را انتخاب کن یا همه محصولات را ببین.",options,keyboardRows,photoItems:[]};
   };
 
   if(isIntro)return await renderCategories();
