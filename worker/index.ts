@@ -2732,7 +2732,7 @@ function bookingHoursForDate(data:any,resource:any,iso:string){
 async function bookingConflictRows(db:any,workspaceId:string,resources:any[],rangeStart:Date,rangeEnd:Date,publicScope=false){
   const ids=resources.map((r:any)=>String(r.id));
   if(publicScope)return db.query("SELECT resource_id,starts_at,ends_at,buffer_before_minutes,buffer_after_minutes FROM public.app_get_booking_resource_conflicts($1,$2::text[],$3,$4)",[workspaceId,ids,rangeStart.toISOString(),rangeEnd.toISOString()]);
-  return db.query("SELECT resource_id,starts_at,ends_at,buffer_before_minutes,buffer_after_minutes FROM public.business_reservations WHERE workspace_id=$1 AND (resource_id=ANY($2::text[]) OR resource_id IS NULL) AND status IN ('requested','confirmed') AND starts_at<$4+interval '4 hours' AND ends_at>$3-interval '4 hours'",[workspaceId,ids,rangeStart.toISOString(),rangeEnd.toISOString()]);
+  return db.query("SELECT resource_id,starts_at,ends_at,buffer_before_minutes,buffer_after_minutes FROM public.business_reservations WHERE workspace_id=$1 AND (resource_id=ANY($2::text[]) OR resource_id IS NULL) AND status IN ('requested','confirmed') AND starts_at<($4::timestamptz + interval '4 hours') AND ends_at>($3::timestamptz - interval '4 hours')",[workspaceId,ids,rangeStart.toISOString(),rangeEnd.toISOString()]);
 }
 function resourceHasCapacity(existing:any[],resource:any,starts:Date,ends:Date){
   const before=Math.max(0,Math.min(240,Number(resource.bufferBeforeMinutes)||0)),after=Math.max(0,Math.min(240,Number(resource.bufferAfterMinutes)||0));
