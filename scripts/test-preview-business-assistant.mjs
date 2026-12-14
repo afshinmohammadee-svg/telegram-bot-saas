@@ -29,7 +29,7 @@ const industryPrompts={insurance:"فهرست بیمه‌ها رو بده",reales
 const industryPrompt=industryPrompts[actual.industry]||industryPrompts.general;
 const industryReply=await testApi({prompt:industryPrompt});
 const catalog=suite.diagnostics.actualCatalog||[],records=suite.diagnostics.actualIndustryRecords||[],menu=suite.diagnostics.actualMenuItems||[];
-const activeRows=rows=>rows.filter(x=>x&&x.available!==false&&x.enabled!==false&&String(x.name||x.title||"").trim());
+const activeRows=rows=>rows.filter(x=>x&&!String(x.id||"").startsWith("qa-manual-")&&x.available!==false&&x.enabled!==false&&String(x.name||x.title||"").trim());
 let expectedRows;
 if(actual.industry==="restaurant"&&activeRows(records).length)expectedRows=activeRows(records);
 else if(actual.industry==="restaurant"&&activeRows(menu).length)expectedRows=activeRows(menu);
