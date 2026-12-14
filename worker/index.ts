@@ -3242,7 +3242,7 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
     const mappedOption=(Array.isArray(state.categoryOptions)?state.categoryOptions:[]).find((x:any)=>normalizeBookingText(String(x?.label||""))===normalized);
     const mappedCategory=mappedOption?categories.find(x=>x.id===String(mappedOption.id)):categories.find(x=>normalizeBookingText(x.name)===normalized);
     const legacyIndex=/^دسته\s+\d+$/.test(normalized)?Number(normalized.match(/\d+/)?.[0]||0)-1:-1;
-    const selectedCategory=mappedCategory||(legacyIndex>=0?categories[Math.max(0,Number(state.categoryPage||0))*12+legacyIndex]:null);
+    const selectedCategory=mappedCategory||(legacyIndex>=0?categories[Math.max(0,Number(state.categoryPage||0))*6+legacyIndex]:null);
     if(selectedCategory){
       state.categoryId=selectedCategory.id;
       state.category=selectedCategory.name;
