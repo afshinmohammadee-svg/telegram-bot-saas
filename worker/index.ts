@@ -1799,7 +1799,17 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    if(linked.rowCount)visitorProfile={authenticated:true,name:String(linked.rows[0].display_name||[linked.rows[0].first_name,linked.rows[0].last_name].filter(Boolean).join(" ")||linked.rows[0].username||"مشتری"),channel:String(visitor.channel)};
   }
   const customerSession=await storefrontCustomerSession(request,pool,workspaceId);
-  const catalog=Array.isArray(data.catalogItems)?data.catalogItems.filter((x:any)=>x&&x.available!==false&&x.name).map((x:any)=>({id:String(x.id||""),type:x.type==="service"?"service":"product",name:String(x.name),description:String(x.description||""),price:String(x.price??x.priceAmount??x.price_amount??x.details?.price??x.details?.priceAmount??x.details?.price_amount??""),priceUnit:String(x.priceUnit??x.price_unit??x.details?.priceUnit??x.details?.price_unit??""),image:String(x.image||""),category:String(x.category||""),details:x.details&&typeof x.details==="object"?x.details:{}})):[];
+  const rawCatalogItems=Array.isArray(data.catalogItems)?data.catalogItems:[];
+  const storedCategories=Array.isArray(data.catalogCategories)?data.catalogCategories.filter((x:any)=>x&&String(x.id||"").trim()&&String(x.name||"").trim()):[];
+  const legacyCategoryNames=Array.from(new Set(rawCatalogItems.filter((x:any)=>x&&x.type!=="service").map((x:any)=>String(x.category||"").trim()||"سایر محصولات")));
+  const storefrontCategories=data.catalogCategoriesManaged===true?storedCategories:storedCategories.length?storedCategories:legacyCategoryNames.map((name:string)=>({id:String(rawCatalogItems.find((item:any)=>item&&item.type!=="service"&&String(item.category||"").trim()===name&&item.categoryId)?.categoryId||""),name}));
+  const storefrontCategoryIds=new Set(storefrontCategories.map((x:any)=>String(x.id||"").trim()).filter(Boolean));
+  const storefrontCategoryNames=new Set(storefrontCategories.map((x:any)=>String(x.name||"").trim()).filter(Boolean));
+  const catalog=rawCatalogItems.filter((x:any)=>{
+   if(!x||x.available===false||!x.name||x.type==="service")return false;
+   const categoryId=String(x.categoryId||"").trim(),category=String(x.category||"").trim();
+   return categoryId?storefrontCategoryIds.has(categoryId):Boolean(category&&storefrontCategoryNames.has(category));
+  }).map((x:any)=>({id:String(x.id||""),type:"product",name:String(x.name),description:String(x.description||""),price:String(x.price??x.priceAmount??x.price_amount??x.details?.price??x.details?.priceAmount??x.details?.price_amount??""),priceUnit:String(x.priceUnit??x.price_unit??x.details?.priceUnit??x.details?.price_unit??""),image:String(x.image||""),category:String(x.category||""),details:x.details&&typeof x.details==="object"?x.details:{}}));
   const records=Array.isArray(row.module?.records)?row.module.records.filter((x:any)=>x&&typeof x==="object").slice(0,200).map((x:any)=>({...x,description:x.description||[x.transaction,x.propertyType,x.area&&String(x.area)+" متر",x.rooms&&String(x.rooms)+" اتاق",x.specialty,x.doctor&&"پزشک: "+x.doctor,x.duration,x.schedule,x.address].filter(Boolean).join(" · ")})):[];
   let customer:any=null;
   if(customerSession){
