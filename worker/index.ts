@@ -2775,7 +2775,7 @@ function businessMenuEntries(data:any){
   const records=Array.isArray(data?.verticalModule?.records)?data.verticalModule.records.filter((x:any)=>x&&String(x.name||x.title||"").trim()):[];
   if(products.length||(Array.isArray(data?.catalogCategories)&&data.catalogCategories.length))add({title:template==="restaurant"?"مشاهده منو":template==="shop"?"مشاهده محصولات":"معرفی محصولات",actionType:"catalog"});
   const recordLabels:Record<string,string>={insurance:"طرح‌ها و خدمات بیمه‌ای",realestate:"فایل‌های املاک",education:"دوره‌های آموزشی",shop:"فهرست کالاها",beauty:"خدمات زیبایی",clinic:"خدمات پزشکی",restaurant:"منوی غذا",general:"خدمات و اطلاعات"};
-  if((records.length||services.length)&&template!=="shop")add({title:recordLabels[template]||"اطلاعات صنفی",actionType:"industry_records"});
+  if((records.length||services.length)&&(template!=="shop"||(records.length&&!products.length&&!services.length)))add({title:recordLabels[template]||"اطلاعات صنفی",actionType:"industry_records"});
   if(services.length&&data?.booking?.enabled){
     if(template==="restaurant"&&(data?.booking?.resources||[]).some((r:any)=>r.type==="table"))add({title:"رزرو میز",actionType:"booking"});
     else add({title:template==="clinic"?"رزرو ویزیت":template==="beauty"?"رزرو نوبت":"رزرو وقت",actionType:"booking"});
