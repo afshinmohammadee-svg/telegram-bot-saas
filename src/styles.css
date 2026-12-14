@@ -2055,3 +2055,19 @@ select option{
 .portal-action-resource-error button{display:inline-flex;align-items:center;justify-content:center;gap:6px;justify-self:start;min-height:30px;padding:5px 9px;border:1px solid #e8c9c3;border-radius:7px;background:#fff;color:#96574d;font:inherit;font-size:10px;cursor:pointer}
 .portal-action-resource-error button:hover{background:#fff0ed}
 .portal-action-resource-error button:disabled{opacity:.55;cursor:wait}
+
+
+/* Mobile viewport hardening: prevent nested flex/grid content from widening the page. */
+html,body,#root{width:100%;min-width:0;max-width:100%}
+body{overflow-x:clip}
+.portal,.root-panel,.customer-app,.admin-app,.workspace-main{min-width:0;max-width:100%;overflow-x:clip}
+.portal-main,.root-main,.admin-main,.workspace-main,.portal-body,.root-content,.admin-content,.workspace-content{min-width:0;max-width:100%}
+.portal-top,.root-top,.admin-header,.workspace-topbar{min-width:0;max-width:100%}
+.portal-crumb,.portal-top-left,.root-top>span,.root-top>div{min-width:0}
+@media(max-width:720px){
+ .portal,.root-panel,.customer-app,.admin-app{width:100%;max-width:100%}
+ .portal-body,.root-content,.admin-content,.workspace-content{padding-inline:12px}
+ .portal-main,.root-main,.admin-main,.workspace-main{flex:1 1 0%;width:0}
+ .portal-heading,.portal-panel-head,.root-title{min-width:0;max-width:100%;flex-wrap:wrap}
+ .portal-panel,.root-card,.admin-card{min-width:0;max-width:100%}
+}
