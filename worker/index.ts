@@ -2794,7 +2794,7 @@ function buildBusinessRootMenu(data:any):string[]{
 function resolveBusinessMenuAction(data:any,text:string){
   const normalized=normalizeBookingText(text);
   const knownCategoryIds=new Set((Array.isArray(data?.catalogCategories)?data.catalogCategories:[]).map((category:any)=>String(category?.id||"")));
-  const validMenuItems=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&(item.actionType!=="catalog_category"||!data?.catalogCategoriesManaged||knownCategoryIds.has(String(item.sourceId||""))));
+  const validMenuItems=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog_category"&&item.actionType!=="catalog");
   const entries=[...validMenuItems,...businessMenuEntries(data)];
   const selected=entries.find((item:any)=>normalizeBookingText(String(item?.title||""))===normalized);
   if(!selected)return null;
@@ -2827,7 +2827,7 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   const normalized=normalizeBookingText(text);
   const main=/^(?:\/start(?:@[a-z0-9_]+)?(?:\s+.*)?|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/i.test(normalized);
   const back=/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized);
-  const items=(data?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title))));
+  const items=(data?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&x.actionType!=="catalog_category"&&x.actionType!=="catalog"&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title))));
   const state=await pool.query("SELECT metadata->'menuPath' AS menu_path FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let path=Array.isArray(state.rows[0]?.menu_path)?state.rows[0].menu_path.filter((x:any)=>typeof x==="string").slice(0,8):[];
   let answer="";
@@ -2888,8 +2888,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
   const backIntent=/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized);
   if(flow&&mainMenuIntent){
     await saveBookingFlow(pool,conversationId,null);
-    const menu=(data?.menuItems||[]).filter((x:any)=>x.enabled&&x.title&&!x.parent).slice(0,10).map((x:any)=>x.title);
-    if(data?.booking?.enabled)menu.push("رزرو وقت","رزروهای من");
+    const menu=buildBusinessRootMenu(data);
     return {answer:"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن:",options:[...(menu.length?menu:["محصولات و خدمات","ساعات کاری","تماس با ما"]),"🏠 منوی اصلی"]};
   }
   if(flow&&backIntent){
@@ -2904,9 +2903,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       return {answer:"به انتخاب خدمت برگشتی. خدمت موردنظرت را انتخاب کن:",options:[...flow.options.map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]};
     }
     await saveBookingFlow(pool,conversationId,null);
-    const menu=(data?.menuItems||[]).filter((x:any)=>x.enabled&&x.title).slice(0,10).map((x:any)=>x.title);
-    if((data?.catalogItems||[]).some((x:any)=>x.available!==false&&x.name)&&!menu.some((x:string)=>/سفارش/.test(x)))menu.push("🛍️ سفارش");
-    if(data?.booking?.enabled)menu.push("رزرو وقت","رزروهای من");
+    const menu=buildBusinessRootMenu(data);
     return {answer:"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن:",options:menu.length?menu:["محصولات و خدمات","ساعات کاری","تماس با ما"]};
   }
 
