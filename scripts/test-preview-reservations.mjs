@@ -85,6 +85,7 @@ const resourceBId = testId + "-resource-b";
 const testCategoryId = testId + "-category";
 const testMenuItemId = testId + "-menu-action";
 const canEditMenus = initialDataResponse.body.canEditMenus === true;
+const canAddTestMenuItem = canEditMenus && (originalData.menuItems || []).length < Number(initialDataResponse.body.maxMenus || 0);
 const makeService = (id, name, duration, resourceIds = []) => ({
   id, type: "service", name, description: "Temporary automated Preview acceptance fixture",
   price: "1000", priceUnit: "تومان", available: true, duration: String(duration), capacity: "1",
@@ -105,7 +106,7 @@ try {
       resources: [...(originalData.booking?.resources || []), makeResource(resourceAId, "QA منبع الف", 15), makeResource(resourceBId, "QA منبع ب")],
     },
     catalogCategories: [...(originalData.catalogCategories || []), { id: testCategoryId, name: "دسته منوی آزمایشی", icon: "🧪", image: "" }],
-    menuItems: canEditMenus ? [...(originalData.menuItems || []), { id: testMenuItemId, title: "نمایش دسته آزمایشی", description: "", parent: "", actionType: "catalog_category", sourceType: "catalog_category", sourceId: testCategoryId, sortOrder: 9999, enabled: true }] : (originalData.menuItems || []),
+    menuItems: canAddTestMenuItem ? [...(originalData.menuItems || []), { id: testMenuItemId, title: "نمایش دسته آزمایشی", description: "", parent: "", actionType: "catalog_category", sourceType: "catalog_category", sourceId: testCategoryId, sortOrder: 9999, enabled: true }] : (originalData.menuItems || []),
     catalogItems: [
       ...originalData.catalogItems,
       makeService(firstServiceId, "QA رزرو ۴۵ دقیقه‌ای", "۴۵ دقیقه", [resourceAId]),
@@ -275,7 +276,7 @@ try {
     serviceDelete: "passed",
     serviceDurations: [45, 20],
     resourceAssignment: "passed",
-    typedMenuAction: canEditMenus ? "passed" : "skipped (menu builder entitlement unavailable)",
+    typedMenuAction: canAddTestMenuItem ? "passed" : "skipped (Preview menu quota is full or menu builder entitlement unavailable)",
     parallelResources: parallelResourceBooking.status,
     sameResourceConflict: sameResourceBooking.status,
     resourceBufferConflict: bufferedBooking.status,
