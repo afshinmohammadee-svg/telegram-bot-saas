@@ -93,7 +93,6 @@ export function BusinessToolsPanel(){
     <label className="business-check"><input type="checkbox" disabled={!canEditMenus} checked={item.enabled} onChange={e=>setData(d=>({...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,enabled:e.target.checked}:x)}))}/> نمایش در منوی مشتری</label>
    </div></div>)}
    <div className="business-item"><div className="business-item-title"><b>دسته‌بندی محصولات</b><span>نمایش خودکار</span></div><p>دسته‌بندی‌های کاتالوگ فقط داخل گزینه «معرفی محصولات» نمایش داده می‌شوند و در منوی اصلی تکرار نخواهند شد.</p><div className="business-row-actions"><span className="business-status-on">{data.catalogCategories.length.toLocaleString("fa-IR")} دسته‌بندی</span><button type="button" className="business-edit" onClick={()=>setTab("catalog")}>مدیریت دسته‌بندی‌ها</button></div></div>
-   </div>
   </section>}
   {tab==="catalog"&&<section className="portal-panel business-section business-catalog">
    <div className="portal-panel-head"><div><h3>دسته‌بندی و محصولات</h3><p>ابتدا دسته‌بندی بساز؛ سپس محصولات را داخل همان دسته ثبت کن.</p></div><button className="business-add" onClick={()=>openCategoryForm()}><Plus size={15}/> ثبت دسته‌بندی</button></div>
