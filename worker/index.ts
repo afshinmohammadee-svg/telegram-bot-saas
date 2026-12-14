@@ -1640,7 +1640,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     if(start.getTime()<=Date.now()||localDateInZone(start,timezone)!==date||clock!==time||!eligibleResources.length)return json({error:"تاریخ یا ساعت انتخاب‌شده خارج از ساعات کاری منابع یا نامعتبر است."},409);
     const client=await pool.connect();let saved:any;
     try{
-      await client.query("BEGIN");await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[workspaceId+":booking-resources"]);
+      await client.query("BEGIN");await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":booking-resources"]);
       const resource=await findAvailableBookingResource(client,workspaceId,{...businessData,booking:{...businessData.booking,resources:eligibleResources.filter((item:any)=>item.id!=="__default__")}},service,start,end,false);
       if(!resource||!eligibleResources.some((item:any)=>item.id===resource.id)){await client.query("ROLLBACK");return json({error:"این زمان برای همه منابع انتخاب‌شده رزرو شده است؛ ساعت دیگری انتخاب کن."},409);}
       const result=await client.query(`INSERT INTO public.business_reservations(workspace_id,channel,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,buffer_before_minutes,buffer_after_minutes)
@@ -1942,7 +1942,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const client=await pool.connect();let savedReservation:any;
   try{
    await client.query("BEGIN");
-   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[wsId+":booking-resources"]);
+   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[wsId+":booking-resources"]);
    const resource=bookingResourcesForService(data,service).find((item:any)=>item.id===selectedSlot.resourceId);
    const conflicts=resource?await bookingConflictRows(client,wsId,[resource],new Date(selectedSlot.startsAt),new Date(selectedSlot.endsAt),true):{rows:[]};
    if(!resource||!resourceHasCapacity(conflicts.rows||[],resource,new Date(selectedSlot.startsAt),new Date(selectedSlot.endsAt))){await client.query("ROLLBACK");return json({error:"این زمان همین حالا برای منبع انتخاب‌شده رزرو شد؛ زمان‌های آزاد را تازه‌سازی کن."},409);}
@@ -2969,7 +2969,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     const client=await pool.connect();
     try{
       await client.query("BEGIN");
-      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[workspaceId+":booking-resources"]);
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":booking-resources"]);
       const resource=bookingResourcesForService(data,flow.service).find((item:any)=>item.id===slot.resourceId);
       const conflicts=resource?await bookingConflictRows(client,workspaceId,[resource],new Date(slot.startsAt),new Date(slot.endsAt),false):{rows:[]};
       if(!resource||!resourceHasCapacity(conflicts.rows||[],resource,new Date(slot.startsAt),new Date(slot.endsAt))){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"این زمان همین الان برای منبع انتخاب‌شده رزرو شد. دوباره پیام «رزرو» را بفرست تا زمان‌های آزاد را ببینی.",options:[]};}
