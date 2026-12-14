@@ -15,6 +15,9 @@ export default function SetupGuide({bot,businessData,integrations,workspaceRole,
   const [aiEnabled,setAiEnabled]=useState(false);
   const [operatorCount,setOperatorCount]=useState(0);
   useEffect(()=>{
+    // This guide is owner-only. Avoid calling the owner-only team endpoint
+    // while the role is still unknown or belongs to an operator.
+    if(workspaceRole!=="owner")return;
     let active=true;
     Promise.all([
       fetch("/api/ai/settings",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).catch(()=>null),
@@ -25,7 +28,7 @@ export default function SetupGuide({bot,businessData,integrations,workspaceRole,
       setOperatorCount(Array.isArray(team?.operators)?team.operators.length:0);
     });
     return()=>{active=false};
-  },[]);
+  },[workspaceRole]);
   const info=businessData?.businessInfo||{};
   const profileDone=Boolean(bot&&String(info.name||bot.business_name||"").trim()&&String(info.phone||"").trim()&&String(info.intro||"").trim());
   const catalogDone=Array.isArray(businessData?.catalogItems)&&businessData.catalogItems.length>0;
