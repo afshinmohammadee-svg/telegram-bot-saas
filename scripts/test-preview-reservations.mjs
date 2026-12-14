@@ -125,12 +125,12 @@ try {
   assert.equal(current.status, 200);
   let first = current.body.businessData.catalogItems.find(item => item.id === firstServiceId);
   let second = current.body.businessData.catalogItems.find(item => item.id === secondServiceId);
-  if (canEditMenus) {
+  if (canAddTestMenuItem) {
     const menuAction = (current.body.businessData.menuItems || []).find(item => item.id === testMenuItemId);
     assert.equal(menuAction?.actionType, "catalog_category", "Typed menu action was not persisted.");
     assert.equal(menuAction?.sourceId, testCategoryId, "Menu action lost its stable category ID.");
-    assert.ok((current.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId), "Empty catalog category was not persisted.");
   }
+  assert.ok((current.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId), "Empty catalog category was not persisted.");
   assert.equal(first?.duration, "45", "New service duration was not persisted.");
   assert.equal(second?.duration, "20", "Different service duration was not persisted.");
 
