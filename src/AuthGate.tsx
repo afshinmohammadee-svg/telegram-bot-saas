@@ -27,18 +27,16 @@ export default function AuthGate(){
    // Refresh the session first so the bootstrap request always carries the newly
    // issued cookie, including on mobile browsers with stricter cookie timing.
    await refetch();
-   // Retry the idempotent workspace bootstrap after login too. This repairs accounts
-   // whose initial signup completed but whose trial provisioning did not.
-   if(mode==="signup"){
-    try{
-     const bootstrap=await fetch("/api/account/bootstrap",{method:"POST",credentials:"same-origin",cache:"no-store"});
-     const data=await bootstrap.json().catch(()=>({}));
-     if(!bootstrap.ok)throw new Error(data.error||"فعال‌سازی پلن کامل نشد.");
-     if(!["trialing","active"].includes(String(data.subscription?.status||"")))throw new Error("پلن فعالی برای فضای کاری پیدا نشد.");
-     setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه فعال است.");
-    }catch{
-     setSuccess("حساب ساخته شد؛ فعال‌سازی پلن کامل نشد. پس از ورود، راه‌اندازی دوباره تلاش می‌کند.");
-    }
+   // Retry the idempotent workspace bootstrap after signup and login. This repairs
+   // accounts whose initial trial provisioning did not complete on the first attempt.
+   try{
+    const bootstrap=await fetch("/api/account/bootstrap",{method:"POST",credentials:"same-origin",cache:"no-store"});
+    const data=await bootstrap.json().catch(()=>({}));
+    if(!bootstrap.ok)throw new Error(data.error||"فعال‌سازی پلن کامل نشد.");
+    if(!["trialing","active"].includes(String(data.subscription?.status||"")))throw new Error("پلن فعالی برای فضای کاری پیدا نشد.");
+    if(mode==="signup")setSuccess("حساب ساخته شد؛ پلن آزمایشی سه‌روزه فعال است.");
+   }catch{
+    if(mode==="signup")setSuccess("حساب ساخته شد؛ فعال‌سازی پلن کامل نشد. پس از ورود، راه‌اندازی دوباره تلاش می‌کند.");
    }
   }catch(cause){const message=cause instanceof Error?cause.message:"";setError(message.includes("already")||message.includes("unique")?"این ایمیل قبلاً ثبت شده است.":message.includes("password")?"رمز عبور باید حداقل ۸ نویسه باشد.":message||"ارتباط با سامانه برقرار نشد؛ دوباره تلاش کن.");}
   finally{setBusy(false)}
