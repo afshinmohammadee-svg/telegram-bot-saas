@@ -2793,7 +2793,6 @@ function buildBusinessRootMenu(data:any):string[]{
 }
 function resolveBusinessMenuAction(data:any,text:string){
   const normalized=normalizeBookingText(text);
-  const knownCategoryIds=new Set((Array.isArray(data?.catalogCategories)?data.catalogCategories:[]).map((category:any)=>String(category?.id||"")));
   const validMenuItems=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog_category"&&item.actionType!=="catalog");
   const entries=[...validMenuItems,...businessMenuEntries(data)];
   const selected=entries.find((item:any)=>normalizeBookingText(String(item?.title||""))===normalized);
@@ -3634,7 +3633,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const isMenuNavigation=isMainMenuCommand||/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedIncoming);
   const catalogQuestion=isCatalogQuestion(commandText,businessData);
   const menuReply=orderReply||bookingReply||catalogReply||catalogQuestion||businessFactRequest||resolvedMenuAction?null:(isMenuNavigation?await handleBusinessMenu(pool,conversationId,commandText,businessData):builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,commandText,businessData));
-  const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&!x.parent&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title)))).slice(0,12);
+  const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&x.actionType!=="catalog_category"&&x.actionType!=="catalog"&&!x.parent&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title)))).slice(0,12);
   const menuLabels=buildBusinessRootMenu(businessData);
   
   const normalizedText=normalizeBookingText(commandText);
