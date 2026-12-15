@@ -2244,7 +2244,20 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
  if(!priceIntent&&!availabilityIntent)return null;
  const candidates=[...services,...menu,...records,...products],stop=new Set(["قیمت","هزینه","شهریه","اجاره","ودیعه","چنده","چقدره","چقدر","برای","این","اون","آن","همین","لطفا","لطفاً","بگید","بگو","ملک","فایل","خدمت","خدمات","سرویس","محصول","دوره","پزشک","دکتر","دارید","دارین","موجود","چند"]);
  const tokens=text.split(/\s+/).filter((x:string)=>x.length>1&&!stop.has(x));
- const scored=candidates.map((row:any)=>{const name=normalizeKnowledgeText(String(row.name||""));const score=name&&text.includes(name)?1000:tokens.filter((x:string)=>name&&name.includes(x)).length;return {row,score}}).filter((entry:any)=>entry.score>0).sort((left:any,right:any)=>right.score-left.score);
+ let scored=candidates.map((row:any)=>{const name=normalizeKnowledgeText(String(row.name||""));const score=name&&text.includes(name)?1000:tokens.filter((x:string)=>name&&name.includes(x)).length;return {row,score}}).filter((entry:any)=>entry.score>0).sort((left:any,right:any)=>right.score-left.score);
+ const exactMatches=scored.filter((entry:any)=>entry.score===1000);
+ if(exactMatches.length>1){
+   const longestName=Math.max(...exactMatches.map((entry:any)=>normalizeKnowledgeText(String(entry.row.name||"")).length));
+   const strongest=exactMatches.filter((entry:any)=>normalizeKnowledgeText(String(entry.row.name||"")).length===longestName);
+   const exactNames=Array.from(new Set(strongest.map((entry:any)=>normalizeKnowledgeText(String(entry.row.name||"")))));
+   if(exactNames.length!==1)return null;
+   const signatures=new Set(strongest.map((entry:any)=>JSON.stringify([entry.row.available===false,catalogItemPriceLabel(entry.row),entry.row.duration||"",entry.row.description||""])));
+   if(signatures.size>1){
+     const name=String(strongest[0].row.name||"");
+     return {answer:"چند مورد با نام یکسان «"+name+"» ثبت شده، اما قیمت یا مشخصات آن‌ها متفاوت است. برای جلوگیری از اعلام اطلاعات اشتباه، لطفاً مشخصات دقیق را از مجموعه تأیید کن.",intent:"price"};
+   }
+   scored=[strongest[0],...scored.filter((entry:any)=>entry.score<1000)];
+ }
  if(!scored.length||scored.length>1&&scored[0].score===scored[1].score)return null;
  const row=scored[0].row;
  if(row.available===false)return {answer:"در حال حاضر «"+String(row.name)+"» غیرفعال است و ارائه نمی‌شود.",intent:"price"};
@@ -2310,7 +2323,7 @@ function runBusinessAssistantSelfTests(actualData:any){
  checks.push({name:"workspace:stored-catalog-list",passed:!active.length?(!reply||reply.answer.includes("محصول فعالی")):Boolean(reply&&active.every((x:any)=>reply.answer.includes(String(x.name)))),details:{total:items.length,active:active.length,industry:actualData?.verticalModuleType||"general"}});
  const itemChecks=items.filter((x:any)=>x&&x.type!=="service"&&String(x.name||"").trim()).map((x:any)=>{const r=buildCatalogFactReply(actualData,"قیمت "+String(x.name)+" چنده؟"),expected=x.available===false?"غیرفعال":catalogItemPriceLabel(x),v=expected==="قیمت: توافقی"?"توافقی":expected==="قیمت: ثبت نشده"?"ثبت نشده":expected.replace("قیمت ثبت‌شده: ",""),passed=Boolean(r&&r.answer.includes(v));return {name:"workspace:catalog-item:"+String(x.name),passed,details:passed?"قیمت/وضعیت رکورد درست است.":r?.answer||"پاسخ قطعی ساخته نشد."}});
  checks.push(...itemChecks);
- const serviceChecks=items.filter((x:any)=>x?.type==="service"&&String(x.name||"").trim()).map((x:any)=>{const reply=buildIndustryFactReply(actualData,"قیمت "+String(x.name)+" چنده؟"),expected=x.available===false?"غیرفعال":catalogItemPriceLabel(x),value=expected==="قیمت: توافقی"?"توافقی":expected==="قیمت: ثبت نشده"?"ثبت نشده":expected.replace("قیمت ثبت‌شده: ",""),passed=Boolean(reply&&reply.answer.includes(value));return {name:"workspace:service:"+String(x.name),passed,details:passed?"قیمت/وضعیت خدمت ثبت‌شده درست است.":reply?.answer||"پاسخ قطعی خدمت ساخته نشد."}});
+ const serviceChecks=items.filter((x:any)=>x?.type==="service"&&String(x.name||"").trim()).map((x:any)=>{const name=String(x.name),sameName=items.filter((candidate:any)=>candidate?.type==="service"&&normalizeKnowledgeText(String(candidate.name||""))===normalizeKnowledgeText(name)),conflicting=new Set(sameName.map((candidate:any)=>JSON.stringify([candidate.available===false,catalogItemPriceLabel(candidate),candidate.duration||"",candidate.description||""]))).size>1,reply=buildIndustryFactReply(actualData,"قیمت "+name+" چنده؟"),expected=x.available===false?"غیرفعال":catalogItemPriceLabel(x),value=expected==="قیمت: توافقی"?"توافقی":expected==="قیمت: ثبت نشده"?"ثبت نشده":expected.replace("قیمت ثبت‌شده: ",""),passed=conflicting?Boolean(reply&&reply.answer.includes("نام یکسان")&&reply.answer.includes(name)):Boolean(reply&&reply.answer.includes(value));return {name:"workspace:service:"+name,passed,details:conflicting?"رکوردهای هم‌نام با مشخصات متفاوت به‌جای قیمت‌سازی، مبهم اعلام شدند.":passed?"قیمت/وضعیت خدمت ثبت‌شده درست است.":reply?.answer||"پاسخ قطعی خدمت ساخته نشد."}});
  checks.push(...serviceChecks);
  const info=actualData?.businessInfo&&typeof actualData.businessInfo==="object"?actualData.businessInfo:{};
  const profileKeys=["name","intro","phone","whatsapp","email","address","website","instagram"];
