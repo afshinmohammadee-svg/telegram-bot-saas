@@ -360,7 +360,8 @@
 |---|---|---|---|
 | ۱۵ دسامبر ۲۰۲۶ | اصلاح RLS هنگام ساخت دستیار؛ حذف `INSERT ... RETURNING` و خواندن جداگانه | Commit `3a70739d140b4e9185bf028867980abbe90a1f9b`؛ CI run `49616518306` | Build، dry-run، Preview deploy و smoke testهای گزارش‌شده موفق؛ سایر jobها باید در صورت نیاز دوباره بررسی شوند. |
 | ۱۵ دسامبر ۲۰۲۶ | اتصال دامنه اختصاصی به Worker Preview و فعال‌شدن SSL | `hirapp.loc.cc`؛ Worker domain enabled و certificate active در Cloudflare | کاربر بازشدن دامنه را بدون VPN تأیید کرد؛ دامنه همچنان Preview است. |
-| ۱۵ دسامبر ۲۰۲۶ | ایجاد این فایل به‌عنوان رودمپ زنده | Commit `fce27609` | مرجع پیگیری از این پس همین فایل است. |\n| ۱۵ دسامبر ۲۰۲۶ | نقشه صفحات مالک/اپراتور/Super Admin و مسیرهای اصلی UX | [docs/ux-page-map-fa.md](docs/ux-page-map-fa.md) · Commit `6baa9fe5` | نقشه UI و هم‌پوشانی‌های نیازمند تصمیم مستند شد؛ مجوزهای API و رفتار end-to-end هنوز جداگانه باید آزموده شوند. |
+| ۱۵ دسامبر ۲۰۲۶ | ایجاد این فایل به‌عنوان رودمپ زنده | Commit `fce27609` | مرجع پیگیری از این پس همین فایل است. |
+| ۱۵ دسامبر ۲۰۲۶ | نقشه صفحات مالک/اپراتور/Super Admin و مسیرهای اصلی UX | [docs/ux-page-map-fa.md](docs/ux-page-map-fa.md) · Commit `6baa9fe5` | نقشه UI و هم‌پوشانی‌های نیازمند تصمیم مستند شد؛ مجوزهای API و رفتار end-to-end هنوز جداگانه باید آزموده شوند. |
 | ۱۵ دسامبر ۲۰۲۶ | یکپارچه‌سازی صف ارجاع انسانی با صندوق ورودی | Commits `a77f2ea0` تا `bf9d1d5f`؛ [CI Preview run #49626044803](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49626044803) | CI با نتیجه `success` کامل شد: build، dry-run، deploy Preview، smoke test، تست رزرو عمومی و مدیریتی، تست دستیار و تست مجوزهای Inbox مالک/اپراتور. فیلتر ارجاع‌ها نیز در آزمون CI تأیید شد؛ پیام واقعی ارسال نشده است. |
 
 ## پروتکل به‌روزرسانی رودمپ
