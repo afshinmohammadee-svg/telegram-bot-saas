@@ -241,6 +241,9 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
   const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const userId = session.user.id;
+  // Bootstrap uses a checked-out client and an explicit transaction; initialize the same
+  // request-scoped RLS identity used by pool.query before opening that transaction.
+  setRequestDbContext(pool,{userId,isSuperAdmin:session.user.role==="super_admin"});
   if (request.method === "POST") {
     const client = await pool.connect();
     try {
