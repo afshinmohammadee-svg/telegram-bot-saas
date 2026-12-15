@@ -2220,3 +2220,13 @@ body{overflow-x:clip}
 .portal-ai-model-options button>small{font-size:11px;line-height:1.9;color:#6e8176;font-weight:500}
 .portal-ai-model-options button>em{font-style:normal;font-size:10px;color:#28784e;font-weight:800}
 .portal-ai-model-note{padding:9px 11px;background:#f5f8f5;border-radius:10px}
+
+/* Task-based navigation for the business workspace */
+.business-tab-groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}
+.business-tab-group{min-width:0}
+.business-tab-group>h3{margin:0 0 7px;padding:0 3px;color:#718579;font:800 11px 'Vazirmatn',sans-serif}
+.business-tab-group .business-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;height:100%;align-content:start}
+.business-tab-group .business-tabs button{width:100%;min-width:0;min-height:40px;padding:7px 9px;justify-content:flex-start;text-align:right;white-space:normal;line-height:1.55;font-size:11px}
+.business-tab-group .business-tabs button:focus-visible{outline:2px solid #287c58;outline-offset:2px}
+@media(max-width:900px){.business-tab-groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.business-tab-groups{grid-template-columns:minmax(0,1fr);gap:12px}.business-tab-group .business-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
