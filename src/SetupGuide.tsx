@@ -36,9 +36,9 @@ export default function SetupGuide({bot,businessData,integrations,workspaceRole,
   const isOwner=workspaceRole==="owner";
   const tasks:{id:string;title:string;description:string;done:boolean;icon:any;page?:string;action?:()=>void;actionLabel:string}[]=[
     {id:"profile",title:bot?"مشخصات کسب‌وکارت را کامل کن":"دستیار کسب‌وکارت را بساز",description:bot?"نام، راه تماس و معرفی کسب‌وکار را تکمیل کن تا دستیار پاسخ دقیق‌تری بدهد.":"نوع فعالیت و اطلاعات اولیه را در چند قدم ساده ثبت کن.",done:profileDone,icon:Building2,action:onWizard,actionLabel:bot?"تکمیل مشخصات":"شروع راه‌اندازی"},
+    {id:"ai",title:"هوش مصنوعی را انتخاب و آزمایش کن",description:"تفاوت مدل سریع و مدل دقیق‌تر را ببین، پاسخ نمونه بگیر و بعد پاسخ‌گویی هوشمند را فعال کن.",done:aiEnabled,icon:Brain,page:"ai",actionLabel:"انتخاب و آزمایش مدل"},
     {id:"catalog",title:"محصولات و خدماتت را معرفی کن",description:"نام، توضیحات و قیمت موارد قابل ارائه را ثبت کن تا دستیار اطلاعات درست بدهد.",done:catalogDone,icon:Package,page:"business",actionLabel:"افزودن محصول یا خدمت"},
     {id:"channels",title:"یک پیام‌رسان را متصل کن",description:"با اتصال تلگرام، بله، روبیکا یا کانال‌های در دسترس، گفت‌وگوها را وارد پنل کن.",done:channelDone,icon:Plug,page:"integrations",actionLabel:"اتصال پیام‌رسان"},
-    {id:"ai",title:"پاسخ‌گویی هوشمند را فعال کن",description:"لحن و دستورالعمل دستیار را تنظیم کن و پاسخ‌ها را آزمایش کن.",done:aiEnabled,icon:Brain,page:"ai",actionLabel:"تنظیم هوش مصنوعی"},
   ];
   const completed=tasks.filter(task=>task.done).length;
   const next=tasks.find(task=>!task.done);
