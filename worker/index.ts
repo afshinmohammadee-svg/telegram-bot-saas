@@ -2356,6 +2356,19 @@ function runBusinessAssistantSelfTests(actualData:any){
  checks.push({name:"menu:categories-not-duplicated-at-root",passed:buildBusinessRootMenu(categoryRootFixture).filter((label:string)=>["دسته الف","دسته ب","دسته ج"].includes(label)).length===0&&buildBusinessRootMenu(categoryRootFixture).filter((label:string)=>label==="مشاهده محصولات").length===1,details:"منوی ریشه فقط یک ورودی کاتالوگ دارد و دسته‌ها تکرار نمی‌شوند."});
  const deletedCategoryFixture={catalogCategoriesManaged:true,catalogCategories:[],catalogItems:[{id:"orphan-product",type:"product",name:"کالای بدون دسته",categoryId:"deleted-category",category:"دسته حذف‌شده",available:true}],menuItems:[{id:"stale-menu",title:"دسته حذف‌شده",actionType:"catalog_category",sourceId:"deleted-category",enabled:true}],hours:[],booking:{resources:[]}};
  checks.push({name:"menu:deleted-category-hidden",passed:!buildBusinessRootMenu(deletedCategoryFixture).includes("دسته حذف‌شده"),details:"حذف دسته، گزینه قدیمی و ارجاع یتیم را از منوی ربات حذف می‌کند."});
+
+  const emptyCategory=buildBusinessCatalogCategories({catalogCategoriesManaged:true,catalogCategories:[{id:"empty-category",name:"دسته خالی"}]},[]);
+  checks.push({name:"catalog:empty-category-visible",passed:emptyCategory.length===1&&emptyCategory[0].id==="empty-category",details:"دسته واقعی حتی بدون محصول در فهرست انتخاب باقی می‌ماند."});
+  const legacyCategory=buildBusinessCatalogCategories({catalogCategoriesManaged:false,catalogCategories:[{id:"",name:""}]},[{type:"product",name:"محصول قدیمی",category:"دسته قدیمی",categoryId:"legacy-category"}]);
+  checks.push({name:"catalog:invalid-legacy-category-fallback",passed:legacyCategory.length===1&&legacyCategory[0].id==="legacy-category"&&legacyCategory[0].name==="دسته قدیمی",details:"آرایه دسته‌بندی نامعتبر نباید دسته‌های قدیمی محصولات را پنهان کند."});
+  const removedCategory=buildBusinessCatalogCategories({catalogCategoriesManaged:true,catalogCategories:[]},[{type:"product",name:"محصول یتیم",category:"دسته حذف‌شده",categoryId:"deleted-category"}]);
+  checks.push({name:"catalog:managed-deletion-not-resurrected",passed:removedCategory.length===0,details:"پس از مدیریت صریح دسته‌ها، دسته حذف‌شده از برچسب legacy دوباره ساخته نمی‌شود."});
+  const renamedCategory=resolveCatalogCategorySelection([{id:"category-a",name:"نام جدید"}],[{id:"category-a",label:"نام قدیمی"}],"نام قدیمی");
+  checks.push({name:"catalog:stable-id-survives-rename",passed:renamedCategory.category?.id==="category-a"&&renamedCategory.category?.name==="نام جدید"&&!renamedCategory.stale,details:"انتخاب قدیمی به شناسه پایدار وصل می‌ماند و نام تازه منبع را می‌گیرد."});
+  const deletedCategorySelection=resolveCatalogCategorySelection([{id:"category-new",name:"دسته قدیمی"}],[{id:"category-old",label:"دسته قدیمی"}],"دسته قدیمی");
+  checks.push({name:"catalog:deleted-id-does-not-fallback-by-name",passed:deletedCategorySelection.stale&&!deletedCategorySelection.category,details:"شناسه حذف‌شده نباید به دسته دیگری با همان نام متصل شود."});
+  const idPrecedence=resolveCatalogCategorySelection([{id:"category-a",name:"نام جدید"},{id:"category-b",name:"نام قدیمی"}],[{id:"category-a",label:"نام قدیمی"}],"نام قدیمی");
+  checks.push({name:"catalog:id-precedes-stale-label",passed:idPrecedence.category?.id==="category-a",details:"شناسه ذخیره‌شده بر عنوان قدیمی یا عنوان مشابه دسته دیگر اولویت دارد."});
  for(const [type,expectedTitle] of [["insurance","طرح‌ها و خدمات بیمه‌ای"],["realestate","فایل‌های املاک"],["education","دوره‌های آموزشی"]]){
    const entries=businessMenuEntries({verticalModuleType:type,verticalModule:{records:[{name:"رکورد آزمایشی"}]},catalogItems:[],hours:[],booking:{enabled:false,resources:[]}});
    checks.push({name:"menu:industry-template:"+type,passed:entries.some((entry:any)=>entry.title===expectedTitle&&entry.actionType==="industry_records"),details:"قالب صنفی فقط به مسیر داده‌محور همان صنف متصل می‌شود."});
@@ -3164,17 +3177,7 @@ function catalogOrderPrice(item:any){
   return /تومان/i.test(String(item.priceUnit||""))?Math.round(amount*10):Math.round(amount);
 }
 
-async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string,data:any){
-  const normalized=normalizeBookingText(text);
-  const isHome=/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalized);
-  const isIntro=/^(?:معرفی محصولات|معرفی محصول|محصولات|محصولات و خدمات|دسته‌بندی محصولات)$/.test(normalized);
-  const clear=async()=>pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
-  const save=async(state:any)=>pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{catalogBrowse}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(state)]);
-  if(isHome){await clear();return null;}
-
-  const products=(data?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false&&x.type!=="service");
-  // The editor's category IDs are authoritative. Keep legacy product-only categories
-  // visible as a fallback so older workspaces remain browsable without data migration.
+function buildBusinessCatalogCategories(data:any,products:any[]){
   const categories:Array<{id:string,name:string}>=[];
   const addCategory=(id:string,name:string)=>{
     const cleanName=String(name||"").trim();
@@ -3186,11 +3189,41 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   for(const category of Array.isArray(data?.catalogCategories)?data.catalogCategories:[]){
     addCategory(String(category?.id||""),String(category?.name||""));
   }
-  if(!data?.catalogCategoriesManaged&&!Array.isArray(data?.catalogCategories)||(!data?.catalogCategoriesManaged&&!data?.catalogCategories?.length)){
-    for(const product of products){const categoryName=String(product.category||"").trim();if(categoryName)addCategory(String(product.categoryId||""),categoryName);}
+  // Fall back to product category labels only when no valid category record
+  // exists and the workspace has not explicitly managed its categories.
+  if(!data?.catalogCategoriesManaged&&categories.length===0){
+    for(const product of products){
+      const categoryName=String(product.category||"").trim();
+      if(categoryName)addCategory(String(product.categoryId||""),categoryName);
+    }
   }
   const hasUncategorized=products.some((x:any)=>!String(x.categoryId||"").trim()&&!String(x.category||"").trim());
   if(hasUncategorized)addCategory("__uncategorized__","سایر محصولات");
+  return categories;
+}
+function resolveCatalogCategorySelection(categories:Array<{id:string,name:string}>,options:any[],normalized:string,page=0){
+  const mappedOption=(Array.isArray(options)?options:[]).find((x:any)=>normalizeBookingText(String(x?.label||""))===normalized);
+  if(mappedOption){
+    const category=categories.find(x=>x.id===String(mappedOption.id||""))||null;
+    return {category,stale:!category};
+  }
+  const named=categories.find(x=>normalizeBookingText(x.name)===normalized);
+  if(named)return {category:named,stale:false};
+  const legacyIndex=/^دسته\s+\d+$/.test(normalized)?Number(normalized.match(/\d+/)?.[0]||0)-1:-1;
+  return {category:legacyIndex>=0?categories[Math.max(0,Number(page||0))*6+legacyIndex]||null:null,stale:false};
+}
+async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string,data:any){
+  const normalized=normalizeBookingText(text);
+  const isHome=/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalized);
+  const isIntro=/^(?:معرفی محصولات|معرفی محصول|محصولات|محصولات و خدمات|دسته‌بندی محصولات)$/.test(normalized);
+  const clear=async()=>pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
+  const save=async(state:any)=>pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{catalogBrowse}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(state)]);
+  if(isHome){await clear();return null;}
+
+  const products=(data?.catalogItems||[]).filter((x:any)=>x.name&&x.available!==false&&x.type!=="service");
+  // Stable category IDs are authoritative; legacy labels are only a fallback
+  // when no valid category record exists and the workspace has not managed categories.
+  const categories=buildBusinessCatalogCategories(data,products);
 
   const stateResult=await pool.query("SELECT metadata->'catalogBrowse' AS browse FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let state=stateResult.rows[0]?.browse||null;
@@ -3270,16 +3303,14 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
     state.page=0;
     state.searching=false;
   }else{
-    const mappedOption=(Array.isArray(state.categoryOptions)?state.categoryOptions:[]).find((x:any)=>normalizeBookingText(String(x?.label||""))===normalized);
-    const mappedCategory=mappedOption?categories.find(x=>x.id===String(mappedOption.id)):categories.find(x=>normalizeBookingText(x.name)===normalized);
-    const legacyIndex=/^دسته\s+\d+$/.test(normalized)?Number(normalized.match(/\d+/)?.[0]||0)-1:-1;
-    const selectedCategory=mappedCategory||(legacyIndex>=0?categories[Math.max(0,Number(state.categoryPage||0))*6+legacyIndex]:null);
+    const categorySelection=resolveCatalogCategorySelection(categories,state.categoryOptions,normalized,Number(state.categoryPage||0));
+    const selectedCategory=categorySelection.category;
     if(selectedCategory){
       state.categoryId=selectedCategory.id;
       state.category=selectedCategory.name;
       state.query="";
       state.page=0;
-    }else if(mappedOption){
+    }else if(categorySelection.stale){
       // A category was removed after the customer opened the list. Refresh instead
       // of silently displaying an empty or unrelated category.
       state.categoryId=null;
