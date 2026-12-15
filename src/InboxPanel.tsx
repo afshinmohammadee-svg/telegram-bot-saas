@@ -48,7 +48,8 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
   const [search,setSearch]=useState("");
   const [appliedSearch,setAppliedSearch]=useState("");
   const [statusFilter,setStatusFilter]=useState("");
-  const [channelFilter,setChannelFilter]=useState("");\n  const [handoffOnly,setHandoffOnly]=useState(initialHandoffOnly);
+  const [channelFilter,setChannelFilter]=useState("");
+  const [handoffOnly,setHandoffOnly]=useState(initialHandoffOnly);
   const [selected,setSelected]=useState<InboxConversation|null>(null);
   const [detail,setDetail]=useState<InboxDetail|null>(null);
   const [detailLoading,setDetailLoading]=useState(false);
@@ -67,7 +68,8 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       const url=new URL("/api/inbox",window.location.origin);
       if(statusFilter)url.searchParams.set("status",statusFilter);
       if(channelFilter)url.searchParams.set("channel",channelFilter);
-      if(appliedSearch)url.searchParams.set("q",appliedSearch);\n      if(handoffOnly)url.searchParams.set("handoff","1");
+      if(appliedSearch)url.searchParams.set("q",appliedSearch);
+      if(handoffOnly)url.searchParams.set("handoff","1");
       const response=await fetch(url.toString(),{credentials:"same-origin"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"دریافت گفت‌وگوها ناموفق بود.");
@@ -172,7 +174,8 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
         <Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="جست‌وجوی مشتری یا متن پیام"/>
         <button type="submit" aria-label="جست‌وجو"><Search size={14}/></button>
       </form>
-      <select aria-label="نوع فهرست" value={handoffOnly?"handoff":"all"} onChange={e=>{setHandoffOnly(e.target.value==="handoff");setStatusFilter("");}}><option value="all">همه گفتگوها</option><option value="handoff">فقط ارجاع‌شده‌ها</option></select>\n      <select aria-label="فیلتر وضعیت" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} disabled={handoffOnly}>
+      <select aria-label="نوع فهرست" value={handoffOnly?"handoff":"all"} onChange={e=>{setHandoffOnly(e.target.value==="handoff");setStatusFilter("");}}><option value="all">همه گفتگوها</option><option value="handoff">فقط ارجاع‌شده‌ها</option></select>
+      <select aria-label="فیلتر وضعیت" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} disabled={handoffOnly}>
         <option value="">همه وضعیت‌ها</option><option value="open">باز</option><option value="pending">در انتظار</option><option value="closed">بسته</option><option value="archived">بایگانی</option>
       </select>
       <select aria-label="فیلتر کانال" value={channelFilter} onChange={e=>setChannelFilter(e.target.value)}>
