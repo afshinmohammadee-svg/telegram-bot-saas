@@ -2057,17 +2057,22 @@ select option{
 .portal-action-resource-error button:disabled{opacity:.55;cursor:wait}
 
 
-/* Mobile viewport hardening: prevent nested flex/grid content from widening the page. */
+/* Mobile layout correction: restore the real shell sizing and keep fixed drawers/modals
+   outside clipping ancestors. The portal shell becomes block layout on phones, so its
+   main column must never inherit a zero flex-basis width. */
 html,body,#root{width:100%;min-width:0;max-width:100%}
 body{overflow-x:clip}
-.portal,.root-panel,.customer-app,.admin-app,.workspace-main{min-width:0;max-width:100%;overflow-x:clip}
+.portal,.root-panel,.customer-app,.admin-app{min-width:0;max-width:100%;overflow:visible}
 .portal-main,.root-main,.admin-main,.workspace-main,.portal-body,.root-content,.admin-content,.workspace-content{min-width:0;max-width:100%}
 .portal-top,.root-top,.admin-header,.workspace-topbar{min-width:0;max-width:100%}
 .portal-crumb,.portal-top-left,.root-top>span,.root-top>div{min-width:0}
 @media(max-width:720px){
- .portal,.root-panel,.customer-app,.admin-app{width:100%;max-width:100%}
- .portal-body,.root-content,.admin-content,.workspace-content{padding-inline:12px}
- .portal-main,.root-main,.admin-main,.workspace-main{flex:1 1 0%;width:0}
- .portal-heading,.portal-panel-head,.root-title{min-width:0;max-width:100%;flex-wrap:wrap}
- .portal-panel,.root-card,.admin-card{min-width:0;max-width:100%}
+  .portal,.root-panel,.customer-app,.admin-app{width:100%;max-width:100%;overflow:visible}
+  .portal{display:block}
+  .portal-main{display:block;width:100%!important;min-width:0;max-width:100%;flex:0 0 auto!important}
+  .portal-body{width:100%;min-width:0;max-width:100%;overflow:visible}
+  .root-main,.admin-main,.workspace-main{width:auto;min-width:0;max-width:100%;flex:1 1 0%}
+  .root-content,.admin-content,.workspace-content{min-width:0;max-width:100%;padding-inline:12px}
+  .portal-heading,.portal-panel-head,.root-title{min-width:0;max-width:100%;flex-wrap:wrap}
+  .portal-panel,.root-card,.admin-card{min-width:0;max-width:100%}
 }
