@@ -2259,3 +2259,35 @@ body{overflow-x:clip}
 .portal-connect-onboarding>small{color:#8a998f;font-size:10px;line-height:1.9}
 @media(max-width:620px){.portal-connect-onboarding-backdrop{padding:10px;align-items:end}.portal-connect-onboarding{max-height:88dvh;padding:24px 17px 18px;border-radius:20px 20px 14px 14px}.portal-connect-onboarding h2{font-size:18px}}
 @media(prefers-reduced-motion:reduce){.portal-connect-onboarding-backdrop,.portal-connect-onboarding{animation:none!important}}
+
+
+/* Dashboard channel connection guidance */
+.portal-channel-onboarding{display:flex;flex-direction:column;gap:16px;margin:0 0 22px;padding:21px;border:1px solid #f0dfb8;border-radius:18px;background:linear-gradient(135deg,#fffdf7,#fff9ec);box-shadow:0 8px 24px rgba(106,82,28,.055)}
+.portal-channel-onboarding-heading{display:flex;align-items:flex-start;gap:13px}
+.portal-channel-onboarding-heading>span{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;border-radius:13px;background:#fff0cd;color:#95651c}
+.portal-channel-onboarding-heading>div{min-width:0}
+.portal-channel-onboarding-heading>b,.portal-channel-onboarding-heading h2{display:block;margin:0;color:#62491d;font-size:15px}
+.portal-channel-onboarding-heading h2{margin-top:5px;font-size:13px}
+.portal-channel-onboarding-heading p{margin:6px 0 0;color:#806d4d;font-size:11px;line-height:1.9}
+.portal-channel-onboarding-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.portal-channel-onboarding-links>a{min-width:0;display:flex;align-items:center;gap:9px;padding:12px;border:1px solid #eee4d0;border-radius:12px;background:rgba(255,255,255,.82);color:#4b5c50;text-decoration:none;transition:border-color .18s,transform .18s,background .18s}
+.portal-channel-onboarding-links>a:hover{border-color:#d6bd8b;background:#fff;transform:translateY(-1px)}
+.portal-channel-onboarding-links>a>svg:first-child{flex:0 0 auto;color:#a47731}
+.portal-channel-onboarding-links>a>svg:last-child{flex:0 0 auto;margin-right:auto;color:#a49a87}
+.portal-channel-onboarding-links>a span{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0}
+.portal-channel-onboarding-links>a b{font-size:11px}
+.portal-channel-onboarding-links>a small{font-size:9px;color:#8b887c}
+.portal-channel-onboarding-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.portal-channel-onboarding-actions>button:first-child{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:9px 15px;border:0;border-radius:10px;background:#246c4d;color:#fff;font:700 11px 'Vazirmatn',sans-serif;cursor:pointer}
+.portal-channel-guide-link{border:0;background:transparent;color:#6b6d5f;font:600 10px 'Vazirmatn',sans-serif;cursor:pointer}
+.portal-channel-onboarding-note{color:#8a806b;font-size:9px;line-height:1.8}
+.portal-channel-status{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 22px;padding:14px 17px;border:1px solid #dcece1;border-radius:15px;background:#f5fbf6}
+.portal-channel-status>div:first-child{display:flex;align-items:center;gap:9px}
+.portal-channel-status>div:first-child>span{width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:#e2f3e7;color:#28784b}
+.portal-channel-status>div:first-child>div{display:flex;flex-direction:column;gap:3px}
+.portal-channel-status>div:first-child b{color:#285c3e;font-size:11px}
+.portal-channel-status>div:first-child small{color:#758a7b;font-size:9px}
+.portal-channel-status-list{display:flex;align-items:center;gap:7px;flex:1;flex-wrap:wrap}
+.portal-channel-status-list span{padding:5px 9px;border:1px solid #d9e9de;border-radius:20px;background:#fff;color:#3e6e4f;font-size:9px;font-weight:700}
+.portal-channel-status>button{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border:1px solid #cfe2d5;border-radius:9px;background:#fff;color:#37664a;font:600 10px 'Vazirmatn',sans-serif;cursor:pointer}
+@media(max-width:700px){.portal-channel-onboarding{padding:16px;gap:13px}.portal-channel-onboarding-links{grid-template-columns:1fr}.portal-channel-onboarding-links>a{padding:10px 12px}.portal-channel-status{align-items:flex-start}.portal-channel-status-list{order:3;flex-basis:100%}.portal-channel-status>button{margin-right:auto}}
