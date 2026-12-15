@@ -16,3 +16,12 @@ export function PanelError({message,onRetry}:{message:ReactNode;onRetry:()=>void
   <button type="button" onClick={onRetry}>تلاش دوباره</button>
  </div>;
 }
+
+
+export function PanelEmpty({icon,title,description}:{icon:ReactNode;title:string;description?:string}){
+ return <div className="portal-empty-inline" role="status">
+  {icon}
+  <b>{title}</b>
+  {description&&<small>{description}</small>}
+ </div>;
+}
