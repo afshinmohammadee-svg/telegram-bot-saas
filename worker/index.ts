@@ -282,7 +282,7 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
   const owned=await pool.query("SELECT id AS workspace_id,name AS workspace_name FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
   const workspace=membership.rowCount?membership.rows[0]:owned.rows[0]||null;
   const workspaceRole=membership.rowCount?(String(membership.rows[0].owner_user_id)===userId?"owner":String(membership.rows[0].role)):owned.rowCount?"owner":null;
-  const sub=workspaceRole&&workspaceRole!=="owner"?{rows:[]}:workspace?await pool.query("SELECT s.status,s.current_period_ends_at,p.name AS plan_name,GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int AS days_remaining FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 ORDER BY s.created_at DESC LIMIT 1",[workspace.workspace_id]):{rows:[]};
+  const sub=workspaceRole&&workspaceRole!=="owner"?{rows:[]}:workspace?await pool.query("SELECT s.status,s.current_period_ends_at,p.name AS plan_name,CASE WHEN s.current_period_ends_at IS NULL THEN NULL ELSE GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int END AS days_remaining FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 ORDER BY s.created_at DESC LIMIT 1",[workspace.workspace_id]):{rows:[]};
   return json({user:result.rows[0],role:result.rows[0].role,workspaceRole,workspace:workspace?{id:workspace.workspace_id,name:workspace.workspace_name}:null,subscription:sub.rows[0]||null});
 }
 async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
@@ -346,7 +346,7 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
     `SELECT w.id AS workspace_id, w.name AS workspace_name, CASE WHEN s.current_period_ends_at <= now() THEN 'expired' ELSE s.status END AS subscription_status,
             s.current_period_starts_at AS starts_at, s.current_period_ends_at AS expires_at,
             p.code AS plan_code, p.name AS plan_name, p.max_bots, p.max_menus, p.max_visitors, p.features,
-            GREATEST(0, CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at - now())) / 86400))::int AS days_remaining
+            CASE WHEN s.current_period_ends_at IS NULL THEN NULL ELSE GREATEST(0, CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at - now())) / 86400))::int END AS days_remaining
        FROM public.workspaces w JOIN public.workspace_subscriptions s ON s.workspace_id = w.id
        JOIN public.license_plans p ON p.id = s.plan_id
       WHERE (($2::uuid IS NOT NULL AND w.id=$2::uuid) OR ($2::uuid IS NULL AND w.owner_user_id=$1)) AND s.status IN ('trialing','active','past_due','suspended')
@@ -398,7 +398,7 @@ async function adminUsersApi(request: Request, auth: ReturnType<typeof createAut
       SELECT s.plan_id,p.code AS plan_code,p.name AS plan_name,
         CASE WHEN s.current_period_ends_at <= now() THEN 'expired' ELSE s.status END AS subscription_status,
         s.current_period_ends_at AS expires_at,
-        GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int AS days_remaining
+        CASE WHEN s.current_period_ends_at IS NULL THEN NULL ELSE GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int END AS days_remaining
       FROM public.workspace_subscriptions s JOIN public.workspaces w ON w.id=s.workspace_id
       JOIN public.license_plans p ON p.id=s.plan_id
       WHERE w.owner_user_id=u.id
@@ -471,7 +471,7 @@ async function adminSubscriptionsApi(request: Request, auth: ReturnType<typeof c
     SELECT s.id,s.workspace_id,s.plan_id,s.status,s.billing_interval,s.currency_code,s.amount_minor,
       s.starts_at,s.current_period_starts_at,s.current_period_ends_at,s.created_at,s.updated_at,
       p.name AS plan_name,p.code AS plan_code,u.id AS user_id,u.name AS user_name,u.email,
-      GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int AS days_remaining
+      CASE WHEN s.current_period_ends_at IS NULL THEN NULL ELSE GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int END AS days_remaining
     FROM public.workspace_subscriptions s
     JOIN public.workspaces w ON w.id=s.workspace_id
     JOIN public."user" u ON u.id=w.owner_user_id
