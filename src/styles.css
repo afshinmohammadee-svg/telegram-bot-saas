@@ -2138,3 +2138,69 @@ body{overflow-x:clip}
   .portal-side nav::-webkit-scrollbar,
   .portal-nav-groups::-webkit-scrollbar{display:none;width:0;height:0}
 }
+
+
+/* Stage 1 UX: consistent form controls for CRM and order workflows. */
+.crm-panel .crm-filters select,
+.crm-panel .business-form-grid input:not([type="checkbox"]):not([type="radio"]),
+.crm-panel .business-form-grid select,
+.crm-panel .business-form-grid textarea,
+.portal-integration-page .business-form-grid input:not([type="checkbox"]):not([type="radio"]),
+.portal-integration-page .business-form-grid select,
+.portal-integration-page .business-form-grid textarea,
+.portal-integration-page .crm-filters select{
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:44px;
+  border:1px solid var(--line,#dce7df);
+  border-radius:11px;
+  background-color:var(--panel,#fff);
+  color:var(--text,#29483b);
+  padding:10px 12px;
+  font:500 13px/1.7 'Vazirmatn',Tahoma,sans-serif;
+  direction:rtl;
+  text-align:right;
+  transition:border-color .18s ease,box-shadow .18s ease,background-color .18s ease;
+}
+.crm-panel .business-form-grid textarea,
+.portal-integration-page .business-form-grid textarea{
+  min-height:96px;
+  resize:vertical;
+}
+.crm-panel .crm-filters select:focus-visible,
+.crm-panel .business-form-grid input:focus-visible,
+.crm-panel .business-form-grid select:focus-visible,
+.crm-panel .business-form-grid textarea:focus-visible,
+.portal-integration-page .business-form-grid input:focus-visible,
+.portal-integration-page .business-form-grid select:focus-visible,
+.portal-integration-page .business-form-grid textarea:focus-visible,
+.portal-integration-page .crm-filters select:focus-visible{
+  outline:0;
+  border-color:var(--accent,#63a77b);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#63a77b) 16%,transparent);
+}
+.crm-panel .business-form-grid input:disabled,
+.crm-panel .business-form-grid select:disabled,
+.crm-panel .business-form-grid textarea:disabled,
+.portal-integration-page .business-form-grid input:disabled,
+.portal-integration-page .business-form-grid select:disabled,
+.portal-integration-page .business-form-grid textarea:disabled{
+  opacity:.58;
+  cursor:not-allowed;
+  background:#f3f6f3;
+}
+.crm-panel .business-form-grid input::placeholder,
+.crm-panel .business-form-grid textarea::placeholder,
+.portal-integration-page .business-form-grid input::placeholder,
+.portal-integration-page .business-form-grid textarea::placeholder{
+  color:var(--muted,#829187);
+  opacity:1;
+}
+@media(max-width:620px){
+  .crm-panel .crm-filters,
+  .crm-panel .business-form-grid,
+  .portal-integration-page .business-form-grid{
+    min-width:0;
+  }
+}
