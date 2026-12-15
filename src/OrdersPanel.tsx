@@ -32,6 +32,7 @@ export default function OrdersPanel(){
    setCanReadOrders(o.ok);setCanReadReservations(r.ok);
    if(orderDenied&&!reservationDenied)setTab("reservations");
    else if(reservationDenied&&o.ok)setTab("orders");
+   else if(orderDenied&&reservationDenied)setTab("publicRequests");
    setCanManage(o.ok&&od.canManage===true);setCanCreate(o.ok&&od.canCreate===true);
    setCanManageReservations(r.ok&&rd.canManage===true);setCanOrder(o.ok&&od.canOrder===true);
    setOrders(o.ok&&Array.isArray(od.orders)?od.orders:[]);
