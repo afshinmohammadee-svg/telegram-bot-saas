@@ -2364,6 +2364,14 @@ function runBusinessAssistantSelfTests(actualData:any){
   checks.push({name:"catalog:empty-category-visible",passed:emptyCategory.length===1&&emptyCategory[0].id==="empty-category",details:"دسته واقعی حتی بدون محصول در فهرست انتخاب باقی می‌ماند."});
   const legacyCategory=buildBusinessCatalogCategories({catalogCategoriesManaged:false,catalogCategories:[{id:"",name:""}]},[{type:"product",name:"محصول قدیمی",category:"دسته قدیمی",categoryId:"legacy-category"}]);
   checks.push({name:"catalog:invalid-legacy-category-fallback",passed:legacyCategory.length===1&&legacyCategory[0].id==="legacy-category"&&legacyCategory[0].name==="دسته قدیمی",details:"آرایه دسته‌بندی نامعتبر نباید دسته‌های قدیمی محصولات را پنهان کند."});
+  const partialLegacyCategories=buildBusinessCatalogCategories(
+    {catalogCategoriesManaged:false,catalogCategories:[{id:"stored-a",name:"دسته ثبت‌شده"}]},
+    [
+      {type:"product",name:"محصول دسته ثبت‌شده",category:"دسته ثبت‌شده",categoryId:"stored-a"},
+      {type:"product",name:"محصول دسته قدیمی",category:"دسته قدیمی",categoryId:"legacy-b"}
+    ]
+  );
+  checks.push({name:"catalog:partial-legacy-categories-preserved",passed:partialLegacyCategories.length===2&&partialLegacyCategories.some((x:any)=>x.id==="stored-a"&&x.name==="دسته ثبت‌شده")&&partialLegacyCategories.some((x:any)=>x.id==="legacy-b"&&x.name==="دسته قدیمی"),details:"وجود چند دسته جدید نباید دسته‌های متنی قدیمیِ باقی‌مانده را پنهان کند."});
   const removedCategory=buildBusinessCatalogCategories({catalogCategoriesManaged:true,catalogCategories:[]},[{type:"product",name:"محصول یتیم",category:"دسته حذف‌شده",categoryId:"deleted-category"}]);
   checks.push({name:"catalog:managed-deletion-not-resurrected",passed:removedCategory.length===0,details:"پس از مدیریت صریح دسته‌ها، دسته حذف‌شده از برچسب legacy دوباره ساخته نمی‌شود."});
   const renamedCategory=resolveCatalogCategorySelection([{id:"category-a",name:"نام جدید"}],[{id:"category-a",label:"نام قدیمی"}],"نام قدیمی");
@@ -3194,7 +3202,10 @@ function buildBusinessCatalogCategories(data:any,products:any[]){
   }
   // Fall back to product category labels only when no valid category record
   // exists and the workspace has not explicitly managed its categories.
-  if(!data?.catalogCategoriesManaged&&categories.length===0){
+  if(!data?.catalogCategoriesManaged){
+    // Partially migrated workspaces may have explicit category records alongside
+    // older products that still carry only a text label. Preserve those labels
+    // unless the owner has explicitly managed categories (where deletion is final).
     for(const product of products){
       const categoryName=String(product.category||"").trim();
       if(categoryName)addCategory(String(product.categoryId||""),categoryName);
