@@ -363,7 +363,7 @@
 | ۱۵ دسامبر ۲۰۲۶ | ایجاد این فایل به‌عنوان رودمپ زنده | Commit `fce27609` | مرجع پیگیری از این پس همین فایل است. |
 | ۱۵ دسامبر ۲۰۲۶ | نقشه صفحات مالک/اپراتور/Super Admin و مسیرهای اصلی UX | [docs/ux-page-map-fa.md](docs/ux-page-map-fa.md) · Commit `6baa9fe5` | نقشه UI و هم‌پوشانی‌های نیازمند تصمیم مستند شد؛ مجوزهای API و رفتار end-to-end هنوز جداگانه باید آزموده شوند. |
 | ۱۵ دسامبر ۲۰۲۶ | یکپارچه‌سازی صف ارجاع انسانی با صندوق ورودی | Commits `a77f2ea0` تا `bf9d1d5f`؛ [CI Preview run #49626044803](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49626044803) | CI با نتیجه `success` کامل شد: build، dry-run، deploy Preview، smoke test، تست رزرو عمومی و مدیریتی، تست دستیار و تست مجوزهای Inbox مالک/اپراتور. فیلتر ارجاع‌ها نیز در آزمون CI تأیید شد؛ پیام واقعی ارسال نشده است. |
-
+| ۱۵ دسامبر ۲۰۲۶ | یکپارچه‌سازی مدیریت رزرو و تنظیمات تقویم | Commits `ce112dfe`، `fa937d67` و `e8f9f118`؛ [CI run #49629716984](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49629716984) | فهرست رزرو از `OrdersPanel` حذف شد؛ `BusinessToolsPanel` مسیر یگانه مدیریت نوبت‌ها را نگه می‌دارد و تنظیمات ساعات/منابع/تقویم نام‌گذاری جداگانه دارند. Build و deploy Preview موفق؛ smoke/acceptance CI در حال اجراست. |
 ## پروتکل به‌روزرسانی رودمپ
 
 1. قبل از شروع هر کار، وضعیت branch و آخرین Commit بررسی شود.
