@@ -363,7 +363,7 @@ async function publicPlansApi(pool:Pool){
   const result=await pool.query(`SELECT p.id,p.code,p.name,p.description,p.duration_days,p.max_bots,p.max_menus,p.max_visitors,p.features,
     (SELECT json_agg(json_build_object('interval',pp.billing_interval,'currency',pp.currency_code,'amount',pp.amount_minor) ORDER BY pp.billing_interval)
       FROM public.plan_prices pp WHERE pp.plan_id=p.id AND pp.is_active=true AND pp.effective_from<=now() AND (pp.effective_until IS NULL OR pp.effective_until>now())) AS prices
-    FROM public.license_plans p WHERE p.is_active=true ORDER BY p.duration_days,p.name`);
+    FROM public.license_plans p WHERE p.is_active=true AND p.code<>'tester' ORDER BY p.duration_days,p.name`);
   return json({plans:result.rows});
 }
 
@@ -446,12 +446,13 @@ async function adminAssignPlanApi(request: Request, auth: ReturnType<typeof crea
     await client.query("UPDATE public.bots SET workspace_id=$1 WHERE owner_id=$2 AND workspace_id IS NULL", [workspaceId,userId]);
     await client.query("UPDATE public.workspace_subscriptions SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND status IN ('trialing','active','pending','past_due','suspended')", [workspaceId]);
     const p=plan.rows[0];
-    const endDays = Math.max(1,Math.min(3650,Number(p.duration_days)||30));
-    const entitlement=JSON.stringify({planCode:p.code,planName:p.name,...(p.features||{}),limits:{maxBots:p.max_bots,maxMenus:p.max_menus,maxVisitors:p.max_visitors}});
+    const isTester=p.code==="tester";
+    const endDays = isTester?null:Math.max(1,Math.min(3650,Number(p.duration_days)||30));
+    const entitlement=JSON.stringify({planCode:p.code,planName:p.name,isTester,...(p.features||{}),limits:{maxBots:p.max_bots,maxMenus:p.max_menus,maxVisitors:p.max_visitors}});
     await client.query(`INSERT INTO public.workspace_subscriptions(workspace_id,plan_id,status,billing_interval,currency_code,amount_minor,entitlement_snapshot,starts_at,current_period_starts_at,current_period_ends_at,created_by)
-      VALUES($1,$2,'active','one_time','IRR',0,$3::jsonb,now(),now(),now()+($4::text||' days')::interval,$5)`,
+      VALUES($1,$2,'active','one_time','IRR',0,$3::jsonb,now(),now(),CASE WHEN $4::int IS NULL THEN NULL ELSE now()+($4::text||' days')::interval END,$5)`,
       [workspaceId,planId,entitlement,endDays,session.user.id]);
-    await client.query("INSERT INTO public.audit_logs(actor_user_id,target_user_id,action,metadata) VALUES($1,$2,'admin.subscription.assigned',$3::jsonb)", [session.user.id,userId,JSON.stringify({planCode:p.code,planName:p.name,durationDays:endDays})]);
+    await client.query("INSERT INTO public.audit_logs(actor_user_id,target_user_id,action,metadata) VALUES($1,$2,'admin.subscription.assigned',$3::jsonb)", [session.user.id,userId,JSON.stringify({planCode:p.code,planName:p.name,durationDays:endDays,isTester})]);
     await client.query("COMMIT");
     return json({ success:true,message:"پلن کاربر با موفقیت به‌روزرسانی شد." });
   } catch(error) {
@@ -590,6 +591,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
   const name=typeof body.name==="string"?body.name.trim():"";
   const description=typeof body.description==="string"?body.description.trim():"";
   const duration=Math.trunc(Number(body.durationDays)),maxBots=Math.trunc(Number(body.maxBots)),maxMenus=Math.trunc(Number(body.maxMenus));
+  if(code==="tester")return json({error:"پلن تستر سیستمی است و از این فرم قابل ایجاد یا ویرایش نیست."},403);
   const maxVisitors=body.maxVisitors===null||body.maxVisitors===""?null:Math.trunc(Number(body.maxVisitors));
   if(!(/^[a-z0-9][a-z0-9_-]{1,39}$/.test(code)||(Boolean(id)&&code==="-----"))||!name||name.length>80||description.length>500||
      !Number.isInteger(duration)||duration<1||duration>3650||!Number.isInteger(maxBots)||maxBots<1||maxBots>10000||
@@ -654,7 +656,7 @@ async function adminPlanUpdateApi(request: Request, auth: ReturnType<typeof crea
   const id=typeof body.id==="string"?body.id:"";
   const active=body.isActive;
   if(!id||typeof active!=="boolean") return json({error:"اطلاعات پلن معتبر نیست."},400);
-  const result=await pool.query("UPDATE public.license_plans SET is_active=$2,updated_at=now() WHERE id=$1 RETURNING id,is_active",[id,active]);
+  const result=await pool.query("UPDATE public.license_plans SET is_active=$2,updated_at=now() WHERE id=$1 AND code<>'tester' RETURNING id,is_active",[id,active]);
   if(!result.rowCount) return json({error:"پلن پیدا نشد."},404);
   await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'admin.plan.toggled',$2::jsonb)",[session.user.id,JSON.stringify({planId:id,isActive:active})]);
   return json({success:true,isActive:result.rows[0].is_active});
@@ -981,30 +983,31 @@ async function workspaceEntitlements(pool:Pool,workspaceId:string):Promise<Works
   // read from the normalized plan_entitlements catalog, which stores the
   // configured trial limits without inventing defaults.
   const quotaResult=await pool.query(`WITH active_plan AS (
-      SELECT s.plan_id FROM public.workspace_subscriptions s
+      SELECT s.plan_id,p.code AS plan_code FROM public.workspace_subscriptions s
+      JOIN public.license_plans p ON p.id=s.plan_id
       WHERE s.workspace_id=$1 AND s.status IN ('trialing','active')
         AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
         AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
       ORDER BY s.created_at DESC LIMIT 1
     )
-    SELECT e.entitlement_key,e.quantity_limit
-    FROM active_plan a JOIN public.plan_entitlements e ON e.plan_id=a.plan_id
-    WHERE e.enabled=true AND e.quantity_limit IS NOT NULL`,[workspaceId]);
+    SELECT a.plan_code,e.entitlement_key,e.quantity_limit
+    FROM active_plan a LEFT JOIN public.plan_entitlements e ON e.plan_id=a.plan_id AND e.enabled=true AND e.quantity_limit IS NOT NULL`,[workspaceId]);
   const limits:Record<string,number>={};
+  const isTester=quotaResult.rows[0]?.plan_code==="tester";
   for(const item of quotaResult.rows){
     const value=Number(item.quantity_limit);
     if(typeof item.entitlement_key==="string"&&Number.isFinite(value)&&value>=0)limits[item.entitlement_key]=Math.floor(value);
   }
   return {
-    features:(row.features&&typeof row.features==="object"?row.features:{}) as Record<string,unknown>,
+    features:{...(row.features&&typeof row.features==="object"?row.features:{}),isTester} as Record<string,unknown>,
     limits,
-    maxBots:limits.max_bots??Number(row.max_bots),
-    maxMenus:limits.max_menus??Number(row.max_menus),
-    maxVisitors:limits.max_visitors??(row.max_visitors===null?null:Number(row.max_visitors))
+    maxBots:isTester?2147483647:(limits.max_bots??Number(row.max_bots)),
+    maxMenus:isTester?2147483647:(limits.max_menus??Number(row.max_menus)),
+    maxVisitors:isTester?null:(limits.max_visitors??(row.max_visitors===null?null:Number(row.max_visitors)))
   };
 }
 function hasWorkspaceFeature(entitlement:WorkspaceEntitlement|null,feature:string){
-  return entitlement?.features[feature]===true;
+  return entitlement?.features.isTester===true||entitlement?.features[feature]===true;
 }
 function configuredEntitlementLimit(entitlement:WorkspaceEntitlement|null,key:string):number|null{
   const value=entitlement?.limits[key];
