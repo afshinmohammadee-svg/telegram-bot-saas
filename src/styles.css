@@ -2204,3 +2204,19 @@ body{overflow-x:clip}
     min-width:0;
   }
 }
+
+/* Clear, task-oriented AI model selection */
+.portal-ai-model-picker{display:flex;flex-direction:column;gap:10px}
+.portal-ai-model-heading{display:flex;flex-direction:column;gap:5px;color:#315b48;font-size:13px}
+.portal-ai-model-heading small,.portal-ai-model-note{color:#7d8f85;font-size:11px;line-height:1.9;font-weight:500;margin:0}
+.portal-ai-model-options{display:grid;grid-template-columns:1fr;gap:9px}
+.portal-ai-model-options button{display:flex;flex-direction:column;align-items:stretch;gap:8px;text-align:right;padding:13px;border:1px solid #dce8df;border-radius:13px;background:#fbfdfb;color:#345746;font:inherit;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
+.portal-ai-model-options button:hover:not(:disabled){border-color:#9fcbb0}
+.portal-ai-model-options button.is-selected{border:2px solid #3d9469;background:#f0f8f2;box-shadow:0 0 0 3px #3d946911;padding:12px}
+.portal-ai-model-options button:disabled{opacity:.65;cursor:not-allowed}
+.portal-ai-model-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.portal-ai-model-top b{font-size:13px;color:#28583f}
+.portal-ai-model-top i{font-style:normal;font-size:10px;color:#658273;background:#edf4ef;border-radius:20px;padding:4px 8px}
+.portal-ai-model-options button>small{font-size:11px;line-height:1.9;color:#6e8176;font-weight:500}
+.portal-ai-model-options button>em{font-style:normal;font-size:10px;color:#28784e;font-weight:800}
+.portal-ai-model-note{padding:9px 11px;background:#f5f8f5;border-radius:10px}
