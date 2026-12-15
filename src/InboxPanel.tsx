@@ -16,7 +16,7 @@ type InboxMessage={
 type Assignee={id:string;name:string;role:string};
 type InboxNote={id:string;text:string;authorId:string;authorName:string;createdAt:string};
 type InboxDetail={conversation:InboxConversation&{external_customer_id?:string;external_conversation_id?:string;priority?:string;tags?:string[]};messages:InboxMessage[];notes?:InboxNote[]};
-type Props={onOpenCustomer?:(leadId:string)=>void};
+type Props={onOpenCustomer?:(leadId:string)=>void;initialHandoffOnly?:boolean};
 const crmStageLabels:Record<string,string>={new:"جدید",contacted:"تماس گرفته‌شده",qualified:"واجد شرایط",proposal:"پیشنهاد ارائه‌شده",won:"تبدیل‌شده",lost:"ازدست‌رفته"};
 
 function timeLabel(value?:string|null){
@@ -38,7 +38,7 @@ function roleLabel(value:string){
   return value==="owner"?"مالک":value==="admin"?"مدیر":"اپراتور";
 }
 
-export default function InboxPanel({onOpenCustomer}:Props){
+export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Props){
   const [items,setItems]=useState<InboxConversation[]>([]);
   const [assignees,setAssignees]=useState<Assignee[]>([]);
   const [canReply,setCanReply]=useState(false);
@@ -48,7 +48,7 @@ export default function InboxPanel({onOpenCustomer}:Props){
   const [search,setSearch]=useState("");
   const [appliedSearch,setAppliedSearch]=useState("");
   const [statusFilter,setStatusFilter]=useState("");
-  const [channelFilter,setChannelFilter]=useState("");
+  const [channelFilter,setChannelFilter]=useState("");\n  const [handoffOnly,setHandoffOnly]=useState(initialHandoffOnly);
   const [selected,setSelected]=useState<InboxConversation|null>(null);
   const [detail,setDetail]=useState<InboxDetail|null>(null);
   const [detailLoading,setDetailLoading]=useState(false);
@@ -67,7 +67,7 @@ export default function InboxPanel({onOpenCustomer}:Props){
       const url=new URL("/api/inbox",window.location.origin);
       if(statusFilter)url.searchParams.set("status",statusFilter);
       if(channelFilter)url.searchParams.set("channel",channelFilter);
-      if(appliedSearch)url.searchParams.set("q",appliedSearch);
+      if(appliedSearch)url.searchParams.set("q",appliedSearch);\n      if(handoffOnly)url.searchParams.set("handoff","1");
       const response=await fetch(url.toString(),{credentials:"same-origin"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"دریافت گفت‌وگوها ناموفق بود.");
@@ -76,7 +76,7 @@ export default function InboxPanel({onOpenCustomer}:Props){
       setCanReply(data.canReply===true);setCanAssign(data.canAssign===true);
     }catch(e){setError(e instanceof Error?e.message:"خطا در دریافت گفت‌وگوها.");}
     finally{setLoading(false);}
-  },[statusFilter,channelFilter,appliedSearch]);
+  },[statusFilter,channelFilter,appliedSearch,handoffOnly]);
 
   useEffect(()=>{void load()},[load]);
 
@@ -164,7 +164,7 @@ export default function InboxPanel({onOpenCustomer}:Props){
 
   return <section className="portal-panel inbox-panel" dir="rtl">
     <div className="portal-panel-head">
-      <div><h3>صندوق ورودی یکپارچه</h3><p>گفت‌وگوهای مشتریان از کانال‌های متصل، در یک فهرست</p></div>
+      <div><h3>{handoffOnly?"درخواست‌های ارجاع‌شده":"صندوق ورودی یکپارچه"}</h3><p>{handoffOnly?"گفت‌وگوهایی که دستیار برای رسیدگی انسانی ارجاع داده است.":"گفت‌وگوهای مشتریان از کانال‌های متصل، در یک فهرست"}</p></div>
       <button type="button" className="business-edit" onClick={()=>void load()} disabled={loading}><RefreshCw size={14}/> تازه‌سازی</button>
     </div>
     <div className="inbox-toolbar">
@@ -172,7 +172,7 @@ export default function InboxPanel({onOpenCustomer}:Props){
         <Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="جست‌وجوی مشتری یا متن پیام"/>
         <button type="submit" aria-label="جست‌وجو"><Search size={14}/></button>
       </form>
-      <select aria-label="فیلتر وضعیت" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
+      <select aria-label="نوع فهرست" value={handoffOnly?"handoff":"all"} onChange={e=>{setHandoffOnly(e.target.value==="handoff");setStatusFilter("");}}><option value="all">همه گفتگوها</option><option value="handoff">فقط ارجاع‌شده‌ها</option></select>\n      <select aria-label="فیلتر وضعیت" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} disabled={handoffOnly}>
         <option value="">همه وضعیت‌ها</option><option value="open">باز</option><option value="pending">در انتظار</option><option value="closed">بسته</option><option value="archived">بایگانی</option>
       </select>
       <select aria-label="فیلتر کانال" value={channelFilter} onChange={e=>setChannelFilter(e.target.value)}>
@@ -182,7 +182,7 @@ export default function InboxPanel({onOpenCustomer}:Props){
     {error&&<div className="inbox-error" role="alert"><AlertCircle size={16}/>{error}<button onClick={()=>void load()}>تلاش دوباره</button></div>}
     <div className="inbox-list" aria-live="polite">
       {loading?<div className="inbox-empty"><span className="portal-state-spinner"/><b>در حال دریافت گفتگوها…</b></div>
-      :items.length===0?<div className="inbox-empty"><MessageCircle size={28}/><b>گفت‌وگویی پیدا نشد</b><small>با دریافت پیام از کانال‌های متصل، گفتگوها اینجا نمایش داده می‌شوند.</small></div>
+       :items.length===0?<div className="inbox-empty"><MessageCircle size={28}/><b>{handoffOnly?"درخواست ارجاع‌شده‌ای در انتظار نیست":"گفت‌وگویی پیدا نشد"}</b><small>{handoffOnly?"هر زمان دستیار به کمک اپراتور نیاز داشته باشد، گفتگو در این فهرست قرار می‌گیرد.":"با دریافت پیام از کانال‌های متصل، گفتگوها اینجا نمایش داده می‌شوند."}</small></div>
       :items.map(item=><button type="button" className="inbox-row" key={item.kind+":"+item.id} onClick={()=>void openConversation(item)}>
         <span className={"inbox-channel inbox-channel-"+item.channel}>{channelLabel(item.channel)}</span>
         <span className="inbox-row-main"><b>{item.customer||"مشتری"}</b><small>{item.last_message||"هنوز پیامی ثبت نشده"}</small></span>
