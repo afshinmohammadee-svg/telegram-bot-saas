@@ -84,6 +84,9 @@ const resourceAId = testId + "-resource-a";
 const resourceBId = testId + "-resource-b";
 const testCategoryId = testId + "-category";
 const testMenuItemId = testId + "-menu-action";
+const firstServiceName = "QA رزرو ۴۵ دقیقه‌ای " + testId;
+const secondServiceName = "QA رزرو ۲۰ دقیقه‌ای " + testId;
+const bufferServiceName = "QA آزمون فاصله رزرو " + testId;
 const canEditMenus = initialDataResponse.body.canEditMenus === true;
 const canAddTestMenuItem = canEditMenus && (originalData.menuItems || []).length < Number(initialDataResponse.body.maxMenus || 0);
 const makeService = (id, name, duration, resourceIds = []) => ({
@@ -109,9 +112,9 @@ try {
     menuItems: canAddTestMenuItem ? [...(originalData.menuItems || []), { id: testMenuItemId, title: "نمایش دسته آزمایشی", description: "", parent: "", actionType: "catalog_category", sourceType: "catalog_category", sourceId: testCategoryId, sortOrder: 9999, enabled: true }] : (originalData.menuItems || []),
     catalogItems: [
       ...originalData.catalogItems,
-      makeService(firstServiceId, "QA رزرو ۴۵ دقیقه‌ای", "۴۵ دقیقه", [resourceAId]),
-      makeService(secondServiceId, "QA رزرو ۲۰ دقیقه‌ای", "۲۰ دقیقه", [resourceBId]),
-      makeService(bufferServiceId, "QA آزمون فاصله رزرو", "۲۰ دقیقه", [resourceAId]),
+      makeService(firstServiceId, firstServiceName, "۴۵ دقیقه", [resourceAId]),
+      makeService(secondServiceId, secondServiceName, "۲۰ دقیقه", [resourceBId]),
+      makeService(bufferServiceId, bufferServiceName, "۲۰ دقیقه", [resourceAId]),
     ],
   };
   dataWasChanged = true;
@@ -202,7 +205,7 @@ try {
   if (firstReservationId) reservationIds.push(firstReservationId);
   assert.ok(firstReservationId, "Manual booking response did not include a reservation id.");
   assert.equal(booking.body.reservation?.status, "confirmed", "Manual booking must be immediately confirmed.");
-  assert.equal(booking.body.reservation?.service_name, "QA رزرو ۴۵ دقیقه‌ای");
+  assert.equal(booking.body.reservation?.service_name, firstServiceName);
   assert.equal(booking.body.reservation?.resource_id, resourceAId, "The service must be assigned to its selected resource.");
 
   const parallelResourceBooking = await api("/api/business-reservations", {
