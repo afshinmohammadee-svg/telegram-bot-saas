@@ -83,7 +83,7 @@ assert.ok(ownerInbox.conversations.every(item => Object.hasOwn(item, "crm_lead_i
 
 const ownerHandoffs = await expectStatus(await api("/api/inbox?handoff=1", ownerCookie), 200, "Owner handoff queue access");
 assert.ok(ownerHandoffs.conversations.every(item =>
-  item.kind === "channel" && item.status === "pending" && Boolean(item.handoff_reason)
+  item.kind === "channel" && item.status === "pending" && Boolean(item.handoff_requested_at)
 ), "Handoff queue must contain only pending channel conversations with a handoff reason");
 
 for (const item of ownerInbox.conversations) {
@@ -136,7 +136,7 @@ assert.ok(operatorInbox.conversations.every(item => Object.hasOwn(item, "crm_lea
 
 const operatorHandoffs = await expectStatus(await api("/api/inbox?handoff=1", operatorCookie), 200, "Operator handoff queue access");
 assert.ok(operatorHandoffs.conversations.every(item =>
-  item.kind === "channel" && item.status === "pending" && Boolean(item.handoff_reason)
+  item.kind === "channel" && item.status === "pending" && Boolean(item.handoff_requested_at)
 ), "Operator handoff queue must contain only pending channel conversations with a handoff reason");
 
 
