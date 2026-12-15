@@ -5,7 +5,7 @@ import {MessageCircle,RefreshCw,Search,X,Send,CheckCheck,AlertCircle,NotebookPen
 type InboxConversation={
   id:string;kind:"channel"|"legacy";channel:string;customer:string;username?:string|null;reply_account_available?:boolean;
   status:string;unread_count:number;last_message_at?:string|null;last_message?:string|null;
-  assignee_id?:string|null;assignee_name?:string|null;ai_paused?:boolean;handoff_reason?:string|null;
+  assignee_id?:string|null;assignee_name?:string|null;ai_paused?:boolean;handoff_reason?:string|null;handoff_requested_at?:string|null;
   account_name?:string|null;priority?:string;tags?:string[];
   crm_lead_id?:string|null;crm_stage?:string|null;crm_next_followup_at?:string|null;
 };
