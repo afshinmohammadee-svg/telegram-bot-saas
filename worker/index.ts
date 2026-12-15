@@ -3955,13 +3955,22 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
   if (Number(botCount.rows[0]?.total || 0) >= plan.maxBots) return json({ error: "سهمیه ساخت دستیار در پلن فعلی تکمیل شده است." }, 403);
 
   try {
-    const result = await pool.query(
+    // Keep INSERT and SELECT separate: PostgreSQL applies the bots_read SELECT
+    // policy to INSERT ... RETURNING. The insert policy authorizes workspace owners,
+    // while the read policy's bot lookup can reject the not-yet-visible RETURNING row.
+    await pool.query(
       `INSERT INTO public.bots (owner_id, workspace_id, display_name, template_key, business_name, config, status)
-       VALUES ($5, $6, $1, $2, $3, $4::jsonb, 'pending')
-       RETURNING id, display_name, template_key, business_name, config, status, created_at, updated_at`,
+       VALUES ($5, $6, $1, $2, $3, $4::jsonb, 'pending')`,
       values,
     );
-    return json({ bot: result.rows[0] }, 201);
+    const created = await pool.query(
+      `SELECT id, display_name, template_key, business_name, config, status, created_at, updated_at
+       FROM public.bots WHERE workspace_id=$1 AND owner_id=$2
+       ORDER BY created_at DESC LIMIT 1`,
+      [workspaceId,userId],
+    );
+    if (!created.rowCount) throw new Error("Created assistant could not be read back");
+    return json({ bot: created.rows[0] }, 201);
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
       const existing=await pool.query(
