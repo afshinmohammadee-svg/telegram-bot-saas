@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {MessageCircle,RefreshCw,Search,X,Send,CheckCheck,AlertCircle,NotebookPen,Tag} from "lucide-react";
+import {PanelEmpty,PanelError,PanelLoading} from "./PanelStates";
 
 type InboxConversation={
   id:string;kind:"channel"|"legacy";channel:string;customer:string;username?:string|null;reply_account_available?:boolean;
@@ -182,17 +183,15 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
         <option value="">همه کانال‌ها</option><option value="telegram">تلگرام</option><option value="bale">بله</option><option value="rubika">روبیکا</option><option value="instagram">اینستاگرام</option>
       </select>
     </div>
-    {error&&<div className="inbox-error" role="alert"><AlertCircle size={16}/>{error}<button onClick={()=>void load()}>تلاش دوباره</button></div>}
-    <div className="inbox-list" aria-live="polite">
-      {loading?<div className="inbox-empty"><span className="portal-state-spinner"/><b>در حال دریافت گفتگوها…</b></div>
-       :items.length===0?<div className="inbox-empty"><MessageCircle size={28}/><b>{handoffOnly?"درخواست ارجاع‌شده‌ای در انتظار نیست":"گفت‌وگویی پیدا نشد"}</b><small>{handoffOnly?"هر زمان دستیار به کمک اپراتور نیاز داشته باشد، گفتگو در این فهرست قرار می‌گیرد.":"با دریافت پیام از کانال‌های متصل، گفتگوها اینجا نمایش داده می‌شوند."}</small></div>
-      :items.map(item=><button type="button" className="inbox-row" key={item.kind+":"+item.id} onClick={()=>void openConversation(item)}>
+    {error&&<PanelError message={error} onRetry={()=>void load()}/>}
+    {loading?<PanelLoading label="در حال دریافت گفتگوها…" rows={3}/>:error?null:items.length===0?<PanelEmpty icon={<MessageCircle size={28}/>} title={handoffOnly?"درخواست ارجاع‌شده‌ای در انتظار نیست":"گفت‌وگویی پیدا نشد"} description={handoffOnly?"هر زمان دستیار به کمک اپراتور نیاز داشته باشد، گفتگو در این فهرست قرار می‌گیرد.":"با دریافت پیام از کانال‌های متصل، گفتگوها اینجا نمایش داده می‌شوند."}/>:<div className="inbox-list" aria-live="polite">
+      {items.map(item=><button type="button" className="inbox-row" key={item.kind+":"+item.id} onClick={()=>void openConversation(item)}>
         <span className={"inbox-channel inbox-channel-"+item.channel}>{channelLabel(item.channel)}</span>
         <span className="inbox-row-main"><b>{item.customer||"مشتری"}</b><small>{item.last_message||"هنوز پیامی ثبت نشده"}</small></span>
         <span className="inbox-row-meta"><em className={"inbox-status inbox-status-"+item.status}>{statusLabel(item.status)}</em>{item.priority&&item.priority!=="normal"&&<em className={"inbox-priority inbox-priority-"+item.priority}>{priorityLabel(item.priority)}</em>}<small>{timeLabel(item.last_message_at)}</small>{Number(item.unread_count)>0&&<i>{Number(item.unread_count).toLocaleString("fa-IR")}</i>}</span>
       </button>)}
-    </div>
-    <div className="inbox-list-footer"><span>{items.length.toLocaleString("fa-IR")} گفتگو</span><span>{canReply?"امکان پاسخ‌گویی فعال":"مشاهده گفتگوها"}</span></div>
+    </div>}
+    {!loading&&!error&&<div className="inbox-list-footer"><span>{items.length.toLocaleString("fa-IR")} گفتگو</span><span>{canReply?"امکان پاسخ‌گویی فعال":"مشاهده گفتگوها"}</span></div>}
 
     {selected&&createPortal(<div className="inbox-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget){setSelected(null);setDetail(null)}}}>
       <section className="inbox-modal" role="dialog" aria-modal="true" aria-labelledby="inbox-modal-title" dir="rtl">
