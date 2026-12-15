@@ -80,6 +80,12 @@ assert.equal(ownerInbox.canReply, true, "Owner must be allowed to reply");
 assert.equal(ownerInbox.canAssign, true, "Owner must be allowed to assign conversations");
 assert.equal(ownerInbox.canReadCrm, true, "Owner must be allowed to read CRM profiles");
 assert.ok(ownerInbox.conversations.every(item => Object.hasOwn(item, "crm_lead_id")), "Inbox rows must expose an explicit CRM link field");
+
+const ownerHandoffs = await expectStatus(await api("/api/inbox?handoff=1", ownerCookie), 200, "Owner handoff queue access");
+assert.ok(ownerHandoffs.conversations.every(item =>
+  item.kind === "channel" && item.status === "pending" && Boolean(item.handoff_reason)
+), "Handoff queue must contain only pending channel conversations with a handoff reason");
+
 for (const item of ownerInbox.conversations) {
   if (item.crm_lead_id) {
     assert.ok(["new", "contacted", "qualified", "proposal", "won", "lost"].includes(item.crm_stage), "Linked CRM profile must expose a valid sales stage");
@@ -127,6 +133,12 @@ assert.equal(operatorInbox.canReply, operatorCanReply, "Operator reply permissio
 assert.equal(operatorInbox.canAssign, operatorCanAssign, "Operator assignment permission does not match expected configuration");
 assert.equal(operatorInbox.canReadCrm, true, "Read-only operator CRM read permission must be reflected in Inbox");
 assert.ok(operatorInbox.conversations.every(item => Object.hasOwn(item, "crm_lead_id")), "Operator Inbox rows must include a CRM link field");
+
+const operatorHandoffs = await expectStatus(await api("/api/inbox?handoff=1", operatorCookie), 200, "Operator handoff queue access");
+assert.ok(operatorHandoffs.conversations.every(item =>
+  item.kind === "channel" && item.status === "pending" && Boolean(item.handoff_reason)
+), "Operator handoff queue must contain only pending channel conversations with a handoff reason");
+
 
 const operatorAiSettings = await expectStatus(await api("/api/ai/settings", operatorCookie), 200, "Operator AI settings access");
 assert.equal(operatorAiSettings.canManage, false, "Operator must not manage AI settings");
