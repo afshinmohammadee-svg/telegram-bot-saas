@@ -2230,3 +2230,14 @@ body{overflow-x:clip}
 .business-tab-group .business-tabs button:focus-visible{outline:2px solid #287c58;outline-offset:2px}
 @media(max-width:900px){.business-tab-groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.business-tab-groups{grid-template-columns:minmax(0,1fr);gap:12px}.business-tab-group .business-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Frictionless first-run onboarding: one business name, optional profile details */
+.portal-onboarding-name-note{grid-column:1/-1;margin:-5px 0 2px;color:#6e8176;font-size:12px;line-height:1.9}
+.portal-wizard-optional{grid-column:1/-1;border:1px solid #e1eae3;border-radius:13px;background:#fbfdfb;padding:12px 14px}
+.portal-wizard-optional>summary{color:#426653;font-size:12px;font-weight:800;cursor:pointer;list-style:none}
+.portal-wizard-optional>summary::-webkit-details-marker{display:none}
+.portal-wizard-optional>summary:after{content:"＋";float:left;color:#6e8e7a}
+.portal-wizard-optional[open]>summary:after{content:"−"}
+.portal-wizard-optional .portal-fields{margin-top:13px}
+.portal-wizard-optional:focus-within{border-color:#9fcbb0;box-shadow:0 0 0 3px #3d946911}
