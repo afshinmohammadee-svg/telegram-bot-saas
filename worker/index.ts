@@ -2029,7 +2029,7 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
    LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.channel_conversations cc WHERE cc.contact_id=c.id)cx ON true
    LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.conversations bc WHERE bc.visitor_id=v.id)vx ON true
    WHERE l.workspace_id=$1 ORDER BY l.next_followup_at NULLS LAST,COALESCE(c.last_seen_at,v.last_seen_at) DESC NULLS LAST LIMIT 500`,[workspace.id]);
-  return json({leads:result.rows,canManage:hasWorkspacePermission(workspace,"crm.write")});
+  return json({leads:result.rows,canManage:hasWorkspacePermission(workspace,"crm.write"),canCreatePortalLink:workspace.owner});
  }
  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
  if(!hasWorkspacePermission(workspace,"crm.write"))return json({error:"مجوز ویرایش پرونده‌های مشتریان برای شما فعال نیست."},403);
