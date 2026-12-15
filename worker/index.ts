@@ -1196,6 +1196,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
     const status=(url.searchParams.get("status")||"").trim().slice(0,20);
     const channel=(url.searchParams.get("channel")||"").trim().slice(0,20);
     const search=(url.searchParams.get("q")||"").trim().slice(0,120);
+    const handoffOnly=url.searchParams.get("handoff")==="1";
     // Keep a one-to-one CRM record for each known contact/visitor; never merge identities by name.
     if(canReadCrm&&canWriteCrm){
       await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id)
@@ -1247,9 +1248,10 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       WHERE ($4='' OR inbox.status=$4)
         AND ($5='' OR inbox.channel=$5)
         AND ($6='' OR concat_ws(' ',inbox.customer,inbox.username,inbox.last_message,inbox.account_name) ILIKE '%'||$6||'%')
+        AND (NOT $8::boolean OR (inbox.kind='channel' AND inbox.status='pending' AND inbox.handoff_reason IS NOT NULL))
       ORDER BY inbox.last_message_at DESC NULLS LAST
       LIMIT 100
-    `,[workspace.id,userId,workspace.role,status,channel,search,canReadCrm]);
+    `,[workspace.id,userId,workspace.role,status,channel,search,canReadCrm,handoffOnly]);
     const assignees=canAssign?await pool.query(`SELECT m.user_id AS id,u.name,m.role
       FROM public.workspace_members m JOIN public."user" u ON u.id=m.user_id
       WHERE m.workspace_id=$1 AND m.role IN ('owner','admin','operator')
