@@ -1215,6 +1215,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
           u.name AS assignee_name,cc.ai_paused,cc.handoff_reason,
           COALESCE(cc.metadata->>'inbox_priority','normal') AS priority,
           COALESCE(cc.metadata->'inbox_tags','[]'::jsonb) AS tags,
+          cc.handoff_requested_at,
           COALESCE(ca.display_name,ca.channel) AS account_name,
           CASE WHEN $7::boolean THEN cl.id::text END AS crm_lead_id,
           CASE WHEN $7::boolean THEN cl.stage END AS crm_stage,
@@ -1232,6 +1233,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
           v.username,c.status::text AS status,c.unread_count,c.last_message_at,
           lm.text_body AS last_message,c.assigned_operator_id AS assignee_id,
           u.name AS assignee_name,false AS ai_paused,NULL::text AS handoff_reason,
+          NULL::timestamptz AS handoff_requested_at,
           'normal'::text AS priority,'[]'::jsonb AS tags,
           COALESCE(b.display_name,'ربات تلگرام') AS account_name,
           CASE WHEN $7::boolean THEN cl.id::text END AS crm_lead_id,
@@ -1248,7 +1250,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       WHERE ($4='' OR inbox.status=$4)
         AND ($5='' OR inbox.channel=$5)
         AND ($6='' OR concat_ws(' ',inbox.customer,inbox.username,inbox.last_message,inbox.account_name) ILIKE '%'||$6||'%')
-        AND (NOT $8::boolean OR (inbox.kind='channel' AND inbox.status='pending' AND inbox.handoff_reason IS NOT NULL))
+        AND (NOT $8::boolean OR (inbox.kind='channel' AND inbox.status='pending' AND inbox.handoff_requested_at IS NOT NULL))
       ORDER BY inbox.last_message_at DESC NULLS LAST
       LIMIT 100
     `,[workspace.id,userId,workspace.role,status,channel,search,canReadCrm,handoffOnly]);
