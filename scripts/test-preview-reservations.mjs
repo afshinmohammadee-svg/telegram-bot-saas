@@ -34,6 +34,23 @@ async function api(path, options = {}) {
   const body = await response.json().catch(() => ({}));
   return { status: response.status, body };
 }
+
+async function apiWithTransientRetry(path, options = {}, attempts = 4) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const result = await api(path, options);
+      const transient = result.status >= 500 || result.body?.code === "AUTH_TIMEOUT";
+      if (!transient || attempt === attempts - 1) return result;
+      lastError = new Error("Transient Preview API response: " + JSON.stringify(result.body));
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts - 1) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
+  }
+  throw lastError || new Error("Preview API retry attempts exhausted.");
+}
 const localDate = (date, timezone) => {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
   const get = key => parts.find(part => part.type === key)?.value || "";
@@ -290,14 +307,14 @@ try {
   }, null, 2));
 } finally {
   for (const reservationId of reservationIds) {
-    const finish = await api("/api/business-reservations", {
+    const finish = await apiWithTransientRetry("/api/business-reservations", {
       method: "PUT",
       body: { id: reservationId, status: "completed" },
     });
     if (finish.status !== 200) cleanupError = new Error("Could not close a temporary test reservation: " + JSON.stringify(finish.body));
   }
   if (dataWasChanged) {
-    const restore = await api("/api/business-data", { method: "PUT", body: { businessData: originalData } });
+    const restore = await apiWithTransientRetry("/api/business-data", { method: "PUT", body: { businessData: originalData } });
     if (restore.status !== 200) cleanupError = new Error("Could not restore the original Preview business data: " + JSON.stringify(restore.body));
     else {
       const verify = await api("/api/business-data");
