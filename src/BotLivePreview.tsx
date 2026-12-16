@@ -1,5 +1,5 @@
 import {useMemo,useState} from "react";
-import {Bot,ChevronLeft,Home,MessageCircle,Package,RotateCcw,Send} from "lucide-react";
+import {Bot,ChevronLeft,Home,RotateCcw,Send} from "lucide-react";
 
 type PreviewEntry={id:string,title:string,actionType:string,description?:string};
 const faPrice=(value:any)=>{const digits=String(value??"").replace(/[۰-۹٠-٩]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)>=0?"۰۱۲۳۴۵۶۷۸۹".indexOf(d):"٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"");return digits?Number(digits).toLocaleString("fa-IR")+" تومان":""};
@@ -63,7 +63,6 @@ export default function BotLivePreview({data}:{data:any}){
   else push("bot",entry.description||"این گزینه در ربات واقعی اجرا می‌شود؛ این پیش‌نمایش پیام واقعی ارسال نمی‌کند.");
  };
  return <section className="bot-live-preview" aria-label="پیش‌نمایش زنده ربات">
-  <div className="bot-live-preview-copy"><span className="bot-live-preview-kicker"><span className="bot-live-dot"/> پیش‌نمایش زنده</span><h3>تغییراتت را مثل مشتری ببین</h3><p>با ویرایش محصولات، قیمت‌ها، معرفی و منو، این نما از اطلاعات فعلی به‌روز می‌شود. دکمه‌ها آزمایشی‌اند و هیچ پیامی ارسال نمی‌کنند.</p><div className="bot-live-preview-meta"><span><Package size={14}/>{items.length.toLocaleString("fa-IR")} مورد ثبت‌شده</span><span><MessageCircle size={14}/>بدون اتصال به پیام‌رسان</span></div></div>
   <div className="bot-live-device" dir="rtl">
    <div className="bot-live-topbar"><span className="bot-live-avatar"><Bot size={20}/></span><span><b>{title}</b><small>ربات · پیش‌نمایش محلی</small></span><button type="button" onClick={reset} title="شروع دوباره"><RotateCcw size={16}/></button></div>
    <div className="bot-live-chat">
