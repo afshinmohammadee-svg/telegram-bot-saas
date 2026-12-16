@@ -2096,6 +2096,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   if(!Array.isArray(rawData.menuItems))data.menuItems=previousMenus;
   const menuChanged=JSON.stringify(previousMenus)!==JSON.stringify(data.menuItems);
   if(menuChanged){
+    const menuTreeError=validateBusinessMenuTree(data.menuItems);if(menuTreeError)return json({error:menuTreeError},400);
     const entitlement=await workspaceEntitlements(pool,workspaceId);
     const removalOnly=data.menuItems.length<=previousMenus.length&&data.menuItems.every((item:any)=>previousMenus.some((previous:any)=>previous.id&&previous.id===item.id&&JSON.stringify(previous)===JSON.stringify(item)));
     if(!entitlement||!hasWorkspaceFeature(entitlement,"menuBuilder")){
@@ -2360,6 +2361,8 @@ function runBusinessAssistantSelfTests(actualData:any){
   {id:"grandchild",title:"نوه",parentId:"child",parent:"فرزند",sortOrder:0,enabled:true}
  ];
  checks.push({name:"menu:three-level-tree-valid",passed:validateBusinessMenuTree(nestedMenuFixture)==="",details:"درخت سه‌سطحی معتبر پذیرفته می‌شود."});
+ const legacyDuplicateTitles=[{id:"legacy-a",title:"نمایش دسته آزمایشی",parentId:"",enabled:true},{id:"legacy-b",title:"نمایش دسته آزمایشی",parentId:"",enabled:true}];
+ checks.push({name:"menu:legacy-duplicate-titles-preserved",passed:validateBusinessMenuTree(legacyDuplicateTitles)==="",details:"اعتبارسنجی ساختاری Worker داده‌های قدیمی با عنوان تکراری را برای سازگاری حفظ می‌کند."});
  const cyclicMenuFixture=[{id:"cycle-a",title:"الف",parentId:"cycle-b",enabled:true},{id:"cycle-b",title:"ب",parentId:"cycle-a",enabled:true}];
  checks.push({name:"menu:cycle-rejected",passed:validateBusinessMenuTree(cyclicMenuFixture).includes("چرخه"),details:"چرخه والد در سمت Worker رد می‌شود."});
  const deepMenuFixture=Array.from({length:9},(_,index)=>({id:"depth-"+index,title:"سطح "+index,parentId:index?"depth-"+(index-1):"",enabled:true}));
@@ -2878,8 +2881,6 @@ function validateBusinessMenuTree(items:any[]){
     }
   }
   const enabled=list.filter((item:any)=>item.enabled!==false);
-  const titles=enabled.map((item:any)=>normalizeBookingText(String(item.title||"")));
-  if(new Set(titles).size!==titles.length)return "عنوان گزینه‌های فعال منو باید یکتا باشد.";
   const childCounts=new Map<string,number>();
   for(const item of enabled){const parentId=menuParentId(item,list);if(parentId)childCounts.set(parentId,(childCounts.get(parentId)||0)+1)}
   if(Array.from(childCounts.values()).some(count=>count>10))return "هر زیرمنو حداکثر می‌تواند ۱۰ گزینه فعال داشته باشد.";
