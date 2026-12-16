@@ -690,8 +690,30 @@ async function sha256(value: string) {
   return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
 }
 async function ownedWorkspace(pool: Pool,userId: string,name="فضای کاری") {
-  const result=await pool.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) ON CONFLICT(slug) DO UPDATE SET owner_user_id=EXCLUDED.owner_user_id RETURNING id",[userId,name.slice(0,160)]);
-  return result.rows[0].id as string;
+  const safeName=name.slice(0,160);
+  const existing=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+  if(existing.rowCount)return existing.rows[0].id as string;
+
+  // Never transfer a workspace to another account when a deterministic slug collides.
+  const slug="ws-"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(userId))))
+    .slice(0,10).map(byte=>byte.toString(16).padStart(2,"0")).join("");
+  const inserted=await pool.query(
+    "INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,$3) ON CONFLICT(slug) DO NOTHING RETURNING id",
+    [userId,safeName,slug],
+  );
+  if(inserted.rowCount)return inserted.rows[0].id as string;
+
+  // A concurrent request for this same user may have created the workspace.
+  const raced=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+  if(raced.rowCount)return raced.rows[0].id as string;
+
+  // A real slug collision belongs to someone else: create a fresh, unguessable slug.
+  const fallbackSlug="ws-"+crypto.randomUUID().replace(/-/g,"");
+  const fallback=await pool.query(
+    "INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,$3) RETURNING id",
+    [userId,safeName,fallbackSlug],
+  );
+  return fallback.rows[0].id as string;
 }
 
 function instagramOAuthRedirect(env:Env,params:Record<string,string>){
@@ -954,6 +976,9 @@ function normalizeBusinessData(input:unknown){
   };
 }
 async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری",requestedWorkspaceId?:string){
+  // Every workspace lookup must carry the authenticated user into the RLS context,
+  // including endpoints that do not otherwise call setRequestDbContext themselves.
+  setRequestDbContext(pool,{userId});
   // Keep the workspace that already owns the user's bot as the default context.
   // An explicit workspace id is honored only when the user is a member or owner.
   const member=await pool.query(
