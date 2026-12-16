@@ -1,5 +1,5 @@
 import {useMemo,useState} from "react";
-import {Bot,ChevronLeft,Home,MessageCircle,Package,RotateCcw,Send,ShoppingBag} from "lucide-react";
+import {Bot,ChevronLeft,Home,MessageCircle,Package,RotateCcw,Send} from "lucide-react";
 
 type PreviewEntry={id:string,title:string,actionType:string,description?:string};
 const faPrice=(value:any)=>{const digits=String(value??"").replace(/[۰-۹٠-٩]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)>=0?"۰۱۲۳۴۵۶۷۸۹".indexOf(d):"٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"");return digits?Number(digits).toLocaleString("fa-IR")+" تومان":""};
@@ -14,8 +14,9 @@ export default function BotLivePreview({data}:{data:any}){
  const title=String(business.name||"دستیار کسب‌وکار").trim();
  const greeting=String(business.intro||"سلام! خوش اومدی. چطور می‌تونم کمکت کنم؟").trim();
  const entries=useMemo<PreviewEntry[]>(()=>{
-  const roots=manual.filter((item:any)=>item.enabled!==false&&!item.parentId&&!item.parent&&String(item.title||"").trim()).sort((a:any,b:any)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0)).slice(0,4).map((item:any)=>({id:String(item.id),title:String(item.title),actionType:String(item.actionType||"custom_message"),description:String(item.description||"")}));
-  const add=(id:string,label:string,actionType:string)=>{if(!roots.some(entry=>entry.title.trim().toLocaleLowerCase()===label.toLocaleLowerCase()))roots.push({id,title:label,actionType})};
+  const parentIdFor=(item:any)=>item.parentId||manual.find((parent:any)=>parent.title===item.parent)?.id||"";
+  const roots:PreviewEntry[]=manual.filter((item:any)=>item.enabled!==false&&!parentIdFor(item)&&String(item.title||"").trim()).sort((a:any,b:any)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0)).map((item:any)=>({id:String(item.id),title:String(item.title),actionType:String(item.actionType||"custom_message"),description:String(item.description||"")}));
+  const add=(id:string,label:string,actionType:string)=>{if(!roots.some((entry:PreviewEntry)=>entry.title.trim().toLocaleLowerCase()===label.toLocaleLowerCase()))roots.push({id,title:label,actionType,description:""})};
   const products=items.filter((item:any)=>item.type!=="service"&&item.available!==false&&String(item.name||"").trim());
   const services=items.filter((item:any)=>item.type==="service"&&item.available!==false&&String(item.name||"").trim());
   if(products.length)add("system:catalog","مشاهده محصولات","catalog");
@@ -26,7 +27,7 @@ export default function BotLivePreview({data}:{data:any}){
   return roots.slice(0,8);
  },[manual,items,data?.booking?.enabled,data?.hours]);
  const currentParent=path[path.length-1];
- const children=currentParent?manual.filter((item:any)=>String(item.parentId||"")===currentParent&&item.enabled!==false&&String(item.title||"").trim()):entries;
+ const children:PreviewEntry[]=currentParent?manual.filter((item:any)=>(item.parentId||manual.find((parent:any)=>parent.title===item.parent)?.id)===currentParent&&item.enabled!==false&&String(item.title||"").trim()).map((item:any)=>({id:String(item.id),title:String(item.title),actionType:String(item.actionType||"custom_message"),description:String(item.description||"")})):entries;
  const push=(kind:"bot"|"user",text:string)=>setMessages(old=>[...old,{id:Date.now()+Math.random(),kind,text}].slice(-8));
  const reset=()=>{setPath([]);setMessages([])};
  const clickEntry=(entry:PreviewEntry)=>{
