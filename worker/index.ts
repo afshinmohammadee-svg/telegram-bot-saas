@@ -944,7 +944,7 @@ function normalizeBusinessData(input:unknown){
   return {
     botBanner:typeof value.botBanner==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(value.botBanner)?value.botBanner:"",catalogCategoriesManaged:value.catalogCategoriesManaged===true,
      serviceDefaultsSeeded:value.serviceDefaultsSeeded===true,
-    menuItems:list(value.menuItems,100).map((x:any,index:number)=>({id:text(x?.id,40),title:text(x?.title,64),description:text(x?.description,1000),parent:text(x?.parent,64),parentId:text(x?.parentId,40),actionType:isMenuActionType(x?.actionType)?String(x.actionType):"custom_message",sourceType:text(x?.sourceType,40),sourceId:text(x?.sourceId,80),icon:text(x?.icon,16),sortOrder:Number.isFinite(Number(x?.sortOrder))?Math.max(0,Math.min(10000,Number(x.sortOrder))):index,enabled:x?.enabled!==false})),
+    menuItems:list(value.menuItems,100).map((x:any,index:number)=>({id:text(x?.id,40),title:text(x?.title,64),description:text(x?.description,1000),parent:text(x?.parent,64),parentId:text(x?.parentId,40),actionType:isMenuActionType(x?.actionType)?String(x.actionType):"custom_message",sourceType:text(x?.sourceType,40),sourceId:text(x?.sourceId,80),titleOverride:typeof x?.titleOverride==="boolean"?x.titleOverride:x?.actionType==="catalog_category",icon:text(x?.icon,16),sortOrder:Number.isFinite(Number(x?.sortOrder))?Math.max(0,Math.min(10000,Number(x.sortOrder))):index,enabled:x?.enabled!==false})),
     catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),resourceIds:list(x?.resourceIds,50).map((id:any)=>text(id,80)).filter(Boolean),image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})),
     catalogCategories:list(value.catalogCategories,100).map((x:any)=>({id:text(x?.id,40),name:text(x?.name,100),icon:text(x?.icon,16)||"📦",image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:"",enabled:x?.enabled!==false})).filter((x:any)=>x.id&&x.name),
     businessInfo:(()=>{const x=value.businessInfo&&typeof value.businessInfo==="object"?value.businessInfo as Record<string,unknown>:{};return {name:text(x.name,120),phone:text(x.phone,80),whatsapp:text(x.whatsapp,80),email:text(x.email,160),address:text(x.address,500),website:text(x.website,300),instagram:text(x.instagram,120),intro:text(x.intro,2000),timezone:text(x.timezone,80)||"Asia/Tehran"}})(),
@@ -2352,9 +2352,18 @@ function runBusinessAssistantSelfTests(actualData:any){
  for(const item of hours){const found=retrieveBusinessKnowledge(actualData,"ساعات کاری "+String(item.day)).context;checks.push({name:"workspace:hours:"+String(item.day),passed:found.includes(String(item.day)),details:"ساعت کاری از داده ذخیره‌شده قابل بازیابی است."});}
  const booking=actualData?.booking||{};
  if(booking.enabled||booking.notes){const found=retrieveBusinessKnowledge(actualData,"رزرو و نوبت‌دهی").context;checks.push({name:"workspace:booking-settings",passed:found.includes("رزرو و نوبت‌دهی"),details:"تنظیمات رزرو از داده ذخیره‌شده قابل بازیابی است."});}
- const typedMenuFixture={menuItems:[{id:"menu-a",title:"بازکردن دسته ویژه",description:"",parent:"",actionType:"catalog_category",sourceId:"category-a",enabled:true,sortOrder:1}],catalogCategories:[{id:"category-a",name:"دسته واقعی آزمایشی"}],catalogItems:[],hours:[],booking:{enabled:false,resources:[]},verticalModuleType:"shop"};
+ const typedMenuFixture={menuItems:[{id:"menu-a",title:"بازکردن دسته ویژه",description:"",parent:"",actionType:"catalog_category",sourceType:"catalog_category",sourceId:"category-a",titleOverride:true,enabled:true,sortOrder:1}],catalogCategories:[{id:"category-a",name:"دسته واقعی آزمایشی",enabled:true}],catalogItems:[],hours:[],booking:{enabled:false,resources:[]},verticalModuleType:"shop"};
  const resolvedMenu=resolveBusinessMenuAction(typedMenuFixture,"بازکردن دسته ویژه");
- checks.push({name:"menu:typed-category-action",passed:!resolvedMenu,details:"دسته‌بندی‌ها گزینه دستی منوی ریشه نیستند و فقط از مسیر کاتالوگ باز می‌شوند."});
+ checks.push({name:"menu:typed-category-action",passed:resolvedMenu?.actionType==="catalog_category"&&resolvedMenu.sourceId==="category-a"&&resolvedMenu.commandText==="دسته واقعی آزمایشی",details:"گزینه منوی نوع‌دار با شناسه پایدار به دسته فعال متصل می‌شود."});
+ const renamedMenuFixture={...typedMenuFixture,menuItems:[{...typedMenuFixture.menuItems[0],title:"نام قدیمی",titleOverride:false}],catalogCategories:[{id:"category-a",name:"نام تازه",enabled:true}]};
+ const renamedMenu=resolveBusinessMenuAction(renamedMenuFixture,"نام تازه");
+ checks.push({name:"menu:category-auto-title-follows-rename",passed:renamedMenu?.sourceId==="category-a"&&renamedMenu.commandText==="نام تازه",details:"عنوان خودکار منو با تغییر نام منبع همگام می‌شود."});
+ const staleMenuFixture={...typedMenuFixture,catalogCategories:[]};
+ checks.push({name:"menu:deleted-category-not-resolvable",passed:resolveBusinessMenuAction(staleMenuFixture,"بازکردن دسته ویژه")===null,details:"ارجاع به دسته حذف‌شده در منوی مخاطب قابل انتخاب نیست."});
+ const disabledMenuFixture={...typedMenuFixture,catalogCategories:[{id:"category-a",name:"دسته غیرفعال",enabled:false}]};
+ checks.push({name:"menu:disabled-category-not-resolvable",passed:resolveBusinessMenuAction(disabledMenuFixture,"بازکردن دسته ویژه")===null,details:"دسته غیرفعال از منوی مخاطب کنار گذاشته می‌شود."});
+ const emptyMenuFixture={...typedMenuFixture,catalogCategories:[{id:"category-a",name:"دسته خالی",enabled:true}],catalogItems:[]};
+ checks.push({name:"menu:empty-category-link-valid",passed:resolveBusinessMenuAction(emptyMenuFixture,"بازکردن دسته ویژه")?.sourceId==="category-a",details:"دسته فعال حتی بدون محصول می‌تواند مقصد یک آیتم منو باشد."});
  checks.push({name:"menu:actual-category-label",passed:!buildBusinessRootMenu(typedMenuFixture).includes("دسته واقعی آزمایشی")&&buildBusinessRootMenu(typedMenuFixture).includes("مشاهده محصولات"),details:"دسته‌بندی واقعی فقط زیر گزینه معرفی محصولات نمایش داده می‌شود، نه در منوی ریشه."});
  const categoryRootFixture={verticalModuleType:"shop",catalogCategories:[{id:"a",name:"دسته الف"},{id:"b",name:"دسته ب"},{id:"c",name:"دسته ج"}],catalogItems:[{type:"product",name:"محصول آزمایشی",available:true}],hours:[],booking:{enabled:false,resources:[]}};
  checks.push({name:"menu:categories-not-duplicated-at-root",passed:buildBusinessRootMenu(categoryRootFixture).filter((label:string)=>["دسته الف","دسته ب","دسته ج"].includes(label)).length===0&&buildBusinessRootMenu(categoryRootFixture).filter((label:string)=>label==="مشاهده محصولات").length===1,details:"منوی ریشه فقط یک ورودی کاتالوگ دارد و دسته‌ها تکرار نمی‌شوند."});
@@ -2828,10 +2837,19 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
   }
   return rows.sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).slice(0,12);
 }
+function resolveMenuItemForDisplay(data:any,item:any){
+  if(!item||item.enabled===false)return null;
+  if(item.actionType==="catalog_category"){
+    const category=(data?.catalogCategories||[]).find((entry:any)=>String(entry?.id||"")===String(item.sourceId||"")&&entry?.enabled!==false);
+    if(!category)return null;
+    return {...item,sourceType:"catalog_category",sourceId:String(category.id),title:item.titleOverride===true&&String(item.title||"").trim()?String(item.title).trim():String(category.name||"").trim()};
+  }
+  return {...item,title:String(item.title||"").trim()};
+}
 function businessMenuEntries(data:any){
   const entries:any[]=[],seen=new Set<string>();
   const add=(entry:any)=>{const title=String(entry?.title||"").trim(),key=normalizeBookingText(title);if(!title||!key||seen.has(key))return;seen.add(key);entries.push({...entry,title});};
-  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog_category"&&item.actionType!=="catalog"&&!String(item?.parentId||item?.parent||"").trim()).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
+  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog"&&!String(item?.parentId||item?.parent||"").trim()).map((item:any)=>resolveMenuItemForDisplay(data,item)).filter(Boolean).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
   for(const item of custom)add({...item,actionType:item.actionType||"custom_message"});
   const template=String(data?.verticalModuleType||"general");
   const products=(data?.catalogItems||[]).filter((x:any)=>x&&x.type!=="service"&&x.available!==false&&x.name&&isCatalogItemCategoryEnabled(data,x));
@@ -2857,7 +2875,7 @@ function buildBusinessRootMenu(data:any):string[]{
 }
 function resolveBusinessMenuAction(data:any,text:string){
   const normalized=normalizeBookingText(text);
-  const validMenuItems=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog_category"&&item.actionType!=="catalog");
+  const validMenuItems=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog").map((item:any)=>resolveMenuItemForDisplay(data,item)).filter(Boolean);
   const entries=[...validMenuItems,...businessMenuEntries(data)];
   const selected=entries.find((item:any)=>normalizeBookingText(String(item?.title||""))===normalized);
   if(!selected)return null;
@@ -2866,8 +2884,9 @@ function resolveBusinessMenuAction(data:any,text:string){
   const actionType=String(selected.actionType||"custom_message"),sourceId=String(selected.sourceId||"");
   if(actionType==="custom_message")return {actionType,commandText:text,answer:String(selected.description||"گزینه «"+selected.title+"» انتخاب شد.")};
   if(actionType==="catalog_category"){
-    const category=(data?.catalogCategories||[]).find((x:any)=>String(x.id||"")===sourceId)||((data?.catalogItems||[]).find((x:any)=>normalizeBookingText(String(x?.category||"")).startsWith(normalized))?{name:(data?.catalogItems||[]).find((x:any)=>normalizeBookingText(String(x?.category||"")).startsWith(normalized))?.category}:null);
-    return {actionType,commandText:String(category?.name||selected.title)};
+    const category=(data?.catalogCategories||[]).find((x:any)=>String(x.id||"")===sourceId&&x.enabled!==false);
+    if(!category)return null;
+    return {actionType,sourceType:"catalog_category",sourceId:String(category.id),commandText:String(category.name||selected.title)};
   }
   if(actionType==="contact"){
     const info=data?.businessInfo||{},details=[["تلفن",info.phone],["واتساپ",info.whatsapp],["ایمیل",info.email],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]].filter((x:any)=>String(x[1]||"").trim());
@@ -2890,7 +2909,7 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   const normalized=normalizeBookingText(text);
   const main=/^(?:\/start(?:@[a-z0-9_]+)?(?:\s+.*)?|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/i.test(normalized);
   const back=/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized);
-  const items=(data?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&x.actionType!=="catalog_category"&&x.actionType!=="catalog"&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title))));
+  const items=(data?.menuItems||[]).map((item:any)=>resolveMenuItemForDisplay(data,item)).filter((item:any)=>item&&item.actionType!=="catalog"&&item.title&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(item.title))));
   const state=await pool.query("SELECT metadata->'menuPath' AS menu_path FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let path=Array.isArray(state.rows[0]?.menu_path)?state.rows[0].menu_path.filter((x:any)=>typeof x==="string").slice(0,8):[];
   let answer="";
@@ -3089,7 +3108,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
       const resolvedMenuAction=resolveBusinessMenuAction(businessData,incomingText);
       const commandText=resolvedMenuAction?.commandText||incomingText;
-      const catalogReply=await handleBusinessCatalog(pool,conversationId,commandText,businessData);
+      const catalogReply=await handleBusinessCatalog(pool,conversationId,commandText,businessData,resolvedMenuAction?.actionType==="catalog_category"?String(resolvedMenuAction.sourceId||""):"");
       const businessFactRequest=!catalogReply&&isBusinessFactRequest(businessData,commandText);
       const businessFactReply=businessFactRequest?buildBusinessFactReply(businessData,commandText):null;
       const orderReply=(businessFactRequest||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,"instagram",senderId,senderId,commandText,businessData,env);
@@ -3239,7 +3258,7 @@ function resolveCatalogCategorySelection(categories:Array<{id:string,name:string
   const legacyIndex=/^دسته\s+\d+$/.test(normalized)?Number(normalized.match(/\d+/)?.[0]||0)-1:-1;
   return {category:legacyIndex>=0?categories[Math.max(0,Number(page||0))*6+legacyIndex]||null:null,stale:false};
 }
-async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string,data:any){
+async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string,data:any,sourceCategoryId=""){
   const normalized=normalizeBookingText(text);
   const isHome=/^(?:منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/.test(normalized);
   const isIntro=/^(?:معرفی محصولات|معرفی محصول|محصولات|محصولات و خدمات|دسته‌بندی محصولات)$/.test(normalized);
@@ -3255,7 +3274,12 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   const stateResult=await pool.query("SELECT metadata->'catalogBrowse' AS browse FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let state=stateResult.rows[0]?.browse||null;
   if(!isIntro&&isBusinessFactRequest(data,text)){await clear();return null;}
-  if(isIntro){
+  if(sourceCategoryId){
+    const directCategory=categories.find(category=>category.id===sourceCategoryId);
+    if(!directCategory){await clear();return {answer:"این دسته‌بندی دیگر فعال یا در دسترس نیست. از منوی اصلی دوباره انتخاب کن.",options:["🏠 منوی اصلی"]};}
+    state={categoryId:directCategory.id,category:directCategory.name,page:0,query:"",searching:false,categoryPage:0,categoryOptions:[]};
+    await save(state);
+  }else if(isIntro){
     state={categoryId:null,category:null,page:0,query:"",searching:false,categoryPage:0,categoryOptions:[]};
     await save(state);
   }else if(!state){
@@ -3709,7 +3733,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(isMainMenuCommand){
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath'-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
   }
-  const catalogReply=isMainMenuCommand?null:await handleBusinessCatalog(pool,conversationId,commandText,businessData);
+  const catalogReply=isMainMenuCommand?null:await handleBusinessCatalog(pool,conversationId,commandText,businessData,resolvedMenuAction?.actionType==="catalog_category"?String(resolvedMenuAction.sourceId||""):"");
   const businessFactRequest=isBusinessFactRequest(businessData,commandText);
   const orderReply=(isMainMenuCommand||catalogReply||businessFactRequest)?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,commandText,businessData,env);
   if(orderReply?.options){
