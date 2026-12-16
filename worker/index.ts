@@ -1,7 +1,7 @@
 import { Pool } from "pg";
 import { createAuth } from "../src/lib/auth-core";
 import { isMenuActionType } from "../src/lib/menu-actions";
-import { managementBotsApi, managementLinkChallengeApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus } from "./central-management";
+import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus } from "./central-management";
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -4226,6 +4226,10 @@ export default {
       if (url.pathname === "/api/management/link-challenge" && request.method === "POST") {
         const { auth, pool } = runtime();
         return await managementLinkChallengeApi(request, env, pool, auth, patch=>setRequestDbContext(pool,patch));
+      }
+      if (url.pathname === "/api/management/link-status" && request.method === "GET") {
+        const { auth, pool } = runtime();
+        return await managementLinkStatusApi(request, pool, auth, patch=>setRequestDbContext(pool,patch));
       }
       if (url.pathname === "/api/telegram/management-webhook" && request.method === "POST") {
         const pool=dbPool();
