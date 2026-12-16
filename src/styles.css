@@ -2292,3 +2292,16 @@ body{overflow-x:clip}
 .portal-channel-status-list span{padding:5px 9px;border:1px solid #d9e9de;border-radius:20px;background:#fff;color:#3e6e4f;font-size:9px;font-weight:700}
 .portal-channel-status>button{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border:1px solid #cfe2d5;border-radius:9px;background:#fff;color:#37664a;font:600 10px 'Vazirmatn',sans-serif;cursor:pointer}
 @media(max-width:700px){.portal-channel-onboarding{padding:16px;gap:13px}.portal-channel-onboarding-links{grid-template-columns:1fr}.portal-channel-onboarding-links>a{padding:10px 12px}.portal-channel-status{align-items:flex-start}.portal-channel-status-list{order:3;flex-basis:100%}.portal-channel-status>button{margin-right:auto}}
+
+/* Mobile-first onboarding bot connection step */
+.portal-wizard-connect{display:flex;flex-direction:column;gap:18px}
+.portal-wizard-connect-intro{display:flex;align-items:flex-start;gap:12px;padding:15px;border:1px solid var(--line);border-radius:16px;background:var(--panel2)}
+.portal-wizard-connect-intro>span{width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:13px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.portal-wizard-connect-intro h3{margin:0 0 6px;font-size:15px}
+.portal-wizard-connect-intro p{margin:0;color:var(--muted);font-size:13px;line-height:1.9}
+.portal-wizard-connect>label{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:700}
+.portal-wizard-connect input,.portal-wizard-connect select{width:100%;min-height:48px;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);font:inherit}
+.portal-wizard-connect-note{display:flex;align-items:flex-start;gap:9px;padding:12px;border-radius:12px;background:color-mix(in srgb,#16a36a 9%,var(--panel));color:var(--muted);font-size:12px;line-height:1.9}
+.portal-wizard-connect-note svg{flex:0 0 18px;color:#16a36a;margin-top:2px}
+.portal-wizard-connect-help{margin:0;color:var(--muted);font-size:12px;line-height:1.8}
+@media(max-width:640px){.portal-wizard-connect{gap:14px}.portal-wizard-connect-intro{padding:12px}.portal-wizard-connect-intro h3{font-size:14px}.portal-wizard-connect input,.portal-wizard-connect select{min-height:46px}.portal-modal-actions{position:sticky;bottom:0;z-index:3;background:var(--panel);padding:10px 0 calc(10px + env(safe-area-inset-bottom));}}
