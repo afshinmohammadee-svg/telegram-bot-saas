@@ -2091,6 +2091,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   if(invalidService)return json({error:"مدت هر خدمت باید عددی بین ۵ تا ۴۸۰ دقیقه باشد."},400);
   const existing=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
   const existingData=existing.rows[0]?.business_data||{};
+  const menuTreeError=validateBusinessMenuTree(data.menuItems);if(menuTreeError)return json({error:menuTreeError},400);
   const previousMenus=normalizeBusinessData(existingData).menuItems;
   if(!Array.isArray(rawData.menuItems))data.menuItems=previousMenus;
   const menuChanged=JSON.stringify(previousMenus)!==JSON.stringify(data.menuItems);
@@ -2352,6 +2353,19 @@ function runBusinessAssistantSelfTests(actualData:any){
  for(const item of hours){const found=retrieveBusinessKnowledge(actualData,"ساعات کاری "+String(item.day)).context;checks.push({name:"workspace:hours:"+String(item.day),passed:found.includes(String(item.day)),details:"ساعت کاری از داده ذخیره‌شده قابل بازیابی است."});}
  const booking=actualData?.booking||{};
  if(booking.enabled||booking.notes){const found=retrieveBusinessKnowledge(actualData,"رزرو و نوبت‌دهی").context;checks.push({name:"workspace:booking-settings",passed:found.includes("رزرو و نوبت‌دهی"),details:"تنظیمات رزرو از داده ذخیره‌شده قابل بازیابی است."});}
+
+ const nestedMenuFixture=[
+  {id:"root",title:"ریشه",parentId:"",parent:"",sortOrder:0,enabled:true},
+  {id:"child",title:"فرزند",parentId:"root",parent:"ریشه",sortOrder:1,enabled:true},
+  {id:"grandchild",title:"نوه",parentId:"child",parent:"فرزند",sortOrder:0,enabled:true}
+ ];
+ checks.push({name:"menu:three-level-tree-valid",passed:validateBusinessMenuTree(nestedMenuFixture)==="",details:"درخت سه‌سطحی معتبر پذیرفته می‌شود."});
+ const cyclicMenuFixture=[{id:"cycle-a",title:"الف",parentId:"cycle-b",enabled:true},{id:"cycle-b",title:"ب",parentId:"cycle-a",enabled:true}];
+ checks.push({name:"menu:cycle-rejected",passed:validateBusinessMenuTree(cyclicMenuFixture).includes("چرخه"),details:"چرخه والد در سمت Worker رد می‌شود."});
+ const deepMenuFixture=Array.from({length:9},(_,index)=>({id:"depth-"+index,title:"سطح "+index,parentId:index?"depth-"+(index-1):"",enabled:true}));
+ checks.push({name:"menu:depth-over-eight-rejected",passed:validateBusinessMenuTree(deepMenuFixture).includes("۸ سطح"),details:"عمق بیشتر از هشت سطح رد می‌شود."});
+ const sortedMenuFixture=[{id:"later",title:"دیرتر",sortOrder:20},{id:"earlier",title:"زودتر",sortOrder:2}];
+ checks.push({name:"menu:sibling-sort-order",passed:sortBusinessMenuItems(sortedMenuFixture).map((item:any)=>item.id).join(",")==="earlier,later",details:"ترتیب گزینه‌ها بر اساس sortOrder و با حفظ ثبات تساوی مرتب می‌شود."});
  const typedMenuFixture={menuItems:[{id:"menu-a",title:"بازکردن دسته ویژه",description:"",parent:"",actionType:"catalog_category",sourceType:"catalog_category",sourceId:"category-a",titleOverride:true,enabled:true,sortOrder:1}],catalogCategories:[{id:"category-a",name:"دسته واقعی آزمایشی",enabled:true}],catalogItems:[],hours:[],booking:{enabled:false,resources:[]},verticalModuleType:"shop"};
  const resolvedMenu=resolveBusinessMenuAction(typedMenuFixture,"بازکردن دسته ویژه");
  checks.push({name:"menu:typed-category-action",passed:resolvedMenu?.actionType==="catalog_category"&&resolvedMenu.sourceId==="category-a"&&resolvedMenu.commandText==="دسته واقعی آزمایشی",details:"گزینه منوی نوع‌دار با شناسه پایدار به دسته فعال متصل می‌شود."});
@@ -2837,6 +2851,40 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
   }
   return rows.sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).slice(0,12);
 }
+
+function menuParentId(item:any,items:any[]){
+  const explicit=String(item?.parentId||"").trim();if(explicit)return explicit;
+  const legacy=String(item?.parent||"").trim();if(!legacy)return "";
+  return String(items.find((entry:any)=>String(entry?.title||"")===legacy)?.id||"");
+}
+function sortBusinessMenuItems(items:any[]){
+  return (Array.isArray(items)?items:[]).map((item:any,index:number)=>({item,index}))
+    .sort((a:any,b:any)=>(Number(a.item?.sortOrder)||0)-(Number(b.item?.sortOrder)||0)||a.index-b.index)
+    .map((entry:any)=>entry.item);
+}
+function validateBusinessMenuTree(items:any[]){
+  const list=Array.isArray(items)?items:[],byId=new Map<string,any>();
+  for(const item of list){const id=String(item?.id||"");if(!id||byId.has(id))return "شناسه گزینه‌های منو باید یکتا و معتبر باشد.";byId.set(id,item)}
+  for(const item of list){
+    const parentId=menuParentId(item,list);if(!parentId)continue;
+    const parent=byId.get(parentId);if(!parent)return "یکی از زیرمنوها به گزینه والد ناموجود متصل است.";
+    if(item.enabled!==false&&parent.enabled===false)return "گزینه فعال نمی‌تواند زیرمجموعه یک والد غیرفعال باشد.";
+    const seen=new Set<string>([String(item.id)]);let current=parent,depth=1;
+    while(current){
+      const currentId=String(current.id||"");if(seen.has(currentId))return "ساختار منو دارای چرخه است.";
+      seen.add(currentId);depth++;if(depth>8)return "عمق منو حداکثر ۸ سطح است.";
+      const nextId=menuParentId(current,list);if(!nextId)break;
+      current=byId.get(nextId);if(!current)return "یکی از والدهای منو وجود ندارد.";
+    }
+  }
+  const enabled=list.filter((item:any)=>item.enabled!==false);
+  const titles=enabled.map((item:any)=>normalizeBookingText(String(item.title||"")));
+  if(new Set(titles).size!==titles.length)return "عنوان گزینه‌های فعال منو باید یکتا باشد.";
+  const childCounts=new Map<string,number>();
+  for(const item of enabled){const parentId=menuParentId(item,list);if(parentId)childCounts.set(parentId,(childCounts.get(parentId)||0)+1)}
+  if(Array.from(childCounts.values()).some(count=>count>10))return "هر زیرمنو حداکثر می‌تواند ۱۰ گزینه فعال داشته باشد.";
+  return "";
+}
 function resolveMenuItemForDisplay(data:any,item:any){
   if(!item||item.enabled===false)return null;
   if(item.actionType==="catalog_category"){
@@ -2849,7 +2897,7 @@ function resolveMenuItemForDisplay(data:any,item:any){
 function businessMenuEntries(data:any){
   const entries:any[]=[],seen=new Set<string>();
   const add=(entry:any)=>{const title=String(entry?.title||"").trim(),key=normalizeBookingText(title);if(!title||!key||seen.has(key))return;seen.add(key);entries.push({...entry,title});};
-  const custom=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog"&&!String(item?.parentId||item?.parent||"").trim()).map((item:any)=>resolveMenuItemForDisplay(data,item)).filter(Boolean).sort((x:any,y:any)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0)).slice(0,4);
+  const allMenuItems=Array.isArray(data?.menuItems)?data.menuItems:[];const custom=sortBusinessMenuItems(allMenuItems).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog"&&!menuParentId(item,allMenuItems)).map((item:any)=>resolveMenuItemForDisplay(data,item)).filter(Boolean).slice(0,4);
   for(const item of custom)add({...item,actionType:item.actionType||"custom_message"});
   const template=String(data?.verticalModuleType||"general");
   const products=(data?.catalogItems||[]).filter((x:any)=>x&&x.type!=="service"&&x.available!==false&&x.name&&isCatalogItemCategoryEnabled(data,x));
@@ -2879,7 +2927,7 @@ function resolveBusinessMenuAction(data:any,text:string){
   const entries=[...validMenuItems,...businessMenuEntries(data)];
   const selected=entries.find((item:any)=>normalizeBookingText(String(item?.title||""))===normalized);
   if(!selected)return null;
-  const children=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&(item.parentId?String(item.parentId)===String(selected.id):String(item?.parent||"")===String(selected.title)));
+  const allMenuItems=Array.isArray(data?.menuItems)?data.menuItems:[];const children=sortBusinessMenuItems(allMenuItems).filter((item:any)=>item?.enabled!==false&&menuParentId(item,allMenuItems)===String(selected.id));
   if(children.length)return null;
   const actionType=String(selected.actionType||"custom_message"),sourceId=String(selected.sourceId||"");
   if(actionType==="custom_message")return {actionType,commandText:text,answer:String(selected.description||"گزینه «"+selected.title+"» انتخاب شد.")};
@@ -2909,7 +2957,7 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   const normalized=normalizeBookingText(text);
   const main=/^(?:\/start(?:@[a-z0-9_]+)?(?:\s+.*)?|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/i.test(normalized);
   const back=/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalized);
-  const items=(data?.menuItems||[]).map((item:any)=>resolveMenuItemForDisplay(data,item)).filter((item:any)=>item&&item.actionType!=="catalog"&&item.title&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(item.title))));
+  const rawMenuItems=Array.isArray(data?.menuItems)?data.menuItems:[];const items=sortBusinessMenuItems(rawMenuItems).map((item:any)=>resolveMenuItemForDisplay(data,item)).filter((item:any)=>item&&item.actionType!=="catalog"&&item.title&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(item.title))));
   const state=await pool.query("SELECT metadata->'menuPath' AS menu_path FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let path=Array.isArray(state.rows[0]?.menu_path)?state.rows[0].menu_path.filter((x:any)=>typeof x==="string").slice(0,8):[];
   let answer="";
@@ -2928,7 +2976,7 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
       return parentMatches&&normalizeBookingText(String(item.title))===normalized;
     });
     if(!selected)return null;
-    const children=items.filter((item:any)=>item.parentId?String(item.parentId)===String(selected.id):String(item.parent||"")===String(selected.title));
+    const children=items.filter((item:any)=>menuParentId(item,items)===String(selected.id));
     if(children.length){path.push(String(selected.id||selected.title));answer="زیرمنوی «"+selected.title+"» را انتخاب کن:";}
     else answer=String(selected.description||("گزینه «"+selected.title+"» انتخاب شد."));
   }
@@ -2938,7 +2986,7 @@ async function handleBusinessMenu(pool:Pool,conversationId:string,text:string,da
   const parentItem=items.find((item:any)=>String(item.id||"")===parentKey)||items.find((item:any)=>String(item.title||"")===parentKey);
   const parentId=String(parentItem?.id||parentKey),parentTitle=String(parentItem?.title||parentKey);
   const options=path.length
-    ?items.filter((item:any)=>item.parentId?String(item.parentId)===parentId:String(item.parent||"")===parentTitle).slice(0,10).map((x:any)=>String(x.title))
+    ?items.filter((item:any)=>menuParentId(item,items)===parentId).slice(0,10).map((x:any)=>String(x.title))
     :buildBusinessRootMenu(data);
   if(!answer)answer=path.length?"به این زیرمنو برگشتی. یکی از گزینه‌ها را انتخاب کن.":"به منوی اصلی برگشتی. از گزینه‌های زیر انتخاب کن.";
   return {answer,options:[...options,...(path.length?["↩️ بازگشت","🏠 منوی اصلی"]:[])]};
