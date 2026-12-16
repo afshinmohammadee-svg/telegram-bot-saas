@@ -2427,3 +2427,29 @@ body{overflow-x:clip}
  .portal-preview-dialog .bot-live-preview{grid-template-columns:1fr;padding:8px;gap:12px}
  .portal-preview-dialog .bot-live-device{width:min(100%,340px);max-width:100%;margin:0 auto}
 }
+
+
+/* Full-screen, conversation-first bot preview */
+.portal-preview-overlay{padding:0;align-items:stretch;justify-content:stretch}
+.portal-preview-dialog{width:100vw;height:100dvh;min-height:100dvh;max-height:100dvh;border:0;border-radius:0;box-shadow:none;background:#e9eff4}
+.portal-preview-dialog>header{flex:0 0 auto;min-height:58px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 18px 8px;background:#fff}
+.portal-preview-dialog>header>div{display:flex;align-items:center;gap:12px;min-width:0}
+.portal-preview-dialog>header span{flex:none}
+.portal-preview-dialog>header h2{margin:0;font-size:15px;white-space:nowrap}
+.portal-preview-dialog>header p{display:none}
+.portal-preview-close{flex:none}
+.portal-preview-dialog-body{display:flex;flex:1;min-height:0;overflow:hidden;padding:0}
+.portal-preview-dialog .bot-live-preview{display:flex;flex:1;min-width:0;min-height:0;width:100%;height:100%;max-width:none;margin:0;padding:0;overflow:hidden;border:0;border-radius:0;background:#e9eff4;box-shadow:none}
+.portal-preview-dialog .bot-live-device{display:flex;flex:1;flex-direction:column;justify-self:stretch;width:100%;height:100%;max-width:none;min-height:0;margin:0;overflow:hidden;border:0;border-radius:0;background:#e9eff4;box-shadow:none}
+.portal-preview-dialog .bot-live-chat{flex:1;min-height:0;max-height:none;overflow:auto}
+.portal-preview-dialog .bot-live-bottom{flex:none;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+@media(max-width:760px){
+ .portal-preview-overlay{padding:0;align-items:stretch}
+ .portal-preview-dialog{width:100vw;height:100dvh;min-height:100dvh;max-height:100dvh;border:0;border-radius:0}
+ .portal-preview-dialog>header{padding:calc(8px + env(safe-area-inset-top)) 14px 8px}
+ .portal-preview-dialog>header h2{font-size:14px}
+ .portal-preview-dialog-body{padding:0}
+ .portal-preview-dialog .bot-live-preview{display:flex;grid-template-columns:none;gap:0;padding:0}
+ .portal-preview-dialog .bot-live-device{width:100%;max-width:none;height:100%;margin:0}
+ .portal-preview-dialog .bot-live-chat{min-height:0;max-height:none}
+}
