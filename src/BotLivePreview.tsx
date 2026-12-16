@@ -7,7 +7,6 @@ const faPrice=(value:any)=>{const digits=String(value??"").replace(/[۰-۹٠-٩]
 export default function BotLivePreview({data}:{data:any}){
  const [path,setPath]=useState<string[]>([]);
  const [messages,setMessages]=useState<{id:number,kind:"bot"|"user",text:string}[]>([]);
- const [counter,setCounter]=useState(0);
  const business=data?.businessInfo||{};
  const items=Array.isArray(data?.catalogItems)?data.catalogItems:[];
  const categories=Array.isArray(data?.catalogCategories)?data.catalogCategories:[];
@@ -27,10 +26,9 @@ export default function BotLivePreview({data}:{data:any}){
   return roots.slice(0,8);
  },[manual,items,data?.booking?.enabled,data?.hours]);
  const currentParent=path[path.length-1];
- const current= currentParent?manual.find((item:any)=>String(item.id)===currentParent):null;
  const children=currentParent?manual.filter((item:any)=>String(item.parentId||"")===currentParent&&item.enabled!==false&&String(item.title||"").trim()):entries;
- const push=(kind:"bot"|"user",text:string)=>{setCounter(n=>n+1);setMessages(old=>[...old,{id:counter+1,kind,text}].slice(-8))};
- const reset=()=>{setPath([]);setMessages([]);setCounter(0)};
+ const push=(kind:"bot"|"user",text:string)=>setMessages(old=>[...old,{id:Date.now()+Math.random(),kind,text}].slice(-8));
+ const reset=()=>{setPath([]);setMessages([])};
  const clickEntry=(entry:PreviewEntry)=>{
   push("user",entry.title);
   const nested=manual.filter((item:any)=>String(item.parentId||"")===entry.id&&item.enabled!==false);
