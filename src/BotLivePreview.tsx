@@ -17,13 +17,20 @@ export default function BotLivePreview({data}:{data:any}){
   const parentIdFor=(item:any)=>item.parentId||manual.find((parent:any)=>parent.title===item.parent)?.id||"";
   const roots:PreviewEntry[]=manual.filter((item:any)=>item.enabled!==false&&!parentIdFor(item)&&String(item.title||"").trim()).sort((a:any,b:any)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0)).map((item:any)=>({id:String(item.id),title:String(item.title),actionType:String(item.actionType||"custom_message"),description:String(item.description||"")}));
   const add=(id:string,label:string,actionType:string)=>{if(!roots.some((entry:PreviewEntry)=>entry.title.trim().toLocaleLowerCase()===label.toLocaleLowerCase()))roots.push({id,title:label,actionType,description:""})};
-  const products=items.filter((item:any)=>item.type!=="service"&&item.available!==false&&String(item.name||"").trim());
+  const products=items.filter((item:any)=>item.type!=="service"&&item.available!==false&&String(item.name||"").trim()&&categories.find((category:any)=>category.id===item.categoryId||category.name===item.category)?.enabled!==false);
   const services=items.filter((item:any)=>item.type==="service"&&item.available!==false&&String(item.name||"").trim());
-  if(products.length)add("system:catalog","مشاهده محصولات","catalog");
-  if(services.length)add("system:services","مشاهده خدمات","services");
-  if(data?.booking?.enabled&&services.length)add("system:booking","درخواست نوبت","booking");
-  add("system:contact","تماس با ما","contact");
+  const records=Array.isArray(data?.verticalModule?.records)?data.verticalModule.records:[];
+  const template=String(data?.verticalModuleType||"general");
+  if(products.length)add("system:catalog",template==="restaurant"?"مشاهده منو":template==="shop"?"مشاهده محصولات":"معرفی محصولات","catalog");
+  const recordLabels:Record<string,string>={insurance:"طرح‌ها و خدمات بیمه‌ای",realestate:"فایل‌های املاک",education:"دوره‌های آموزشی",shop:"فهرست کالاها",beauty:"خدمات زیبایی",clinic:"خدمات پزشکی",restaurant:"منوی غذا",general:"خدمات و اطلاعات"};
+  if((records.length||services.length)&&(template!=="shop"||(!products.length&&services.length)))add("system:industry","نمایش "+(recordLabels[template]||"اطلاعات صنفی"),"industry_records");
+  if(services.length&&data?.booking?.enabled)add("system:booking",template==="clinic"?"رزرو ویزیت":template==="beauty"?"رزرو نوبت":template==="restaurant"?"رزرو میز":"رزرو وقت","booking");
+  if(data?.canOrder&&products.length)add("system:order","ثبت سفارش","order");
+  add("system:contact",template==="insurance"?"تماس با کارشناس":"تماس با ما","contact");
+  if(services.length&&data?.booking?.enabled)add("system:my-bookings","رزروهای من","my_bookings");
+  if(data?.canOrder&&products.length)add("system:order-tracking","پیگیری سفارش","order_tracking");
   if(Array.isArray(data?.hours)&&data.hours.some((day:any)=>day.enabled))add("system:hours","ساعات کاری","hours");
+  if(data?.storefrontUrl)add("system:storefront","صفحه عمومی","storefront");
   return roots.slice(0,8);
  },[manual,items,data?.booking?.enabled,data?.hours]);
  const currentParent=path[path.length-1];
@@ -40,7 +47,8 @@ export default function BotLivePreview({data}:{data:any}){
    push("bot",rows.length?rows.slice(0,4).map((item:any)=>"• "+item.name+(faPrice(item.price)?" — "+faPrice(item.price):"")).join("\n"):"هنوز محصولی برای نمایش ثبت نشده است.");
   }else if(entry.actionType==="industry_records"){
    const records=Array.isArray(data.verticalModule?.records)?data.verticalModule.records:[];
-   push("bot",records.length?records.slice(0,5).map((record:any)=>"• "+(record.name||record.title||"مورد ثبت‌شده")).join("\\n"):"اطلاعات صنفی ثبت‌شده‌ای برای نمایش وجود ندارد.");
+   const display=records.length?records.slice(0,5).map((record:any)=>"• "+(record.name||record.title||"مورد ثبت‌شده")).join("\n"):items.filter((item:any)=>item.type==="service"&&item.available!==false).slice(0,5).map((item:any)=>"• "+item.name+(faPrice(item.price)?" — "+faPrice(item.price):"")).join("\n");
+   push("bot",display||"اطلاعات صنفی ثبت‌شده‌ای برای نمایش وجود ندارد.");
   }else if(entry.actionType==="services"){
    const rows=items.filter((item:any)=>item.type==="service"&&item.available!==false);
    push("bot",rows.length?rows.slice(0,4).map((item:any)=>"• "+item.name+(faPrice(item.price)?" — "+faPrice(item.price):"")).join("\n"):"هنوز خدمتی برای نمایش ثبت نشده است.");
