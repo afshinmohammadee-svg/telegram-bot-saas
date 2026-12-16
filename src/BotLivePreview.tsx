@@ -12,7 +12,7 @@ export default function BotLivePreview({data}:{data:any}){
  const categories=Array.isArray(data?.catalogCategories)?data.catalogCategories:[];
  const manual=Array.isArray(data?.menuItems)?data.menuItems:[];
  const title=String(business.name||"دستیار کسب‌وکار").trim();
- const greeting=String(business.intro||"سلام! خوش اومدی. چطور می‌تونم کمکت کنم؟").trim();
+ const greeting=String(data?.previewGreeting||business.intro||"سلام! خوش اومدی. چطور می‌تونم کمکت کنم؟").trim();
  const entries=useMemo<PreviewEntry[]>(()=>{
   const parentIdFor=(item:any)=>item.parentId||manual.find((parent:any)=>parent.title===item.parent)?.id||"";
   const roots:PreviewEntry[]=manual.filter((item:any)=>item.enabled!==false&&!parentIdFor(item)&&String(item.title||"").trim()).sort((a:any,b:any)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0)).map((item:any)=>({id:String(item.id),title:String(item.title),actionType:String(item.actionType||"custom_message"),description:String(item.description||"")}));
