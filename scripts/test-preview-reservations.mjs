@@ -97,13 +97,19 @@ const testId = "qa-manual-" + Date.now().toString(36);
 const firstServiceId = testId + "-45";
 const secondServiceId = testId + "-20";
 const bufferServiceId = testId + "-buffer";
+const capacityServiceId = testId + "-capacity";
+const disabledServiceId = testId + "-disabled";
 const resourceAId = testId + "-resource-a";
 const resourceBId = testId + "-resource-b";
+const resourceCapacityId = testId + "-resource-capacity";
+const disabledResourceId = testId + "-resource-disabled";
 const testCategoryId = testId + "-category";
 const testMenuItemId = testId + "-menu-action";
 const firstServiceName = "QA رزرو ۴۵ دقیقه‌ای " + testId;
 const secondServiceName = "QA رزرو ۲۰ دقیقه‌ای " + testId;
 const bufferServiceName = "QA آزمون فاصله رزرو " + testId;
+const capacityServiceName = "QA ظرفیت هم‌زمان " + testId;
+const disabledServiceName = "QA منبع غیرفعال " + testId;
 const canEditMenus = initialDataResponse.body.canEditMenus === true;
 const canAddTestMenuItem = canEditMenus && (originalData.menuItems || []).length < Number(initialDataResponse.body.maxMenus || 0);
 const makeService = (id, name, duration, resourceIds = []) => ({
@@ -111,8 +117,8 @@ const makeService = (id, name, duration, resourceIds = []) => ({
   price: "1000", priceUnit: "تومان", available: true, duration: String(duration), capacity: "1",
   category: "", categoryId: "", subcategory: "", image: "", colors: [], resourceIds,
 });
-const makeResource = (id, name, bufferAfterMinutes = 0) => ({
-  id, name, type: "staff", enabled: true, capacity: 1, serviceIds: [],
+const makeResource = (id, name, bufferAfterMinutes = 0, capacity = 1, enabled = true) => ({
+  id, name, type: "staff", enabled, capacity, serviceIds: [],
   bufferBeforeMinutes: 0, bufferAfterMinutes, hours: [], exceptions: [],
 });
 let reservationIds = [];
@@ -123,7 +129,7 @@ try {
     ...originalData,
     booking: {
       ...(originalData.booking || {}),
-      resources: [...(originalData.booking?.resources || []), makeResource(resourceAId, "QA منبع الف", 15), makeResource(resourceBId, "QA منبع ب")],
+      resources: [...(originalData.booking?.resources || []), makeResource(resourceAId, "QA منبع الف", 15), makeResource(resourceBId, "QA منبع ب"), makeResource(resourceCapacityId, "QA منبع با ظرفیت دو", 0, 2), makeResource(disabledResourceId, "QA منبع غیرفعال", 0, 1, false)],
     },
     catalogCategories: [...(originalData.catalogCategories || []), { id: testCategoryId, name: "دسته منوی آزمایشی", icon: "🧪", image: "" }],
     menuItems: canAddTestMenuItem ? [...(originalData.menuItems || []), { id: testMenuItemId, title: "نمایش دسته آزمایشی", description: "", parent: "", actionType: "catalog_category", sourceType: "catalog_category", sourceId: testCategoryId, sortOrder: 9999, enabled: true }] : (originalData.menuItems || []),
@@ -132,6 +138,8 @@ try {
       makeService(firstServiceId, firstServiceName, "۴۵ دقیقه", [resourceAId]),
       makeService(secondServiceId, secondServiceName, "۲۰ دقیقه", [resourceBId]),
       makeService(bufferServiceId, bufferServiceName, "۲۰ دقیقه", [resourceAId]),
+      makeService(capacityServiceId, capacityServiceName, "۲۰ دقیقه", [resourceCapacityId]),
+      makeService(disabledServiceId, disabledServiceName, "۲۰ دقیقه", [disabledResourceId]),
     ],
   };
   dataWasChanged = true;
@@ -269,6 +277,29 @@ try {
   });
   assert.equal(bufferedBooking.status, 409, "Resource post-buffer must prevent an immediately adjacent booking.");
 
+  const disabledResourceBooking = await api("/api/business-reservations", {
+    method: "POST",
+    body: { customerName: "مشتری منبع غیرفعال", customerPhone: "09000000004", serviceId: disabledServiceId, date: selected.date, time: selected.time },
+  });
+  assert.equal(disabledResourceBooking.status, 409, "A service assigned only to disabled resources must not fall back to a virtual default resource.");
+
+  const capacityBookings = await Promise.all([0, 1].map(index => api("/api/business-reservations", {
+    method: "POST",
+    body: { customerName: "مشتری ظرفیت " + index, customerPhone: "0900000001" + index, serviceId: capacityServiceId, date: selected.date, time: selected.time },
+  })));
+  assert.ok(capacityBookings.every(result => result.status === 201), "A resource with capacity two must accept two simultaneous bookings.");
+  for (const result of capacityBookings) if (result.body.reservation?.id) reservationIds.push(result.body.reservation.id);
+  const capacityOverflow = await api("/api/business-reservations", {
+    method: "POST",
+    body: { customerName: "مشتری ظرفیت سوم", customerPhone: "09000000012", serviceId: capacityServiceId, date: selected.date, time: selected.time },
+  });
+  assert.equal(capacityOverflow.status, 409, "A resource must reject bookings beyond its configured capacity.");
+
+  const completeFirst = await api("/api/business-reservations", { method: "PUT", body: { id: firstReservationId, status: "completed" } });
+  assert.equal(completeFirst.status, 200, "A confirmed reservation must be markable as completed.");
+  const reopenCompleted = await api("/api/business-reservations", { method: "PUT", body: { id: firstReservationId, status: "cancelled" } });
+  assert.equal(reopenCompleted.status, 409, "A completed reservation must not be reopened or cancelled.");
+
   const reportAfterResponse = await api("/api/business-reservations");
   assert.equal(reportAfterResponse.status, 200);
   const reportAfter = reportAfterResponse.body.weeklyReport;
@@ -279,7 +310,7 @@ try {
   const beforeDelete = await api("/api/business-data");
   const withoutFixtures = {
     ...beforeDelete.body.businessData,
-    catalogItems: beforeDelete.body.businessData.catalogItems.filter(item => ![firstServiceId, secondServiceId, bufferServiceId].includes(item.id)),
+    catalogItems: beforeDelete.body.businessData.catalogItems.filter(item => ![firstServiceId, secondServiceId, bufferServiceId, capacityServiceId, disabledServiceId].includes(item.id)),
     catalogCategories: (beforeDelete.body.businessData.catalogCategories || []).filter(category => category.id !== testCategoryId),
     menuItems: (beforeDelete.body.businessData.menuItems || []).filter(item => item.id !== testMenuItemId),
   };
@@ -287,7 +318,7 @@ try {
   assert.equal(deleteResponse.status, 200, "Deleting temporary services failed: " + JSON.stringify(deleteResponse.body));
   const afterDelete = await api("/api/business-data");
   assert.equal(afterDelete.status, 200);
-  assert.ok(!(afterDelete.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)), "Deleted services are still present.");
+  assert.ok(!(afterDelete.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId, capacityServiceId, disabledServiceId].includes(item.id)), "Deleted services are still present.");
 
   console.log(JSON.stringify({
     result: "passed",
@@ -300,6 +331,10 @@ try {
     parallelResources: parallelResourceBooking.status,
     sameResourceConflict: sameResourceBooking.status,
     resourceBufferConflict: bufferedBooking.status,
+    disabledResourceBlocked: disabledResourceBooking.status,
+    resourceCapacityTwo: capacityBookings.map(result => result.status),
+    capacityOverflow: capacityOverflow.status,
+    reservationLifecycle: { complete: completeFirst.status, reopenCompleted: reopenCompleted.status },
     weeklyReport: "passed",
     manualBooking: booking.body.reservation.status,
     testDate: selected.date,
@@ -318,7 +353,7 @@ try {
     if (restore.status !== 200) cleanupError = new Error("Could not restore the original Preview business data: " + JSON.stringify(restore.body));
     else {
       const verify = await api("/api/business-data");
-      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)) || (verify.body.businessData.booking?.resources || []).some(resource => [resourceAId, resourceBId].includes(resource.id)) || (verify.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId) || (verify.body.businessData.menuItems || []).some(item => item.id === testMenuItemId)) {
+      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)) || (verify.body.businessData.booking?.resources || []).some(resource => [resourceAId, resourceBId, resourceCapacityId, disabledResourceId].includes(resource.id)) || (verify.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId) || (verify.body.businessData.menuItems || []).some(item => item.id === testMenuItemId)) {
         cleanupError = new Error("Temporary service fixtures remained after cleanup.");
       }
     }
