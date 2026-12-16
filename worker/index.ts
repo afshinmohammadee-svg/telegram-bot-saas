@@ -691,26 +691,55 @@ async function sha256(value: string) {
 }
 async function ownedWorkspace(pool: Pool,userId: string,name="فضای کاری") {
   const safeName=name.slice(0,160);
-  const existing=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
-  if(existing.rowCount)return existing.rows[0].id as string;
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(userId));
+  const slug="ws-"+Array.from(new Uint8Array(digest)).slice(0,10).map(byte=>byte.toString(16).padStart(2,"0")).join("");
 
-  // Never transfer a workspace to another account when a deterministic slug collides.
-  const slug="ws-"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(userId))))
-    .slice(0,10).map(byte=>byte.toString(16).padStart(2,"0")).join("");
-  const inserted=await pool.query(
-    "INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,$3) ON CONFLICT(slug) DO NOTHING RETURNING id",
+  // Bind the authenticated owner to the very same SQL statement that reads or
+  // creates the workspace. This avoids depending on connection/session state
+  // when Hyperdrive assigns a different backend to each transaction.
+  const resolved=await pool.query(
+    `WITH request_context AS MATERIALIZED (
+       SELECT set_config('app.user_id',$1,true) AS user_id
+     ),
+     existing AS MATERIALIZED (
+       SELECT w.id FROM request_context CROSS JOIN public.workspaces w
+       WHERE w.owner_user_id=$1 ORDER BY w.created_at LIMIT 1
+     ),
+     inserted AS (
+       INSERT INTO public.workspaces(owner_user_id,name,slug)
+       SELECT $1,$2,$3 FROM request_context
+       WHERE NOT EXISTS(SELECT 1 FROM existing)
+       ON CONFLICT(slug) DO NOTHING
+       RETURNING id
+     )
+     SELECT id FROM existing
+     UNION ALL
+     SELECT id FROM inserted
+     LIMIT 1`,
     [userId,safeName,slug],
   );
-  if(inserted.rowCount)return inserted.rows[0].id as string;
+  if(resolved.rowCount)return resolved.rows[0].id as string;
 
-  // A concurrent request for this same user may have created the workspace.
-  const raced=await pool.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+  // A concurrent request may have won the deterministic-slug insert.
+  const raced=await pool.query(
+    `WITH request_context AS MATERIALIZED (
+       SELECT set_config('app.user_id',$1,true)
+     )
+     SELECT w.id FROM request_context CROSS JOIN public.workspaces w
+     WHERE w.owner_user_id=$1 ORDER BY w.created_at LIMIT 1`,
+    [userId],
+  );
   if(raced.rowCount)return raced.rows[0].id as string;
 
-  // A real slug collision belongs to someone else: create a fresh, unguessable slug.
+  // A genuine slug collision belongs to another account; never transfer it.
   const fallbackSlug="ws-"+crypto.randomUUID().replace(/-/g,"");
   const fallback=await pool.query(
-    "INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,$3) RETURNING id",
+    `WITH request_context AS MATERIALIZED (
+       SELECT set_config('app.user_id',$1,true)
+     )
+     INSERT INTO public.workspaces(owner_user_id,name,slug)
+     SELECT $1,$2,$3 FROM request_context
+     RETURNING id`,
     [userId,safeName,fallbackSlug],
   );
   return fallback.rows[0].id as string;
@@ -982,8 +1011,12 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
   // Keep the workspace that already owns the user's bot as the default context.
   // An explicit workspace id is honored only when the user is a member or owner.
   const member=await pool.query(
-    `SELECT w.id,w.owner_user_id,m.role,m.permissions
-     FROM public.workspaces w
+    `WITH request_context AS MATERIALIZED (
+       SELECT set_config('app.user_id',$1,true)
+     )
+     SELECT w.id,w.owner_user_id,m.role,m.permissions
+     FROM request_context
+     CROSS JOIN public.workspaces w
      LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
      WHERE (w.owner_user_id=$1 OR m.user_id=$1)
        AND (m.role IS NULL OR m.role=ANY($2::text[]))
