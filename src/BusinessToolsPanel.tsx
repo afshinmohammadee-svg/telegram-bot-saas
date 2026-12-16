@@ -31,6 +31,52 @@ const emptyData=():BusinessData=>({
  booking:{enabled:false,slotMinutes:"30",advanceDays:"14",notes:"",resources:[],exceptions:[]}
 });
 const uid=()=>Math.random().toString(36).slice(2,10);
+const menuParentIdFor=(item:MenuItem,items:MenuItem[])=>item.parentId||items.find(parent=>parent.title===item.parent)?.id||"";
+const menuDescendantIds=(items:MenuItem[],id:string)=>{
+ const descendants=new Set<string>(),pending=[id];
+ while(pending.length){const parentId=pending.shift()!;for(const child of items){if(menuParentIdFor(child,items)===parentId&&!descendants.has(child.id)){descendants.add(child.id);pending.push(child.id)}}}
+ return descendants;
+};
+const menuDepth=(items:MenuItem[],id:string)=>{
+ const byId=new Map(items.map(item=>[item.id,item]));let current=byId.get(id),depth=1;const seen=new Set<string>([id]);
+ while(current){const parentId=menuParentIdFor(current,items);if(!parentId)break;if(seen.has(parentId))return 99;seen.add(parentId);current=byId.get(parentId);if(!current)return 99;depth++}
+ return depth;
+};
+const menuSubtreeHeight=(items:MenuItem[],id:string,seen=new Set<string>()):number=>{
+ if(seen.has(id))return 99;const next=new Set(seen);next.add(id);
+ const children=items.filter(item=>menuParentIdFor(item,items)===id);
+ return 1+Math.max(0,...children.map(child=>menuSubtreeHeight(items,child.id,next)));
+};
+const orderedMenuItems=(items:MenuItem[])=>{
+ const ordered: {item:MenuItem,depth:number}[]=[],visited=new Set<string>();
+ const visit=(parentId:string,depth:number)=>{
+  items.map((item,index)=>({item,index})).filter(x=>menuParentIdFor(x.item,items)===parentId).sort((a,b)=>(Number(a.item.sortOrder)||0)-(Number(b.item.sortOrder)||0)||a.index-b.index).forEach(({item})=>{
+   if(visited.has(item.id))return;visited.add(item.id);ordered.push({item,depth});visit(item.id,depth+1);
+  });
+ };
+ visit("",0);
+ items.forEach(item=>{if(!visited.has(item.id)){visited.add(item.id);ordered.push({item,depth:0});visit(item.id,1)}});
+ return ordered;
+};
+const validateMenuTree=(items:MenuItem[])=>{
+ const ids=new Set<string>();
+ for(const item of items){if(!item.id||ids.has(item.id))return "شناسه گزینه‌های منو باید یکتا و معتبر باشد.";ids.add(item.id)}
+ const byId=new Map(items.map(item=>[item.id,item]));
+ const titles=items.filter(item=>item.enabled).map(item=>item.title.trim().toLocaleLowerCase());
+ if(new Set(titles).size!==titles.length)return "عنوان گزینه‌های فعال منو باید یکتا باشد تا ربات عملیات درست را تشخیص دهد.";
+ for(const item of items){
+  const parentId=menuParentIdFor(item,items);if(!parentId)continue;
+  const parent=byId.get(parentId);if(!parent)return "یکی از زیرمنوها به گزینه والد ناموجود متصل است.";
+  if(item.enabled&&parent.enabled===false)return "گزینه فعال نمی‌تواند زیرمجموعه یک والد غیرفعال باشد.";
+  const seen=new Set<string>([item.id]);let current:MenuItem|undefined=parent,depth=1;
+  while(current){if(seen.has(current.id))return "ساختار منو دارای چرخه است؛ هر گزینه باید از والد خودش مستقل باشد.";seen.add(current.id);depth++;if(depth>8)return "عمق منو حداکثر ۸ سطح است.";const next=menuParentIdFor(current,items);current=next?byId.get(next):undefined;if(next&&!current)return "یکی از والدهای منو وجود ندارد."}
+ }
+ const childCounts=new Map<string,number>();
+ for(const item of items.filter(x=>x.enabled)){const parentId=menuParentIdFor(item,items);if(parentId)childCounts.set(parentId,(childCounts.get(parentId)||0)+1)}
+ if(Array.from(childCounts.values()).some(count=>count>10))return "هر زیرمنو حداکثر می‌تواند ۱۰ گزینه فعال داشته باشد.";
+ return "";
+};
+
 const priceDigits=(value:string)=>String(value??"").replace(/[۰-۹٠-٩]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)>=0?"۰۱۲۳۴۵۶۷۸۹".indexOf(d):"٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"");
 const formatPrice=(value:string)=>{const digits=priceDigits(value);return digits?Number(digits).toLocaleString("fa-IR"):String(value||"").trim()};
 async function optimizeCatalogImage(file:File):Promise<string>{
@@ -61,8 +107,20 @@ export function BusinessToolsPanel(){
  const updateReservation=async(id:string,status:string)=>{try{const query=reservationWorkspaceId?"?workspaceId="+encodeURIComponent(reservationWorkspaceId):"";const r=await fetch("/api/business-reservations"+query,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,status})});const d=await r.json();if(!r.ok)throw new Error(d.error||"تغییر وضعیت انجام نشد.");setReservations(items=>items.map(x=>x.id===id?{...x,status}:x));setNotice("وضعیت درخواست رزرو به‌روزرسانی شد.")}catch(e){setNotice(e instanceof Error?e.message:"خطا در تغییر وضعیت رزرو")}};
  const createManualBooking=async()=>{if(!manualCustomerName.trim()||!manualCustomerPhone.trim()||!manualServiceId||!manualDate||!manualTime){setNotice("اطلاعات مشتری، خدمت، تاریخ و ساعت را کامل کن.");return}setManualSaving(true);setNotice("");try{const query=reservationWorkspaceId?"?workspaceId="+encodeURIComponent(reservationWorkspaceId):"";const r=await fetch("/api/business-reservations"+query,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({customerName:manualCustomerName,customerPhone:manualCustomerPhone,serviceId:manualServiceId,date:manualDate,time:manualTime,notes:manualNotes})});const d=await r.json();if(!r.ok)throw new Error(d.error||"ثبت نوبت انجام نشد.");setManualBookingOpen(false);setManualCustomerName("");setManualCustomerPhone("");setManualServiceId("");setManualDate("");setManualTime("");setManualNotes("");setNotice(d.message||"نوبت ثبت شد.");setReservationRefresh(x=>x+1)}catch(e){setNotice(e instanceof Error?e.message:"ثبت نوبت انجام نشد.")}finally{setManualSaving(false)}};
  const updateInfo=(key:string,value:string)=>setData(d=>({...d,businessInfo:{...d.businessInfo,[key]:value}}));
- const save=async()=>{const enabledMenuItems=data.menuItems.filter(item=>item.enabled);if(enabledMenuItems.some(item=>!item.title.trim())){setNotice("عنوان همه گزینه‌های فعال منو را وارد کن یا آن گزینه را غیرفعال کن.");return}const invalidCategory=enabledMenuItems.find(item=>item.actionType==="catalog_category"&&(!item.sourceId||!data.catalogCategories.some(category=>category.id===item.sourceId&&category.enabled!==false)));if(invalidCategory){setNotice("برای هر گزینه نمایش دسته‌بندی، یک دسته‌بندی فعال انتخاب کن.");return}const menuTitles=enabledMenuItems.map(item=>item.title.trim().toLocaleLowerCase());if(new Set(menuTitles).size!==menuTitles.length){setNotice("عنوان گزینه‌های منو باید یکتا باشد تا ربات عملیات درست را تشخیص دهد.");return}const childCounts=new Map<string,number>();for(const item of enabledMenuItems){const parentId=item.parentId||"";if(parentId)childCounts.set(parentId,(childCounts.get(parentId)||0)+1);if(parentId&&!data.menuItems.some(parent=>parent.id===parentId)){setNotice("یکی از زیرمنوها به گزینه والد ناموجود متصل است.");return}}if(Array.from(childCounts.values()).some(count=>count>10)){setNotice("هر زیرمنو حداکثر می‌تواند ۱۰ گزینه فعال داشته باشد.");return}if(data.booking.resources.some(resource=>!resource.name.trim())){setNotice("نام همه منابع رزرو را وارد کن یا منبع خالی را حذف کن.");return}if(data.catalogItems.some(x=>!x.name.trim()||(x.type==="service"&&(!Number(priceDigits(x.duration))||Number(priceDigits(x.duration))<5||Number(priceDigits(x.duration))>480)))){setNotice("نام همه موارد و مدت معتبر هر خدمت را وارد کن؛ یا مورد خالی را حذف کن.");return}setSaving(true);setNotice("");try{const r=await fetch("/api/business-data",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({businessData:data})});const d=await r.json();if(!r.ok)throw new Error(d.error||"ذخیره اطلاعات انجام نشد.");setNotice("همه اطلاعات ذخیره شد و در پاسخ‌گویی هوش مصنوعی استفاده می‌شود.");}catch(e){setNotice(e instanceof Error?e.message:"ذخیره اطلاعات انجام نشد.")}finally{setSaving(false)}};
+ const save=async()=>{const enabledMenuItems=data.menuItems.filter(item=>item.enabled);if(enabledMenuItems.some(item=>!item.title.trim())){setNotice("عنوان همه گزینه‌های فعال منو را وارد کن یا آن گزینه را غیرفعال کن.");return}const invalidCategory=enabledMenuItems.find(item=>item.actionType==="catalog_category"&&(!item.sourceId||!data.catalogCategories.some(category=>category.id===item.sourceId&&category.enabled!==false)));if(invalidCategory){setNotice("برای هر گزینه نمایش دسته‌بندی، یک دسته‌بندی فعال انتخاب کن.");return}const menuTreeError=validateMenuTree(data.menuItems);if(menuTreeError){setNotice(menuTreeError);return}if(data.booking.resources.some(resource=>!resource.name.trim())){setNotice("نام همه منابع رزرو را وارد کن یا منبع خالی را حذف کن.");return}if(data.catalogItems.some(x=>!x.name.trim()||(x.type==="service"&&(!Number(priceDigits(x.duration))||Number(priceDigits(x.duration))<5||Number(priceDigits(x.duration))>480)))){setNotice("نام همه موارد و مدت معتبر هر خدمت را وارد کن؛ یا مورد خالی را حذف کن.");return}setSaving(true);setNotice("");try{const r=await fetch("/api/business-data",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({businessData:data})});const d=await r.json();if(!r.ok)throw new Error(d.error||"ذخیره اطلاعات انجام نشد.");setNotice("همه اطلاعات ذخیره شد و در پاسخ‌گویی هوش مصنوعی استفاده می‌شود.");}catch(e){setNotice(e instanceof Error?e.message:"ذخیره اطلاعات انجام نشد.")}finally{setSaving(false)}};
  const addMenu=()=>{if(!canEditMenus||data.menuItems.length>=maxMenus)return;setData(d=>({...d,menuItems:[...d.menuItems,{id:uid(),title:"",description:"",parent:"",actionType:"custom_message",sourceType:"",sourceId:"",titleOverride:true,parentId:"",sortOrder:d.menuItems.length,enabled:true}]}))};
+ const moveMenuItem=(id:string,direction:-1|1)=>{
+  setData(d=>{
+   const current=d.menuItems.find(item=>item.id===id);if(!current)return d;
+   const parentId=menuParentIdFor(current,d.menuItems);
+   const siblings=d.menuItems.map((item,index)=>({item,index})).filter(x=>menuParentIdFor(x.item,d.menuItems)===parentId).sort((a,b)=>(Number(a.item.sortOrder)||0)-(Number(b.item.sortOrder)||0)||a.index-b.index);
+   const position=siblings.findIndex(x=>x.item.id===id),target=position+direction;if(position<0||target<0||target>=siblings.length)return d;
+   const reordered=[...siblings];[reordered[position],reordered[target]]=[reordered[target],reordered[position]];
+   const order=new Map(reordered.map((entry,index)=>[entry.item.id,index]));
+   return {...d,menuItems:d.menuItems.map(item=>order.has(item.id)?{...item,sortOrder:order.get(item.id)}:item)};
+  });
+ };
+
  const addBookingResource=()=>setData(d=>({...d,booking:{...d.booking,resources:[...d.booking.resources,{id:uid(),name:"",type:"staff",enabled:true,capacity:1,serviceIds:[],bufferBeforeMinutes:0,bufferAfterMinutes:0,hours:[],exceptions:[]}]}}));
  const updateBookingResource=(id:string,patch:Partial<BookingResource>)=>setData(d=>({...d,booking:{...d.booking,resources:d.booking.resources.map(r=>r.id===id?{...r,...patch}:r)}}));
  const removeBookingResource=(id:string)=>{if(!window.confirm("این منبع از برنامه رزرو حذف شود؟ رزروهای ثبت‌شده قبلی حذف نمی‌شوند."))return;setData(d=>({...d,booking:{...d.booking,resources:d.booking.resources.filter(r=>r.id!==id)},catalogItems:d.catalogItems.map(item=>({...item,resourceIds:item.resourceIds.filter(x=>x!==id)}))}))};
@@ -87,16 +145,16 @@ export function BusinessToolsPanel(){
   {tab==="industry"&&canManage&&<IndustryModulesPanel embedded/>}
   {tab==="menu"&&<section className="portal-panel business-section">{!canEditMenus?<div className="portal-notice">ساخت و ویرایش منو در پلن فعلی فعال نیست؛ حذف منوهای قبلی همچنان ممکن است.</div>:data.menuItems.length>=maxMenus&&<div className="portal-notice">سهمیه {maxMenus.toLocaleString("fa-IR")} آیتم منو تکمیل شده است.</div>}<div className="portal-panel-head"><div><h3>منوی ربات</h3><p>گزینه‌های اصلی و زیرمنوها را مرتب کن و هر گزینه را به قابلیت درست وصل کن.</p></div><button className="business-add" disabled={!canEditMenus||data.menuItems.length>=maxMenus} onClick={addMenu}><Plus size={16}/> افزودن گزینه</button></div>
    {data.menuItems.length===0&&<div className="portal-empty-inline"><MenuIcon size={28}/><b>هنوز گزینه دستی در منو ثبت نشده</b><small>قابلیت‌های اصلی صنف و دسته‌بندی‌ها به‌صورت خودکار ویرایش‌پذیر نمایش داده می‌شوند.</small></div>}
-   {data.menuItems.map((item,i)=><div className="business-item" key={item.id}><div className="business-item-title"><b>گزینه {i+1}</b><button className="business-delete" onClick={()=>setData(d=>({...d,menuItems:d.menuItems.filter(x=>x.id!==item.id).map(x=>x.parentId===item.id?{...x,parentId:"",parent:""}:x)}))}><Trash2 size={15}/> حذف</button></div><div className="business-form-grid">
+   {orderedMenuItems(data.menuItems).map(({item,depth},i)=>{const parentId=menuParentIdFor(item,data.menuItems);const siblings=data.menuItems.map((entry,index)=>({entry,index})).filter(x=>menuParentIdFor(x.entry,data.menuItems)===parentId).sort((a,b)=>(Number(a.entry.sortOrder)||0)-(Number(b.entry.sortOrder)||0)||a.index-b.index);const siblingIndex=siblings.findIndex(x=>x.entry.id===item.id);const descendants=menuDescendantIds(data.menuItems,item.id);const subtreeHeight=menuSubtreeHeight(data.menuItems,item.id);const parentOptions=data.menuItems.filter(parent=>parent.id!==item.id&&!descendants.has(parent.id)&&parent.title.trim()&&parent.enabled!==false&&menuDepth(data.menuItems,parent.id)+subtreeHeight<=8);return <div className="business-item" key={item.id} style={{marginInlineStart:Math.min(depth,7)*14}}><div className="business-item-title"><b>گزینه {i+1}{depth>0?" · سطح "+(depth+1):" · ریشه"}</b><div className="business-row-actions"><button type="button" className="business-edit" disabled={!canEditMenus||siblingIndex<=0} onClick={()=>moveMenuItem(item.id,-1)} aria-label="انتقال گزینه به بالا">↑</button><button type="button" className="business-edit" disabled={!canEditMenus||siblingIndex===siblings.length-1} onClick={()=>moveMenuItem(item.id,1)} aria-label="انتقال گزینه به پایین">↓</button><button className="business-delete" onClick={()=>setData(d=>({...d,menuItems:d.menuItems.filter(x=>x.id!==item.id).map(x=>menuParentIdFor(x,d.menuItems)===item.id?{...x,parentId:"",parent:""}:x)}))}><Trash2 size={15}/> حذف</button></div></div><div className="business-form-grid">
     <label>عنوان نمایشی منو<input disabled={!canEditMenus} maxLength={64} value={item.title} onChange={e=>setData(d=>({...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,title:e.target.value,titleOverride:true}:x)}))} placeholder="مثلاً مشاوره بیمه بدنه"/></label>
     <label>نوع عملیات<select disabled={!canEditMenus} value={item.actionType||"custom_message"} onChange={e=>setData(d=>({...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,actionType:e.target.value,sourceType:e.target.value==="catalog_category"?"catalog_category":"",sourceId:"",titleOverride:e.target.value==="catalog_category"?false:x.titleOverride}:x)}))}>
      {MENU_ACTION_OPTIONS.map(action=><option key={action.value} value={action.value}>{action.label}</option>)}
     </select></label>
     {item.actionType==="catalog_category"&&<label>دسته‌بندی متصل<select disabled={!canEditMenus} value={item.sourceId||""} onChange={e=>setData(d=>{const category=d.catalogCategories.find(x=>x.id===e.target.value);return {...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,sourceType:"catalog_category",sourceId:e.target.value,...(!x.titleOverride&&category?{title:category.name}:{})}:x)}})}><option value="">انتخاب دسته‌بندی…</option>{data.catalogCategories.filter(x=>x.enabled!==false).map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select></label>}
-    <label>زیرمنوی مربوط به<select disabled={!canEditMenus} value={item.parentId||""} onChange={e=>setData(d=>{const parent=d.menuItems.find(x=>x.id===e.target.value);return {...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,parentId:e.target.value,parent:parent?.title||""}:x)}})}><option value="">منوی اصلی</option>{data.menuItems.filter(x=>x.id!==item.id&&x.title.trim()&&!x.parentId&&!x.parent).map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
+    <label>زیرمنوی مربوط به<select disabled={!canEditMenus} value={item.parentId||""} onChange={e=>setData(d=>{const parent=d.menuItems.find(x=>x.id===e.target.value);return {...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,parentId:e.target.value,parent:parent?.title||""}:x)}})}><option value="">منوی اصلی</option>{parentOptions.map(parent=><option key={parent.id} value={parent.id}>{"　".repeat(Math.max(0,menuDepth(data.menuItems,parent.id)-1))}{parent.title}</option>)}</select></label>
     {item.actionType==="custom_message"&&<label className="full">متن پاسخ این گزینه<input disabled={!canEditMenus} value={item.description} onChange={e=>setData(d=>({...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,description:e.target.value}:x)}))} placeholder="متن دقیق و تأییدشده‌ای که به مشتری نمایش داده می‌شود"/></label>}
     <label className="business-check"><input type="checkbox" disabled={!canEditMenus} checked={item.enabled} onChange={e=>setData(d=>({...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,enabled:e.target.checked}:x)}))}/> نمایش در منوی مشتری</label>
-   </div></div>)}
+   </div></div>})}
    <div className="business-item"><div className="business-item-title"><b>دسته‌بندی محصولات</b><span>نمایش خودکار</span></div><p>دسته‌بندی‌های کاتالوگ فقط داخل گزینه «معرفی محصولات» نمایش داده می‌شوند و در منوی اصلی تکرار نخواهند شد.</p><div className="business-row-actions"><span className="business-status-on">{data.catalogCategories.length.toLocaleString("fa-IR")} دسته‌بندی</span><button type="button" className="business-edit" onClick={()=>setTab("catalog")}>مدیریت دسته‌بندی‌ها</button></div></div>
   </section>}
   {tab==="catalog"&&<section className="portal-panel business-section business-catalog">
