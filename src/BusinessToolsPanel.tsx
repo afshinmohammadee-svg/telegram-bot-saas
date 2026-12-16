@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {BookOpen,CalendarClock,Clock3,Contact,Plus,Save,Trash2,Package,Menu as MenuIcon,RefreshCw} from "lucide-react";
 import IndustryModulesPanel from "./IndustryModulesPanel";
 import {PanelError,PanelLoading} from "./PanelStates";
+import {MENU_ACTION_OPTIONS} from "./lib/menu-actions";
 
 type MenuItem={id:string,title:string,description:string,parent:string,parentId?:string,actionType:string,sourceType?:string,sourceId?:string,icon?:string,sortOrder?:number,enabled:boolean};
 type CatalogCategory={id:string,name:string,icon:string,image:string,enabled:boolean};
@@ -89,7 +90,7 @@ export function BusinessToolsPanel(){
    {data.menuItems.map((item,i)=><div className="business-item" key={item.id}><div className="business-item-title"><b>گزینه {i+1}</b><button className="business-delete" onClick={()=>setData(d=>({...d,menuItems:d.menuItems.filter(x=>x.id!==item.id).map(x=>x.parentId===item.id?{...x,parentId:"",parent:""}:x)}))}><Trash2 size={15}/> حذف</button></div><div className="business-form-grid">
     <label>عنوان نمایشی منو<input disabled={!canEditMenus} maxLength={64} value={item.title} onChange={e=>setData(d=>({...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,title:e.target.value}:x)}))} placeholder="مثلاً مشاوره بیمه بدنه"/></label>
     <label>نوع عملیات<select disabled={!canEditMenus} value={item.actionType||"custom_message"} onChange={e=>setData(d=>({...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,actionType:e.target.value,sourceId:""}:x)}))}>
-     <option value="custom_message">نمایش توضیح اختصاصی</option><option value="booking">شروع رزرو و نوبت‌دهی</option><option value="my_bookings">نمایش رزروهای من</option><option value="order">شروع ثبت سفارش</option><option value="order_tracking">پیگیری سفارش</option><option value="contact">اطلاعات تماس</option><option value="hours">ساعات کاری</option><option value="storefront">صفحه عمومی کسب‌وکار</option>
+     {MENU_ACTION_OPTIONS.map(action=><option key={action.value} value={action.value}>{action.label}</option>)}
     </select></label>
     <label>زیرمنوی مربوط به<select disabled={!canEditMenus} value={item.parentId||""} onChange={e=>setData(d=>{const parent=d.menuItems.find(x=>x.id===e.target.value);return {...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,parentId:e.target.value,parent:parent?.title||""}:x)}})}><option value="">منوی اصلی</option>{data.menuItems.filter(x=>x.id!==item.id&&x.title.trim()&&!x.parentId&&!x.parent).map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
     {item.actionType==="custom_message"&&<label className="full">متن پاسخ این گزینه<input disabled={!canEditMenus} value={item.description} onChange={e=>setData(d=>({...d,menuItems:d.menuItems.map(x=>x.id===item.id?{...x,description:e.target.value}:x)}))} placeholder="متن دقیق و تأییدشده‌ای که به مشتری نمایش داده می‌شود"/></label>}
