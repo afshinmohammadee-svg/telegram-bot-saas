@@ -21,6 +21,7 @@ export function isMenuActionType(value: unknown): value is MenuActionType {
 /** Only actions with an implemented manual-menu resolver are exposed to owners. */
 export const MENU_ACTION_OPTIONS = [
   { value: "custom_message", label: "نمایش توضیح اختصاصی" },
+  { value: "catalog_category", label: "نمایش محصولات یک دسته‌بندی" },
   { value: "booking", label: "شروع رزرو و نوبت‌دهی" },
   { value: "my_bookings", label: "نمایش رزروهای من" },
   { value: "order", label: "شروع ثبت سفارش" },
