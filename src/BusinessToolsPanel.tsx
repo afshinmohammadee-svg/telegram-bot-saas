@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {BookOpen,CalendarClock,Clock3,Contact,Plus,Save,Trash2,Package,Menu as MenuIcon,RefreshCw} from "lucide-react";
+import {ArrowLeft,BookOpen,CalendarClock,Clock3,Contact,Plus,Save,Trash2,Package,Menu as MenuIcon,RefreshCw} from "lucide-react";
 import IndustryModulesPanel from "./IndustryModulesPanel";
 import {PanelError,PanelLoading} from "./PanelStates";
 import {MENU_ACTION_OPTIONS} from "./lib/menu-actions";
@@ -200,7 +200,7 @@ export function BusinessToolsPanel(){
  if(loading)return <section className="portal-panel"><PanelLoading label="در حال دریافت اطلاعات کسب‌وکار…" rows={4}/></section>;
  if(loadError)return <section className="portal-panel"><PanelError message={loadError} onRetry={()=>setLoadAttempt(x=>x+1)}/></section>;
  return <div className="business-tools" dir="rtl">
-  {tab==="overview"?<><section className="business-hub-intro"><span><BookOpen size={22}/></span><div><h2>مدیریت کسب‌وکار</h2><p>برای شروع، کاری را که می‌خواهی انجام بده انتخاب کن. هر بخش صفحه و راهنمای خودش را دارد.</p></div></section>
+  {tab==="overview"?<>{!hasBot&&<div className="portal-notice">برای ثبت اطلاعات، ابتدا دستیار کسب‌وکارت را از صفحه داشبورد بساز.</div>}<section className="business-hub-intro"><span><BookOpen size={22}/></span><div><h2>مدیریت کسب‌وکار</h2><p>برای شروع، کاری را که می‌خواهی انجام بده انتخاب کن. هر بخش صفحه و راهنمای خودش را دارد.</p></div></section>
   <div className="business-hub-grid">
    <button type="button" className="business-hub-card" onClick={()=>{setCatalogMode("products");setTab("catalog")}}><span className="business-hub-icon"><Package size={22}/></span><b>محصولات و کالاها</b><small>ثبت محصول، قیمت، تصویر و موجودی</small><em>{data.catalogItems.filter(x=>x.type==="product").length.toLocaleString("fa-IR")} محصول</em></button>
    <button type="button" className="business-hub-card" onClick={()=>{setCatalogMode("services");setTab("catalog")}}><span className="business-hub-icon"><Clock3 size={22}/></span><b>خدمات</b><small>تعریف خدمت، قیمت و مدت انجام</small><em>{data.catalogItems.filter(x=>x.type==="service").length.toLocaleString("fa-IR")} خدمت</em></button>
