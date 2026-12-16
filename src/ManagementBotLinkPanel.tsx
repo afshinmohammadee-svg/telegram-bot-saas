@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Copy, ExternalLink, MessageCircle, RefreshCw, ShieldCheck, Unlink } from "lucide-react";
+import { CheckCircle2, Copy, ExternalLink, MessageCircle, RefreshCw, ShieldCheck } from "lucide-react";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Account = { platform: Platform; username?: string | null; displayName?: string | null; linkedAt?: string | null; lastSeenAt?: string | null };
@@ -84,7 +84,6 @@ export default function ManagementBotLinkPanel() {
     {linked && <div className="management-link-result management-link-success">
       <b><CheckCircle2 size={17}/> حساب {platformLabel} متصل است</b>
       <p>{linked.displayName || (linked.username ? "@"+linked.username : "حساب پیام‌رسان")} · از این پس می‌توانی از ربات مرکزی برای مدیریت فضای کاری استفاده کنی.</p>
-      <button type="button" className="management-link-reconnect" onClick={() => void createChallenge()} disabled={busy}><Unlink size={14}/> ساخت کد اتصال مجدد</button>
     </div>}
     {notice && <p className="management-link-error" role="alert">{notice}</p>}
     {challenge && !linked && <div className="management-link-result">
