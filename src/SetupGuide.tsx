@@ -36,7 +36,7 @@ export default function SetupGuide({bot,businessData,integrations,workspaceRole,
   const isOwner=workspaceRole==="owner";
   const tasks:{id:string;title:string;description:string;done:boolean;icon:any;page?:string;action?:()=>void;actionLabel:string}[]=[
     {id:"profile",title:bot?"اطلاعات تکمیلی کسب‌وکار (اختیاری)":"دستیار کسب‌وکارت را بساز",description:bot?"در صورت نیاز، راه تماس، نشانی و معرفی مجموعه را اضافه کن؛ نام کسب‌وکار از قبل ثبت شده است.":"نوع فعالیت و نام کسب‌وکار را یک‌بار وارد کن؛ نام دستیار خودکار تنظیم می‌شود و بقیه اطلاعات اختیاری‌اند.",done:profileDone,icon:Building2,action:onWizard,actionLabel:bot?"تکمیل مشخصات":"شروع راه‌اندازی"},
-    {id:"channels",title:"یک پیام‌رسان را متصل کن",description:"با اتصال تلگرام، بله، روبیکا یا کانال‌های در دسترس، گفت‌وگوها را وارد پنل کن.",done:channelDone,icon:Plug,page:"integrations",actionLabel:"اتصال پیام‌رسان"},
+    {id:"channels",title:"ربات کسب‌وکارت را متصل کن",description:"توکن ربات اختصاصی کسب‌وکارت را وارد کن تا مشتری‌ها بتوانند با دستیار گفتگو کنند.",done:channelDone,icon:Plug,page:"integrations",actionLabel:"اتصال پیام‌رسان"},
     {id:"ai",title:"هوش مصنوعی را انتخاب و آزمایش کن",description:"تفاوت مدل سریع و مدل دقیق‌تر را ببین، پاسخ نمونه بگیر و بعد پاسخ‌گویی هوشمند را فعال کن.",done:aiEnabled,icon:Brain,page:"ai",actionLabel:"انتخاب و آزمایش مدل"},
     {id:"catalog",title:"محصولات و خدماتت را معرفی کن",description:"نام، توضیحات و قیمت موارد قابل ارائه را ثبت کن تا دستیار اطلاعات درست بدهد.",done:catalogDone,icon:Package,page:"business",actionLabel:"افزودن محصول یا خدمت"},
   ];
