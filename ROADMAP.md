@@ -294,7 +294,8 @@
 
 ### فاز B — منوساز نوع‌دار و قابل ویرایش
 
-- [~] تطبیق قرارداد منوی نوع‌دار با ساختار فعلی `businessData` و API؛ ممیزی کد انجام و شکاف‌های Frontend/Worker در [docs/menu-builder-contract-fa.md](docs/menu-builder-contract-fa.md) ثبت شد.
+- [x] تطبیق قرارداد منوی نوع‌دار با ساختار فعلی `businessData` و API؛ ممیزی کد و شکاف‌ها در [docs/menu-builder-contract-fa.md](docs/menu-builder-contract-fa.md) ثبت شد.
+- [~] B1 ـ فهرست مرکزی عملیات منو در `src/lib/menu-actions.ts` تعریف و در Frontend/Worker مشترک شد؛ عملیات «اطلاعات صنفی» نیز به انتخاب‌های مالک اضافه شد. Build/CI این تغییر هنوز در انتظار نتیجه است.
 - [ ] نرمال‌سازی داده‌های legacy بدون حذف تنظیمات قبلی.
 - [ ] پشتیبانی از `id`، `parentId`، `actionType`، `sourceType`، `sourceId`، `enabled` و `sortOrder`.
 - [ ] امکان ویرایش عنوان، توضیح، ترتیب، والد و وضعیت فعال.
@@ -404,6 +405,16 @@
 - فاز B آغاز شد: قرارداد ذخیره‌سازی فعلی، رفتار UI/Worker و شکاف‌های `sourceType/sourceId`، ترتیب، درخت والد و preview در [docs/menu-builder-contract-fa.md](docs/menu-builder-contract-fa.md) مستند شد.
 - Commit مستندات ممیزی: `45869098b127725fe9c0e78ac71e2f01212bbe35`؛ Commit به‌روزرسانی ROADMAP در پاسخ ابزار بعدی ثبت می‌شود.
 - گام بعد: B1، تعریف فهرست مرکزی عملیات و نگاشت هر عملیات به رفتار Worker؛ سپس اتصال دسته‌بندی با ID پایدار. هیچ Migration دیتابیس، ارسال پیام واقعی یا تغییر Production انجام نشد.
+
+---
+
+### پیشرفت B1 ـ قرارداد مشترک عملیات منو ـ ۱۶ دسامبر ۲۰۲۶
+
+- فایل مشترک `src/lib/menu-actions.ts` ایجاد شد تا فهرست مجاز `actionType` در UI و Worker از یک منبع خوانده شود.
+- نرمال‌سازی Worker اکنون از `isMenuActionType` استفاده می‌کند؛ UI گزینه‌های قابل انتخاب را از `MENU_ACTION_OPTIONS` می‌سازد و عملیات اجرایی «نمایش اطلاعات صنفی» نیز در دسترس مالک قرار گرفت.
+- Commits: `def9f9873db0eda06dd7c163ccc57405fef4c908`، `e6d78cca71c81b0b5ba31420c65be096d29cce45` و `c53b06b6cc0a46947274a5e0c284fccfdc1cd6a0`.
+- CI مربوط به PR #10 برای HEAD `c53b06b6cc0a46947274a5e0c284fccfdc1cd6a0` در run [49742728173](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49742728173) در حال اجراست؛ هنوز هیچ ادعای Build/Preview موفق ثبت نمی‌شود.
+- گام بعد از تأیید CI: B2، اتصال واقعی `sourceType/sourceId` به دسته‌بندی و افزودن تست‌های rename/delete/disable در مسیر انتخاب منو.
 
 ---
 
