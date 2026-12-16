@@ -1645,7 +1645,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     if(!service)return json({error:"خدمت انتخاب‌شده فعال نیست یا پیدا نشد."},404);
     const timezone=String(businessData.businessInfo?.timezone||"Asia/Tehran"),start=localDateTimeToUtc(date,time,timezone);
     const parts=new Intl.DateTimeFormat("en-GB",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(start),clock=parts.find(x=>x.type==="hour")?.value+":"+parts.find(x=>x.type==="minute")?.value;
-    const duration=bookingDuration(service,30),end=new Date(start.getTime()+duration*60000),toMinutes=(v:string)=>Number(v.slice(0,2))*60+Number(v.slice(3,5)),startMinute=toMinutes(time);
+    const duration=bookingDuration(service,Math.max(5,Math.min(240,Number(businessData.booking?.slotMinutes)||30))),end=new Date(start.getTime()+duration*60000),toMinutes=(v:string)=>Number(v.slice(0,2))*60+Number(v.slice(3,5)),startMinute=toMinutes(time);
     const eligibleResources=bookingResourcesForService(businessData,service).filter((resource:any)=>{const schedule=bookingHoursForDate(businessData,resource,date);return Boolean(schedule&&startMinute>=toMinutes(schedule.open)&&startMinute+duration<=toMinutes(schedule.close));});
     if(start.getTime()<=Date.now()||localDateInZone(start,timezone)!==date||clock!==time||!eligibleResources.length)return json({error:"تاریخ یا ساعت انتخاب‌شده خارج از ساعات کاری منابع یا نامعتبر است."},409);
     const client=await pool.connect();let saved:any;
@@ -1670,16 +1670,20 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     WHERE r.id=$1 AND r.workspace_id=$2 LIMIT 1`,[id,workspaceId]);
   if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
   const reservation=current.rows[0];
-  if(["confirmed","cancelled"].includes(status)&&reservation.status!==status){
+  if(reservation.status===status)return json({success:true,reservation:{id,status},notificationSent:false,idempotent:true});
+  if(!canTransitionReservationStatus(String(reservation.status),status))return json({error:"تغییر وضعیت از حالت فعلی مجاز نیست.",currentStatus:reservation.status},409);
+  const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND status=$4 RETURNING id,status",[id,workspaceId,status,reservation.status]);
+  if(!updated.rowCount)return json({error:"وضعیت رزرو هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کن."},409);
+  let notificationSent=false;
+  if(["confirmed","cancelled"].includes(status)){
     const message="وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\nخدمت: "+reservation.service_name+"\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at));
     try{
       if(reservation.conversation_id)await notifyCustomerConversation(pool,env,workspaceId,String(reservation.conversation_id),message);
       else await notifyCustomerByPhone(pool,env,workspaceId,String(reservation.customer_phone||""),message);
+      notificationSent=true;
     }catch(error){console.error("Reservation notification failed",error)}
   }
-  const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status",[id,workspaceId,status]);
-  if(!updated.rowCount)return json({error:"به‌روزرسانی وضعیت رزرو انجام نشد."},409);
-  return json({success:true,reservation:updated.rows[0],notificationSent:["confirmed","cancelled"].includes(status)});
+  return json({success:true,reservation:updated.rows[0],notificationSent});
 }
 async function insertBusinessOrderWithQuota(pool:Pool,input:{workspaceId:string;crmLeadId?:string|null;customerId?:string|null;conversationId?:string|null;orderNumber:string;customerName:string;customerPhone:string;channel:string;items:unknown[];totalAmount:number;notes:string;monthlyLimit:number|null}){
  const result=await pool.query(`WITH workspace_lock AS MATERIALIZED (
@@ -2423,6 +2427,10 @@ function runBusinessAssistantSelfTests(actualData:any){
  const resourceFixture={booking:{resources:[{id:"resource-a",name:"منبع الف",enabled:true,capacity:1},{id:"resource-b",name:"منبع ب",enabled:true,capacity:1}]}};
  const assignedResources=bookingResourcesForService(resourceFixture,{id:"service-a",resourceIds:["resource-b"]});
  checks.push({name:"booking:service-resource-assignment",passed:assignedResources.length===1&&assignedResources[0].id==="resource-b",details:"خدمت فقط منابع مجاز متصل به خودش را دریافت می‌کند."});
+ const allDisabledResources=bookingResourcesForService({booking:{resources:[{id:"disabled-a",name:"منبع غیرفعال",enabled:false}]}},{id:"service-disabled"});
+ checks.push({name:"booking:all-disabled-resources-stay-unavailable",passed:allDisabledResources.length===0,details:"اگر منابع قبلاً تعریف شده اما همگی غیرفعال‌اند، موتور نباید به منبع مجازی legacy برگردد."});
+ checks.push({name:"booking:legacy-default-resource-preserved",passed:bookingResourcesForService({booking:{resources:[]}},{id:"legacy-service",capacity:"2 نفر"}).some((resource:any)=>resource.id==="__default__"&&resource.capacity===2),details:"فضاهای کاری قدیمی که هنوز منبع تعریف نکرده‌اند، همچنان با ظرفیت legacy کار می‌کنند."});
+ checks.push({name:"booking:reservation-status-transitions",passed:canTransitionReservationStatus("requested","confirmed")&&canTransitionReservationStatus("confirmed","completed")&&canTransitionReservationStatus("requested","cancelled")&&!canTransitionReservationStatus("cancelled","confirmed")&&!canTransitionReservationStatus("completed","cancelled"),details:"چرخه وضعیت رزرو یک‌طرفه است و وضعیت نهایی دوباره باز نمی‌شود."});
  const overlapStart=new Date("2026-01-10T10:00:00.000Z"),overlapEnd=new Date("2026-01-10T11:00:00.000Z");
  const overlapRows=[{resource_id:"resource-b",starts_at:overlapStart.toISOString(),ends_at:overlapEnd.toISOString(),buffer_before_minutes:0,buffer_after_minutes:0}];
  checks.push({name:"booking:independent-resources",passed:resourceHasCapacity(overlapRows,{id:"resource-a",capacity:1},overlapStart,overlapEnd)&&!resourceHasCapacity(overlapRows,{id:"resource-b",capacity:1},overlapStart,overlapEnd),details:"تداخل یک منبع، منبع مستقل دیگر را مسدود نمی‌کند."});
@@ -2792,8 +2800,11 @@ function bookingDateLabel(iso:string,today:string){
   return bookingDayName(iso)+" "+p;
 }
 function bookingResourcesForService(data:any,service:any){
-  const configured=Array.isArray(data?.booking?.resources)?data.booking.resources.filter((r:any)=>r&&r.enabled!==false&&r.id&&r.name):[];
-  if(!configured.length){const match=normalizeBookingText(String(service?.capacity||"")).match(/\d+/);return [{id:"__default__",name:"",capacity:match?Math.max(1,Math.min(100,Number(match[0]))):1,bufferBeforeMinutes:0,bufferAfterMinutes:0,hours:[]}];}
+  const configuredRows=Array.isArray(data?.booking?.resources)?data.booking.resources.filter((r:any)=>r&&typeof r==="object"):[];
+  const configured=configuredRows.filter((r:any)=>r.enabled!==false&&r.id&&r.name);
+  // Keep the legacy virtual resource only for workspaces that have never configured resources.
+  // If resources exist but are all disabled/invalid, silently falling back would reopen bookings.
+  if(!configuredRows.length){const match=normalizeBookingText(String(service?.capacity||"")).match(/\d+/);return [{id:"__default__",name:"",capacity:match?Math.max(1,Math.min(100,Number(match[0]))):1,bufferBeforeMinutes:0,bufferAfterMinutes:0,hours:[]}];}
   const assigned=Array.isArray(service?.resourceIds)?service.resourceIds.map(String):[];
   return configured.filter((r:any)=>(!assigned.length||assigned.includes(String(r.id)))&&(!Array.isArray(r.serviceIds)||!r.serviceIds.length||r.serviceIds.includes(String(service?.id||"")))).map((r:any)=>({...r,capacity:Math.max(1,Math.min(100,Number(r.capacity)||1))}));
 }
@@ -2822,6 +2833,11 @@ function resourceHasCapacity(existing:any[],resource:any,starts:Date,ends:Date){
     return rowStart<candidateEnd&&rowEnd>candidateStart;
   }).length;
   return used<Math.max(1,Number(resource.capacity)||1);
+}
+function canTransitionReservationStatus(current:string,next:string){
+  if(current===next)return true;
+  const transitions:Record<string,string[]>={requested:["confirmed","cancelled"],confirmed:["cancelled","completed"],cancelled:[],completed:[]};
+  return (transitions[current]||[]).includes(next);
 }
 async function findAvailableBookingResource(db:any,workspaceId:string,data:any,service:any,startsAt:string|Date,endsAt:string|Date,publicScope=false){
   const resources=bookingResourcesForService(data,service);if(!resources.length)return null;
