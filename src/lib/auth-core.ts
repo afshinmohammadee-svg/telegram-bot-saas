@@ -92,13 +92,25 @@ export function createAuth(options: {
               await client.query("BEGIN");
               const plan = await client.query("SELECT id, features, max_bots, max_menus, max_visitors FROM public.license_plans WHERE code = 'trial-3d' AND is_active = true LIMIT 1");
               if (!plan.rowCount) throw new Error("Active three-day trial plan is missing");
-              const workspace = await client.query(
+              let workspace = await client.query(
                 `INSERT INTO public.workspaces (owner_user_id, name, slug)
                  VALUES ($1, $2, 'ws-' || substr(md5($1), 1, 20))
-                 ON CONFLICT (slug) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id
+                 ON CONFLICT (slug) DO NOTHING
                  RETURNING id`,
                 [user.id, (user.name || "فضای کاری").slice(0, 160)],
               );
+              if (!workspace.rowCount) {
+                workspace = await client.query(
+                  "SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",
+                  [user.id],
+                );
+              }
+              if (!workspace.rowCount) {
+                workspace = await client.query(
+                  "INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,$3) RETURNING id",
+                  [user.id, (user.name || "فضای کاری").slice(0, 160), "ws-" + crypto.randomUUID().replace(/-/g, "")],
+                );
+              }
               const workspaceId = workspace.rows[0].id as string;
               const entitlement = JSON.stringify({ planCode: "trial-3d", planName: "آزمایشی سه‌روزه", ...plan.rows[0].features,
                 limits: { maxBots: plan.rows[0].max_bots, maxMenus: plan.rows[0].max_menus, maxVisitors: plan.rows[0].max_visitors } });
