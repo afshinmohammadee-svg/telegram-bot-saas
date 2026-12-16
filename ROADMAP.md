@@ -33,7 +33,7 @@
 | ۵ | اتوماسیون و پیگیری | [ ] برنامه‌ریزی‌شده |
 | ۶ | تیم و گزارش مدیریتی | [~] بخشی از مجوزها زودتر انجام شده؛ گزارش‌ها باقی است |
 | ۷ | تجاری‌سازی و آمادگی رشد | [ ] برنامه‌ریزی‌شده |
-| A-E | منوی صنفی، منوساز و موتور رزرو | [~] تصمیم معماری قطعی؛ فاز A نقطه شروع اجرایی |
+| A-E | منوی صنفی، منوساز و موتور رزرو | [~] فاز A از نظر منطق کاتالوگ و تست‌های CI تقریباً تثبیت شده؛ پذیرش محدودیت کانال‌ها باز است؛ ممیزی قرارداد فاز B آغاز شد |
 
 ## قواعد ثابت و غیرقابل‌مذاکره
 
@@ -294,7 +294,7 @@
 
 ### فاز B — منوساز نوع‌دار و قابل ویرایش
 
-- [ ] تطبیق قرارداد منوی نوع‌دار با ساختار فعلی `businessData` و API.
+- [~] تطبیق قرارداد منوی نوع‌دار با ساختار فعلی `businessData` و API؛ ممیزی کد انجام و شکاف‌های Frontend/Worker در [docs/menu-builder-contract-fa.md](docs/menu-builder-contract-fa.md) ثبت شد.
 - [ ] نرمال‌سازی داده‌های legacy بدون حذف تنظیمات قبلی.
 - [ ] پشتیبانی از `id`، `parentId`، `actionType`، `sourceType`، `sourceId`، `enabled` و `sortOrder`.
 - [ ] امکان ویرایش عنوان، توضیح، ترتیب، والد و وضعیت فعال.
@@ -395,6 +395,17 @@
 - Commits: `f917ace9fa12306c85e98435c6baf988586a57d7`، `01f861f33a721351ef79d545a78bdd1291487eb7` و `2574d1abc8eea3faa4915cd5a727ba114738eee9`.
 - self-testهای دسته غیرفعال افزوده شدند؛ CI برای HEAD فعلی در runهای [`49648920674`](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49648920674) و [`49648912069`](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49648912069) در حال اجراست.
 - این تغییر فقط روی Preview branch است؛ پیام واقعی ارسال نشده است.
+
+### شروع فاز B — ممیزی قرارداد منوساز نوع‌دار ـ ۱۶ دسامبر ۲۰۲۶
+
+- وضعیت واقعی شاخه پیش از تغییر: `redesign/role-separated-panels`، HEAD برابر `c598559e2c3a90e96bce319161caf549c1d126d9`؛ PR #10 باز و Draft است.
+- فاز A: self-testهای دسته‌بندی، دسته legacy ناقص، rename، delete و disable در CI runهای [49648912069](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49648912069) و [49648920674](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49648920674) موفق شدند. Build، dry-run، Deploy Preview، smoke test، تست رزرو، دستیار و Inbox نیز در run مربوط به push موفق بودند. ارسال واقعی Telegram عمداً skipped شد.
+- محدودیت‌های دکمه در کد مرور شد: Telegram/Bale از Reply Keyboard مشترک، Rubika از keypad و Instagram از Quick Replies با سقف ۱۳ گزینه و کوتاه‌سازی عنوان استفاده می‌کند. تست زنده کانال‌ها انجام نشده و نباید انجام‌شده تلقی شود.
+- فاز B آغاز شد: قرارداد ذخیره‌سازی فعلی، رفتار UI/Worker و شکاف‌های `sourceType/sourceId`، ترتیب، درخت والد و preview در [docs/menu-builder-contract-fa.md](docs/menu-builder-contract-fa.md) مستند شد.
+- Commit مستندات ممیزی: `45869098b127725fe9c0e78ac71e2f01212bbe35`؛ Commit به‌روزرسانی ROADMAP در پاسخ ابزار بعدی ثبت می‌شود.
+- گام بعد: B1، تعریف فهرست مرکزی عملیات و نگاشت هر عملیات به رفتار Worker؛ سپس اتصال دسته‌بندی با ID پایدار. هیچ Migration دیتابیس، ارسال پیام واقعی یا تغییر Production انجام نشد.
+
+---
 
 ## پروتکل به‌روزرسانی رودمپ
 | ۱۵ دسامبر ۲۰۲۶ | بهبود حالت‌های خالی کاتالوگ و خدمات در مدیریت کسب‌وکار | Commits `a03ab288`، `45041f22` و اصلاح `a45b6a9c`؛ [CI run `49631928373`](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49631928373) | CI اولیه خطای JSX را آشکار کرد؛ بسته‌شدن شرط JSX در commit `a45b6a9c` اصلاح شد. در run `49631928373`، build، dry-run، Deploy Preview، Smoke test، آزمون دستیار و رزرو عمومی موفق‌اند؛ تست رزروهای مدیریتی در حال اجراست. |
