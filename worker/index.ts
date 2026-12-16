@@ -2091,7 +2091,6 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   if(invalidService)return json({error:"مدت هر خدمت باید عددی بین ۵ تا ۴۸۰ دقیقه باشد."},400);
   const existing=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
   const existingData=existing.rows[0]?.business_data||{};
-  const menuTreeError=validateBusinessMenuTree(data.menuItems);if(menuTreeError)return json({error:menuTreeError},400);
   const previousMenus=normalizeBusinessData(existingData).menuItems;
   if(!Array.isArray(rawData.menuItems))data.menuItems=previousMenus;
   const menuChanged=JSON.stringify(previousMenus)!==JSON.stringify(data.menuItems);
