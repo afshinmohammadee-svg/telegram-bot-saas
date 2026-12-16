@@ -183,6 +183,26 @@ export async function managementLinkChallengeApi(request: Request, env: Env, poo
   return json({ platform, botUsername: username || null, token, command: `/link ${token}`, url, expiresInSeconds: 600, instructions }, 201);
 }
 
+
+export async function managementLinkStatusApi(request: Request, pool: Pool, auth: any, setRequestContext?: (patch: {userId?: string}) => void): Promise<Response> {
+  if (request.method !== "GET") return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session?.user?.id) return json({ error: "برای مشاهده وضعیت اتصال ابتدا وارد حساب شو." }, 401);
+  const userId = String(session.user.id);
+  setRequestContext?.({ userId });
+  const result = await pool.query(
+    "SELECT platform,username,display_name,linked_at,last_seen_at FROM public.management_channel_accounts WHERE user_id=$1 ORDER BY platform",
+    [userId]
+  );
+  return json({ accounts: result.rows.map(row => ({
+    platform: String(row.platform),
+    username: typeof row.username === "string" ? row.username : null,
+    displayName: typeof row.display_name === "string" ? row.display_name : null,
+    linkedAt: row.linked_at ?? null,
+    lastSeenAt: row.last_seen_at ?? null,
+  })) });
+}
+
 function normalizeUpdate(platform: Platform, body: Record<string, any>) {
   const update = body.update && typeof body.update === "object" ? body.update : body;
   const message = platform === "rubika" ? (update.new_message ?? update.message) : (update.message ?? update.edited_message ?? update.new_message);
