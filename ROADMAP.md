@@ -2,7 +2,7 @@
 
 > **سند مرجع پیشرفت پروژه** — این فایل مرجع زنده کارهای بعدی است. پس از هر تغییر، وضعیت فقط بر اساس شواهد واقعی کد، تست، CI و Preview به‌روزرسانی می‌شود.
 
-- آخرین به‌روزرسانی: ۱۵ دسامبر ۲۰۲۶
+- آخرین به‌روزرسانی: ۱۶ دسامبر ۲۰۲۶
 - مخزن: `afshinmohammadee-svg/telegram-bot-saas`
 - شاخه مجاز: `redesign/role-separated-panels`
 - Pull Request مرجع: [PR #10](https://github.com/afshinmohammadee-svg/telegram-bot-saas/pull/10) — باز و Draft؛ ادغام نشود.
@@ -33,7 +33,7 @@
 | ۵ | اتوماسیون و پیگیری | [ ] برنامه‌ریزی‌شده |
 | ۶ | تیم و گزارش مدیریتی | [~] بخشی از مجوزها زودتر انجام شده؛ گزارش‌ها باقی است |
 | ۷ | تجاری‌سازی و آمادگی رشد | [ ] برنامه‌ریزی‌شده |
-| A-E | منوی صنفی، منوساز و موتور رزرو | [~] فاز A از نظر منطق کاتالوگ و تست‌های CI تقریباً تثبیت شده؛ پذیرش محدودیت کانال‌ها باز است؛ ممیزی قرارداد فاز B آغاز شد |
+| A-E | منوی صنفی، منوساز و موتور رزرو | [~] فاز A در کد و self-testهای CI تثبیت شده؛ پذیرش end-to-end کانال‌ها باز است؛ فاز B در B2 اتصال دسته‌بندی با ID پایدار پیاده‌سازی شده و CI آن در انتظار نتیجه است |
 
 ## قواعد ثابت و غیرقابل‌مذاکره
 
@@ -295,12 +295,13 @@
 ### فاز B — منوساز نوع‌دار و قابل ویرایش
 
 - [x] تطبیق قرارداد منوی نوع‌دار با ساختار فعلی `businessData` و API؛ ممیزی کد و شکاف‌ها در [docs/menu-builder-contract-fa.md](docs/menu-builder-contract-fa.md) ثبت شد.
-- [~] B1 ـ فهرست مرکزی عملیات منو در `src/lib/menu-actions.ts` تعریف و در Frontend/Worker مشترک شد؛ عملیات «اطلاعات صنفی» نیز به انتخاب‌های مالک اضافه شد. Build/CI این تغییر هنوز در انتظار نتیجه است.
+- [x] B1 ـ فهرست مرکزی عملیات منو در `src/lib/menu-actions.ts` تعریف و در Frontend/Worker مشترک شد؛ گزینه «اطلاعات صنفی» اضافه شد. Build و Wrangler dry-run در CI run [49742786558](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49742786558) موفق؛ Deploy Preview در اجرای pull_request اجرا نشد.
+- [~] B2 ـ اتصال منوی دستی به دسته‌بندی با `sourceType/sourceId`، عنوان خودکار/سفارشی و resolve مستقیم در Worker پیاده شد؛ self-testهای rename/delete/disable/empty اضافه شده‌اند. CI run [49743635306](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49743635306) هنوز در حال اجراست؛ تا نتیجه نهایی [~] باقی می‌ماند.
 - [ ] نرمال‌سازی داده‌های legacy بدون حذف تنظیمات قبلی.
 - [ ] پشتیبانی از `id`، `parentId`، `actionType`، `sourceType`، `sourceId`، `enabled` و `sortOrder`.
 - [ ] امکان ویرایش عنوان، توضیح، ترتیب، والد و وضعیت فعال.
-- [ ] اتصال آیتم منو به دسته، محصول، خدمت، رزرو، سفارش و اطلاعات کسب‌وکار.
-- [ ] تشخیص عنوان خودکار از عنوان سفارشی مالک.
+- [~] اتصال آیتم منو به دسته‌بندی با ID پایدار و `sourceType/sourceId`؛ اتصال محصول، خدمت، رزرو، سفارش و اطلاعات کسب‌وکار باقی است.
+- [~] تشخیص عنوان خودکار از عنوان سفارشی مالک برای دسته‌بندی با `titleOverride` پیاده شد؛ سایر منابع هنوز باقی‌اند.
 - [ ] پیش‌نمایش منوی واقعی مخاطب.
 - [ ] جلوگیری از نمایش عملیات فاقد داده یا entitlement.
 
@@ -415,6 +416,19 @@
 - Commits: `def9f9873db0eda06dd7c163ccc57405fef4c908`، `e6d78cca71c81b0b5ba31420c65be096d29cce45` و `c53b06b6cc0a46947274a5e0c284fccfdc1cd6a0`.
 - CI مربوط به PR #10 برای HEAD `c53b06b6cc0a46947274a5e0c284fccfdc1cd6a0` در run [49742728173](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49742728173) در حال اجراست؛ هنوز هیچ ادعای Build/Preview موفق ثبت نمی‌شود.
 - گام بعد از تأیید CI: B2، اتصال واقعی `sourceType/sourceId` به دسته‌بندی و افزودن تست‌های rename/delete/disable در مسیر انتخاب منو.
+
+---
+
+### B2 ـ اتصال دسته‌بندی به منوساز ـ ۱۶ دسامبر ۲۰۲۶
+
+- فهرست مشترک عملیات در `src/lib/menu-actions.ts` اکنون گزینه `catalog_category` را نیز دارد.
+- پنل مالک انتخاب دسته‌بندی فعال را به‌صورت ID پایدار ذخیره می‌کند؛ `sourceType=catalog_category` و `sourceId=category.id`.
+- عنوان خودکار از نام فعلی دسته پیروی می‌کند؛ `titleOverride` عنوان سفارشی مالک را از عنوان خودکار جدا می‌کند. rename در حالت خودکار همگام می‌شود و در حالت override متن مالک حفظ می‌شود.
+- Worker گزینه منو را فقط وقتی resolve می‌کند که دسته با همان ID وجود داشته و فعال باشد؛ انتخاب مستقیم به مرور همان دسته در `handleBusinessCatalog` هدایت می‌شود. دسته خالی فعال مجاز است؛ دسته حذف‌شده/غیرفعال از منو کنار گذاشته می‌شود.
+- self-testهای تغییرنام، حذف، غیرفعال‌سازی و دسته خالی افزوده شدند.
+- Commits: `03d0037b94189d06fb8e4addb608ff872fe21103`، `923c16fb52b0c006e487945cf0820bb9f93a2420`، `b8b2e6ef46bc1f5e3956f4896b1e81c07d14bcf3`.
+- CI run [49743635306](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/49743635306) برای HEAD `b8b2e6ef46bc1f5e3956f4896b1e81c07d14bcf3` هنگام ثبت این گزارش در حال اجراست؛ Deploy Preview هنوز تأیید نشده است.
+- PR #10 باز و Draft است؛ هیچ Merge، Migration، تغییر Production/Neon Main یا ارسال پیام واقعی انجام نشده است.
 
 ---
 
