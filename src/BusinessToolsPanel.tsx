@@ -3,6 +3,7 @@ import {ArrowLeft,BookOpen,CalendarClock,Clock3,Contact,Plus,Save,Trash2,Package
 import IndustryModulesPanel from "./IndustryModulesPanel";
 import {PanelError,PanelLoading} from "./PanelStates";
 import {MENU_ACTION_OPTIONS} from "./lib/menu-actions";
+import BotLivePreview from "./BotLivePreview";
 
 type MenuItem={id:string,title:string,description:string,parent:string,parentId?:string,actionType:string,sourceType?:string,sourceId?:string,titleOverride?:boolean,icon?:string,sortOrder?:number,enabled:boolean};
 type CatalogCategory={id:string,name:string,icon:string,image:string,enabled:boolean};
@@ -200,6 +201,7 @@ export function BusinessToolsPanel(){
  if(loading)return <section className="portal-panel"><PanelLoading label="در حال دریافت اطلاعات کسب‌وکار…" rows={4}/></section>;
  if(loadError)return <section className="portal-panel"><PanelError message={loadError} onRetry={()=>setLoadAttempt(x=>x+1)}/></section>;
  return <div className="business-tools" dir="rtl">
+  <BotLivePreview data={data}/>
   {tab==="overview"?<>{!hasBot&&<div className="portal-notice">برای ثبت اطلاعات، ابتدا دستیار کسب‌وکارت را از صفحه داشبورد بساز.</div>}<section className="business-hub-intro"><span><BookOpen size={22}/></span><div><h2>مدیریت کسب‌وکار</h2><p>برای شروع، کاری را که می‌خواهی انجام بده انتخاب کن. هر بخش صفحه و راهنمای خودش را دارد.</p></div></section>
   <div className="business-hub-grid">
    <button type="button" className="business-hub-card" onClick={()=>{setCatalogMode("products");setTab("catalog")}}><span className="business-hub-icon"><Package size={22}/></span><b>محصولات و کالاها</b><small>ثبت محصول، قیمت، تصویر و موجودی</small><em>{data.catalogItems.filter(x=>x.type==="product").length.toLocaleString("fa-IR")} محصول</em></button>
