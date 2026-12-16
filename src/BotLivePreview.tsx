@@ -27,24 +27,31 @@ export default function BotLivePreview({data}:{data:any}){
   return roots.slice(0,8);
  },[manual,items,data?.booking?.enabled,data?.hours]);
  const currentParent=path[path.length-1];
- const children:PreviewEntry[]=currentParent?manual.filter((item:any)=>(item.parentId||manual.find((parent:any)=>parent.title===item.parent)?.id)===currentParent&&item.enabled!==false&&String(item.title||"").trim()).map((item:any)=>({id:String(item.id),title:String(item.title),actionType:String(item.actionType||"custom_message"),description:String(item.description||"")})):entries;
+ const children:PreviewEntry[]=currentParent?manual.filter((item:any)=>(item.parentId||manual.find((parent:any)=>parent.title===item.parent)?.id)===currentParent&&item.enabled!==false&&String(item.title||"").trim()).sort((a:any,b:any)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0)).map((item:any)=>({id:String(item.id),title:String(item.title),actionType:String(item.actionType||"custom_message"),description:String(item.description||"")})):entries;
  const push=(kind:"bot"|"user",text:string)=>setMessages(old=>[...old,{id:Date.now()+Math.random(),kind,text}].slice(-8));
  const reset=()=>{setPath([]);setMessages([])};
  const clickEntry=(entry:PreviewEntry)=>{
   push("user",entry.title);
-  const nested=manual.filter((item:any)=>String(item.parentId||"")===entry.id&&item.enabled!==false);
+  const nested=manual.filter((item:any)=>(item.parentId||manual.find((parent:any)=>parent.title===item.parent)?.id)===entry.id&&item.enabled!==false);
   if(nested.length){setPath(old=>[...old,entry.id]);push("bot","یکی از گزینه‌های زیر رو انتخاب کن:");return}
   if(entry.actionType==="catalog"||entry.actionType==="catalog_category"){
    const selectedCategory=entry.actionType==="catalog_category"?categories.find((category:any)=>category.id===manual.find((item:any)=>String(item.id)===entry.id)?.sourceId):null;
-   const rows=items.filter((item:any)=>item.type!=="service"&&item.available!==false&&(!selectedCategory||(item.categoryId===selectedCategory.id||item.category===selectedCategory.name)));
+   const rows=items.filter((item:any)=>item.type!=="service"&&item.available!==false&&categories.find((category:any)=>category.id===item.categoryId||category.name===item.category)?.enabled!==false&&(!selectedCategory||(item.categoryId===selectedCategory.id||item.category===selectedCategory.name)));
    push("bot",rows.length?rows.slice(0,4).map((item:any)=>"• "+item.name+(faPrice(item.price)?" — "+faPrice(item.price):"")).join("\n"):"هنوز محصولی برای نمایش ثبت نشده است.");
+  }else if(entry.actionType==="industry_records"){
+   const records=Array.isArray(data.verticalModule?.records)?data.verticalModule.records:[];
+   push("bot",records.length?records.slice(0,5).map((record:any)=>"• "+(record.name||record.title||"مورد ثبت‌شده")).join("\\n"):"اطلاعات صنفی ثبت‌شده‌ای برای نمایش وجود ندارد.");
   }else if(entry.actionType==="services"){
    const rows=items.filter((item:any)=>item.type==="service"&&item.available!==false);
    push("bot",rows.length?rows.slice(0,4).map((item:any)=>"• "+item.name+(faPrice(item.price)?" — "+faPrice(item.price):"")).join("\n"):"هنوز خدمتی برای نمایش ثبت نشده است.");
   }else if(entry.actionType==="contact")push("bot",[business.phone,business.address].filter(Boolean).join("\n")||"اطلاعات تماس هنوز ثبت نشده است.");
   else if(entry.actionType==="hours")push("bot",(data.hours||[]).filter((day:any)=>day.enabled).map((day:any)=>day.day+" · "+day.open+" تا "+day.close).join("\n")||"ساعات کاری ثبت نشده است.");
   else if(entry.actionType==="custom_message")push("bot",entry.description||"برای این گزینه هنوز پاسخی ثبت نشده است.");
-  else if(entry.actionType==="booking")push("bot","این بخش در ربات واقعی به فرایند ثبت درخواست نوبت متصل می‌شود. اینجا فقط پیش‌نمایش است.");
+  else if(entry.actionType==="booking")push("bot",data?.booking?.enabled?"فرایند انتخاب خدمت و زمان در ربات واقعی اجرا می‌شود. در این پیش‌نمایش، ثبت رزرو انجام نمی‌شود.":"نوبت‌دهی هنوز فعال نشده است.");
+  else if(entry.actionType==="my_bookings")push("bot","برای نمایش رزروهای مشتری، ربات واقعی به شماره تماس یا حساب پیام‌رسان متصل می‌شود؛ در پیش‌نمایش اطلاعات شخصی نمایش داده نمی‌شود.");
+  else if(entry.actionType==="order")push("bot","در ربات واقعی، مشتری می‌تواند کالاها را انتخاب و سفارش خود را ثبت کند. این پیش‌نمایش سفارشی ایجاد نمی‌کند.");
+  else if(entry.actionType==="order_tracking")push("bot","پیگیری سفارش در ربات واقعی پس از شناسایی مشتری و شماره سفارش انجام می‌شود.");
+  else if(entry.actionType==="storefront")push("bot",data.storefrontUrl||"صفحه عمومی هنوز ساخته نشده است.");
   else push("bot",entry.description||"این گزینه در ربات واقعی اجرا می‌شود؛ این پیش‌نمایش پیام واقعی ارسال نمی‌کند.");
  };
  return <section className="bot-live-preview" aria-label="پیش‌نمایش زنده ربات">
