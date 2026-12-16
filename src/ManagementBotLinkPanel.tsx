@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { Copy, MessageCircle, RefreshCw, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CheckCircle2, Copy, ExternalLink, MessageCircle, RefreshCw, ShieldCheck, Unlink } from "lucide-react";
 
 type Platform = "telegram" | "bale" | "rubika";
+type Account = { platform: Platform; username?: string | null; displayName?: string | null; linkedAt?: string | null; lastSeenAt?: string | null };
 const choices: { id: Platform; label: string }[] = [
   { id: "telegram", label: "تلگرام" },
   { id: "bale", label: "بله" },
@@ -10,9 +11,39 @@ const choices: { id: Platform; label: string }[] = [
 export default function ManagementBotLinkPanel() {
   const [platform, setPlatform] = useState<Platform>("telegram");
   const [challenge, setChallenge] = useState<any>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState("");
+  const linked = accounts.find(account => account.platform === platform);
+  async function refreshStatus() {
+    setChecking(true);
+    try {
+      const response = await fetch("/api/management/link-status", { credentials: "same-origin", cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "دریافت وضعیت اتصال انجام نشد.");
+      setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "دریافت وضعیت اتصال انجام نشد.");
+    } finally { setChecking(false); }
+  }
+  useEffect(() => { void refreshStatus(); }, []);
+  useEffect(() => {
+    if (!challenge || linked) return;
+    let alive = true;
+    const check = async () => {
+      try {
+        const response = await fetch("/api/management/link-status", { credentials: "same-origin", cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) return;
+        if (alive) setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+      } catch { /* keep the one-time code visible; user can retry manually */ }
+    };
+    const timer = window.setInterval(() => { void check(); }, 2500);
+    void check();
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [challenge, linked?.platform]);
   async function copyValue(value: string, label: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -39,27 +70,34 @@ export default function ManagementBotLinkPanel() {
   }
   const platformLabel = choices.find(item => item.id === platform)?.label || "پیام‌رسان";
   return <section className="portal-panel management-link-panel">
-    <header className="portal-panel-head"><div><h3><ShieldCheck size={18}/> اتصال ربات مدیریت مرکزی</h3><p>حساب پیام‌رسانت را یک‌بار به ربات مرکزی وصل کن تا سفارش‌ها و نوبت‌های فضای کاری را همان‌جا مدیریت کنی.</p></div></header>
+    <header className="portal-panel-head"><div><h3><ShieldCheck size={18}/> اتصال ربات مدیریت مرکزی</h3><p>این اتصال فقط برای حساب مدیریتی خودت است؛ با اتصال ربات کسب‌وکار فرق دارد.</p></div><button type="button" className="management-link-refresh" onClick={() => void refreshStatus()} disabled={checking}><RefreshCw size={15}/>{checking ? "در حال بررسی…" : "بررسی وضعیت"}</button></header>
     <div className="management-link-controls">
       <label>پیام‌رسان
         <select value={platform} onChange={event => { setPlatform(event.target.value as Platform); setChallenge(null); setNotice(""); setCopied(""); }}>
           {choices.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select>
       </label>
-      <button type="button" disabled={busy} onClick={() => void createChallenge()}><RefreshCw size={15}/>{busy ? "در حال ساخت کد…" : "ساخت کد اتصال"}</button>
+      {linked
+        ? <span className="management-link-connected"><CheckCircle2 size={16}/> متصل است</span>
+        : <button type="button" disabled={busy} onClick={() => void createChallenge()}><RefreshCw size={15}/>{busy ? "در حال ساخت کد…" : "ساخت کد اتصال"}</button>}
     </div>
-    {notice && <p className="management-link-error">{notice}</p>}
-    {challenge && <div className="management-link-result">
-      <b><MessageCircle size={16}/> کد اتصال یک‌بارمصرف</b>
+    {linked && <div className="management-link-result management-link-success">
+      <b><CheckCircle2 size={17}/> حساب {platformLabel} متصل است</b>
+      <p>{linked.displayName || (linked.username ? "@"+linked.username : "حساب پیام‌رسان")} · از این پس می‌توانی از ربات مرکزی برای مدیریت فضای کاری استفاده کنی.</p>
+      <button type="button" className="management-link-reconnect" onClick={() => void createChallenge()} disabled={busy}><Unlink size={14}/> ساخت کد اتصال مجدد</button>
+    </div>}
+    {notice && <p className="management-link-error" role="alert">{notice}</p>}
+    {challenge && !linked && <div className="management-link-result">
+      <b><MessageCircle size={16}/> فقط یک قدم تا اتصال باقی مانده</b>
       {challenge.url && <div className="management-link-copy-row">
-        <a href={challenge.url} target="_blank" rel="noopener noreferrer">بازکردن ربات {platformLabel}</a>
+        <a href={challenge.url} target="_blank" rel="noopener noreferrer">بازکردن ربات {platformLabel} <ExternalLink size={13}/></a>
         <button type="button" onClick={() => void copyValue(challenge.url, "link")}><Copy size={14}/>{copied === "link" ? "لینک کپی شد" : "کپی لینک"}</button>
       </div>}
       <div className="management-link-copy-row">
         <code dir="ltr">{challenge.command}</code>
         <button type="button" onClick={() => void copyValue(challenge.command, "command")}><Copy size={14}/>{copied === "command" ? "دستور کپی شد" : "کپی دستور"}</button>
       </div>
-      <p>{challenge.instructions} این کد فقط ۱۰ دقیقه اعتبار دارد و یک‌بار قابل استفاده است.</p>
+      <p>{challenge.instructions} این کد فقط ۱۰ دقیقه اعتبار دارد و یک‌بار قابل استفاده است. پس از ارسال دستور، همین‌جا وضعیت اتصال خودکار به‌روزرسانی می‌شود.</p>
     </div>}
   </section>;
 }
