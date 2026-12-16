@@ -2400,3 +2400,6 @@ body{overflow-x:clip}
 .bot-live-bottom span{width:5px;height:5px;border-radius:50%;background:#16a34a}
 .bot-live-bottom small{font-size:9px}
 @media(max-width:760px){.bot-live-preview{grid-template-columns:1fr;gap:15px;padding:14px}.bot-live-preview-copy h3{font-size:17px}.bot-live-device{max-width:100%;width:min(100%,360px)}.bot-live-chat{min-height:260px;max-height:380px}}
+
+.portal-modal .bot-live-preview{margin:18px 0 0;grid-template-columns:minmax(0,1fr) minmax(250px,320px)}
+@media(max-width:760px){.portal-modal .bot-live-preview{grid-template-columns:1fr}.portal-modal .bot-live-device{max-width:320px}}
