@@ -2539,6 +2539,7 @@ body{overflow-x:clip}
 .portal-wizard-catalog-grid input:not([type=file]),.portal-wizard-catalog-grid select,.portal-wizard-catalog-grid textarea{width:100%;min-width:0;min-height:40px;padding:9px 10px;border:1px solid var(--portal-border,#dbe2ea);border-radius:10px;background:var(--portal-surface,#fff);color:var(--portal-text,#172033);font:inherit;font-size:12px;box-sizing:border-box}
 .portal-wizard-catalog-grid textarea{min-height:68px;resize:vertical;line-height:1.8}
 .portal-wizard-catalog-wide{grid-column:1/-1}
+.portal-wizard-catalog-image{display:grid;align-content:start;gap:6px;min-width:0;color:var(--portal-text,#334155);font-size:11px;font-weight:700}
 .portal-wizard-catalog-image input[type=file]{width:100%;min-width:0;padding:9px;border:1px dashed var(--portal-border,#cbd5e1);border-radius:10px;background:#f8fafc;color:var(--portal-muted,#64748b);font:inherit;font-size:11px}
 .portal-wizard-catalog-image-preview{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:3px}
 .portal-wizard-catalog-image-preview img{width:84px;height:84px;object-fit:cover;border:1px solid var(--portal-border,#dbe2ea);border-radius:11px;background:#f1f5f9}
