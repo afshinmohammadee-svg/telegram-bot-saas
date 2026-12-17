@@ -2453,3 +2453,28 @@ body{overflow-x:clip}
  .portal-preview-dialog .bot-live-device{width:100%;max-width:none;height:100%;margin:0}
  .portal-preview-dialog .bot-live-chat{min-height:0;max-height:none}
 }
+
+/* Guided onboarding: clarity, safe navigation and celebratory feedback */
+.portal-wizard-header-actions{display:flex;align-items:center;gap:7px;flex:none}
+.portal-wizard-header-actions>button{display:grid;place-items:center;width:38px;height:38px;border:1px solid #e3ece6;border-radius:12px;background:#fff;color:#547365;cursor:pointer}
+.portal-wizard-header-actions>button:hover{background:#edf7f0;color:#1c704c}
+.portal-wizard-header-actions .portal-wizard-sound{background:#f0f8f2;color:#24784f}
+.portal-wizard-coach{display:flex;align-items:flex-start;gap:12px;margin:0 0 15px;padding:13px 15px;border:1px solid #dceee2;border-radius:15px;background:linear-gradient(135deg,#f3fbf5,#fbfefc);animation:portalStepIn .3s ease both}
+.portal-wizard-coach>span{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:12px;background:#e1f3e7;color:#287a52}
+.portal-wizard-coach>div{display:grid;gap:4px;min-width:0}
+.portal-wizard-coach b{color:#24533b;font-size:12px}
+.portal-wizard-coach small{color:#718579;font-size:10px;line-height:1.9}
+.portal-wizard-celebration{display:flex;align-items:center;gap:9px;margin:0 0 14px;padding:10px 13px;border:1px solid #ccebd6;border-radius:12px;background:#effaf2;color:#256a45;font-size:11px;font-weight:700;line-height:1.8;animation:wizardCheer .55s cubic-bezier(.2,.8,.2,1) both}
+.portal-wizard-confetti{margin-right:auto;color:#48a978;letter-spacing:5px;animation:wizardConfetti .8s ease both}
+.portal-wizard-not-applicable{padding:14px;border:1px dashed #dce7df;border-radius:12px;background:#f8faf8}
+.portal-wizard-not-applicable b{color:#476453;font-size:12px}
+.portal-wizard-not-applicable p{margin:5px 0 0;color:#7a8a80;font-size:10px;line-height:1.9}
+.portal-modal-actions{display:flex;align-items:center;justify-content:space-between}
+.portal-modal-actions-right{display:flex;align-items:center;gap:8px}
+.portal-modal-actions-right>button:last-child{background:linear-gradient(135deg,#176c4c,#299565);border:0;color:#fff;box-shadow:0 5px 13px rgba(32,126,81,.18)}
+.portal-modal-actions-right>.portal-wizard-skip{border:1px solid #dce8df;background:#fff;color:#547365;box-shadow:none}
+.portal-modal-actions button:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
+@keyframes wizardCheer{0%{opacity:0;transform:translateY(8px) scale(.98)}65%{opacity:1;transform:translateY(-2px) scale(1.01)}100%{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes wizardConfetti{0%{opacity:0;transform:rotate(-25deg) scale(.5)}70%{opacity:1;transform:rotate(12deg) scale(1.15)}100%{opacity:1;transform:rotate(0) scale(1)}}
+@media(max-width:620px){.portal-wizard-coach{padding:10px 11px;margin-bottom:10px}.portal-wizard-coach>span{width:32px;height:32px}.portal-wizard-coach small{font-size:9px}.portal-modal-actions{gap:7px}.portal-modal-actions button{padding-inline:10px}.portal-modal-actions-right{gap:6px}.portal-wizard-header-actions>button{width:34px;height:34px}}
+@media(prefers-reduced-motion:reduce){.portal-wizard-coach,.portal-wizard-celebration,.portal-wizard-confetti{animation:none!important}}
