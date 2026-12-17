@@ -1679,7 +1679,7 @@ async function setupProgressApi(request:Request,auth:ReturnType<typeof createAut
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const currentStep=Number(body.currentStep);
-  if(!Number.isInteger(currentStep)||currentStep<0||currentStep>6)return json({error:"مرحله راه‌اندازی معتبر نیست."},400);
+  if(!Number.isInteger(currentStep)||currentStep<0||currentStep>5)return json({error:"مرحله راه‌اندازی معتبر نیست."},400);
   const draft=body.draft&&typeof body.draft==="object"&&!Array.isArray(body.draft)?body.draft:{};
   const draftJson=JSON.stringify(draft);
   if(draftJson.length>40000)return json({error:"حجم اطلاعات ذخیره‌شده بیش از حد مجاز است."},413);
