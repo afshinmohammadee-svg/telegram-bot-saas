@@ -2592,3 +2592,6 @@ body{overflow-x:clip}
  .bot-live-messages{min-height:0}
  .bot-live-keyboard{max-height:180px;padding:7px 10px}
 }
+
+/* Business data is view-only for non-owners; navigation and reservation permissions stay outside this fieldset. */
+.business-readonly-fieldset{border:0;min-width:0;margin:0;padding:0}
