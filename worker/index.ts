@@ -2318,7 +2318,7 @@ function buildIndustryKnowledgeContext(data:any){
  records.forEach((row:any,index:number)=>{if(!row||typeof row!=="object")return;const values=Object.entries(row).filter(([key,value])=>key!=="id"&&typeof value==="string"&&String(value).trim()).map(([key,value])=>(labels[key]||key)+": "+String(value).trim());if(values.length)lines.push("رکورد صنفی "+(index+1)+": "+values.join("؛ "))});
  return "زمینه صنفی: "+lines[0]+"\n"+(lines.length>1?lines.slice(1).join("\n"):"هنوز اطلاعات تخصصی بیشتری در پنل ثبت نشده است.");
 }
-function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:"list"|"price"}|null{
+function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:"list"|"price";photoItems?:any[]}|null{
  const type=String(data?.verticalModuleType||"general"),module=data?.verticalModule&&typeof data.verticalModule==="object"?data.verticalModule:{},text=normalizeKnowledgeText(userText);
  const records=Array.isArray(module.records)?module.records.filter((row:any)=>row&&String(row.name||"").trim()).map((row:any)=>({...row,__source:"record"})):[];
  const services=(Array.isArray(data?.catalogItems)?data.catalogItems:[]).filter((row:any)=>row?.type==="service"&&String(row.name||"").trim()).map((row:any)=>({...row,__source:"catalog"}));
@@ -2337,7 +2337,7 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
  };
  if(listIntent){
    const listRows=type==="restaurant"&&records.length?records:type==="restaurant"&&menu.length?menu:services.length?services:products.length?products:records;
-   if(listRows.length)return {answer:"فهرست ثبت‌شده "+(INDUSTRY_NAMES[type]||"کسب‌وکار")+" بر اساس اطلاعات پنل:\n\n"+listRows.filter((row:any)=>row.available!==false).map(render).join("\n"),intent:"list"};
+   if(listRows.length){const activeRows=listRows.filter((row:any)=>row.available!==false);const photoItems=activeRows.filter((row:any)=>row.__source==="catalog"&&row.type==="service"&&String(row.image||"").startsWith("data:image/")).slice(0,4);return {answer:"فهرست ثبت‌شده "+(INDUSTRY_NAMES[type]||"کسب‌وکار")+" بر اساس اطلاعات پنل:\n\n"+activeRows.map(render).join("\n"),intent:"list",photoItems}}
    const context=buildIndustryKnowledgeContext(data);
    return {answer:context?"اطلاعات ثبت‌شده این بخش:\n"+context:"هنوز موردی در بخش تخصصی این صنف ثبت نشده است.",intent:"list"};
  }
@@ -3993,7 +3993,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   // One keyboard contract for all channels: flow options stay exact; root menus never show Back.
   const replyLabels=activeReply?.options?.length?activeReply.options:(catalogReply?.options?.length?catalogReply.options:menuReply?.options||menuLabels);
   if(isMainMenuCommand&&visitorStorefrontUrl&&!replyLabels.some((label:string)=>/صفحه عمومی|صفحه خدمات و سفارش/.test(label)))replyLabels.push("🌐 صفحه خدمات و سفارش");
-  const photoItemsForButtons=(catalogReply?.photoItems||[]).slice(0,4);
+  const photoItemsForButtons=(catalogReply?(catalogReply.photoItems||[]):(industryFactReply?.photoItems||[])).slice(0,4);
   const allButtonLabels=Array.from(new Set([...replyLabels,...photoItemsForButtons.map((item:any)=>"انتخاب: "+String(item.name).slice(0,48))]));
   const buttonMap:Record<string,string>={},buttonIds:Record<string,string>={};
   allButtonLabels.forEach((label:string)=>{const id="b"+crypto.randomUUID().replace(/-/g,"").slice(0,10);buttonMap[id]=label;buttonIds[label]=id;});
