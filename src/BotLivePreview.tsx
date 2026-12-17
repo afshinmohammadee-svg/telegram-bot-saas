@@ -77,7 +77,7 @@ export default function BotLivePreview({data}:{data:any}){
     <div className="bot-live-keyboard">{children.length?children.map((item:any)=><button type="button" key={item.id} onClick={()=>clickEntry({id:String(item.id),title:String(item.title),actionType:String(item.actionType||"custom_message"),description:String(item.description||"")})}>{item.title}<ChevronLeft size={14}/></button>):entries.map(entry=><button type="button" key={entry.id} onClick={()=>clickEntry(entry)}>{entry.title}<ChevronLeft size={14}/></button>)}</div>
     <div className="bot-live-input"><span>پیام خود را بنویسید…</span><i><Send size={15}/></i></div>
    </div>
-   <div className="bot-live-bottom"><span/> <small>نمای آزمایشی تلگرام‌یار</small></div>
+   <div className="bot-live-bottom"><span/> <small>نمای آزمایشی هیرا همراه</small></div>
   </div>
  </section>;
 }
