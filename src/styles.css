@@ -2501,3 +2501,13 @@ body{overflow-x:clip}
 .portal-wizard-connect-help{line-height:2}
 .portal-wizard-connect-help a{color:#14775f;font-weight:800;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:760px){.portal-preview-fab{max-width:calc(100vw - 24px);min-height:48px}.portal-preview-fab span{white-space:nowrap}}
+
+
+/* Wizard bot token test feedback */
+.portal-wizard-test-actions{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:12px 0}
+.portal-wizard-test-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:1px solid #b7d9cf;border-radius:12px;background:#effaf6;color:#176b55;font:inherit;font-size:13px;font-weight:800;cursor:pointer;transition:background .18s ease,border-color .18s ease}
+.portal-wizard-test-button:hover:not(:disabled){background:#e1f4ec;border-color:#76b9a4}
+.portal-wizard-test-button:disabled{opacity:.55;cursor:not-allowed}
+.portal-wizard-test-actions>span{display:block;padding:9px 12px;border-radius:10px;font-size:12px;line-height:1.8}
+.portal-wizard-test-actions>span.is-success{background:#edf9f1;color:#176b3a;border:1px solid #c5e8d0}
+.portal-wizard-test-actions>span.is-error{background:#fff3f1;color:#a33b2f;border:1px solid #f1c9c3}
