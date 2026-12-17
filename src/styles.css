@@ -2489,3 +2489,15 @@ body{overflow-x:clip}
 .portal-wizard-exit-dialog button{border:1px solid var(--border,#e5e7eb);border-radius:11px;padding:10px 14px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .portal-wizard-exit-dialog button:last-child{border-color:transparent;background:var(--primary,#4f46e5);color:white}.portal-wizard-exit-dialog button:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:600px){.portal-wizard-save-hint{padding-inline:14px;font-size:11px}.portal-wizard-exit-dialog{padding:20px}.portal-wizard-exit-dialog>div{flex-direction:column}.portal-wizard-exit-dialog button{width:100%}}
+
+
+/* Draggable, persistent bot preview control */
+.portal-preview-fab{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;will-change:right,bottom}
+.portal-preview-fab:active{cursor:grabbing}
+.portal-preview-fab:focus-visible{outline:3px solid #99f6e4;outline-offset:3px}
+.portal-wizard-connected-list{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0;padding:12px;border:1px solid #d8ebe1;border-radius:12px;background:#f4faf6}
+.portal-wizard-connected-list>b{width:100%;font-size:11px;color:#315b4a}
+.portal-wizard-connected-list>span{display:inline-flex;align-items:center;padding:6px 10px;border-radius:999px;background:#e4f3e9;color:#256548;font-size:10px;font-weight:700}
+.portal-wizard-connect-help{line-height:2}
+.portal-wizard-connect-help a{color:#14775f;font-weight:800;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:760px){.portal-preview-fab{max-width:calc(100vw - 24px);min-height:48px}.portal-preview-fab span{white-space:nowrap}}
