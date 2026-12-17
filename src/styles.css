@@ -2556,3 +2556,36 @@ body{overflow-x:clip}
 .business-service-thumb{display:block;width:min(180px,100%);height:112px;margin:10px 0;object-fit:cover;border:1px solid var(--portal-border,#dbe2ea);border-radius:12px;background:#f1f5f9}
 
 .bot-live-message-image{display:block;width:min(220px,100%);max-height:180px;margin-top:8px;object-fit:cover;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}
+
+
+/* Desktop onboarding: keep the wizard and live bot preview visible side by side. */
+@media(min-width:980px){
+ .portal-modal-bg{display:flex;align-items:center;justify-content:center;padding:18px;overflow:hidden}
+ .portal-wizard-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,360px);gap:18px;align-items:stretch;width:min(100%,1080px);max-height:min(86dvh,760px)}
+ .portal-wizard-layout>.portal-modal{width:100%;max-width:none;min-width:0;min-height:0;max-height:100%;height:min(86dvh,760px)}
+ .portal-wizard-preview-panel{display:flex;flex-direction:column;min-width:0;min-height:0;height:min(86dvh,760px);padding:12px;border:1px solid #dce8e2;border-radius:22px;background:#f7faf8;box-shadow:0 20px 60px rgba(8,35,25,.16);overflow:hidden}
+ .portal-wizard-preview-panel>header{display:grid;gap:3px;flex:none;padding:5px 5px 12px}
+ .portal-wizard-preview-panel>header span{color:#176b55;font-size:13px;font-weight:900}
+ .portal-wizard-preview-panel>header b{color:#788a80;font-size:10px;font-weight:500;line-height:1.7}
+ .portal-wizard-preview-panel>.bot-live-preview{display:flex;flex:1;min-width:0;min-height:0;width:100%;height:100%;padding:0;overflow:hidden}
+ .portal-wizard-preview-panel .bot-live-device{display:flex;flex:1;flex-direction:column;width:100%;max-width:350px;height:100%;max-height:100%;min-height:0;margin:0 auto;overflow:hidden}
+ .portal-wizard-preview-panel .bot-live-chat{flex:1;min-height:0;max-height:none;overflow:hidden}
+ .portal-modal-bg~.portal-preview-fab{display:none}
+}
+@media(max-width:979px){
+ .portal-wizard-preview-panel{display:none}
+ .portal-wizard-layout{display:block;width:100%;max-width:680px}
+ .portal-wizard-layout>.portal-modal{width:100%}
+}
+
+/* Conversation scrolls independently; the menu and message input remain in view. */
+.bot-live-chat{display:flex;flex:1;flex-direction:column;gap:0;min-height:0;max-height:none;overflow:hidden;padding:0;background-color:#e9eff4;background-image:none}
+.bot-live-messages{display:flex;flex:1 1 auto;flex-direction:column;gap:9px;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px;background-color:#e9eff4;background-image:radial-gradient(rgba(148,163,184,.16) .7px,transparent .7px);background-size:13px 13px;scrollbar-width:thin;scrollbar-color:#b9c9d4 transparent}
+.bot-live-keyboard{flex:0 0 auto;max-height:190px;overflow-y:auto;margin:0;padding:8px 12px;background:#e9eff4;overscroll-behavior:contain}
+.bot-live-input{flex:0 0 auto}
+.bot-live-messages .bot-live-breadcrumb{margin-top:2px}
+@media(max-width:760px){
+ .bot-live-chat{min-height:0;max-height:none}
+ .bot-live-messages{min-height:0}
+ .bot-live-keyboard{max-height:180px;padding:7px 10px}
+}
