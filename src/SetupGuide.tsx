@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {ArrowLeft,ArrowUpLeft,CheckCircle2,Circle,ClipboardList,Package,Plug,Brain,Users,Building2,Sparkles} from "lucide-react";
+import {ArrowLeft,ArrowUpLeft,CheckCircle2,Circle,ClipboardList,Package,Plug,Brain,Users,Building2,Sparkles,Clock3} from "lucide-react";
 
 type Props={
   bot:any;
@@ -31,14 +31,16 @@ export default function SetupGuide({bot,businessData,integrations,workspaceRole,
   },[workspaceRole]);
   const info=businessData?.businessInfo||{};
   const profileDone=Boolean(bot&&String(info.name||bot.business_name||"").trim());
+  const hoursDone=Array.isArray(businessData?.hours)&&businessData.hours.some((day:any)=>day.enabled===true&&day.open&&day.close);
   const catalogDone=Array.isArray(businessData?.catalogItems)&&businessData.catalogItems.length>0;
   const channelDone=integrations.some((item:any)=>item.status==="active");
   const isOwner=workspaceRole==="owner";
   const tasks:{id:string;title:string;description:string;done:boolean;icon:any;page?:string;action?:()=>void;actionLabel:string}[]=[
     {id:"profile",title:bot?"اطلاعات تکمیلی کسب‌وکار (اختیاری)":"دستیار کسب‌وکارت را بساز",description:bot?"در صورت نیاز، راه تماس، نشانی و معرفی مجموعه را اضافه کن؛ نام کسب‌وکار از قبل ثبت شده است.":"نوع فعالیت و نام کسب‌وکار را یک‌بار وارد کن؛ نام دستیار خودکار تنظیم می‌شود و بقیه اطلاعات اختیاری‌اند.",done:profileDone,icon:Building2,action:onWizard,actionLabel:bot?"تکمیل مشخصات":"شروع راه‌اندازی"},
-    {id:"channels",title:"ربات کسب‌وکارت را متصل کن",description:"توکن ربات اختصاصی کسب‌وکارت را وارد کن تا مشتری‌ها بتوانند با دستیار گفتگو کنند.",done:channelDone,icon:Plug,page:"integrations",actionLabel:"اتصال پیام‌رسان"},
-    {id:"ai",title:"هوش مصنوعی را انتخاب و آزمایش کن",description:"تفاوت مدل سریع و مدل دقیق‌تر را ببین، پاسخ نمونه بگیر و بعد پاسخ‌گویی هوشمند را فعال کن.",done:aiEnabled,icon:Brain,page:"ai",actionLabel:"انتخاب و آزمایش مدل"},
-    {id:"catalog",title:"محصولات و خدماتت را معرفی کن",description:"نام، توضیحات و قیمت موارد قابل ارائه را ثبت کن تا دستیار اطلاعات درست بدهد.",done:catalogDone,icon:Package,page:"business",actionLabel:"افزودن محصول یا خدمت"},
+    {id:"hours",title:"ساعات کاری را مشخص کن",description:"روزها و ساعت‌هایی را که مشتری می‌تواند با کسب‌وکارت در ارتباط باشد تنظیم کن.",done:hoursDone,icon:Clock3,page:"business",actionLabel:"تنظیم ساعات کاری"},
+    {id:"catalog",title:"محصولات و خدماتت را معرفی کن",description:"هر محصول یا خدمت را با نرخ، تصویر و توضیحات ثبت کن تا دستیار اطلاعات دقیق‌تری بدهد.",done:catalogDone,icon:Package,page:"business",actionLabel:"افزودن محصول یا خدمت"},
+    {id:"ai",title:"هوش مصنوعی را انتخاب و آزمایش کن",description:"پاسخ نمونه بگیر، دستورالعمل را تنظیم کن و در صورت نیاز پاسخ‌گویی هوشمند را فعال کن.",done:aiEnabled,icon:Brain,page:"ai",actionLabel:"انتخاب و آزمایش مدل"},
+    {id:"channels",title:"ربات کسب‌وکارت را متصل کن",description:"این مرحله اختیاری است؛ با اتصال پیام‌رسان، مشتری‌ها می‌توانند با دستیار گفتگو کنند.",done:channelDone,icon:Plug,page:"integrations",actionLabel:"اتصال پیام‌رسان"},
   ];
   const completed=tasks.filter(task=>task.done).length;
   const next=tasks.find(task=>!task.done);
