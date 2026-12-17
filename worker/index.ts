@@ -2163,7 +2163,8 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
         {id:"beauty-default-keratin",type:"service",name:"احیا و کراتین مو",description:"احیا و کراتین؛ زمان و هزینه نهایی با توجه به حجم و قد مو تعیین می‌شود",price:"",priceUnit:"تومان",available:true,duration:"180",capacity:"1",category:"",categoryId:"",subcategory:"",image:"",colors:[]}
       ];
       businessData={...current,catalogItems:[...items,...defaults],serviceDefaultsSeeded:true};
-      await pool.query("UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),updated_at=now() WHERE workspace_id=$2",[JSON.stringify(businessData),workspaceId]);
+      // A read-only GET may derive defaults for display, but only the owner may persist them.
+      if(workspace.owner)await pool.query("UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),updated_at=now() WHERE workspace_id=$2",[JSON.stringify(businessData),workspaceId]);
     }
     const entitlement=await workspaceEntitlements(pool,workspaceId);
     return json({hasBot:result.rowCount>0,businessData,canManage:workspace.owner,canEditMenus:hasWorkspaceFeature(entitlement,"menuBuilder"),maxMenus:entitlement?.maxMenus??0});
