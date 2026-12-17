@@ -891,6 +891,32 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
   if(channel==="telegram"||channel==="bale"||channel==="rubika"||channel==="instagram"){
     if(!hasWorkspaceChannel(entitlement,channel))return json({error:"این کانال در پلن فعلی فعال نیست."},403);
   }
+  if(body.action==="test"){
+    const token=typeof body.token==="string"?body.token.trim():"";
+    if(!token)return json({error:"ابتدا توکن ربات را وارد کن."},400);
+    try{
+      let displayName="";
+      if(channel==="telegram"){
+        if(!/^\\d{5,15}:[A-Za-z0-9_-]{20,}$/.test(token))return json({error:"قالب توکن تلگرام معتبر نیست."},400);
+        const response=await fetch("https://api.telegram.org/bot"+token+"/getMe");
+        const data=await response.json() as any;
+        if(!response.ok||data.ok!==true||!data.result)return json({error:data.description||"تلگرام این توکن را تأیید نکرد."},400);
+        displayName=data.result.username?"@"+data.result.username:(data.result.first_name||"ربات تلگرام");
+      }else if(channel==="bale"||channel==="rubika"){
+        if(token.length<20||token.length>300||token.includes(" "))return json({error:"قالب توکن ربات معتبر نیست."},400);
+        const rubika=channel==="rubika";
+        const base=rubika?"https://botapi.rubika.ir/v3/"+encodeURIComponent(token):"https://tapi.bale.ai/bot"+token;
+        const response=await fetch(base+"/getMe",{method:rubika?"POST":"GET"});
+        const data=await response.json() as any;
+        if(!response.ok||(rubika?data.status!=="OK":data.ok!==true))return json({error:data.description||data.status_det||"پیام‌رسان توکن ربات را تأیید نکرد."},400);
+        const identity=rubika?(data.data?.bot||data.data||{}):(data.result||{});
+        displayName=identity.username?"@"+identity.username:(identity.first_name||identity.bot_title||identity.name||(rubika?"ربات روبیکا":"ربات بله"));
+      }else return json({error:"این پیام‌رسان برای تست توکن پشتیبانی نمی‌شود."},400);
+      return json({success:true,message:"ارتباط با "+(channel==="telegram"?"تلگرام":channel==="bale"?"بله":"روبیکا")+" موفق بود. ربات شناسایی شد: "+displayName,bot:{display_name:displayName}});
+    }catch(error){
+      return json({error:error instanceof Error?error.message:"ارتباط با پیام‌رسان برقرار نشد."},502);
+    }
+  }
   if(body.action==="reconnect"){
     const integrationId=typeof body.integrationId==="string"?body.integrationId:"";
     if(!integrationId)return json({error:"شناسه اتصال مشخص نیست."},400);
