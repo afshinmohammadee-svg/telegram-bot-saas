@@ -2454,6 +2454,18 @@ body{overflow-x:clip}
  .portal-preview-dialog .bot-live-chat{min-height:0;max-height:none}
 }
 
+/* Desktop preview stays a compact phone-sized panel instead of covering the dashboard */
+@media(min-width:761px){
+ .portal-preview-overlay{padding:24px;align-items:center;justify-content:center}
+ .portal-preview-dialog{width:min(460px,calc(100vw - 48px));height:min(820px,calc(100dvh - 48px));min-height:0;max-height:calc(100dvh - 48px);border:1px solid #dce6ee;border-radius:24px;box-shadow:0 28px 90px #07152555}
+ .portal-preview-dialog>header{min-height:64px;padding:12px 16px;flex:0 0 auto}
+ .portal-preview-dialog>header h2{font-size:14px}
+ .portal-preview-dialog-body{display:flex;flex:1;min-height:0;align-items:stretch;justify-content:center;overflow:hidden;padding:10px}
+ .portal-preview-dialog .bot-live-preview{display:flex;flex:1;min-width:0;min-height:0;width:100%;height:100%;padding:0;overflow:hidden;background:transparent}
+ .portal-preview-dialog .bot-live-device{display:flex;flex:1;flex-direction:column;width:min(100%,390px);max-width:390px;height:100%;max-height:100%;min-height:0;margin:0 auto;border:7px solid #1f2937;border-radius:27px;overflow:hidden;box-shadow:0 14px 36px rgba(15,23,42,.18)}
+ .portal-preview-dialog .bot-live-chat{flex:1;min-height:0;max-height:none;overflow:auto}
+}
+
 /* Guided onboarding: clarity, safe navigation and celebratory feedback */
 .portal-wizard-header-actions{display:flex;align-items:center;gap:7px;flex:none}
 .portal-wizard-header-actions>button{display:grid;place-items:center;width:38px;height:38px;border:1px solid #e3ece6;border-radius:12px;background:#fff;color:#547365;cursor:pointer}
