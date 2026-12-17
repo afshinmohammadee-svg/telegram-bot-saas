@@ -458,6 +458,7 @@
 }
 
 .business-catalog-table-wrap{width:100%;overflow-x:auto;border:1px solid #e5eee7;border-radius:12px;background:#fff}
+.business-catalog-mobile-list{display:none}
 .business-catalog-table{width:100%;border-collapse:collapse;min-width:720px;text-align:right}
 .business-catalog-table th{padding:11px 13px;background:#f4f8f5;color:#738579;font-size:11px;font-weight:800;white-space:nowrap}
 .business-catalog-table td{padding:12px 13px;border-top:1px solid #edf2ee;color:#52675a;font-size:12px;vertical-align:middle}
@@ -473,7 +474,7 @@
 .business-catalog-editor select{width:100%;min-height:42px;border:1px solid #dce8df;border-radius:10px;background:#fff;padding:9px 11px;color:#29483b;font:13px 'Vazirmatn',sans-serif}
 .business-editor-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
 .business-editor-footer span{color:#819187;font-size:10px}
-@media(max-width:620px){.business-catalog-table{min-width:680px}.business-catalog-editor{padding:11px}.business-editor-footer{align-items:flex-start;flex-direction:column}}
+@media(max-width:620px){.business-catalog-table{min-width:680px}.business-catalog-editor{padding:11px}.business-editor-footer{align-items:flex-start;flex-direction:column}.business-catalog-desktop{display:none}.business-catalog-mobile-list{display:grid;gap:10px}.business-catalog-mobile-card{display:grid;gap:12px;min-width:0;padding:13px;border:1px solid #e2ebe5;border-radius:14px;background:#fff}.business-catalog-mobile-head{display:flex;align-items:flex-start;gap:11px;min-width:0}.business-catalog-mobile-head>img,.business-catalog-mobile-placeholder{flex:none;width:62px;height:62px;object-fit:cover;border-radius:11px;border:1px solid #e1ebe4;background:#f3f7f4}.business-catalog-mobile-placeholder{display:grid;place-items:center;color:#8da397}.business-catalog-mobile-head>div{display:grid;gap:4px;min-width:0}.business-catalog-mobile-head b{color:#294c39;font-size:13px;overflow-wrap:anywhere}.business-catalog-mobile-head small{color:#7a8d82;font-size:11px;line-height:1.8;overflow-wrap:anywhere}.business-catalog-mobile-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:9px;border-top:1px solid #edf2ee}.business-catalog-mobile-meta strong{color:#315d45;font-size:12px}.business-catalog-mobile-card .business-row-actions{display:grid;grid-template-columns:1fr 1fr}.business-catalog-mobile-card .business-row-actions button{justify-content:center;min-height:38px}}
 
 .business-team{display:grid;gap:18px}
 .business-team-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:16px;border:1px solid #e3ece5;border-radius:14px;background:#f8fbf8}
