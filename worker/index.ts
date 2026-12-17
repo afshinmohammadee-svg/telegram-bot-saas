@@ -2255,6 +2255,7 @@ function buildCatalogKnowledgeContext(data:any){
       item.category?"دسته: "+item.category:"",
       item.subcategory?"زیر‌دسته: "+item.subcategory:"",
       item.capacity?"موجودی/ظرفیت ثبت‌شده: "+item.capacity:"",
+      item.duration?(item.type==="service"?"مدت موردنیاز: ":"زمان آماده‌سازی: ")+(Number.isFinite(Number(item.duration))?Number(item.duration).toLocaleString("fa-IR"):item.duration)+" دقیقه":"",
       item.description?"توضیحات: "+item.description:"",
       Array.isArray(item.colors)&&item.colors.length?"رنگ‌بندی: "+item.colors.join("، "):""
     ].filter(Boolean).join("؛ ")).join("\n");
@@ -2326,12 +2327,13 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
  const nouns:Record<string,RegExp>={insurance:/(?:بیمه|رشته|طرح|پوشش|محصول|کالا)/,realestate:/(?:ملک|فایل|آپارتمان|خانه|زمین|اجاره)/,beauty:/(?:خدمت|خدمات|سرویس|سالن|زیبایی|آرایش)/,shop:/(?:محصول|کالا|اجناس|خدمت|خدمات|سرویس)/,clinic:/(?:پزشک|دکتر|خدمت|خدمات|تخصص|ویزیت)/,education:/(?:دوره|کلاس|آموزش|مدرس|خدمت|خدمات)/,restaurant:/(?:منو|غذا|نوشیدنی|آیتم)/,general:/(?:خدمت|خدمات|سرویس|مورد|محصول)/};
  const labels=INDUSTRY_RECORDS[type]||INDUSTRY_RECORDS.general,listIntent=/(?:لیست|فهرست|همه|تمام|معرفی|چه موارد|چه دوره|چه خدمات|چه غذا)/.test(text)&&(nouns[type]||nouns.general).test(text);
  const render=(row:any)=>{
-   const values=Object.entries(row).filter(([key,value])=>!["id","name","title","type","__source","available","enabled","price","priceUnit","deposit","rent"].includes(key)&&typeof value==="string"&&String(value).trim()).map(([key,value])=>(labels[key]||key)+": "+String(value).trim());
+   const values=Object.entries(row).filter(([key,value])=>!["id","name","title","type","__source","available","enabled","price","priceUnit","deposit","rent","duration"].includes(key)&&typeof value==="string"&&String(value).trim()).map(([key,value])=>(labels[key]||key)+": "+String(value).trim());
    const priceKeys=type==="realestate"?["price","deposit","rent"]:["price"];
    const recordPrices=priceKeys.filter(key=>String(row[key]??"").trim()).map(key=>(labels[key]||"قیمت")+": "+String(row[key]).trim()+(row.priceUnit?" "+String(row.priceUnit).trim():""));
    const priceLabel=row.__source==="catalog"?catalogItemPriceLabel(row):(recordPrices.length?recordPrices.join("؛ "):"قیمت: ثبت نشده");
+   const durationLabel=row.__source==="catalog"&&row.type==="service"&&String(row.duration||"").trim()?"مدت موردنیاز: "+(Number.isFinite(Number(row.duration))?Number(row.duration).toLocaleString("fa-IR"):String(row.duration))+" دقیقه":"";
    const status=row.available===false?" — فعلاً ارائه نمی‌شود":"";
-   return "• "+String(row.name)+(values.length?" — "+values.join("؛ "):"")+" — "+priceLabel+status;
+   return "• "+String(row.name)+(values.length?" — "+values.join("؛ "):"")+(durationLabel?" — "+durationLabel:"")+" — "+priceLabel+status;
  };
  if(listIntent){
    const listRows=type==="restaurant"&&records.length?records:type==="restaurant"&&menu.length?menu:services.length?services:products.length?products:records;
@@ -2360,7 +2362,7 @@ function buildIndustryFactReply(data:any,userText:string):{answer:string;intent:
  if(!scored.length||scored.length>1&&scored[0].score===scored[1].score)return null;
  const row=scored[0].row;
  if(row.available===false)return {answer:"در حال حاضر «"+String(row.name)+"» غیرفعال است و ارائه نمی‌شود.",intent:"price"};
- if(row.__source==="catalog")return {answer:"بله، «"+String(row.name)+"» در فهرست موارد فعال ثبت شده است.\n"+catalogItemPriceLabel(row),intent:"price"};
+ if(row.__source==="catalog")return {answer:"بله، «"+String(row.name)+"» در فهرست موارد فعال ثبت شده است.\n"+catalogItemPriceLabel(row)+(row.type==="service"&&row.duration?"\nمدت موردنیاز: "+(Number.isFinite(Number(row.duration))?Number(row.duration).toLocaleString("fa-IR"):row.duration)+" دقیقه":""),intent:"price"};
  const keys=type==="realestate"?["price","deposit","rent"]:["price"],prices=keys.filter(key=>String(row[key]||"").trim()).map(key=>(labels[key]||key)+": "+String(row[key]).trim());
  return {answer:"اطلاعات ثبت‌شده برای «"+String(row.name)+"»:\n"+(prices.length?prices.join("\n"):"قیمت در اطلاعات پنل ثبت نشده است."),intent:"price"};
 }
@@ -2404,9 +2406,9 @@ function runBusinessAssistantSelfTests(actualData:any){
  checks.push({name:"industry:record-exact-price",passed:Boolean(industryPrice&&industryPrice.answer.includes("۵۰۰")),details:industryPrice?.answer||"قیمت رکورد صنفی ساخته نشد."});
  const fixture={catalogItems:[{type:"product",name:"کالای فعال آزمایشی",category:"کالای فعال آزمایشی",price:"۱۲۳",priceUnit:"تومان",available:true},{type:"product",name:"کالای بدون قیمت آزمایشی",price:"",priceUnit:"تومان",available:true},{type:"product",name:"کالای توافقی آزمایشی",price:"",priceUnit:"توافقی",available:true},{type:"product",name:"کالای غیرفعال آزمایشی",price:"۹۹",priceUnit:"تومان",available:false}]};
  const list=buildCatalogFactReply(fixture,"لیست محصولات رو بده");checks.push({name:"catalog:list-all-active",passed:Boolean(list&&list.answer.includes("کالای فعال آزمایشی")&&list.answer.includes("کالای بدون قیمت آزمایشی")&&list.answer.includes("کالای توافقی آزمایشی")&&!list.answer.includes("کالای غیرفعال آزمایشی")&&list.answer.includes("۱۲۳ تومان")&&list.answer.includes("قیمت ثبت نشده")&&list.answer.includes("قیمت توافقی")&&!list.answer.includes("· کالای فعال آزمایشی")),details:list?.answer||"فهرست ساخته نشد."});
- const serviceFixture={verticalModuleType:"clinic",catalogItems:[{type:"service",name:"ویزیت قلب آزمایشی",price:"۵۰۰",priceUnit:"تومان",available:true},{type:"service",name:"مشاوره آزمایشی",price:"",priceUnit:"",available:true}]};
- const serviceList=buildIndustryFactReply(serviceFixture,"لیست خدمات رو بده");checks.push({name:"industry:service-list",passed:Boolean(serviceList&&serviceList.answer.includes("ویزیت قلب آزمایشی")&&serviceList.answer.includes("مشاوره آزمایشی")&&serviceList.answer.includes("۵۰۰ تومان")&&serviceList.answer.includes("ثبت نشده")&&!serviceList.answer.includes("type: service")),details:serviceList?.answer||"فهرست خدمات ساخته نشد."});
- const servicePrice=buildIndustryFactReply(serviceFixture,"قیمت ویزیت قلب آزمایشی چنده؟");checks.push({name:"industry:service-price",passed:Boolean(servicePrice&&servicePrice.answer.includes("۵۰۰ تومان")),details:servicePrice?.answer||"قیمت خدمت ساخته نشد."});
+ const serviceFixture={verticalModuleType:"clinic",catalogItems:[{type:"service",name:"ویزیت قلب آزمایشی",price:"۵۰۰",priceUnit:"تومان",available:true,duration:"45"},{type:"service",name:"مشاوره آزمایشی",price:"",priceUnit:"",available:true}]};
+ const serviceList=buildIndustryFactReply(serviceFixture,"لیست خدمات رو بده");checks.push({name:"industry:service-list",passed:Boolean(serviceList&&serviceList.answer.includes("ویزیت قلب آزمایشی")&&serviceList.answer.includes("مشاوره آزمایشی")&&serviceList.answer.includes("۵۰۰ تومان")&&serviceList.answer.includes("ثبت نشده")&&serviceList.answer.includes("۴۵ دقیقه")&&!serviceList.answer.includes("type: service")),details:serviceList?.answer||"فهرست خدمات ساخته نشد."});
+ const servicePrice=buildIndustryFactReply(serviceFixture,"قیمت ویزیت قلب آزمایشی چنده؟");checks.push({name:"industry:service-price",passed:Boolean(servicePrice&&servicePrice.answer.includes("۵۰۰ تومان")&&servicePrice.answer.includes("۴۵ دقیقه")),details:servicePrice?.answer||"قیمت خدمت ساخته نشد."});
  const duplicateServiceFixture={verticalModuleType:"clinic",catalogItems:[{type:"service",name:"خدمت هم‌نام آزمایشی",price:"۵۰۰",priceUnit:"تومان",available:true,duration:"30"},{type:"service",name:"خدمت هم‌نام آزمایشی",price:"۷۰۰",priceUnit:"تومان",available:true,duration:"30"}]};
  const duplicateServicePrice=buildIndustryFactReply(duplicateServiceFixture,"قیمت خدمت هم‌نام آزمایشی چنده؟");checks.push({name:"industry:duplicate-service-price-is-ambiguous",passed:Boolean(duplicateServicePrice&&duplicateServicePrice.answer.includes("نام یکسان")&&duplicateServicePrice.answer.includes("خدمت هم‌نام آزمایشی")&&!duplicateServicePrice.answer.includes("۵۰۰ تومان")&&!duplicateServicePrice.answer.includes("۷۰۰ تومان")),details:duplicateServicePrice?.answer||"ابهام نام خدمت تشخیص داده نشد."});
  const samePriceServiceFixture={verticalModuleType:"clinic",catalogItems:[{type:"service",name:"خدمت تکراری همسان آزمایشی",price:"۵۰۰",priceUnit:"تومان",available:true,duration:"30"},{type:"service",name:"خدمت تکراری همسان آزمایشی",price:"۵۰۰",priceUnit:"تومان",available:true,duration:"30"}]};
