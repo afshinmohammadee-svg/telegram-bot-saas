@@ -3994,7 +3994,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const replyLabels=activeReply?.options?.length?activeReply.options:(catalogReply?.options?.length?catalogReply.options:menuReply?.options||menuLabels);
   if(isMainMenuCommand&&visitorStorefrontUrl&&!replyLabels.some((label:string)=>/صفحه عمومی|صفحه خدمات و سفارش/.test(label)))replyLabels.push("🌐 صفحه خدمات و سفارش");
   const photoItemsForButtons=(catalogReply?(catalogReply.photoItems||[]):(industryFactReply?.photoItems||[])).slice(0,4);
-  const allButtonLabels=Array.from(new Set([...replyLabels,...photoItemsForButtons.map((item:any)=>"انتخاب: "+String(item.name).slice(0,48))]));
+  const allButtonLabels=Array.from(new Set([...replyLabels,...photoItemsForButtons.filter((item:any)=>item.type!=="service").map((item:any)=>"انتخاب: "+String(item.name).slice(0,48))]));
   const buttonMap:Record<string,string>={},buttonIds:Record<string,string>={};
   allButtonLabels.forEach((label:string)=>{const id="b"+crypto.randomUUID().replace(/-/g,"").slice(0,10);buttonMap[id]=label;buttonIds[label]=id;});
   const previousButtons=await pool.query("SELECT metadata->'interactiveButtons' AS buttons FROM public.channel_conversations WHERE id=$1",[conversationId]);
@@ -4096,14 +4096,13 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             if(!uploaded.ok||!fileId)throw new Error("بارگذاری تصویر در روبیکا ناموفق بود");
             const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];
             const photoInlineKeypad={rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"مشاهده و سفارش"}]}]};
-            const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption,inline_keypad:photoInlineKeypad})});
+            const sendPayload:any={chat_id:String(message.chat.id),file_id:fileId,text:caption};if(item.type!=="service")sendPayload.inline_keypad=photoInlineKeypad;
+            const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendPayload)});
             const fileResult=await sentFile.json() as any;
             if(!sentFile.ok||fileResult.status!=="OK")throw new Error(fileResult.status_det||"ارسال تصویر در روبیکا ناموفق بود");
           }else{
             const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
-            const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];
-            const productInlineKeyboard={inline_keyboard:[[{text:"مشاهده و سفارش",callback_data:productButtonId}]]};
-            const form=new FormData();form.append("chat_id",String(message.chat.id));form.append("photo",blob,"catalog."+ (match[1]==="jpeg"?"jpg":match[1]));form.append("caption",caption);form.append("reply_markup",JSON.stringify(productInlineKeyboard));
+            const form=new FormData();form.append("chat_id",String(message.chat.id));form.append("photo",blob,"catalog."+ (match[1]==="jpeg"?"jpg":match[1]));form.append("caption",caption);if(item.type!=="service"){const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];const productInlineKeyboard={inline_keyboard:[[{text:"مشاهده و سفارش",callback_data:productButtonId}]]};form.append("reply_markup",JSON.stringify(productInlineKeyboard));}
             const photoResponse=await fetch(base+credential.token+"/sendPhoto",{method:"POST",body:form});
             const photoResult=await photoResponse.json() as any;
             if(!photoResponse.ok||photoResult.ok!==true)throw new Error(photoResult.description||"ارسال تصویر ناموفق بود");
