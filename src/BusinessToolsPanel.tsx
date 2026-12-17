@@ -216,8 +216,8 @@ export function BusinessToolsPanel({initialTab="overview"}:{initialTab?:string})
    <button type="button" className="business-hub-card" onClick={()=>setTab("banner")}><span className="business-hub-icon"><Package size={22}/></span><b>تصویر ربات</b><small>تصویر معرفی در منوی اصلی</small><em>{data.botBanner?"تصویر ثبت شده":"بدون تصویر"}</em></button>
   </div></>:<><div className="business-subpage-head"><button type="button" className="business-back" onClick={()=>setTab("overview")}><ArrowLeft size={16}/> همه بخش‌ها</button><span>{tab==="menu"?"منوی ربات":tab==="catalog"?(catalogMode==="products"?"محصولات و کالاها":catalogMode==="services"?"خدمات":"دسته‌بندی‌ها"):tab==="hours"?"ساعات و نوبت‌دهی":tab==="reservations"?"درخواست‌های نوبت":tab==="contact"?"اطلاعات کسب‌وکار":tab==="knowledge"?"اطلاعات دستیار":tab==="industry"?"اطلاعات تخصصی صنف":"تصویر ربات"}</span></div>
   {tab==="catalog"&&<div className="business-subnav" aria-label="بخش کاتالوگ">
-   <button type="button" className={catalogMode==="products"?"active":""} onClick={()=>{setCatalogMode("products");setEditingCatalogId(null)}}>محصولات</button>
-   <button type="button" className={catalogMode==="services"?"active":""} onClick={()=>{setCatalogMode("services");setEditingCatalogId(null)}}>خدمات</button>
+   <button type="button" className={catalogMode==="products"?"active":""} onClick={()=>{setCatalogMode("products");setCatalogSearch("");setEditingCatalogId(null)}}>محصولات</button>
+   <button type="button" className={catalogMode==="services"?"active":""} onClick={()=>{setCatalogMode("services");setCatalogSearch("");setEditingCatalogId(null)}}>خدمات</button>
    <button type="button" className={catalogMode==="categories"?"active":""} onClick={()=>{setCatalogMode("categories");setEditingCatalogId(null)}}>دسته‌بندی‌ها</button>
   </div>}
   {notice&&<div className="portal-notice" role="status" aria-live="polite">{notice}</div>}
