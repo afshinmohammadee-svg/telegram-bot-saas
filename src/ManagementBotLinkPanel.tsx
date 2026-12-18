@@ -3,6 +3,7 @@ import { CheckCircle2, Copy, ExternalLink, MessageCircle, RefreshCw, ShieldCheck
 
 type Platform = "telegram" | "bale" | "rubika";
 type Account = { platform: Platform; username?: string | null; displayName?: string | null; linkedAt?: string | null; lastSeenAt?: string | null };
+type PublicBotLink = { workspaceId: string; workspaceName: string; url: string };
 const choices: { id: Platform; label: string }[] = [
   { id: "telegram", label: "تلگرام" },
   { id: "bale", label: "بله" },
@@ -12,6 +13,7 @@ export default function ManagementBotLinkPanel() {
   const [platform, setPlatform] = useState<Platform>("telegram");
   const [challenge, setChallenge] = useState<any>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [publicBotLinks, setPublicBotLinks] = useState<PublicBotLink[]>([]);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
@@ -24,6 +26,7 @@ export default function ManagementBotLinkPanel() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "دریافت وضعیت اتصال انجام نشد.");
       setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+      setPublicBotLinks(Array.isArray(data.publicBot?.links) ? data.publicBot.links : []);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "دریافت وضعیت اتصال انجام نشد.");
     } finally { setChecking(false); }
@@ -37,7 +40,10 @@ export default function ManagementBotLinkPanel() {
         const response = await fetch("/api/management/link-status", { credentials: "same-origin", cache: "no-store" });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) return;
-        if (alive) setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+        if (alive) {
+          setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+          setPublicBotLinks(Array.isArray(data.publicBot?.links) ? data.publicBot.links : []);
+        }
       } catch { /* keep the one-time code visible; user can retry manually */ }
     };
     const timer = window.setInterval(() => { void check(); }, 2500);
@@ -84,6 +90,15 @@ export default function ManagementBotLinkPanel() {
     {linked && <div className="management-link-result management-link-success">
       <b><CheckCircle2 size={17}/> حساب {platformLabel} متصل است</b>
       <p>{linked.displayName || (linked.username ? "@"+linked.username : "حساب پیام‌رسان")} · برای شروع، در ربات /start را بفرست؛ اگر فضای کاری نداری، دستور «ساخت فضای کاری نام کسب‌وکار» را ارسال کن. برای انتخاب فضای دیگر «فضاهای کاری» را بفرست. همه این کارها بدون ثبت ربات اختصاصی کسب‌وکار انجام می‌شود.</p>
+    </div>}
+    {publicBotLinks.length > 0 && <div className="management-link-result">
+      <b><MessageCircle size={16}/> لینک ربات عمومی کسب‌وکار</b>
+      <p>این لینک را برای مشتریان بفرست. مشتری بدون ساخت حساب یا ربات اختصاصی می‌تواند وارد ربات عمومی شود، اطلاعات کسب‌وکار را ببیند و برای سفارش یا رزرو به صفحه عمومی شما برود.</p>
+      {publicBotLinks.map(item => <div className="management-link-copy-row" key={item.workspaceId}>
+        <span>{item.workspaceName}</span>
+        <a href={item.url} target="_blank" rel="noopener noreferrer">بازکردن <ExternalLink size={13}/></a>
+        <button type="button" onClick={() => void copyValue(item.url, item.workspaceId)}><Copy size={14}/>{copied === item.workspaceId ? "کپی شد" : "کپی لینک"}</button>
+      </div>)}
     </div>}
     {notice && <p className="management-link-error" role="alert">{notice}</p>}
     {challenge && !linked && <div className="management-link-result">
