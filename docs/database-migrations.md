@@ -25,3 +25,12 @@ The Neon Preview migration ledger contains the schema baseline and incremental v
 - Backfills existing reservations from `resource_id` and adds a GIN index for active multi-resource assignments.
 - Updates `app_get_booking_resource_conflicts` to return each assigned resource separately, so a single reservation blocks every staff member/workstation it uses.
 - Applied to Neon Preview branch `br-twilight-field-bhaplln6` on 2026-12-18; migration ledger version `0025` verified. Do not apply to Neon Main or Production without separate explicit approval.
+
+
+## 0026 — Monthly usage-based free plan
+
+- Converts the legacy `trial-3d` plan into **رایگان ماهانه** with no subscription end date.
+- Sets the initial monthly entitlements to 15 reservations and 15 sales/orders; Super Admin can change either value from the plan editor.
+- Existing active free-plan subscriptions are changed to active with `current_period_ends_at = NULL`; legacy expiry timestamps and linked trial claims are extended to 9999 for compatibility.
+- Adds indexes used by monthly reservation/order quota checks.
+- Applied only to Neon Preview branch `br-twilight-field-bhaplln6` on 2026-12-18; migration ledger version `0026` and checksum verified. Do not apply to Neon Main or Production without separate explicit approval.
