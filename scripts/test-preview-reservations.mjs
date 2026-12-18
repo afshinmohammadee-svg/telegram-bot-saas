@@ -15,6 +15,7 @@ const login = await fetch(new URL("/api/auth/sign-in/email", base), {
   method: "POST",
   headers: { "content-type": "application/json", origin: base.origin },
   body: JSON.stringify({ email, password, rememberMe: true }),
+  signal: AbortSignal.timeout(30_000),
 });
 const loginBody = await login.json().catch(() => ({}));
 assert.equal(login.status, 200, "Preview owner sign-in failed: " + JSON.stringify(loginBody));
@@ -26,11 +27,17 @@ const cookie = setCookies.flatMap(value => value.split(/,(?=\s*[^;,\s]+=)/g))
 assert.ok(cookie, "Preview owner session cookie was not returned.");
 
 async function api(path, options = {}) {
-  const response = await fetch(new URL(path, base), {
-    method: options.method || "GET",
-    headers: { cookie, origin: base.origin, ...(options.body ? { "content-type": "application/json" } : {}) },
-    ...(options.body ? { body: JSON.stringify(options.body) } : {}),
-  });
+  let response;
+  try {
+    response = await fetch(new URL(path, base), {
+      method: options.method || "GET",
+      headers: { cookie, origin: base.origin, ...(options.body ? { "content-type": "application/json" } : {}) },
+      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (error) {
+    throw new Error("Preview API request failed or timed out (" + path + "): " + String(error?.message || error));
+  }
   const body = await response.json().catch(() => ({}));
   return { status: response.status, body };
 }
