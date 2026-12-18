@@ -659,8 +659,8 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
     if(!(await canManageWorkspace(pool,workspaceId,userId)))return "برای افزودن کالا یا خدمت، دسترسی مدیر یا مالک فضای کاری لازم است.";
     const itemType=itemMatch[1].includes("محصول")?"product":"service";
     const parts=itemMatch[2].split("|");
-    const name=parts[0].trim().slice(0,180);
-    const price=String(parts[1]||"").replace(/[۰-۹٠-٩]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)>=0?"۰۱۲۳۴۵۶۷۸۹".indexOf(d):"٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"").slice(0,15);
+    const name=parts[0].trim().slice(0,120);
+    const price=String(parts[1]||"").replace(/[۰-۹٠-٩]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)>=0?"۰۱۲۳۴۵۶۷۸۹".indexOf(d):"٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"").slice(0,14);
     if(name.length<2)return "نام کالا یا خدمت باید حداقل دو نویسه باشد.";
     const bot=await workspaceBotData(pool,workspaceId,userId);
     if(!bot)return "ابتدا دستیار داخلی این فضای کاری را راه‌اندازی کن.";
