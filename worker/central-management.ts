@@ -804,7 +804,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       if(!created.created){
         await sendMessage(platform,token,update.chatId,`برای این حساب قبلاً فضای کاری «${created.workspace.name}» ساخته شده است. برای جابه‌جایی بین فضاها، «فضاهای کاری» را بفرست.`,[[{text:"فضاهای کاری"},{text:"راهنما"}]]);
       }else{
-        await sendMessage(platform,token,update.chatId,`🎉 فضای کاری «${created.workspace.name}» ساخته شد و پلن شروع رایگان فعال شد.\n\nحالا می‌توانی از همین ربات سفارش‌ها، نوبت‌ها و تنظیمات پایه کسب‌وکارت را مدیریت کنی.\n\nبرای دیدن امکانات، «راهنما» را بفرست.`,managementKeyboard("general"));
+        await sendMessage(platform,token,update.chatId,`🎉 فضای کاری «${created.workspace.name}» ساخته شد و پلن شروع رایگان فعال شد.\n\nاز همین ربات می‌توانی اطلاعات کسب‌وکار، کالاها و خدمات، دانش پاسخ‌گویی هوشمند، سفارش‌ها و نوبت‌ها را مدیریت کنی؛ نیازی به ساخت ربات اختصاصی نیست.\n\nبرای دیدن امکانات، «راهنما» را بفرست.`,managementKeyboard("general"));
       }
     }catch(error){
       await sendMessage(platform,token,update.chatId,error instanceof Error?error.message:"ساخت فضای کاری انجام نشد.");
