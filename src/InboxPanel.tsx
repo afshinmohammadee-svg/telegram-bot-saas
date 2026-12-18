@@ -64,8 +64,8 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
   const messageListRef=useRef<HTMLDivElement|null>(null);
   const detailRequestRef=useRef(0);
 
-  const load=useCallback(async()=>{
-    setLoading(true);setError("");
+  const load=useCallback(async(silent=false)=>{
+    if(!silent)setLoading(true);setError("");
     try{
       const url=new URL("/api/inbox",window.location.origin);
       if(statusFilter)url.searchParams.set("status",statusFilter);
@@ -79,10 +79,19 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       setAssignees(Array.isArray(data.assignees)?data.assignees:[]);
       setCanReply(data.canReply===true);setCanAssign(data.canAssign===true);
     }catch(e){setError(e instanceof Error?e.message:"خطا در دریافت گفت‌وگوها.");}
-    finally{setLoading(false);}
+    finally{if(!silent)setLoading(false);}
   },[statusFilter,channelFilter,appliedSearch,handoffOnly]);
 
   useEffect(()=>{void load()},[load]);
+
+  useEffect(()=>{
+    const timer=window.setInterval(()=>{
+      if(document.visibilityState!=="visible"||sending||saving)return;
+      void load(true);
+      if(selected)void loadDetail(selected,true);
+    },30000);
+    return()=>window.clearInterval(timer);
+  },[load,loadDetail,selected,sending,saving]);
 
   useEffect(()=>{
     const list=messageListRef.current;
@@ -90,9 +99,9 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
     list.scrollTop=list.scrollHeight;
   },[detail?.messages,detailLoading,selected]);
 
-  async function loadDetail(item:InboxConversation){
+  const loadDetail=useCallback(async(item:InboxConversation,silent=false)=>{
     const requestId=++detailRequestRef.current;
-    setDetailLoading(true);setModalError("");
+    if(!silent){setDetailLoading(true);setModalError("");}
     try{
       const response=await fetch("/api/inbox/"+item.kind+"/"+item.id,{credentials:"same-origin"});
       const data=await response.json();
@@ -100,8 +109,8 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       if(!response.ok)throw new Error(data.error||"دریافت تاریخچه گفتگو ناموفق بود.");
       setDetail(data);setTagDraft((data.conversation?.tags||[]).join(", "));setCanAssign(data.canAssign===true);
     }catch(e){if(requestId===detailRequestRef.current)setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
-    finally{if(requestId===detailRequestRef.current)setDetailLoading(false);}
-  }
+    finally{if(!silent&&requestId===detailRequestRef.current)setDetailLoading(false);}
+  },[]);
 
   async function openConversation(item:InboxConversation){
     setSelected(item);setDetail(null);setDraft("");setTagDraft((item.tags||[]).join(", "));setIdempotencyKey("");setNotice("");setModalError("");
