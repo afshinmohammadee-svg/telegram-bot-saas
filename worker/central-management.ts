@@ -194,13 +194,26 @@ export async function managementLinkStatusApi(request: Request, pool: Pool, auth
     "SELECT platform,username,display_name,linked_at,last_seen_at FROM public.management_channel_accounts WHERE user_id=$1 ORDER BY platform",
     [userId]
   );
+  const botInfo = await pool.query("SELECT bot_username,status FROM public.app_public_management_bot_info('telegram')");
+  const botUsername = botInfo.rows[0]?.status === "active" && typeof botInfo.rows[0]?.bot_username === "string"
+    ? String(botInfo.rows[0].bot_username).replace(/^@/, "") : "";
+  const workspaces = await pool.query(`SELECT DISTINCT w.id,w.name,w.slug
+    FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
+    WHERE w.owner_user_id=$1 OR (m.user_id=$1 AND m.role IN ('owner','admin','manager'))
+    ORDER BY w.name,w.created_at`, [userId]);
+  const publicBotLinks = /^[A-Za-z0-9_]{5,32}$/.test(botUsername)
+    ? workspaces.rows.map((workspace:any) => ({
+        workspaceId: String(workspace.id), workspaceName: String(workspace.name),
+        url: `https://t.me/${botUsername}?start=biz_${encodeURIComponent(String(workspace.slug))}`
+      }))
+    : [];
   return json({ accounts: result.rows.map(row => ({
     platform: String(row.platform),
     username: typeof row.username === "string" ? row.username : null,
     displayName: typeof row.display_name === "string" ? row.display_name : null,
     linkedAt: row.linked_at ?? null,
     lastSeenAt: row.last_seen_at ?? null,
-  })) });
+  })), publicBot: { username: botUsername || null, links: publicBotLinks } });
 }
 
 function normalizeUpdate(platform: Platform, body: Record<string, any>) {
@@ -227,6 +240,97 @@ async function sendMessage(platform: Platform, token: string, chatId: string, te
   }
   await callBot(platform, token, "sendMessage", payload);
 }
+
+function publicBotKeyboard(): {text:string}[][] {
+  return [
+    [{text:"🛍️ محصولات و خدمات"},{text:"📅 خدمات قابل رزرو"}],
+    [{text:"🕒 ساعات کاری"},{text:"☎️ تماس با ما"}],
+    [{text:"🌐 باز کردن صفحه کسب‌وکار"},{text:"🏠 منوی اصلی"}],
+  ];
+}
+function publicStorefrontUrl(env:Env,slug:string) {
+  const base=String(env.APP_URL||"").trim();
+  if(!base)return "";
+  try{return new URL("/s/"+encodeURIComponent(slug),base).toString();}catch{return "";}
+}
+async function handlePublicBotMessage(
+  pool:Pool,platform:Platform,token:string,update:{senderId:string;chatId:string;text:string;username:string|null;displayName:string|null},
+  env:Env,slugHint?:string,setContext?:(patch:{publicSlug?:string})=>void
+) {
+  const normalized=normalizeText(update.text);
+  let slug=String(slugHint||"");
+  if(!slug){
+    const session=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+    slug=String(session.rows[0]?.workspace_slug||"");
+  }
+  if(!slug){
+    await sendMessage(platform,token,update.chatId,"سلام! برای ورود به صفحه یک کسب‌وکار، لینک اختصاصی همان کسب‌وکار را باز کن. اگر لینک را نداری، از صاحب کسب‌وکار بخواه لینک ربات عمومی‌اش را برایت بفرستد.",[[{text:"ℹ️ راهنما"}]]);
+    return true;
+  }
+  setContext?.({publicSlug:slug});
+  const result=await pool.query(\`SELECT w.id,w.name,w.slug,b.config,b.template_key
+    FROM public.workspaces w JOIN public.bots b ON b.workspace_id=w.id
+    WHERE w.slug=$1 AND w.status='active' ORDER BY b.updated_at DESC LIMIT 1\`,[slug]);
+  if(!result.rowCount){
+    await sendMessage(platform,token,update.chatId,"این صفحه کسب‌وکار در دسترس نیست یا هنوز فعال نشده است.");
+    return true;
+  }
+  const workspace=result.rows[0],workspaceId=String(workspace.id),workspaceSlug=String(workspace.slug);
+  await pool.query(\`INSERT INTO public.public_bot_sessions(platform,external_user_id,external_chat_id,workspace_id,workspace_slug,display_name,username,last_seen_at)
+    VALUES($1,$2,$3,$4,$5,$6,$7,now())
+    ON CONFLICT(platform,external_user_id) DO UPDATE SET external_chat_id=EXCLUDED.external_chat_id,
+      workspace_id=EXCLUDED.workspace_id,workspace_slug=EXCLUDED.workspace_slug,display_name=EXCLUDED.display_name,
+      username=EXCLUDED.username,last_seen_at=now()\`,
+    [platform,update.senderId,update.chatId,workspaceId,workspaceSlug,update.displayName,update.username]);
+  const config=workspace.config&&typeof workspace.config==="object"?workspace.config:{};
+  const data=config.businessData&&typeof config.businessData==="object"?config.businessData:{};
+  const info=data.businessInfo&&typeof data.businessInfo==="object"?data.businessInfo:{};
+  const businessName=String(info.name||workspace.name||"کسب‌وکار");
+  const storefront=publicStorefrontUrl(env,workspaceSlug);
+  const items=Array.isArray(data.catalogItems)?data.catalogItems.filter((item:any)=>item&&item.name&&item.available!==false):[];
+  const products=items.filter((item:any)=>item.type!=="service");
+  const services=items.filter((item:any)=>item.type==="service");
+  const hours=Array.isArray(data.hours)?data.hours.filter((item:any)=>item.enabled===true):[];
+  let answer="";
+  if(/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی|خانه)$/.test(normalized)){
+    answer="سلام "+(update.displayName||"دوست عزیز")+" 🌷\nبه "+businessName+" خوش آمدی.\n"+(String(info.intro||"").trim()?String(info.intro).trim()+"\n\n":"")+
+      "از گزینه‌های زیر برای آشنایی با مجموعه استفاده کن.\n"+
+      (storefront?"صفحه کامل، سفارش و رزرو آنلاین:\n"+storefront:"");
+  }else if(/^(?:🛍️?\s*)?(?:محصولات|محصولات و خدمات|کالاها|کاتالوگ)$/.test(normalized)){
+    const lines=items.slice(0,18).map((item:any)=>{
+      const price=String(item.price||"").trim();
+      return "• "+String(item.name).slice(0,100)+(price?" — "+price+" "+String(item.priceUnit||""):"");
+    });
+    answer=lines.length?"فهرست محصولات و خدمات "+businessName+":\n\n"+lines.join("\n"):"هنوز محصول یا خدمتی برای نمایش ثبت نشده است.";
+    if(storefront)answer+="\n\nبرای جزئیات کامل، ثبت سفارش یا خرید:\n"+storefront;
+  }else if(/^(?:📅\s*)?(?:خدمات قابل رزرو|خدمات رزرو|نوبت|رزرو)$/.test(normalized)){
+    answer=services.length?"خدمات قابل رزرو:\n\n"+services.slice(0,18).map((item:any)=>"• "+String(item.name)+(item.duration?" — "+item.duration+" دقیقه":"")+(item.price?" — "+item.price+" "+String(item.priceUnit||""):"")).join("\n"):"در حال حاضر خدمتی برای رزرو آنلاین ثبت نشده است.";
+    if(storefront)answer+="\n\nبرای مشاهده زمان‌های آزاد و ثبت نوبت:\n"+storefront;
+  }else if(/^(?:🕒\s*)?(?:ساعات کاری|ساعت کاری|زمان فعالیت)$/.test(normalized)){
+    answer=hours.length?"ساعات کاری "+businessName+":\n"+hours.map((item:any)=>String(item.day||"")+" — "+String(item.open||"")+" تا "+String(item.close||"")).join("\n"):"ساعات کاری هنوز ثبت نشده است.";
+  }else if(/^(?:☎️?\s*)?(?:تماس با ما|اطلاعات تماس|تماس)$/.test(normalized)){
+    const fields=[["تلفن",info.phone],["واتساپ",info.whatsapp],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]].filter((entry:any)=>String(entry[1]||"").trim());
+    answer=fields.length?"راه‌های ارتباط با "+businessName+":\n"+fields.map((entry:any)=>entry[0]+": "+entry[1]).join("\n"):"اطلاعات تماس هنوز ثبت نشده است.";
+  }else if(/^(?:🌐\s*)?(?:باز کردن صفحه کسب‌وکار|صفحه کسب‌وکار|سفارش|ثبت سفارش|خرید|پیگیری سفارش|رزرو آنلاین|ثبت نوبت)$/.test(normalized)){
+    answer=storefront?"برای ادامه از صفحه رسمی "+businessName+" استفاده کن:\n"+storefront:"صفحه عمومی این کسب‌وکار در دسترس نیست.";
+  }else{
+    const selected=items.find((item:any)=>normalizeText(String(item.name||""))===normalized);
+    if(selected){
+      answer=String(selected.name)+"\n"+String(selected.description||"").trim()+
+        (selected.price?"\nقیمت: "+selected.price+" "+String(selected.priceUnit||""):"")+
+        (selected.duration?"\nمدت: "+selected.duration+" دقیقه":"")+
+        (storefront?"\n\nبرای ثبت سفارش یا رزرو:\n"+storefront:"");
+    }else{
+      const knowledge=(Array.isArray(data.knowledgeItems)?data.knowledgeItems:[]).find((item:any)=>item?.enabled!==false&&item?.title&&item?.content&&normalizeText(String(item.title)).includes(normalized));
+      answer=knowledge?String(knowledge.content).slice(0,3000):
+        "برای مشاهده محصولات، خدمات، ساعات کاری و راه‌های ارتباطی از دکمه‌های زیر استفاده کن."+
+        (storefront?"\n\nصفحه کامل کسب‌وکار:\n"+storefront:"");
+    }
+  }
+  await sendMessage(platform,token,update.chatId,answer,publicBotKeyboard());
+  return true;
+}
+
 async function sendOrderImage(platform:Platform,token:string,chatId:string,dataUrl:string,caption:string){
   const match=dataUrl.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
   if(!match)return;
@@ -775,7 +879,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
   return "دستور را متوجه نشدم. از دکمه‌های منو استفاده کن یا «راهنما» را بفرست.";
 }
 
-export async function managementWebhook(request: Request, platform: Platform, pathSecret: string | undefined, env: Env, pool: Pool, setRequestContext?: (patch: {userId?: string; managementPlatform?: string; managementExternalUserId?: string; managementTokenHash?: string; managementWebhookSecretHash?: string}) => void): Promise<Response> {
+export async function managementWebhook(request: Request, platform: Platform, pathSecret: string | undefined, env: Env, pool: Pool, setRequestContext?: (patch: {userId?: string; publicSlug?: string; managementPlatform?: string; managementExternalUserId?: string; managementTokenHash?: string; managementWebhookSecretHash?: string}) => void): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const supplied = platform === "telegram" ? request.headers.get("x-telegram-bot-api-secret-token") || "" : pathSecret || "";
   setRequestContext?.({managementPlatform:platform,managementWebhookSecretHash:supplied?sha256(supplied):""});
@@ -790,7 +894,12 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
   const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_key", [platform, update.updateKey]);
   if (!dedupe.rowCount) return json({ ok: true, duplicate: true });
-  const linkMatch = update.text.match(/^(?:\/start|\/link|link)\s+([A-Za-z0-9_-]{20,100})$/i);
+  const publicStart = update.text.match(/^\/start(?:@[a-z0-9_]+)?\s+biz_([A-Za-z0-9_-]{3,100})$/i);
+  if (publicStart) {
+    await handlePublicBotMessage(pool,platform,token,update,env,publicStart[1],patch=>setRequestContext?.(patch));
+    return json({ok:true,publicBusiness:true});
+  }
+  const linkMatch = update.text.match(/^(?:\/start|\/link|link)\s+((?!biz_)[A-Za-z0-9_-]{20,100})$/i);
   if (linkMatch) {
     const tokenHash = sha256(linkMatch[1]);
     setRequestContext?.({managementTokenHash:tokenHash});
@@ -826,7 +935,12 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   }
   const linked = await pool.query("SELECT user_id,active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
   if (!linked.rowCount) {
-    await sendMessage(platform, token, update.chatId, "برای اتصال، ابتدا وارد پنل شو و از بخش اتصال ربات مدیریت، کد یک‌بارمصرف بساز؛ سپس دستور /link کد را همین‌جا بفرست.");
+    const publicSession = await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+    if(publicSession.rowCount){
+      await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
+      return json({ok:true,publicBusiness:true});
+    }
+    await sendMessage(platform, token, update.chatId, "برای استفاده از ربات عمومی، لینک اختصاصی کسب‌وکار را باز کن. اگر می‌خواهی ربات مدیریت کسب‌وکار خودت را فعال کنی، ابتدا وارد پنل شو و از بخش اتصال ربات مدیریت کد یک‌بارمصرف بساز.");
     return json({ ok: true, linked: false });
   }
   const userId=String(linked.rows[0].user_id);
