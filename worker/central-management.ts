@@ -323,15 +323,18 @@ function managementKeyboard(profileType: string): {text:string}[][] {
   if (profileType === "shop") return [
     [{ text: "📦 سفارش‌های جدید" }],
     [{ text: "📊 گزارش فروش امروز" }],
+    [{ text: "📚 فهرست کالاها" }, { text: "📘 دانش کسب‌وکار" }],
     [{ text: "🏢 فضاهای کاری" }, { text: "ℹ️ راهنما" }],
   ];
   if (profileType === "beauty") return [
     [{ text: "📅 نوبت‌های در انتظار" }],
     [{ text: "📊 گزارش نوبت‌های امروز" }],
+    [{ text: "📚 فهرست کالاها" }, { text: "📘 دانش کسب‌وکار" }],
     [{ text: "🏢 فضاهای کاری" }, { text: "ℹ️ راهنما" }],
   ];
   return [
     ...keyboard,
+    [{ text: "📚 فهرست کالاها" }, { text: "📘 دانش کسب‌وکار" }],
     [{ text: "🏢 فضاهای کاری" }],
   ];
 }
@@ -367,6 +370,16 @@ async function showReservations(pool: Pool, workspaceId: string) {
   const result = await pool.query("SELECT id,customer_name,service_name,starts_at FROM public.business_reservations WHERE workspace_id=$1 AND status='requested' ORDER BY starts_at LIMIT 10", [workspaceId]);
   if (!result.rowCount) return "نوبت در انتظار تأیید وجود ندارد.";
   return "📅 نوبت‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `کد: ${r.id}\nمشتری: ${r.customer_name}\nخدمت: ${r.service_name}\nزمان: ${new Date(r.starts_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}\nتأیید: تایید نوبت ${r.id}\nلغو: لغو نوبت ${r.id}`).join("\n\n");
+}
+async function showCatalog(pool:Pool,workspaceId:string) {
+  const result=await pool.query("SELECT item_type,name,price_minor,currency,availability_status FROM public.workspace_catalog_items WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 20",[workspaceId]);
+  if(!result.rowCount)return "هنوز کالا یا خدمتی در فهرست ثبت نشده است. برای افزودن، بنویس:\nافزودن محصول نام محصول\nیا\nافزودن خدمت نام خدمت";
+  return "📚 فهرست کالاها و خدمات\n\n"+result.rows.map((row:any,index:number)=>(index+1)+". "+(row.item_type==="product"?"محصول":"خدمت")+": "+row.name+"\nقیمت: "+(row.price_minor===null?"نیازمند اعلام":Number(row.price_minor).toLocaleString("fa-IR")+" "+String(row.currency||"IRR"))+"\nوضعیت: "+(row.availability_status==="available"?"قابل ارائه":"نیازمند بررسی")).join("\n\n");
+}
+async function showKnowledge(pool:Pool,workspaceId:string) {
+  const result=await pool.query("SELECT title,document_type,updated_at FROM public.workspace_knowledge_documents WHERE workspace_id=$1 AND status='active' ORDER BY updated_at DESC LIMIT 15",[workspaceId]);
+  if(!result.rowCount)return "هنوز اطلاعاتی برای پاسخ‌گویی هوشمند ثبت نشده است. برای افزودن بنویس:\nثبت دانش عنوان | متن اطلاعات";
+  return "📘 اطلاعات فعال کسب‌وکار\n\n"+result.rows.map((row:any,index:number)=>(index+1)+". "+row.title+" ("+row.document_type+")").join("\n");
 }
 async function dailySummary(pool: Pool, workspaceId: string, profileType: string) {
   if (profileType === "shop") {
@@ -538,7 +551,7 @@ async function managementWorkspaceFeatureEnabled(pool:Pool,workspaceId:string,fe
   );
   return Boolean(result.rowCount&&result.rows[0].features?.[feature]===true);
 }
-async function handleCommand(pool: Pool, workspaceId: string, text: string, profileType: string, env:Env) {
+async function handleCommand(pool: Pool, workspaceId: string, userId:string, text: string, profileType: string, env:Env) {
   const normalized = normalizeText(text);
   if (/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalized)) {
     const options = profileType === "shop" ? ["📦 سفارش‌های جدید","📊 گزارش فروش امروز","ℹ️ راهنما"] :
@@ -551,8 +564,8 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
     const labels:Record<string,string>={"فروشگاه":"shop","shop":"shop","سالن زیبایی":"beauty","زیبایی":"beauty","beauty":"beauty","کلینیک":"clinic","clinic":"clinic","رستوران":"restaurant","restaurant":"restaurant","بیمه":"insurance","insurance":"insurance","املاک":"realestate","realestate":"realestate","آموزش":"education","education":"education","عمومی":"general","general":"general"};
     const next=labels[profileMatch[1].trim()];
     if(!next)return "نوع کسب‌وکار شناخته نشد. گزینه‌ها: فروشگاه، سالن زیبایی، کلینیک، رستوران، بیمه، املاک، آموزش، عمومی.";
-    const saved=await pool.query("UPDATE public.business_profiles SET profile_type=$2,updated_at=now() WHERE workspace_id=$1 AND is_active=true RETURNING id",[workspaceId,next]);
-    if(!saved.rowCount)await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,is_active) VALUES($1,$2,true)",[workspaceId,next]);
+    await pool.query("UPDATE public.business_profiles SET is_active=false,updated_at=now() WHERE workspace_id=$1 AND is_active=true AND profile_type<>$2",[workspaceId,next]);
+    await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,is_active) VALUES($1,$2,true) ON CONFLICT(workspace_id,profile_type) DO UPDATE SET is_active=true,updated_at=now()",[workspaceId,next]);
     return "نوع کسب‌وکار به‌روزرسانی شد. منوی ربات بر اساس همین نوع تنظیم می‌شود.";
   }
   const renameMatch=normalized.match(/^نام کسب(?:‌|\s)?و(?:‌|\s)?کار\s+(.+)$/);
@@ -569,6 +582,23 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
       : profileType === "beauty"
         ? "راهنمای ربات سالن زیبایی\n\n• نوبت‌های در انتظار: مشاهده درخواست‌ها و بررسی آن‌ها\n• گزارش نوبت‌های امروز: آمار نوبت‌ها و فهرست نوبت‌های پیش‌رو\n• منوی اصلی: بازگشت به گزینه‌های اصلی\n• فضاهای کاری: انتخاب فضای کاری دیگر\n• نوع کسب‌وکار سالن زیبایی: تنظیم منوی متناسب با کسب‌وکار\n• نام کسب‌وکار نام: تغییر نام نمایشی\n\nبرای تأیید یا لغو نوبت، دستور نمایش‌داده‌شده کنار هر نوبت را ارسال کن."
         : "راهنمای ربات مدیریت\n\n• سفارش‌های جدید: مشاهده، تأیید یا لغو سفارش‌ها\n• نوبت‌های در انتظار: بررسی درخواست‌های رزرو\n• گزارش امروز: خلاصه سفارش‌ها و نوبت‌ها\n• منوی اصلی: بازگشت به گزینه‌های اصلی\n• فضاهای کاری: انتخاب فضای کاری دیگر\n• نوع کسب‌وکار عمومی: تنظیم نوع کسب‌وکار\n• نام کسب‌وکار نام: تغییر نام نمایشی";
+  }
+  if (/^(?:📚\s*)?(?:فهرست کالاها|کاتالوگ|کالاها و خدمات)$/.test(normalized)) return showCatalog(pool,workspaceId);
+  if (/^(?:📘\s*)?(?:دانش کسب‌وکار|اطلاعات هوشمند)$/.test(normalized)) return showKnowledge(pool,workspaceId);
+  const itemMatch=normalized.match(/^(افزودن محصول|محصول جدید|افزودن خدمت|خدمت جدید)\s+(.+)$/);
+  if(itemMatch){
+    const itemType=itemMatch[1].includes("محصول")?"product":"service";
+    const name=itemMatch[2].trim().slice(0,180);
+    if(name.length<2)return "نام کالا یا خدمت باید حداقل دو نویسه باشد.";
+    await pool.query("INSERT INTO public.workspace_catalog_items(workspace_id,item_type,name,availability_status,created_by,updated_by) VALUES($1,$2,$3,'available',$4,$4)",[workspaceId,itemType,name,userId]);
+    return (itemType==="product"?"محصول":"خدمت")+" «"+name+"» به فهرست اضافه شد. برای دیدن فهرست، «کاتالوگ» را بفرست.";
+  }
+  const knowledgeMatch=text.match(/^ثبت دانش\s+([^|]{1,180})\s*\|\s*([\s\S]{1,30000})$/i);
+  if(knowledgeMatch){
+    const title=knowledgeMatch[1].trim(),content=knowledgeMatch[2].trim();
+    if(!title||!content)return "عنوان و متن دانش را کامل وارد کن.";
+    await pool.query("INSERT INTO public.workspace_knowledge_documents(workspace_id,document_type,title,content,status,created_by,updated_by) VALUES($1,'general',$2,$3,'active',$4,$4)",[workspaceId,title,content,userId]);
+    return "اطلاعات «"+title+"» ذخیره و برای استفاده در دانش کسب‌وکار فعال شد.";
   }
   if (/^(?:📦\s*)?سفارش(?:‌|\s*)های جدید$/.test(normalized)) return showOrders(pool, workspaceId, profileType);
   if (/^(?:📅\s*)?نوبت(?:‌|\s*)های در انتظار$/.test(normalized)) return showReservations(pool, workspaceId);
@@ -704,7 +734,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     return json({ ok: true, workspace: false });
   }
   const profileType = await workspaceProfileType(pool, String(workspace.id));
-  const answer = await handleCommand(pool, String(workspace.id), update.text, profileType, env);
+  const answer = await handleCommand(pool, String(workspace.id), userId, update.text, profileType, env);
   const isRootMenu=/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalizeText(update.text));
   const addHome=(source:{text:string}[][])=> {
     const rows=source.map(row=>row.map(item=>({...item})));
