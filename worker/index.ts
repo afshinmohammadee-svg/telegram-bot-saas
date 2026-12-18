@@ -418,6 +418,7 @@ async function adminPlansApi(request: Request, auth: ReturnType<typeof createAut
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
   if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:true});
   const plans = await pool.query(`
     SELECT p.id,p.code,p.name,p.description,p.duration_days,p.max_bots,p.max_menus,p.max_visitors,p.features,p.is_active,
       (SELECT COALESCE(json_object_agg(pe.entitlement_key,json_build_object('quantityLimit',pe.quantity_limit,'enabled',pe.enabled)),'{}'::json) FROM public.plan_entitlements pe WHERE pe.plan_id=p.id) AS entitlements,
@@ -475,6 +476,7 @@ async function adminSubscriptionsApi(request: Request, auth: ReturnType<typeof c
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
   if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:true});
   const result=await pool.query(`
     SELECT s.id,s.workspace_id,s.plan_id,s.status,s.billing_interval,s.currency_code,s.amount_minor,
       s.starts_at,s.current_period_starts_at,s.current_period_ends_at,s.created_at,s.updated_at,
