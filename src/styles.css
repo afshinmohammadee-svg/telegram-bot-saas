@@ -2831,3 +2831,45 @@ body{overflow-x:clip}
   align-items:center!important;
  }
 }
+
+
+/* Smart two-column mobile forms: pair short fields, keep long content full-width. */
+@media(min-width:381px) and (max-width:620px){
+ .business-form-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .business-form-grid label{min-width:0}
+ .business-form-grid label.full{grid-column:1/-1}
+ .business-wizard-body{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px;row-gap:12px}
+ .business-wizard-body>p,
+ .business-wizard-body>label.full,
+ .business-wizard-body>label.business-check,
+ .business-wizard-body>label:has(input[type=file]),
+ .business-wizard-body>.business-form-grid,
+ .business-wizard-body>.business-icon-suggestions,
+ .business-wizard-body>.business-image-preview,
+ .business-wizard-body>div.full{grid-column:1/-1;min-width:0}
+ .business-wizard-body>label{min-width:0}
+ .business-wizard-body>label input,
+ .business-wizard-body>label select,
+ .business-wizard-body>label textarea{min-width:0}
+ .portal-wizard-catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .portal-wizard-catalog-grid>label:first-child,
+ .portal-wizard-catalog-grid>.portal-wizard-catalog-wide,
+ .portal-wizard-catalog-grid>.portal-wizard-catalog-available{grid-column:1/-1}
+}
+@media(max-width:380px){
+ .business-form-grid{grid-template-columns:minmax(0,1fr)}
+ .business-form-grid label.full{grid-column:auto}
+ .business-wizard-body{grid-template-columns:minmax(0,1fr)}
+ .business-wizard-body>p,
+ .business-wizard-body>label.full,
+ .business-wizard-body>label.business-check,
+ .business-wizard-body>label:has(input[type=file]),
+ .business-wizard-body>.business-form-grid,
+ .business-wizard-body>.business-icon-suggestions,
+ .business-wizard-body>.business-image-preview,
+ .business-wizard-body>div.full{grid-column:1}
+ .portal-wizard-catalog-grid{grid-template-columns:minmax(0,1fr)}
+ .portal-wizard-catalog-grid>label:first-child,
+ .portal-wizard-catalog-grid>.portal-wizard-catalog-wide,
+ .portal-wizard-catalog-grid>.portal-wizard-catalog-available{grid-column:1}
+}
