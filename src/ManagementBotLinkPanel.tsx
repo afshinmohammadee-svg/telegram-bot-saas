@@ -70,7 +70,7 @@ export default function ManagementBotLinkPanel() {
   }
   const platformLabel = choices.find(item => item.id === platform)?.label || "پیام‌رسان";
   return <section className="portal-panel management-link-panel">
-    <header className="portal-panel-head"><div><h3><ShieldCheck size={18}/> اتصال ربات مدیریت مرکزی</h3><p>این اتصال فقط برای حساب مدیریتی خودت است؛ با اتصال ربات کسب‌وکار فرق دارد.</p></div><button type="button" className="management-link-refresh" onClick={() => void refreshStatus()} disabled={checking}><RefreshCw size={15}/>{checking ? "در حال بررسی…" : "بررسی وضعیت"}</button></header>
+    <header className="portal-panel-head"><div><h3><ShieldCheck size={18}/> اتصال ربات مدیریت مرکزی</h3><p>پس از اتصال، از همین ربات می‌توانی فضای کاری بسازی، نوع کسب‌وکار را انتخاب کنی، کالا و خدمات و دانش پاسخ‌گویی را ثبت کنی و سفارش‌ها و نوبت‌ها را مدیریت کنی؛ نیازی به ساخت ربات اختصاصی کسب‌وکار نیست.</p></div><button type="button" className="management-link-refresh" onClick={() => void refreshStatus()} disabled={checking}><RefreshCw size={15}/>{checking ? "در حال بررسی…" : "بررسی وضعیت"}</button></header>
     <div className="management-link-controls">
       <label>پیام‌رسان
         <select value={platform} onChange={event => { setPlatform(event.target.value as Platform); setChallenge(null); setNotice(""); setCopied(""); }}>
@@ -83,7 +83,7 @@ export default function ManagementBotLinkPanel() {
     </div>
     {linked && <div className="management-link-result management-link-success">
       <b><CheckCircle2 size={17}/> حساب {platformLabel} متصل است</b>
-      <p>{linked.displayName || (linked.username ? "@"+linked.username : "حساب پیام‌رسان")} · از این پس می‌توانی از ربات مرکزی برای مدیریت فضای کاری استفاده کنی.</p>
+      <p>{linked.displayName || (linked.username ? "@"+linked.username : "حساب پیام‌رسان")} · از همین ربات می‌توانی فضای کاری بسازی یا انتخاب کنی، کالا و خدمات و اطلاعات هوشمند را ثبت کنی و سفارش‌ها و نوبت‌ها را مدیریت کنی؛ نیازی به ثبت ربات اختصاصی کسب‌وکار نیست.</p>
     </div>}
     {notice && <p className="management-link-error" role="alert">{notice}</p>}
     {challenge && !linked && <div className="management-link-result">
