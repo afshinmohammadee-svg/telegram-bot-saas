@@ -334,7 +334,7 @@ try {
   assert.equal(deleteResponse.status, 200, "Deleting temporary services failed: " + JSON.stringify(deleteResponse.body));
   const afterDelete = await api("/api/business-data");
   assert.equal(afterDelete.status, 200);
-  assert.ok(!(afterDelete.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId, capacityServiceId, disabledServiceId].includes(item.id)), "Deleted services are still present.");
+  assert.ok(!(afterDelete.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId, capacityServiceId, disabledServiceId, dualServiceId].includes(item.id)), "Deleted services are still present.");
 
   console.log(JSON.stringify({
     result: "passed",
