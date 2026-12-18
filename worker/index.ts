@@ -3201,16 +3201,19 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       return {answer:"برای ثبت این درخواست «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر"]};
     }
     const slot=flow.selectedSlot;
-    const selectedResource=bookingResourcesForService(data,flow.service).find((item:any)=>item.id===slot.resourceId);
-    const scheduleDay=selectedResource?bookingHoursForDate(data,selectedResource,slot.iso):null;
-    const [openHour,openMinute]=String(scheduleDay?.open||"").split(":").map(Number);
-    const [closeHour,closeMinute]=String(scheduleDay?.close||"").split(":").map(Number);
-    const slotMinute=Number(slot.clock?.slice(0,2))*60+Number(slot.clock?.slice(3,5));
-    const durationNow=bookingDuration(flow.service,Number(data.booking.slotMinutes)||30);
+    const groupsForSchedule=bookingResourceGroupsForService(data,flow.service);
+    const slotResourceIds=Array.isArray(slot.resourceIds)?slot.resourceIds.map(String):[String(slot.resourceId||"")];
+    const scheduleValid=groupsForSchedule.length>0&&groupsForSchedule.every((group:any[],index:number)=>{
+      const resource=group.find((item:any)=>String(item.id)===slotResourceIds[index]);if(!resource)return false;
+      const schedule=bookingHoursForDate(data,resource,slot.iso);if(!schedule)return false;
+      const [openHour,openMinute]=schedule.open.split(":").map(Number),[closeHour,closeMinute]=schedule.close.split(":").map(Number);
+      const slotMinute=Number(slot.clock?.slice(0,2))*60+Number(slot.clock?.slice(3,5)),durationNow=bookingDuration(flow.service,Number(data.booking.slotMinutes)||30);
+      return Number.isFinite(openHour)&&Number.isFinite(closeHour)&&slotMinute>=openHour*60+openMinute&&slotMinute+durationNow<=closeHour*60+closeMinute;
+    });
     const expectedStart=localDateTimeToUtc(slot.iso,slot.clock,bookingTimezone(data));
-    if(!scheduleDay||!Number.isFinite(openHour)||!Number.isFinite(closeHour)||slotMinute<openHour*60+openMinute||slotMinute+durationNow>closeHour*60+closeMinute||Math.abs(expectedStart.getTime()-new Date(slot.startsAt).getTime())>1000){
+    if(!scheduleValid||Math.abs(expectedStart.getTime()-new Date(slot.startsAt).getTime())>1000){
       await saveBookingFlow(pool,conversationId,null);
-      return {answer:"ساعات کاری یا منطقه زمانی مجموعه تغییر کرده است. برای جلوگیری از ثبت زمان اشتباه، لطفاً دوباره زمان‌های آزاد را دریافت کن.",options:["رزرو","🏠 منوی اصلی"]};
+      return {answer:"ساعات کاری یا منطقه زمانی یکی از منابع تغییر کرده است. برای جلوگیری از ثبت زمان اشتباه، لطفاً دوباره زمان‌های آزاد را دریافت کن.",options:["رزرو","🏠 منوی اصلی"]};
     }
     const client=await pool.connect();
     try{
