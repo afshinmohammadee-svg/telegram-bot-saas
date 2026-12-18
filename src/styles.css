@@ -3750,3 +3750,84 @@ body{overflow-x:clip}
 .root-nav.active *{color:#fff!important;opacity:1!important}
 .root-admin-card{background:#fff!important;border:1px solid #e1e2ec!important;color:#25263b!important}
 .root-admin-card *{color:inherit!important;opacity:1!important}
+
+
+/* Wizard palette cleanup: remove legacy green accents from every wizard surface. */
+.portal-wizard-modal,.portal-wizard-section,.portal-wizard-catalog{
+ --wizard-accent:#4f46a5!important;
+ --wizard-accent-strong:#37308a!important;
+ --wizard-accent-soft:#eeedfb!important;
+ --wizard-line:#e4e4ef!important;
+ --wizard-text:#252640!important;
+}
+.portal-wizard-section,.portal-wizard-catalog{color:#252640!important}
+.portal-wizard-section h3,.portal-wizard-section b,.portal-wizard-catalog-intro h3{color:#252640!important}
+.portal-wizard-section p,.portal-wizard-section small,.portal-wizard-catalog-intro p{color:#666a80!important}
+.portal-wizard-section input:focus,.portal-wizard-section select:focus,.portal-wizard-section textarea:focus{border-color:#8984d0!important;box-shadow:0 0 0 3px rgba(79,70,165,.12)!important}
+.portal-wizard-modal .portal-wizard-progress,.portal-wizard-modal .portal-wizard-progress>span{background:#e9e8f2!important}
+.portal-wizard-modal .portal-wizard-progress i,.portal-wizard-modal .portal-wizard-progress>span{background:#4f46a5!important}
+.portal-wizard-modal .portal-wizard-coach,.portal-wizard-modal .portal-wizard-celebration{background:#f0effb!important;border-color:#dedcf5!important;color:#403985!important}
+.portal-wizard-modal .portal-wizard-coach b,.portal-wizard-modal .portal-wizard-celebration b{color:#37308a!important}
+.portal-wizard-modal .portal-wizard-coach>span,.portal-wizard-modal .portal-wizard-celebration>span{background:#e4e2fa!important;color:#4f46a5!important}
+.portal-wizard-modal .portal-wizard-toggle,.portal-wizard-modal .portal-wizard-hour,.portal-wizard-modal .portal-wizard-not-applicable{border-color:#e4e4ef!important;background:#fafafd!important;color:#41445b!important}
+.portal-wizard-modal .portal-wizard-toggle input,.portal-wizard-modal .portal-wizard-hour input[type=checkbox]{accent-color:#4f46a5!important}
+.portal-wizard-modal .portal-modal-actions-right>button:last-child{background:#4f46a5!important;border-color:#4f46a5!important;color:#fff!important}
+.portal-wizard-modal .portal-wizard-catalog-add-buttons>button{background:#f0effb!important;border:1px solid #d9d7f0!important;color:#37308a!important}
+.portal-wizard-modal .portal-wizard-catalog-add-buttons>button:hover{background:#e8e7fa!important}
+.portal-wizard-modal .portal-wizard-catalog-card,.portal-wizard-modal .portal-wizard-staff-card,.portal-wizard-modal .portal-wizard-workstation{border-color:#e4e4ef!important;background:#fff!important}
+.portal-wizard-modal .portal-wizard-catalog-summary-actions>button{background:#f7f7fc!important;border-color:#e4e4ef!important;color:#37308a!important}
+.portal-wizard-modal .portal-wizard-catalog-summary-actions>button.portal-wizard-catalog-remove{background:#fff7f7!important;color:#bd5260!important;border-color:#f0dfe2!important}
+/* The editor is rendered at document root, outside the wizard's clipping/transform context. */
+.portal-catalog-modal-backdrop{
+ position:fixed!important;inset:0!important;z-index:2147483000!important;
+ display:flex!important;align-items:center!important;justify-content:center!important;
+ padding:20px!important;background:rgba(25,24,51,.62)!important;
+ overflow-y:auto!important;overscroll-behavior:contain!important;
+}
+.portal-catalog-modal{
+ display:flex!important;flex-direction:column!important;flex:0 1 560px!important;
+ width:min(560px,100%)!important;max-width:560px!important;
+ max-height:calc(100dvh - 40px)!important;height:auto!important;min-height:0!important;
+ overflow:hidden!important;background:#fff!important;border:1px solid #e4e4ef!important;
+ border-radius:20px!important;padding:22px!important;gap:14px!important;
+ box-shadow:0 24px 80px rgba(20,20,45,.24)!important;
+}
+.portal-catalog-modal>header{flex:0 0 auto!important}
+.portal-catalog-modal-progress{flex:0 0 4px!important;background:#e9e8f2!important}
+.portal-catalog-modal-progress>span{background:#4f46a5!important}
+.portal-catalog-modal-grid{
+ display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;
+ gap:14px!important;min-height:0!important;flex:1 1 auto!important;
+ overflow-y:auto!important;overscroll-behavior:contain!important;
+ padding:2px 2px 8px!important;align-content:start!important;
+}
+.portal-catalog-modal-grid>label{min-width:0!important;color:#41445b!important;line-height:1.7!important}
+.portal-catalog-modal-grid input:not([type=file]):not([type=checkbox]),
+.portal-catalog-modal-grid select,.portal-catalog-modal-grid textarea{
+ width:100%!important;min-width:0!important;min-height:46px!important;box-sizing:border-box!important;
+ border:1px solid #e1e1ed!important;border-radius:11px!important;
+ background:#fafafd!important;color:#252640!important;font:13px 'Vazirmatn',sans-serif!important;
+}
+.portal-catalog-modal-grid textarea{min-height:88px!important}
+.portal-catalog-modal>footer{
+ display:grid!important;grid-template-columns:1fr 1fr!important;gap:10px!important;
+ flex:0 0 auto!important;padding-top:12px!important;border-top:1px solid #e4e4ef!important;
+ background:#fff!important;
+}
+.portal-catalog-modal>footer button{min-height:46px!important;border-radius:11px!important;font:700 12px 'Vazirmatn',sans-serif!important}
+.portal-catalog-modal>footer button:last-child{background:#4f46a5!important;border-color:#4f46a5!important;color:#fff!important}
+.portal-catalog-modal-available{background:#f7f7fc!important;border-color:#e4e4ef!important;color:#41445b!important}
+.portal-catalog-modal-available input{accent-color:#4f46a5!important}
+@media(max-width:620px){
+ .portal-catalog-modal-backdrop{align-items:flex-end!important;padding:0!important}
+ .portal-catalog-modal{
+  flex:0 1 auto!important;width:100%!important;max-width:none!important;
+  max-height:calc(94dvh - env(safe-area-inset-top))!important;
+  padding:18px 15px calc(14px + env(safe-area-inset-bottom))!important;
+  border-radius:22px 22px 0 0!important;gap:12px!important;
+ }
+ .portal-catalog-modal-grid{grid-template-columns:minmax(0,1fr)!important;gap:12px!important}
+ .portal-catalog-modal-grid>label.wide,.portal-catalog-modal-image.wide,.portal-catalog-modal-available.wide{grid-column:1!important}
+ .portal-catalog-modal-grid>label{font-size:12px!important}
+ .portal-catalog-modal>footer{position:sticky!important;bottom:0!important;padding:12px 0 0!important}
+}
