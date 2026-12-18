@@ -281,7 +281,9 @@ async function createFirstWorkspace(pool:Pool,userId:string,platform:Platform,ex
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
-    const existing=await client.query("SELECT id,name FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+    const existing=await client.query(`SELECT DISTINCT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
+      WHERE w.owner_user_id=$1 OR (m.user_id=$1 AND m.role IN ('owner','admin','manager'))
+      ORDER BY w.created_at LIMIT 1`,[userId]);
     if(existing.rowCount){
       await client.query("ROLLBACK");
       return {created:false,workspace:existing.rows[0]};
@@ -393,7 +395,7 @@ async function workspaceBotData(pool:Pool,workspaceId:string,userId?:string) {
         businessInfo:{name,phone:"",whatsapp:"",email:"",address:"",website:"",instagram:"",intro:"",timezone:"Asia/Tehran"},
         hours:["شنبه","یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه"].map(day=>({day,enabled:false,open:"09:00",close:"18:00"})),
         booking:{enabled:false,slotMinutes:"30",advanceDays:"14",notes:"",resources:[],exceptions:[]},serviceDefaultsSeeded:false};
-      await pool.query("INSERT INTO public.bots(owner_id,workspace_id,template_key,business_name,display_name,config) VALUES($1,$2,'general',$3,$3,jsonb_build_object('businessData',$4::jsonb))",[workspace.rows[0].owner_user_id,workspaceId,name,JSON.stringify(data)]);
+      await pool.query("INSERT INTO public.bots(owner_id,workspace_id,template_key,business_name,display_name,config) VALUES($1,$2,'general',$3,$3,jsonb_build_object('businessData',$4::jsonb))",[workspace.rows[0].owner_user_id||userId,workspaceId,name,JSON.stringify(data)]);
       result=await pool.query("SELECT id,config,template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
     }
   }
