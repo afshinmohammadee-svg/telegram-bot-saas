@@ -268,19 +268,19 @@ async function handlePublicBotMessage(
     return true;
   }
   setContext?.({publicSlug:slug});
-  const result=await pool.query(\`SELECT w.id,w.name,w.slug,b.config,b.template_key
+  const result=await pool.query(`SELECT w.id,w.name,w.slug,b.config,b.template_key
     FROM public.workspaces w JOIN public.bots b ON b.workspace_id=w.id
-    WHERE w.slug=$1 AND w.status='active' ORDER BY b.updated_at DESC LIMIT 1\`,[slug]);
+    WHERE w.slug=$1 AND w.status='active' ORDER BY b.updated_at DESC LIMIT 1`,[slug]);
   if(!result.rowCount){
     await sendMessage(platform,token,update.chatId,"این صفحه کسب‌وکار در دسترس نیست یا هنوز فعال نشده است.");
     return true;
   }
   const workspace=result.rows[0],workspaceId=String(workspace.id),workspaceSlug=String(workspace.slug);
-  await pool.query(\`INSERT INTO public.public_bot_sessions(platform,external_user_id,external_chat_id,workspace_id,workspace_slug,display_name,username,last_seen_at)
+  await pool.query(`INSERT INTO public.public_bot_sessions(platform,external_user_id,external_chat_id,workspace_id,workspace_slug,display_name,username,last_seen_at)
     VALUES($1,$2,$3,$4,$5,$6,$7,now())
     ON CONFLICT(platform,external_user_id) DO UPDATE SET external_chat_id=EXCLUDED.external_chat_id,
       workspace_id=EXCLUDED.workspace_id,workspace_slug=EXCLUDED.workspace_slug,display_name=EXCLUDED.display_name,
-      username=EXCLUDED.username,last_seen_at=now()\`,
+      username=EXCLUDED.username,last_seen_at=now()`,
     [platform,update.senderId,update.chatId,workspaceId,workspaceSlug,update.displayName,update.username]);
   const config=workspace.config&&typeof workspace.config==="object"?workspace.config:{};
   const data=config.businessData&&typeof config.businessData==="object"?config.businessData:{};
