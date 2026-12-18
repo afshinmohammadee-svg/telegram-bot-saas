@@ -741,7 +741,7 @@ select option{
 .business-wizard-body{display:grid;gap:15px;min-height:220px;padding:4px 0 18px}
 .business-wizard-body>p{margin:0 0 3px;color:var(--muted,#829188);font-size:13px}
 .business-wizard-body>label{display:grid;gap:7px;font-size:12px;font-weight:600}
-.business-wizard-body input:not([type=file]),.business-wizard-body select,.business-wizard-body textarea{width:100%;min-height:42px;border:1px solid var(--line,#dce8df);border-radius:10px;background:var(--panel2,#f8faf8);color:inherit;padding:9px 11px;font:inherit}
+.business-wizard-body input:not([type=file]):not([type=checkbox]):not([type=radio]),.business-wizard-body select,.business-wizard-body textarea{width:100%;min-height:42px;border:1px solid var(--line,#dce8df);border-radius:10px;background:var(--panel2,#f8faf8);color:inherit;padding:9px 11px;font:inherit}
 .business-wizard-body input[type=file]{width:100%;padding:12px;border:1px dashed var(--line,#cddbd1);border-radius:10px;background:var(--panel2,#f8faf8);font:inherit}
 .business-wizard-body .business-check{display:flex;align-items:center;gap:9px}
 .business-icon-suggestions{display:flex;gap:8px;flex-wrap:wrap}
@@ -2539,7 +2539,7 @@ body{overflow-x:clip}
 .portal-wizard-catalog-remove{display:inline-flex;align-items:center;gap:5px;padding:7px 10px;border:1px solid #f1d4d1;border-radius:9px;background:#fff8f7;color:#a33b2f;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
 .portal-wizard-catalog-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
 .portal-wizard-catalog-grid>label{display:grid;align-content:start;gap:6px;min-width:0;color:var(--portal-text,#334155);font-size:11px;font-weight:700}
-.portal-wizard-catalog-grid input:not([type=file]),.portal-wizard-catalog-grid select,.portal-wizard-catalog-grid textarea{width:100%;min-width:0;min-height:40px;padding:9px 10px;border:1px solid var(--portal-border,#dbe2ea);border-radius:10px;background:var(--portal-surface,#fff);color:var(--portal-text,#172033);font:inherit;font-size:12px;box-sizing:border-box}
+.portal-wizard-catalog-grid input:not([type=file]):not([type=checkbox]):not([type=radio]),.portal-wizard-catalog-grid select,.portal-wizard-catalog-grid textarea{width:100%;min-width:0;min-height:40px;padding:9px 10px;border:1px solid var(--portal-border,#dbe2ea);border-radius:10px;background:var(--portal-surface,#fff);color:var(--portal-text,#172033);font:inherit;font-size:12px;box-sizing:border-box}
 .portal-wizard-catalog-grid textarea{min-height:68px;resize:vertical;line-height:1.8}
 .portal-wizard-catalog-wide{grid-column:1/-1}
 .portal-wizard-catalog-image{display:grid;align-content:start;gap:6px;min-width:0;color:var(--portal-text,#334155);font-size:11px;font-weight:700}
@@ -2772,4 +2772,22 @@ body{overflow-x:clip}
 @media(max-width:380px){
  .portal-wizard-catalog-add-buttons{grid-template-columns:1fr}
  .portal-wizard-catalog-summary-actions>span{display:none}
+}
+
+
+/* Modal layers are portalled to body; keep them viewport-bound and above app chrome. */
+.business-modal-backdrop{position:fixed!important;inset:0!important;width:100vw;height:100dvh;min-height:100vh;box-sizing:border-box;z-index:12000;overflow-y:auto;overscroll-behavior:contain}
+.business-wizard-modal{position:relative;flex:0 0 auto;max-height:calc(100dvh - 40px);max-height:calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overscroll-behavior:contain}
+.business-wizard-body input[type="checkbox"],.business-wizard-body input[type="radio"]{flex:0 0 17px!important;width:17px!important;height:17px!important;min-width:17px!important;min-height:17px!important;margin:0!important;padding:0!important;border:0!important;accent-color:var(--accent,#287c58)}
+.business-wizard-body .business-check{display:flex;align-items:center;gap:10px;min-height:36px;padding:8px 11px;border:1px solid var(--line,#e1e9e3);border-radius:11px;background:var(--panel2,#f8faf8);font-size:12px;line-height:1.8}
+.business-wizard-body .business-check input[type="checkbox"]{flex:0 0 17px!important}
+.business-wizard-body .business-form-grid .business-check{margin:0}
+.portal-wizard-catalog-available{display:flex!important;align-items:center!important;gap:10px!important;min-height:38px;padding:8px 11px!important;border:1px solid var(--portal-border,#dbe2ea);border-radius:10px;background:var(--portal-surface,#fff)}
+.portal-wizard-catalog-available input[type="checkbox"]{flex:0 0 17px!important;width:17px!important;height:17px!important;min-width:17px!important;min-height:17px!important;margin:0!important;padding:0!important;border:0!important;accent-color:var(--portal-accent,#0f766e)}
+@media(max-width:720px){
+ .business-modal-backdrop{padding: max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))!important;align-items:center!important}
+ .business-wizard-modal{width:min(100%,560px);max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));margin:auto;border-radius:20px;overflow:auto}
+ .business-wizard-modal .business-modal-head{position:sticky;top:-18px;z-index:4;padding:12px 0 10px;background:var(--panel,#fff)}
+ .business-wizard-modal .business-wizard-footer{position:sticky;bottom:-18px;z-index:4;padding:12px 0 calc(12px + env(safe-area-inset-bottom));background:var(--panel,#fff)}
+ .business-confirm-backdrop{align-items:center!important}
 }
