@@ -396,11 +396,14 @@ async function workspaceBotData(pool:Pool,workspaceId:string,userId?:string) {
     const workspace=await pool.query("SELECT owner_user_id,name FROM public.workspaces WHERE id=$1",[workspaceId]);
     if(workspace.rowCount){
       const name=String(workspace.rows[0].name||"کسب‌وکار");
+      const profile=await pool.query("SELECT profile_type FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+      const templateKey=String(profile.rows[0]?.profile_type||"general");
       const data={botBanner:"",menuItems:[],catalogItems:[],catalogCategories:[],catalogCategoriesManaged:false,knowledgeItems:[],
         businessInfo:{name,phone:"",whatsapp:"",email:"",address:"",website:"",instagram:"",intro:"",timezone:"Asia/Tehran"},
         hours:["شنبه","یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه"].map(day=>({day,enabled:false,open:"09:00",close:"18:00"})),
         booking:{enabled:false,slotMinutes:"30",advanceDays:"14",notes:"",resources:[],exceptions:[]},serviceDefaultsSeeded:false};
-      await pool.query("INSERT INTO public.bots(owner_id,workspace_id,template_key,business_name,display_name,config) VALUES($1,$2,'general',$3,$3,jsonb_build_object('businessData',$4::jsonb))",[workspace.rows[0].owner_user_id||userId,workspaceId,name,JSON.stringify(data)]);
+      await pool.query("INSERT INTO public.bots(owner_id,workspace_id,template_key,business_name,display_name,config) VALUES($1,$2,$3,$4,$4,jsonb_build_object('businessData',$5::jsonb))",[workspace.rows[0].owner_user_id||userId,workspaceId,templateKey,name,JSON.stringify(data)]);
+      await pool.query("INSERT INTO public.workspace_ai_settings(workspace_id,enabled,updated_by) VALUES($1,false,$2) ON CONFLICT(workspace_id) DO NOTHING",[workspaceId,userId]);
       result=await pool.query("SELECT id,config,template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
     }
   }
