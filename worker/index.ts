@@ -2917,7 +2917,7 @@ function bookingHoursForDate(data:any,resource:any,iso:string){
 async function bookingConflictRows(db:any,workspaceId:string,resources:any[],rangeStart:Date,rangeEnd:Date,publicScope=false){
   const ids=resources.map((r:any)=>String(r.id));
   if(publicScope)return db.query("SELECT resource_id,starts_at,ends_at,buffer_before_minutes,buffer_after_minutes FROM public.app_get_booking_resource_conflicts($1,$2::text[],$3,$4)",[workspaceId,ids,rangeStart.toISOString(),rangeEnd.toISOString()]);
-  return db.query("SELECT resource_id,starts_at,ends_at,buffer_before_minutes,buffer_after_minutes FROM public.business_reservations WHERE workspace_id=$1 AND (resource_id=ANY($2::text[]) OR resource_id IS NULL) AND status IN ('requested','confirmed') AND starts_at<($4::timestamptz + interval '4 hours') AND ends_at>($3::timestamptz - interval '4 hours')",[workspaceId,ids,rangeStart.toISOString(),rangeEnd.toISOString()]);
+  return db.query("SELECT assigned.resource_id,r.starts_at,r.ends_at,r.buffer_before_minutes,r.buffer_after_minutes FROM public.business_reservations r CROSS JOIN LATERAL unnest(CASE WHEN COALESCE(cardinality(r.resource_ids),0)>0 THEN r.resource_ids WHEN r.resource_id IS NOT NULL THEN ARRAY[r.resource_id] ELSE ARRAY[NULL::text] END) AS assigned(resource_id) WHERE r.workspace_id=$1 AND (assigned.resource_id=ANY($2::text[]) OR r.resource_id IS NULL) AND r.status IN ('requested','confirmed') AND r.starts_at<($4::timestamptz + interval '4 hours') AND r.ends_at>($3::timestamptz - interval '4 hours')",[workspaceId,ids,rangeStart.toISOString(),rangeEnd.toISOString()]);
 }
 function resourceHasCapacity(existing:any[],resource:any,starts:Date,ends:Date){
   const before=Math.max(0,Math.min(240,Number(resource.bufferBeforeMinutes)||0)),after=Math.max(0,Math.min(240,Number(resource.bufferAfterMinutes)||0));
@@ -2934,31 +2934,44 @@ function canTransitionReservationStatus(current:string,next:string){
   const transitions:Record<string,string[]>={requested:["confirmed","cancelled"],confirmed:["cancelled","completed"],cancelled:[],completed:[]};
   return (transitions[current]||[]).includes(next);
 }
-async function findAvailableBookingResource(db:any,workspaceId:string,data:any,service:any,startsAt:string|Date,endsAt:string|Date,publicScope=false){
-  const resources=bookingResourcesForService(data,service);if(!resources.length)return null;
+async function findAvailableBookingResources(db:any,workspaceId:string,groups:any[][],startsAt:string|Date,endsAt:string|Date,publicScope=false){
+  if(!groups.length||groups.some(group=>!group.length))return null;
+  const resources=Array.from(new Map(groups.flat().map((resource:any)=>[String(resource.id),resource])).values());
   const starts=new Date(startsAt),ends=new Date(endsAt),rows=await bookingConflictRows(db,workspaceId,resources,starts,ends,publicScope);
-  return resources.find((resource:any)=>resourceHasCapacity(rows.rows||[],resource,starts,ends))||null;
+  const selected=groups.map(group=>group.find((resource:any)=>resourceHasCapacity(rows.rows||[],resource,starts,ends))||null);
+  return selected.some((resource:any)=>!resource)?null:selected;
 }
 async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,service:any,onlyDate?:string,publicScope=false){
   const booking=data?.booking||{},timezone=bookingTimezone(data),advance=Math.max(1,Math.min(90,Number(booking.advanceDays)||14));
   const step=Math.max(5,Math.min(240,Number(booking.slotMinutes)||30)),duration=bookingDuration(service,step),today=localDateInZone(new Date(),timezone);
   const startDate=onlyDate||today,endDate=onlyDate||addIsoDays(today,advance),rangeStart=localDateTimeToUtc(startDate,"00:00",timezone),rangeEnd=localDateTimeToUtc(addIsoDays(endDate,1),"00:00",timezone);
-  const resources=bookingResourcesForService(data,service);if(!resources.length)return [];
+  const groups=bookingResourceGroupsForService(data,service);if(!groups.length||groups.some((group:any[])=>!group.length))return [];
+  const resources=Array.from(new Map(groups.flat().map((resource:any)=>[String(resource.id),resource])).values());
   const existing=await bookingConflictRows(pool,workspaceId,resources,rangeStart,rangeEnd,publicScope),rows:any[]=[],seenStarts=new Set<string>();
-  for(const resource of resources){
-    for(let offset=0;offset<=advance;offset++){
-      const iso=addIsoDays(today,offset);if(iso<startDate||iso>endDate)continue;
-      const schedule=bookingHoursForDate(data,resource,iso);if(!schedule)continue;
-      const [oh,om]=schedule.open.split(":").map(Number),[ch,cm]=schedule.close.split(":").map(Number),open=oh*60+om,close=ch*60+cm;
+  for(let offset=0;offset<=advance;offset++){
+    const iso=addIsoDays(today,offset);if(iso<startDate||iso>endDate)continue;
+    for(const seed of groups[0]){
+      const seedSchedule=bookingHoursForDate(data,seed,iso);if(!seedSchedule)continue;
+      const [oh,om]=seedSchedule.open.split(":").map(Number),[ch,cm]=seedSchedule.close.split(":").map(Number),open=oh*60+om,close=ch*60+cm;
       for(let minute=open;minute+duration<=close;minute+=step){
         const clock=String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0"),starts=localDateTimeToUtc(iso,clock,timezone),ends=new Date(starts.getTime()+duration*60000);
-        if(starts.getTime()<Date.now()+5*60000)continue;
+        if(starts.getTime()<Date.now()+5*60000||seenStarts.has(starts.toISOString()))continue;
         const parts=new Intl.DateTimeFormat("en-GB",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(starts),get=(key:string)=>parts.find((part:any)=>part.type===key)?.value||"";
         if(get("year")+"-"+get("month")+"-"+get("day")!==iso||get("hour")+":"+get("minute")!==clock)continue;
-        if(!resourceHasCapacity(existing.rows||[],resource,starts,ends)||seenStarts.has(starts.toISOString()))continue;
+        const selected:any[]=[];
+        for(const group of groups){
+          const candidate=group.find((resource:any)=>{
+            const hours=bookingHoursForDate(data,resource,iso);if(!hours)return false;
+            const startMinute=minute,openMinute=Number(hours.open.slice(0,2))*60+Number(hours.open.slice(3,5)),closeMinute=Number(hours.close.slice(0,2))*60+Number(hours.close.slice(3,5));
+            return startMinute>=openMinute&&startMinute+duration<=closeMinute&&resourceHasCapacity(existing.rows||[],resource,starts,ends);
+          });
+          if(!candidate)break;selected.push(candidate);
+        }
+        if(selected.length!==groups.length)continue;
         seenStarts.add(starts.toISOString());
-        const displayTime=new Intl.DateTimeFormat("fa-IR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(starts),resourceLabel=resources.length>1&&resource.name?" · "+String(resource.name).slice(0,20):"";
-        rows.push({label:bookingDateLabel(iso,today)+" · "+displayTime+resourceLabel,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString(),resourceId:String(resource.id),resourceName:String(resource.name||""),bufferBeforeMinutes:Number(resource.bufferBeforeMinutes)||0,bufferAfterMinutes:Number(resource.bufferAfterMinutes)||0});
+        const displayTime=new Intl.DateTimeFormat("fa-IR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(starts);
+        const names=selected.map((resource:any)=>String(resource.name||"")).filter(Boolean),resourceLabel=names.length?" · "+names.join(" + "):"";
+        rows.push({label:bookingDateLabel(iso,today)+" · "+displayTime+resourceLabel,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString(),resourceId:String(selected[0].id),resourceName:String(selected[0].name||""),resourceIds:selected.map((resource:any)=>String(resource.id)),resourceNames:names,bufferBeforeMinutes:Number(selected[0].bufferBeforeMinutes)||0,bufferAfterMinutes:Number(selected[0].bufferAfterMinutes)||0});
       }
     }
   }
