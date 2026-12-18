@@ -17,3 +17,11 @@
 ## Preview audit status — 2026-12-11
 
 The Neon Preview migration ledger contains the schema baseline and incremental versions 0011–0019. The current Worker deployment uses the Preview-only `app_preview_runtime` role and the current Preview branch. The current schema has RLS enabled on 68 of 73 public tables; the four Better Auth tables and `schema_migrations` are the five intentional non-RLS tables. The current migration runner is Preview-only and does not replay the historical `0002`–`0010` files or the date-stamped `migrations/` directory.
+
+
+## 0025 — Simultaneous staff and workstation bookings
+
+- Adds `business_reservations.resource_ids` while retaining `resource_id` as the legacy/primary assignment for compatibility.
+- Backfills existing reservations from `resource_id` and adds a GIN index for active multi-resource assignments.
+- Updates `app_get_booking_resource_conflicts` to return each assigned resource separately, so a single reservation blocks every staff member/workstation it uses.
+- Applied to Neon Preview branch `br-twilight-field-bhaplln6` on 2026-12-18; migration ledger version `0025` verified. Do not apply to Neon Main or Production without separate explicit approval.
