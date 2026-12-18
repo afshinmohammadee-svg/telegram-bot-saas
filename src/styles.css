@@ -3886,3 +3886,42 @@ body{overflow-x:clip}
 .portal-modal-bg .portal-modal .portal-wizard-section input[type="radio"] {
   accent-color: #4f46a5 !important;
 }
+
+
+/* Wizard first-step controls: remove the remaining legacy green from template icons and feature checkboxes. */
+.portal-modal-bg .portal-modal-templates .portal-template-icon,
+.portal-modal-bg .portal-modal-templates .portal-template-icon svg,
+.portal-modal-bg .portal-modal-templates button.chosen .portal-template-icon {
+  color: #4f46a5 !important;
+  background: #eeedfb !important;
+  border-color: #dedcf5 !important;
+}
+.portal-modal-bg .portal-modal-templates button.chosen {
+  border-color: #8984d0 !important;
+  box-shadow: 0 0 0 2px rgba(79,70,165,.10) !important;
+}
+.portal-modal-bg .portal-includes,
+.portal-modal-bg .portal-includes>svg {
+  color: #4f46a5 !important;
+}
+.portal-modal-bg .portal-wizard-feature-list label {
+  color: #41445b !important;
+  background: #fafafd !important;
+  border-color: #e4e4ef !important;
+}
+.portal-modal-bg .portal-wizard-feature-list input[type="checkbox"],
+.portal-modal-bg .portal-modal-templates input[type="checkbox"],
+.portal-modal-bg .portal-wizard-section input[type="checkbox"],
+.portal-modal-bg .portal-wizard-section input[type="radio"],
+.portal-modal-bg .portal-wizard-hour input[type="checkbox"],
+.portal-modal-bg .portal-staff-modal-options input[type="checkbox"] {
+  accent-color: #4f46a5 !important;
+}
+.portal-modal-bg .portal-modal-templates button svg,
+.portal-modal-bg .portal-modal-templates button.chosen svg {
+  color: #4f46a5 !important;
+}
+.portal-modal-bg .portal-wizard-section .lucide,
+.portal-modal-bg .portal-wizard-header-actions .lucide {
+  color: inherit;
+}
