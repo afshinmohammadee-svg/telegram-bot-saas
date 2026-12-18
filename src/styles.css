@@ -3572,3 +3572,123 @@ body{overflow-x:clip}
 @media(max-width:360px){
  .portal-wizard-catalog-add-buttons{grid-template-columns:minmax(0,1fr)!important}
 }
+
+
+/* FIX: previous palette overrides targeted wrappers that do not exist in this app.
+   Apply the new indigo / graphite palette to the real .portal and .root-panel DOM. */
+.portal{
+ --ink:#20243b!important;
+ --line:#e4e4ef!important;
+ background:#f3f3f8!important;
+ color:#20243b!important;
+}
+.portal-side{
+ background:#24243e!important;
+ color:#f4f3ff!important;
+ border-color:#373754!important;
+}
+.portal-logo>span,.portal-account>span,.portal-user-card>span{
+ background:#e9e8fb!important;color:#4f46a5!important
+}
+.portal-logo small,.portal-side-label,.portal-version{color:#aaa9c4!important}
+.portal-nav{color:#c0bfd6!important}
+.portal-nav:hover{background:#ffffff12!important;color:#fff!important}
+.portal-nav.active{background:#e9e8fb!important;color:#39327f!important}
+.portal-user-card{background:#2d2d49!important;border-color:#444461!important}
+.portal-user-card small,.portal-user-card em{color:#c1bfd6!important}
+.portal-support{background:#2d2d49!important;border-color:#444461!important}
+.portal-support>span{background:#424165!important;color:#dedcff!important}
+.portal-support p,.portal-support button{color:#c1bfd6!important}
+.portal-logout{border-color:#4b4a68!important;color:#d4d2e8!important}
+.portal-top{background:#fff!important;border-color:#e4e4ef!important}
+.portal-account>span{background:#eeedfb!important;color:#4f46a5!important}
+.portal-crumb{color:#85869b!important}
+.portal-crumb b{color:#353750!important}
+.portal-body{background:#f3f3f8!important}
+.portal-eyebrow{color:#5149a4!important}
+.portal-primary,.portal-hero-actions button:not(.portal-hero-link),
+.portal-modal-actions-right>button:last-child{
+ background:#4f46a5!important;color:#fff!important;border-color:#4f46a5!important;
+ box-shadow:0 6px 16px rgba(79,70,165,.2)!important
+}
+.portal-primary:hover,.portal-modal-actions-right>button:last-child:hover{
+ background:#39327f!important
+}
+.portal-notice{background:#f0effb!important;border-color:#dcdaf4!important;color:#403985!important}
+.portal-hero{
+ background:linear-gradient(112deg,#282746 0%,#4f46a5 62%,#7169c5 100%)!important;
+ box-shadow:0 13px 28px rgba(55,48,138,.16)!important
+}
+.portal-pill{color:#eeedff!important}
+.portal-pill i,.portal-hero-art>span i{background:#c9c6ff!important}
+.portal-hero-actions button:not(.portal-hero-link){background:#eeedfb!important;color:#39327f!important}
+.portal-hero-actions .portal-hero-link{background:#ffffff18!important;color:#fff!important}
+.portal-bot-icon{background:#eeedfb!important;color:#4f46a5!important}
+.portal-stat,.portal-workbench,.portal-setup-compact{
+ border-color:#e4e4ef!important;box-shadow:0 3px 14px rgba(35,34,72,.045)!important
+}
+.portal-stat-icon{background:#eeedfb!important;color:#4f46a5!important}
+.portal-stat b,.portal-workbench-head h2,.portal-setup-compact-head h2{color:#252640!important}
+.portal-stat small,.portal-stat em,.portal-heading p{color:#777990!important}
+.portal-workbench-kicker,.portal-setup-compact-kicker{color:#5149a4!important}
+.portal-workbench-summary>span,.portal-setup-compact-next{background:#f7f7fc!important;border-color:#e5e5ef!important}
+.portal-workbench-empty>span,.portal-setup-compact-next>span{background:#eeedfb!important;color:#4f46a5!important}
+.portal-setup-compact-progress i{background:#4f46a5!important}
+.portal-setup-compact-progress>span{background:#e7e6f3!important}
+.portal-wizard-header-actions>button{border-color:#e5e5ef!important;color:#575873!important}
+.portal-wizard-header-actions>button:hover{background:#f0effb!important;color:#4f46a5!important}
+.portal-wizard-header-actions .portal-wizard-sound{background:#eeedfb!important;color:#4f46a5!important}
+.portal-wizard-preview-trigger{background:#eeedfb!important;color:#403985!important;border-color:#dcdaf4!important}
+.portal-wizard-progress{background:#e9e8f2!important}
+.portal-wizard-progress i,.portal-wizard-progress>span,.portal-catalog-modal-progress>span{background:#4f46a5!important}
+.portal-wizard-section{color:#383950!important}
+.portal-wizard-section>p,.portal-wizard-section>small{color:#777990!important}
+.portal-wizard-hour,.portal-wizard-not-applicable{border-color:#e4e4ef!important;background:#fafafd!important}
+.portal-wizard-hour input[type=checkbox],.portal-wizard-toggle input,
+.portal-wizard-catalog-available input,.portal-catalog-modal-available input{accent-color:#4f46a5!important}
+.portal-wizard-coach{border-color:#dedcf5!important;background:linear-gradient(135deg,#f0effb,#fafaff)!important}
+.portal-wizard-coach>span{background:#e4e2fa!important;color:#4f46a5!important}
+.portal-wizard-coach b,.portal-wizard-not-applicable b{color:#39327f!important}
+.portal-wizard-coach small,.portal-wizard-not-applicable p{color:#777990!important}
+.portal-wizard-celebration{border-color:#dedcf5!important;background:#f0effb!important;color:#403985!important}
+.portal-wizard-confetti{color:#7169c5!important}
+.portal-wizard-modal .portal-modal-actions-right>button:last-child,
+.portal-modal-actions-right>button:last-child{background:#4f46a5!important}
+.portal-modal-actions-right>.portal-wizard-skip{border-color:#e4e4ef!important;color:#575873!important}
+.portal-wizard-catalog-add-buttons>button{background:#f2f1fc!important;border-color:#d9d7f0!important;color:#403985!important}
+.portal-wizard-catalog-add-buttons>button:hover{background:#e9e8fb!important;border-color:#b9b5e5!important}
+.portal-wizard-catalog-card,.portal-wizard-resource-empty,.portal-wizard-staff-card,
+.portal-wizard-workstation,.portal-catalog-modal-available{
+ border-color:#e4e4ef!important;background:#fff!important
+}
+.portal-wizard-catalog-summary-actions>button{color:#403985!important;border-color:#e4e4ef!important;background:#f7f7fc!important}
+.portal-wizard-catalog-summary-actions>button.portal-wizard-catalog-remove{color:#bd5260!important;background:#fff7f7!important}
+.portal-catalog-modal-backdrop{background:rgba(25,24,51,.62)!important}
+.portal-catalog-modal-progress{background:#e9e8f2!important}
+.portal-catalog-modal>header h3{color:#252640!important}
+.portal-catalog-modal-grid>label,.portal-catalog-modal-image{color:#575873!important}
+.portal-catalog-modal-grid input:not([type=file]):not([type=checkbox]),
+.portal-catalog-modal-grid select,.portal-catalog-modal-grid textarea{
+ border-color:#e1e1ed!important;background:#fafafd!important;color:#252640!important
+}
+.portal-catalog-modal>footer button:last-child{background:#4f46a5!important;border-color:#4f46a5!important;color:#fff!important}
+.portal-catalog-modal-available{background:#f7f7fc!important}
+.portal input:focus,.portal select:focus,.portal textarea:focus,
+.portal-modal input:focus,.portal-modal select:focus,.portal-modal textarea:focus{
+ border-color:#8984d0!important;box-shadow:0 0 0 3px rgba(79,70,165,.12)!important
+}
+/* Super-admin now shares the same accent; remove the previous gold treatment. */
+.root-panel{background:#f3f3f8!important;color:#20243b!important}
+.root-side{background:#24243e!important;color:#f4f3ff!important}
+.root-brand>span,.root-top>div>i{background:#eeedfb!important;color:#4f46a5!important}
+.root-side-caption,.root-brand small{color:#aaa9c4!important}
+.root-nav{color:#c0bfd6!important}
+.root-nav:hover{background:#ffffff12!important;color:#fff!important}
+.root-nav.active{background:#e9e8fb!important;color:#39327f!important}
+.root-admin-card{background:#2d2d49!important;border-color:#444461!important;color:#dedcff!important}
+.root-top{border-color:#e4e4ef!important}
+.root-title small{color:#5149a4!important}
+.root-hero{background:linear-gradient(115deg,#eeedfb,#f8f8fc)!important;border-color:#dedcf5!important}
+.root-hero-icon,.root-status-badge{background:#eeedfb!important;color:#4f46a5!important;border-color:#dedcf5!important}
+.root-action-button.root-action-primary{background:#4f46a5!important;border-color:#4f46a5!important;color:#fff!important}
+.root-inline-action,.root-card header button{background:#f7f7fc!important;border-color:#e4e4ef!important;color:#575873!important}
