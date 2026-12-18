@@ -3692,3 +3692,61 @@ body{overflow-x:clip}
 .root-hero-icon,.root-status-badge{background:#eeedfb!important;color:#4f46a5!important;border-color:#dedcf5!important}
 .root-action-button.root-action-primary{background:#4f46a5!important;border-color:#4f46a5!important;color:#fff!important}
 .root-inline-action,.root-card header button{background:#f7f7fc!important;border-color:#e4e4ef!important;color:#575873!important}
+
+
+/* Sidebar accessibility correction: switch to a light neutral surface with high-contrast labels. */
+.portal-side{
+ background:#f7f7fb!important;
+ color:#25263b!important;
+ border-right:1px solid #e1e2ec!important;
+ box-shadow:2px 0 18px rgba(30,32,65,.035)!important;
+}
+.portal-side *{text-shadow:none!important}
+.portal-logo,.portal-logo b,.portal-logo strong{color:#25263b!important}
+.portal-logo small,.portal-side-label,.portal-version{color:#666a80!important;opacity:1!important}
+.portal-logo>span,.portal-account>span,.portal-user-card>span{
+ background:#e9e8fb!important;color:#37308a!important
+}
+.portal-nav{
+ color:#41445b!important;
+ background:transparent!important;
+ opacity:1!important;
+}
+.portal-nav,.portal-nav span,.portal-nav b,.portal-nav small,.portal-nav svg,.portal-nav i{
+ color:inherit!important;opacity:1!important
+}
+.portal-nav:hover{
+ color:#302b70!important;background:#eae9f8!important
+}
+.portal-nav.active{
+ color:#fff!important;background:#4f46a5!important;
+ box-shadow:0 4px 10px rgba(79,70,165,.16)!important
+}
+.portal-nav.active *{color:#fff!important;opacity:1!important}
+.portal-user-card{
+ background:#fff!important;border:1px solid #e1e2ec!important;color:#25263b!important;
+}
+.portal-user-card b,.portal-user-card strong,.portal-user-card span{color:#25263b!important;opacity:1!important}
+.portal-user-card small,.portal-user-card em{color:#62667d!important;opacity:1!important}
+.portal-support{
+ background:#fff!important;border:1px solid #e1e2ec!important;color:#30334a!important
+}
+.portal-support p,.portal-support button{color:#555970!important;opacity:1!important}
+.portal-support>span{background:#eeedfb!important;color:#403985!important}
+.portal-logout{background:#fff!important;border:1px solid #dedfea!important;color:#555970!important}
+.portal-logout:hover{background:#f0effb!important;color:#37308a!important}
+.root-side{
+ background:#f7f7fb!important;color:#25263b!important;
+ border-right:1px solid #e1e2ec!important;
+ box-shadow:2px 0 18px rgba(30,32,65,.035)!important
+}
+.root-side *{text-shadow:none!important}
+.root-brand,.root-brand b,.root-brand strong{color:#25263b!important}
+.root-side-caption,.root-brand small{color:#666a80!important;opacity:1!important}
+.root-nav{color:#41445b!important;background:transparent!important;opacity:1!important}
+.root-nav,.root-nav span,.root-nav b,.root-nav small,.root-nav svg,.root-nav i{color:inherit!important;opacity:1!important}
+.root-nav:hover{background:#eae9f8!important;color:#302b70!important}
+.root-nav.active{background:#4f46a5!important;color:#fff!important;box-shadow:0 4px 10px rgba(79,70,165,.16)!important}
+.root-nav.active *{color:#fff!important;opacity:1!important}
+.root-admin-card{background:#fff!important;border:1px solid #e1e2ec!important;color:#25263b!important}
+.root-admin-card *{color:inherit!important;opacity:1!important}
