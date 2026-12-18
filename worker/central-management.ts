@@ -609,6 +609,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
     const labels:Record<string,string>={"فروشگاه":"shop","shop":"shop","سالن زیبایی":"beauty","زیبایی":"beauty","beauty":"beauty","کلینیک":"clinic","clinic":"clinic","رستوران":"restaurant","restaurant":"restaurant","بیمه":"insurance","insurance":"insurance","املاک":"realestate","realestate":"realestate","آموزش":"education","education":"education","عمومی":"general","general":"general"};
     const next=labels[profileMatch[1].trim()];
     if(!next)return "نوع کسب‌وکار شناخته نشد. گزینه‌ها: فروشگاه، سالن زیبایی، کلینیک، رستوران، بیمه، املاک، آموزش، عمومی.";
+    await workspaceBotData(pool,workspaceId,userId);
     await pool.query("UPDATE public.business_profiles SET is_active=false,updated_at=now() WHERE workspace_id=$1 AND is_active=true AND profile_type<>$2",[workspaceId,next]);
     await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,is_active) VALUES($1,$2,true) ON CONFLICT(workspace_id,profile_type) DO UPDATE SET is_active=true,updated_at=now()",[workspaceId,next]);
     await pool.query("UPDATE public.bots SET template_key=$2,updated_at=now() WHERE workspace_id=$1",[workspaceId,next]);
