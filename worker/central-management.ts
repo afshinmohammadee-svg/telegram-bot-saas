@@ -194,26 +194,29 @@ export async function managementLinkStatusApi(request: Request, pool: Pool, auth
     "SELECT platform,username,display_name,linked_at,last_seen_at FROM public.management_channel_accounts WHERE user_id=$1 ORDER BY platform",
     [userId]
   );
-  const botInfo = await pool.query("SELECT bot_username,status FROM public.app_public_management_bot_info('telegram')");
-  const botUsername = botInfo.rows[0]?.status === "active" && typeof botInfo.rows[0]?.bot_username === "string"
-    ? String(botInfo.rows[0].bot_username).replace(/^@/, "") : "";
+  const botInfo = await pool.query("SELECT platform,bot_username,status FROM public.central_bot_integrations WHERE status='active' ORDER BY platform");
   const workspaces = await pool.query(`SELECT DISTINCT w.id,w.name,w.slug
     FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
     WHERE w.owner_user_id=$1 OR (m.user_id=$1 AND m.role IN ('owner','admin','manager'))
     ORDER BY w.name,w.created_at`, [userId]);
-  const publicBotLinks = /^[A-Za-z0-9_]{5,32}$/.test(botUsername)
-    ? workspaces.rows.map((workspace:any) => ({
-        workspaceId: String(workspace.id), workspaceName: String(workspace.name),
-        url: `https://t.me/${botUsername}?start=biz_${encodeURIComponent(String(workspace.slug))}`
-      }))
-    : [];
+  const publicBotLinks = workspaces.rows.flatMap((workspace:any) => botInfo.rows.flatMap((bot:any) => {
+    const platform = String(bot.platform) as Platform;
+    const username = String(bot.bot_username || "").replace(/^@/, "");
+    const valid = platform === "telegram" ? /^[A-Za-z0-9_]{5,32}$/.test(username) : /^[A-Za-z0-9_]{3,64}$/.test(username);
+    if (!valid || !platforms.includes(platform)) return [];
+    const slug = String(workspace.slug);
+    const command = platform === "telegram" ? `/start biz_${slug}` : `شروع biz_${slug}`;
+    const url = platform === "telegram" ? `https://t.me/${username}?start=biz_${encodeURIComponent(slug)}`
+      : platform === "bale" ? `https://ble.ir/${username}` : `https://rubika.ir/${username}`;
+    return [{ workspaceId:String(workspace.id),workspaceName:String(workspace.name),platform,platformLabel:platform==="telegram"?"تلگرام":platform==="bale"?"بله":"روبیکا",username,url,command,requiresCommand:platform!=="telegram" }];
+  }));
   return json({ accounts: result.rows.map(row => ({
     platform: String(row.platform),
     username: typeof row.username === "string" ? row.username : null,
     displayName: typeof row.display_name === "string" ? row.display_name : null,
     linkedAt: row.linked_at ?? null,
     lastSeenAt: row.last_seen_at ?? null,
-  })), publicBot: { username: botUsername || null, links: publicBotLinks } });
+  })), publicBot: { links: publicBotLinks } });
 }
 
 function normalizeUpdate(platform: Platform, body: Record<string, any>) {
@@ -894,7 +897,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
   const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_key", [platform, update.updateKey]);
   if (!dedupe.rowCount) return json({ ok: true, duplicate: true });
-  const publicStart = update.text.match(/^\/start(?:@[a-z0-9_]+)?\s+biz_([A-Za-z0-9_-]{3,100})$/i);
+  const publicStart = update.text.match(/^(?:\/start(?:@[a-z0-9_]+)?|start|شروع)\\s+biz_([A-Za-z0-9_-]{3,100})$/i);
   if (publicStart) {
     await handlePublicBotMessage(pool,platform,token,update,env,publicStart[1],patch=>setRequestContext?.(patch));
     return json({ok:true,publicBusiness:true});
