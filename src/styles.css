@@ -2791,3 +2791,43 @@ body{overflow-x:clip}
  .business-wizard-modal .business-wizard-footer{position:sticky;bottom:-18px;z-index:4;padding:12px 0 calc(12px + env(safe-area-inset-bottom));background:var(--panel,#fff)}
  .business-confirm-backdrop{align-items:center!important}
 }
+
+
+/* Final modal spacing pass: preserve an outer gutter on compact screens. */
+@media(max-width:720px){
+ .business-modal-backdrop{
+  padding:12px!important;
+  align-items:flex-end!important;
+  justify-content:center!important;
+ }
+ .business-wizard-modal,
+ .business-product-wizard{
+  width:100%!important;
+  max-width:600px!important;
+  max-height:calc(90dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;
+  border-radius:22px!important;
+  padding:18px!important;
+  margin:0!important;
+ }
+ .business-modal-head{
+  margin:-18px -18px 0!important;
+  padding:16px 18px!important;
+  border-radius:22px 22px 0 0;
+ }
+ .business-wizard-progress{
+  margin-right:-18px!important;
+  margin-left:-18px!important;
+ }
+ .business-wizard-body{
+  padding:12px 0 18px!important;
+ }
+ .business-wizard-footer{
+  margin:0 -18px -18px!important;
+  padding:12px 18px calc(12px + env(safe-area-inset-bottom))!important;
+  border-radius:0 0 22px 22px;
+ }
+ .business-confirm-backdrop{
+  padding:16px!important;
+  align-items:center!important;
+ }
+}
