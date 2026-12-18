@@ -551,6 +551,11 @@ async function managementWorkspaceFeatureEnabled(pool:Pool,workspaceId:string,fe
   );
   return Boolean(result.rowCount&&result.rows[0].features?.[feature]===true);
 }
+async function canManageWorkspace(pool:Pool,workspaceId:string,userId:string) {
+  const result=await pool.query(`SELECT EXISTS(SELECT 1 FROM public.workspaces w WHERE w.id=$1 AND w.owner_user_id=$2)
+    OR EXISTS(SELECT 1 FROM public.workspace_members m WHERE m.workspace_id=$1 AND m.user_id=$2 AND m.role IN ('owner','admin')) AS allowed`,[workspaceId,userId]);
+  return result.rows[0]?.allowed===true;
+}
 async function handleCommand(pool: Pool, workspaceId: string, userId:string, text: string, profileType: string, env:Env) {
   const normalized = normalizeText(text);
   if (/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalized)) {
@@ -561,6 +566,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
   }
   const profileMatch=normalized.match(/^(?:نوع کسب(?:‌|\s)?و(?:‌|\s)?کار|پروفایل کسب(?:‌|\s)?و(?:‌|\s)?کار)\s+(.+)$/);
   if(profileMatch){
+    if(!(await canManageWorkspace(pool,workspaceId,userId)))return "برای تغییر نوع کسب‌وکار، دسترسی مدیر یا مالک فضای کاری لازم است.";
     const labels:Record<string,string>={"فروشگاه":"shop","shop":"shop","سالن زیبایی":"beauty","زیبایی":"beauty","beauty":"beauty","کلینیک":"clinic","clinic":"clinic","رستوران":"restaurant","restaurant":"restaurant","بیمه":"insurance","insurance":"insurance","املاک":"realestate","realestate":"realestate","آموزش":"education","education":"education","عمومی":"general","general":"general"};
     const next=labels[profileMatch[1].trim()];
     if(!next)return "نوع کسب‌وکار شناخته نشد. گزینه‌ها: فروشگاه، سالن زیبایی، کلینیک، رستوران، بیمه، املاک، آموزش، عمومی.";
@@ -570,6 +576,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
   }
   const renameMatch=normalized.match(/^نام کسب(?:‌|\s)?و(?:‌|\s)?کار\s+(.+)$/);
   if(renameMatch){
+    if(!(await canManageWorkspace(pool,workspaceId,userId)))return "برای تغییر نام کسب‌وکار، دسترسی مدیر یا مالک فضای کاری لازم است.";
     const name=renameMatch[1].trim().slice(0,120);
     if(name.length<2)return "نام کسب‌وکار باید حداقل دو نویسه باشد.";
     await pool.query("UPDATE public.workspaces SET name=$2,updated_at=now() WHERE id=$1",[workspaceId,name]);
@@ -587,6 +594,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
   if (/^(?:📘\s*)?(?:دانش کسب‌وکار|اطلاعات هوشمند)$/.test(normalized)) return showKnowledge(pool,workspaceId);
   const itemMatch=normalized.match(/^(افزودن محصول|محصول جدید|افزودن خدمت|خدمت جدید)\s+(.+)$/);
   if(itemMatch){
+    if(!(await canManageWorkspace(pool,workspaceId,userId)))return "برای افزودن کالا یا خدمت، دسترسی مدیر یا مالک فضای کاری لازم است.";
     const itemType=itemMatch[1].includes("محصول")?"product":"service";
     const name=itemMatch[2].trim().slice(0,180);
     if(name.length<2)return "نام کالا یا خدمت باید حداقل دو نویسه باشد.";
@@ -595,6 +603,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
   }
   const knowledgeMatch=text.match(/^ثبت دانش\s+([^|]{1,180})\s*\|\s*([\s\S]{1,30000})$/i);
   if(knowledgeMatch){
+    if(!(await canManageWorkspace(pool,workspaceId,userId)))return "برای ویرایش دانش کسب‌وکار، دسترسی مدیر یا مالک فضای کاری لازم است.";
     const title=knowledgeMatch[1].trim(),content=knowledgeMatch[2].trim();
     if(!title||!content)return "عنوان و متن دانش را کامل وارد کن.";
     await pool.query("INSERT INTO public.workspace_knowledge_documents(workspace_id,document_type,title,content,status,created_by,updated_by) VALUES($1,'general',$2,$3,'active',$4,$4)",[workspaceId,title,content,userId]);
