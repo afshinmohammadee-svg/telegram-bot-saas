@@ -106,6 +106,7 @@ const resourceCapacityId = testId + "-resource-capacity";
 const disabledResourceId = testId + "-resource-disabled";
 const dualStaffId = testId + "-staff-dual";
 const workstationId = testId + "-workstation";
+const wrongWorkstationId = testId + "-wrong-workstation";
 const testCategoryId = testId + "-category";
 const testMenuItemId = testId + "-menu-action";
 const firstServiceName = "QA رزرو ۴۵ دقیقه‌ای " + testId;
@@ -133,7 +134,7 @@ try {
     ...originalData,
     booking: {
       ...(originalData.booking || {}),
-      resources: [...(originalData.booking?.resources || []), makeResource(resourceAId, "QA منبع الف", 15), makeResource(resourceBId, "QA منبع ب"), makeResource(resourceCapacityId, "QA منبع با ظرفیت دو", 0, 2), makeResource(disabledResourceId, "QA منبع غیرفعال", 0, 1, false), makeResource(dualStaffId, "QA پرسنل دوم"), makeResource(workstationId, "QA صندلی آرایش", 0, 1, true, "workstation", "chair")],
+      resources: [...(originalData.booking?.resources || []), makeResource(resourceAId, "QA منبع الف", 15), makeResource(resourceBId, "QA منبع ب"), makeResource(resourceCapacityId, "QA منبع با ظرفیت دو", 0, 2), makeResource(disabledResourceId, "QA منبع غیرفعال", 0, 1, false), { ...makeResource(dualStaffId, "QA پرسنل دوم"), serviceIds: [dualServiceId], workstationIds: [workstationId] }, { ...makeResource(workstationId, "QA صندلی آرایش", 0, 1, true, "workstation", "chair"), serviceIds: [dualServiceId] }, { ...makeResource(wrongWorkstationId, "QA لاین نامرتبط", 0, 1, true, "workstation", "chair"), serviceIds: [dualServiceId] }],
     },
     catalogCategories: [...(originalData.catalogCategories || []), { id: testCategoryId, name: "دسته منوی آزمایشی", icon: "🧪", image: "" }],
     menuItems: canAddTestMenuItem ? [...(originalData.menuItems || []), { id: testMenuItemId, title: "نمایش دسته آزمایشی", description: "", parent: "", actionType: "catalog_category", sourceType: "catalog_category", sourceId: testCategoryId, sortOrder: 9999, enabled: true }] : (originalData.menuItems || []),
@@ -144,7 +145,7 @@ try {
       makeService(bufferServiceId, bufferServiceName, "۲۰ دقیقه", [resourceAId]),
       makeService(capacityServiceId, capacityServiceName, "۲۰ دقیقه", [resourceCapacityId]),
       makeService(disabledServiceId, disabledServiceName, "۲۰ دقیقه", [disabledResourceId]),
-      { ...makeService(dualServiceId, dualServiceName, "۳۰ دقیقه"), resourceRequirements: ["staff", "workstation"], resourceGroups: { staff: [dualStaffId], workstation: [workstationId] } },
+      { ...makeService(dualServiceId, dualServiceName, "۳۰ دقیقه"), resourceRequirements: ["staff", "workstation"], resourceGroups: { staff: [dualStaffId], workstation: [workstationId, wrongWorkstationId] } },
     ],
   };
   dataWasChanged = true;
@@ -290,6 +291,7 @@ try {
   const dualReservationId = dualBooking.body.reservation?.id || "";
   if (dualReservationId) reservationIds.push(dualReservationId);
   assert.deepEqual((dualBooking.body.reservation?.resource_ids || []).sort(), [dualStaffId, workstationId].sort(), "The reservation must persist both the assigned staff and workstation.");
+  assert.ok(!(dualBooking.body.reservation?.resource_ids || []).includes(wrongWorkstationId), "A staff member must not be paired with a workstation line that is not assigned to them.");
   const duplicateDualBooking = await api("/api/business-reservations", { method: "POST", body: { customerName: "مشتری تداخل دو منبع", customerPhone: "09000000006", serviceId: dualServiceId, date: selected.date, time: selected.time } });
   assert.equal(duplicateDualBooking.status, 409, "A second booking must be blocked when either required resource is occupied.");
 
@@ -371,7 +373,7 @@ try {
     if (restore.status !== 200) cleanupError = new Error("Could not restore the original Preview business data: " + JSON.stringify(restore.body));
     else {
       const verify = await api("/api/business-data");
-      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)) || (verify.body.businessData.booking?.resources || []).some(resource => [resourceAId, resourceBId, resourceCapacityId, disabledResourceId, dualStaffId, workstationId].includes(resource.id)) || (verify.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId) || (verify.body.businessData.menuItems || []).some(item => item.id === testMenuItemId)) {
+      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)) || (verify.body.businessData.booking?.resources || []).some(resource => [resourceAId, resourceBId, resourceCapacityId, disabledResourceId, dualStaffId, workstationId, wrongWorkstationId].includes(resource.id)) || (verify.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId) || (verify.body.businessData.menuItems || []).some(item => item.id === testMenuItemId)) {
         cleanupError = new Error("Temporary service fixtures remained after cleanup.");
       }
     }
