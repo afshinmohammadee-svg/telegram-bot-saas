@@ -897,7 +897,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
   const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_key", [platform, update.updateKey]);
   if (!dedupe.rowCount) return json({ ok: true, duplicate: true });
-  const publicStart = update.text.match(/^(?:\/start(?:@[a-z0-9_]+)?|start|شروع)\\s+biz_([A-Za-z0-9_-]{3,100})$/i);
+  const publicStart = update.text.match(/^(?:\/start(?:@[a-z0-9_]+)?|start|شروع)\s+biz_([A-Za-z0-9_-]{3,100})$/i);
   if (publicStart) {
     await handlePublicBotMessage(pool,platform,token,update,env,publicStart[1],patch=>setRequestContext?.(patch));
     return json({ok:true,publicBusiness:true});
