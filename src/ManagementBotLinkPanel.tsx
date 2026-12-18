@@ -93,7 +93,7 @@ export default function ManagementBotLinkPanel() {
     </div>}
     {publicBotLinks.length > 0 && <div className="management-link-result">
       <b><MessageCircle size={16}/> لینک ربات عمومی کسب‌وکار</b>
-      <p>برای هر کسب‌وکار، لینک جداگانه هر سه پیام‌رسان ساخته می‌شود. در تلگرام با بازکردن لینک، کسب‌وکار خودکار انتخاب می‌شود؛ در بله و روبیکا پس از بازکردن ربات، دستور شروع همان کسب‌وکار را هم ارسال کن. مشتری نیازی به حساب یا ربات اختصاصی ندارد.</p>
+      <p>برای هر کسب‌وکار، لینک جداگانه هر سه پیام‌رسان ساخته می‌شود. در تلگرام و بله با بازکردن لینک، کسب‌وکار خودکار انتخاب می‌شود؛ در روبیکا پس از بازکردن ربات، دستور شروع همان کسب‌وکار را هم ارسال کن. مشتری نیازی به حساب یا ربات اختصاصی ندارد.</p>
       {publicBotLinks.map(item => {
         const key = item.workspaceId + "-" + item.platform;
         return <div className="management-link-copy-row" key={key}>
