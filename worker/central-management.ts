@@ -281,7 +281,7 @@ async function createFirstWorkspace(pool:Pool,userId:string,platform:Platform,ex
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
-    const existing=await client.query(`SELECT DISTINCT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
+    const existing=await client.query(`SELECT DISTINCT w.id,w.name,w.created_at FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
       WHERE w.owner_user_id=$1 OR (m.user_id=$1 AND m.role IN ('owner','admin','manager'))
       ORDER BY w.created_at LIMIT 1`,[userId]);
     if(existing.rowCount){
