@@ -2722,3 +2722,54 @@ body{overflow-x:clip}
  .business-wizard-actions{grid-template-columns:minmax(0,1fr)}
 }
 
+
+
+/* Catalog redesign: compact summaries, spacious forms, and mobile-first modal behavior. */
+.portal-wizard-catalog-details{min-width:0}
+.portal-wizard-catalog-details>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;list-style:none;cursor:pointer}
+.portal-wizard-catalog-details>summary::-webkit-details-marker{display:none}
+.portal-wizard-catalog-summary-main{display:grid;gap:4px;min-width:0}
+.portal-wizard-catalog-summary-main>b{color:var(--portal-text,#172033);font-size:13px;overflow-wrap:anywhere}
+.portal-wizard-catalog-summary-main>small{color:var(--portal-muted,#64748b);font-size:11px}
+.portal-wizard-catalog-summary-actions{display:flex;align-items:center;gap:8px;flex:none;color:var(--portal-accent,#176b55);font-size:11px;font-weight:800}
+.portal-wizard-catalog-details[open]>summary{padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--portal-border,#e2e8f0)}
+.portal-wizard-catalog-card{overflow:hidden}
+.portal-wizard-catalog-add-buttons>button{flex:1}
+.business-confirm-backdrop{z-index:11000}
+.business-confirm-dialog{width:min(100%,420px);padding:24px;border:1px solid var(--line,#dce8df);border-radius:22px;background:var(--panel,#fff);color:var(--text,#26372e);box-shadow:0 24px 80px #0005;text-align:center}
+.business-confirm-icon{display:grid;place-items:center;width:52px;height:52px;margin:0 auto 12px;border-radius:16px;background:#fff0ed;color:#b4473c}
+.business-confirm-dialog h3{margin:0 0 8px;font-size:17px}
+.business-confirm-dialog p{margin:0;color:var(--muted,#718379);font-size:13px;line-height:1.9}
+.business-confirm-actions{display:flex;justify-content:center;gap:9px;margin-top:20px}
+.business-confirm-actions button{min-height:42px;padding:0 16px}
+.business-confirm-actions .business-delete{border:1px solid #efc8c2;border-radius:10px;background:#fff3f1;color:#a33b2f;font:800 12px 'Vazirmatn',sans-serif;cursor:pointer}
+.business-savebar .is-saving{color:#176b55;font-weight:800}
+.portal-scroll-top{bottom:88px}
+@media(max-width:720px){
+ .portal-scroll-top{left:14px;bottom:112px}
+ .business-modal-backdrop{padding:0;align-items:flex-end}
+ .business-wizard-modal{width:100%;max-height:min(92dvh,820px);padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;overflow:auto;overscroll-behavior:contain}
+ .business-modal-head{position:sticky;top:-18px;z-index:3;margin:-18px -16px 0;padding:16px;background:var(--panel,#fff);border-bottom:1px solid var(--line,#e5ebe7)}
+ .business-modal-head h3{font-size:17px;line-height:1.6}
+ .business-wizard-progress{position:sticky;top:66px;z-index:2;margin:0 -16px 14px;border-radius:0}
+ .business-wizard-body{min-height:0;gap:13px;padding:5px 0 20px}
+ .business-wizard-body>label{font-size:12px;line-height:1.8}
+ .business-wizard-body input:not([type=file]),.business-wizard-body select,.business-wizard-body textarea{min-height:46px;font-size:14px}
+ .business-wizard-footer{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));z-index:4;margin:0 -16px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--panel,#fff);box-shadow:0 -8px 20px rgba(20,40,30,.07)}
+ .business-wizard-actions{flex:1}
+ .business-wizard-actions button{flex:1;min-height:44px}
+ .business-confirm-backdrop{padding:16px;align-items:center}
+ .business-confirm-dialog{padding:22px 18px;border-radius:20px}
+ .portal-wizard-catalog-card{padding:0;border-radius:15px}
+ .portal-wizard-catalog-details>summary{min-height:66px;padding:8px 2px}
+ .portal-wizard-catalog-grid{grid-template-columns:1fr;gap:13px}
+ .portal-wizard-catalog-grid>label{font-size:12px}
+ .portal-wizard-catalog-grid input:not([type=file]),.portal-wizard-catalog-grid select,.portal-wizard-catalog-grid textarea{min-height:46px;font-size:14px}
+ .portal-wizard-catalog-add-buttons{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+ .portal-wizard-catalog-add-buttons>button{min-height:48px;padding:8px;font-size:12px}
+ .portal-wizard-catalog-adds>small{font-size:11px}
+}
+@media(max-width:380px){
+ .portal-wizard-catalog-add-buttons{grid-template-columns:1fr}
+ .portal-wizard-catalog-summary-actions>span{display:none}
+}
