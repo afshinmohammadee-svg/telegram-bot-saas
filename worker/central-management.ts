@@ -678,7 +678,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
     if(!bot)return "ابتدا دستیار داخلی این فضای کاری را راه‌اندازی کن.";
     const items=Array.isArray(bot.data.knowledgeItems)?bot.data.knowledgeItems:[];
     if(items.length>=200)return "سهمیه ۲۰۰ مدخل دانش تکمیل شده است.";
-    const id="mgmt-"+randomBytes(8).toString("hex)";
+    const id="mgmt-"+randomBytes(8).toString("hex");
     items.push({id,title,content,category:"faq",sourceLabel:"ثبت‌شده در ربات مدیریت",updatedAt:new Date().toISOString(),enabled:true});
     bot.data.knowledgeItems=items;
     await saveWorkspaceBotData(pool,workspaceId,bot.botId,bot.data);
