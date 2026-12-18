@@ -672,7 +672,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
     await saveWorkspaceBotData(pool,workspaceId,bot.botId,bot.data);
     return (itemType==="product"?"محصول":"خدمت")+" «"+name+"» به کاتالوگ اصلی کسب‌وکار اضافه شد."+(price?" قیمت: "+Number(price).toLocaleString("fa-IR")+" تومان.":" برای ثبت قیمت، مورد را با «افزودن محصول نام | قیمت» دوباره اضافه نکن؛ قیمت را از پنل کاتالوگ ویرایش کن.")+" برای مشاهده، «کاتالوگ» را بفرست.";
   }
-  const knowledgeMatch=text.match(/^ثبت دانش\s+([^|]{1,180})\s*\|\s*([\s\S]{1,30000})$/i);
+  const knowledgeMatch=text.match(/^ثبت دانش\s+([^|]{1,180})\s*\|\s*([\s\S]{1,5000})$/i);
   if(knowledgeMatch){
     if(!(await canManageWorkspace(pool,workspaceId,userId)))return "برای ویرایش دانش کسب‌وکار، دسترسی مدیر یا مالک فضای کاری لازم است.";
     const title=knowledgeMatch[1].trim(),content=knowledgeMatch[2].trim();
