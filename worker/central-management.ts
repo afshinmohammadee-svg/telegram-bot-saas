@@ -332,6 +332,7 @@ function managementKeyboard(profileType: string): {text:string}[][] {
     [{ text: "📦 سفارش‌های جدید" }],
     [{ text: "📊 گزارش فروش امروز" }],
     [{ text: "📚 فهرست کالاها" }, { text: "📘 دانش کسب‌وکار" }],
+    [{ text: "🤖 پاسخ هوشمند" }],
     [{ text: "🏢 فضاهای کاری" }, { text: "ℹ️ راهنما" }],
   ];
   if (profileType === "beauty") return [
@@ -617,6 +618,23 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
         : "راهنمای ربات مدیریت\n\n• سفارش‌های جدید: مشاهده، تأیید یا لغو سفارش‌ها\n• نوبت‌های در انتظار: بررسی درخواست‌های رزرو\n• گزارش امروز: خلاصه سفارش‌ها و نوبت‌ها\n• منوی اصلی: بازگشت به گزینه‌های اصلی\n• فهرست کالاها: مشاهده محصولات و خدمات\n• افزودن محصول نام یا افزودن خدمت نام: ثبت مورد جدید\n• دانش کسب‌وکار: مشاهده اطلاعات هوشمند\n• ثبت دانش عنوان | متن: افزودن اطلاعات به دانش هوشمند\n• فضاهای کاری: انتخاب فضای کاری دیگر\n• نوع کسب‌وکار عمومی: تنظیم نوع کسب‌وکار\n• نام کسب‌وکار نام: تغییر نام نمایشی";
   }
   if (/^(?:📚\s*)?(?:فهرست کالاها|کاتالوگ|کالاها و خدمات)$/.test(normalized)) return showCatalog(pool,workspaceId);
+  if (/^(?:🤖\s*)?(?:پاسخ هوشمند|وضعیت پاسخ هوشمند)$/.test(normalized)) {
+    const settings=await pool.query("SELECT enabled,model FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+    const bot=await workspaceBotData(pool,workspaceId);
+    const count=(Array.isArray(bot?.data.knowledgeItems)?bot.data.knowledgeItems:[]).filter((item:any)=>item?.enabled!==false&&item?.title&&item?.content).length;
+    return "وضعیت پاسخ‌گویی هوشمند: "+(settings.rows[0]?.enabled?"فعال":"غیرفعال")+"\nمدل: "+String(settings.rows[0]?.model||"پیش‌فرض")+"\nمدخل‌های دانش فعال: "+count+"\n\nبرای روشن‌کردن: فعال‌سازی پاسخ هوشمند\nبرای خاموش‌کردن: غیرفعال‌سازی پاسخ هوشمند";
+  }
+  if (/^(?:فعال‌سازی|فعال سازی|روشن کردن) پاسخ هوشمند$/.test(normalized)) {
+    if(!(await canManageWorkspace(pool,workspaceId,userId)))return "برای تغییر تنظیمات هوشمند، دسترسی مدیر یا مالک لازم است.";
+    if(!(await managementWorkspaceFeatureEnabled(pool,workspaceId,"aiReplies")))return "پاسخ‌گویی هوشمند در پلن فعلی این فضای کاری فعال نیست.";
+    await pool.query("INSERT INTO public.workspace_ai_settings(workspace_id,enabled,updated_by) VALUES($1,true,$2) ON CONFLICT(workspace_id) DO UPDATE SET enabled=true,updated_by=EXCLUDED.updated_by,updated_at=now()",[workspaceId,userId]);
+    return "پاسخ‌گویی هوشمند فعال شد. اطلاعات ثبت‌شده در دانش کسب‌وکار برای پاسخ‌ها استفاده می‌شود.";
+  }
+  if (/^(?:غیرفعال‌سازی|غیرفعال سازی|خاموش کردن) پاسخ هوشمند$/.test(normalized)) {
+    if(!(await canManageWorkspace(pool,workspaceId,userId)))return "برای تغییر تنظیمات هوشمند، دسترسی مدیر یا مالک لازم است.";
+    await pool.query("INSERT INTO public.workspace_ai_settings(workspace_id,enabled,updated_by) VALUES($1,false,$2) ON CONFLICT(workspace_id) DO UPDATE SET enabled=false,updated_by=EXCLUDED.updated_by,updated_at=now()",[workspaceId,userId]);
+    return "پاسخ‌گویی هوشمند غیرفعال شد.";
+  }
   if (/^(?:📘\s*)?(?:دانش کسب‌وکار|اطلاعات هوشمند)$/.test(normalized)) return showKnowledge(pool,workspaceId);
   const itemMatch=normalized.match(/^(افزودن محصول|محصول جدید|افزودن خدمت|خدمت جدید)\s+(.+)$/);
   if(itemMatch){
