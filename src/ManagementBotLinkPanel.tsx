@@ -3,7 +3,7 @@ import { CheckCircle2, Copy, ExternalLink, MessageCircle, RefreshCw, ShieldCheck
 
 type Platform = "telegram" | "bale" | "rubika";
 type Account = { platform: Platform; username?: string | null; displayName?: string | null; linkedAt?: string | null; lastSeenAt?: string | null };
-type PublicBotLink = { workspaceId: string; workspaceName: string; url: string };
+type PublicBotLink = { workspaceId: string; workspaceName: string; platform: Platform; platformLabel: string; username: string; url: string; command: string; requiresCommand: boolean };
 const choices: { id: Platform; label: string }[] = [
   { id: "telegram", label: "تلگرام" },
   { id: "bale", label: "بله" },
@@ -93,12 +93,16 @@ export default function ManagementBotLinkPanel() {
     </div>}
     {publicBotLinks.length > 0 && <div className="management-link-result">
       <b><MessageCircle size={16}/> لینک ربات عمومی کسب‌وکار</b>
-      <p>این لینک را برای مشتریان بفرست. مشتری بدون ساخت حساب یا ربات اختصاصی می‌تواند وارد ربات عمومی شود، اطلاعات کسب‌وکار را ببیند و برای سفارش یا رزرو به صفحه عمومی شما برود.</p>
-      {publicBotLinks.map(item => <div className="management-link-copy-row" key={item.workspaceId}>
-        <span>{item.workspaceName}</span>
-        <a href={item.url} target="_blank" rel="noopener noreferrer">بازکردن <ExternalLink size={13}/></a>
-        <button type="button" onClick={() => void copyValue(item.url, item.workspaceId)}><Copy size={14}/>{copied === item.workspaceId ? "کپی شد" : "کپی لینک"}</button>
-      </div>)}
+      <p>برای هر کسب‌وکار، لینک جداگانه هر سه پیام‌رسان ساخته می‌شود. در تلگرام با بازکردن لینک، کسب‌وکار خودکار انتخاب می‌شود؛ در بله و روبیکا پس از بازکردن ربات، دستور شروع همان کسب‌وکار را هم ارسال کن. مشتری نیازی به حساب یا ربات اختصاصی ندارد.</p>
+      {publicBotLinks.map(item => {
+        const key = item.workspaceId + "-" + item.platform;
+        return <div className="management-link-copy-row" key={key}>
+          <span>{item.workspaceName} · {item.platformLabel}</span>
+          <a href={item.url} target="_blank" rel="noopener noreferrer">بازکردن <ExternalLink size={13}/></a>
+          <button type="button" onClick={() => void copyValue(item.url, key)}><Copy size={14}/>{copied === key ? "کپی شد" : "کپی لینک"}</button>
+          {item.requiresCommand && <button type="button" onClick={() => void copyValue(item.command, key + "-command")}><Copy size={14}/>{copied === key + "-command" ? "کپی شد" : "کپی دستور شروع"}</button>}
+        </div>;
+      })}
     </div>}
     {notice && <p className="management-link-error" role="alert">{notice}</p>}
     {challenge && !linked && <div className="management-link-result">
