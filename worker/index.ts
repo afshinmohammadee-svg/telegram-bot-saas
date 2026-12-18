@@ -606,14 +606,23 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
   const duration=Math.trunc(Number(body.durationDays)),maxBots=Math.trunc(Number(body.maxBots)),maxMenus=Math.trunc(Number(body.maxMenus));
   if(code==="tester")return json({error:"پلن تستر سیستمی است و از این فرم قابل ایجاد یا ویرایش نیست."},403);
   const maxVisitors=body.maxVisitors===null||body.maxVisitors===""?null:Math.trunc(Number(body.maxVisitors));
-  const monthlyOrdersLimit=body.monthlyOrdersLimit===null||body.monthlyOrdersLimit===""||body.monthlyOrdersLimit===undefined?null:Math.trunc(Number(body.monthlyOrdersLimit));
-  const monthlyReservationsLimit=body.monthlyReservationsLimit===null||body.monthlyReservationsLimit===""||body.monthlyReservationsLimit===undefined?null:Math.trunc(Number(body.monthlyReservationsLimit));
+  const optionalLimit=(value:unknown)=>value===null||value===""||value===undefined?null:Math.trunc(Number(value));
+  const monthlyOrdersLimit=optionalLimit(body.monthlyOrdersLimit);
+  const monthlyReservationsLimit=optionalLimit(body.monthlyReservationsLimit);
+  const operatorSeatsLimit=optionalLimit(body.operatorSeatsLimit);
+  const aiRepliesDailyLimit=optionalLimit(body.aiRepliesDailyLimit);
+  const aiRepliesMonthlyLimit=optionalLimit(body.aiRepliesMonthlyLimit);
+  const aiRequestsPerMinuteLimit=optionalLimit(body.aiRequestsPerMinuteLimit);
+  const aiInputCharactersMax=optionalLimit(body.aiInputCharactersMax);
+  const aiOutputCharactersMax=optionalLimit(body.aiOutputCharactersMax);
   if(!(/^[a-z0-9][a-z0-9_-]{1,39}$/.test(code)||(Boolean(id)&&code==="-----"))||!name||name.length>80||description.length>500||
      !Number.isInteger(duration)||duration<1||duration>3650||!Number.isInteger(maxBots)||maxBots<1||maxBots>10000||
      !Number.isInteger(maxMenus)||maxMenus<0||maxMenus>100000||
      (maxVisitors!==null&&(!Number.isInteger(maxVisitors)||maxVisitors<0||maxVisitors>100000000))||
-     (monthlyOrdersLimit!==null&&(!Number.isInteger(monthlyOrdersLimit)||monthlyOrdersLimit<0||monthlyOrdersLimit>10000000))||
-     (monthlyReservationsLimit!==null&&(!Number.isInteger(monthlyReservationsLimit)||monthlyReservationsLimit<0||monthlyReservationsLimit>10000000)))
+     ([monthlyOrdersLimit,monthlyReservationsLimit,aiRepliesDailyLimit,aiRepliesMonthlyLimit].some(value=>value!==null&&(!Number.isInteger(value)||value<0||value>10000000)))||
+     (operatorSeatsLimit!==null&&(!Number.isInteger(operatorSeatsLimit)||operatorSeatsLimit<0||operatorSeatsLimit>10000))||
+     (aiRequestsPerMinuteLimit!==null&&(!Number.isInteger(aiRequestsPerMinuteLimit)||aiRequestsPerMinuteLimit<0||aiRequestsPerMinuteLimit>100000))||
+     ([aiInputCharactersMax,aiOutputCharactersMax].some(value=>value!==null&&(!Number.isInteger(value)||value<0||value>1000000))))
     return json({error:"نام، شناسه و محدودیت‌های پلن را بررسی کن."},400);
   const raw=body.features&&typeof body.features==="object"?body.features as Record<string,unknown>:{};
   const allowed=["trial","aiReplies","autoReplies","menuBuilder","conversations","orders","humanHandoff","analytics","customBranding","exportData"];
@@ -641,7 +650,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
         [code,name,description||null,duration,maxBots,maxMenus,maxVisitors,JSON.stringify(safeFeatures),isActive,session.user.id]);
     }
     const planId=saved.rows[0].id;
-    for(const [key,limit] of [["orders_monthly",monthlyOrdersLimit],["reservations_monthly",monthlyReservationsLimit]] as const){
+    for(const [key,limit] of [["orders_monthly",monthlyOrdersLimit],["reservations_monthly",monthlyReservationsLimit],["operator_seats",operatorSeatsLimit],["ai_replies_daily",aiRepliesDailyLimit],["ai_replies_monthly",aiRepliesMonthlyLimit],["ai_requests_per_minute",aiRequestsPerMinuteLimit],["ai_input_characters_max",aiInputCharactersMax],["ai_output_characters_max",aiOutputCharactersMax]] as const){
       await client.query(`INSERT INTO public.plan_entitlements(plan_id,entitlement_key,quantity_limit,enabled,configuration)
         VALUES($1,$2,$3,true,'{}'::jsonb)
         ON CONFLICT(plan_id,entitlement_key) DO UPDATE SET quantity_limit=EXCLUDED.quantity_limit,enabled=true,updated_at=now()`,
