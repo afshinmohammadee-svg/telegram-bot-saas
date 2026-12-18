@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import type { Pool } from "pg";
 
 type Platform = "telegram" | "bale" | "rubika";
-type Env = { APP_URL: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
+type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
 
 const platforms: Platform[] = ["telegram", "bale", "rubika"];
 const keyboard = [
@@ -253,9 +253,14 @@ function publicBotKeyboard(): {text:string}[][] {
   ];
 }
 function publicStorefrontUrl(env:Env,slug:string) {
-  const base=String(env.APP_URL||"").trim();
+  // Public/customer links must use the branded storefront domain, not the internal Worker/auth origin.
+  const base=String(env.PUBLIC_APP_URL||"").trim();
   if(!base)return "";
-  try{return new URL("/s/"+encodeURIComponent(slug),base).toString();}catch{return "";}
+  try {
+    const parsed=new URL(base);
+    if(parsed.protocol!=="https:" || parsed.username || parsed.password) return "";
+    return new URL("/s/"+encodeURIComponent(slug),parsed.origin).toString();
+  } catch { return ""; }
 }
 async function handlePublicBotMessage(
   pool:Pool,platform:Platform,token:string,update:{senderId:string;chatId:string;text:string;username:string|null;displayName:string|null},
