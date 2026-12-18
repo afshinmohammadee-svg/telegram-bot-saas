@@ -253,12 +253,70 @@ async function sendOrderImage(platform:Platform,token:string,chatId:string,dataU
 function normalizeText(value: string) {
   return value.replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[ي]/g, "ی").replace(/[ك]/g, "ک").replace(/\s+/g, " ").trim().toLowerCase();
 }
-async function workspaceForUser(pool: Pool, userId: string) {
-  const result = await pool.query(`SELECT w.id,w.name FROM public.workspaces w
+async function workspacesForUser(pool: Pool, userId: string) {
+  const result = await pool.query(`SELECT DISTINCT w.id,w.name,w.created_at,
+      CASE WHEN w.owner_user_id=$1 THEN 'owner' ELSE m.role END AS role
+    FROM public.workspaces w
     LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
     WHERE w.owner_user_id=$1 OR (m.user_id=$1 AND m.role IN ('owner','admin','manager'))
-    ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at LIMIT 1`, [userId]);
-  return result.rows[0] ?? null;
+    ORDER BY w.created_at,w.name`, [userId]);
+  return result.rows;
+}
+async function workspaceForUser(pool: Pool, userId: string, platform?: Platform, externalUserId?: string) {
+  const workspaces = await workspacesForUser(pool,userId);
+  if (!workspaces.length) return null;
+  if (platform && externalUserId) {
+    const active = await pool.query(`SELECT active_workspace_id FROM public.management_channel_accounts
+      WHERE platform=$1 AND external_user_id=$2 AND user_id=$3 LIMIT 1`,[platform,externalUserId,userId]);
+    const selected = workspaces.find((item:any)=>String(item.id)===String(active.rows[0]?.active_workspace_id||""));
+    if (selected) return selected;
+    await pool.query(`UPDATE public.management_channel_accounts SET active_workspace_id=$3
+      WHERE platform=$1 AND external_user_id=$2 AND user_id=$4`,[platform,externalUserId,workspaces[0].id,userId]);
+  }
+  return workspaces[0];
+}
+async function createFirstWorkspace(pool:Pool,userId:string,platform:Platform,externalUserId:string,name:string) {
+  const cleanName=name.replace(/\\s+/g," ").trim().slice(0,120);
+  if(cleanName.length<2)throw new Error("نام فضای کاری باید حداقل دو نویسه باشد.");
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const existing=await client.query("SELECT id,name FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+    if(existing.rowCount){
+      await client.query("ROLLBACK");
+      return {created:false,workspace:existing.rows[0]};
+    }
+    const user=await client.query('SELECT name FROM public."user" WHERE id=$1',[userId]);
+    if(!user.rowCount)throw new Error("حساب کاربری پیدا نشد.");
+    const plan=await client.query("SELECT id,features,max_bots,max_menus,max_visitors FROM public.license_plans WHERE code='trial-3d' AND is_active=true LIMIT 1");
+    if(!plan.rowCount)throw new Error("پلن شروع رایگان در حال حاضر در دسترس نیست.");
+    const workspace=await client.query(`INSERT INTO public.workspaces(owner_user_id,name,slug)
+      VALUES($1,$2,'ws-'||substr(md5($1||gen_random_uuid()::text),1,20)) RETURNING id,name`,[userId,cleanName]);
+    const workspaceId=String(workspace.rows[0].id);
+    const profileType="general";
+    await client.query(`INSERT INTO public.business_profiles(workspace_id,profile_type,display_name,configuration,is_active)
+      VALUES($1,$2,$3,'{}'::jsonb,true)`,[workspaceId,profileType,cleanName]);
+    await client.query("INSERT INTO public.workspace_ai_settings(workspace_id,enabled,updated_by) VALUES($1,false,$2) ON CONFLICT(workspace_id) DO NOTHING",[workspaceId,userId]);
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(userId));
+    const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+    const entitlement=JSON.stringify({planCode:"trial-3d",planName:"رایگان ماهانه",...plan.rows[0].features,limits:{maxBots:plan.rows[0].max_bots,maxMenus:plan.rows[0].max_menus,maxVisitors:plan.rows[0].max_visitors}});
+    const freePlanEnd="9999-12-31T23:59:59.999Z";
+    let claim=await client.query(`INSERT INTO public.trial_claims(owner_eligibility_hash,workspace_id,owner_user_id,profile_types,status,ends_at,entitlement_snapshot)
+      VALUES($1,$2,$3,ARRAY['insurance','services','products']::text[],'active',$4,$5::jsonb)
+      ON CONFLICT(owner_eligibility_hash) DO NOTHING RETURNING id,ends_at`,[hash,workspaceId,userId,freePlanEnd,entitlement]);
+    const isNewClaim=Boolean(claim.rowCount);
+    if(!claim.rowCount)claim=await client.query("SELECT id,ends_at FROM public.trial_claims WHERE owner_eligibility_hash=$1",[hash]);
+    if(!claim.rowCount)throw new Error("ثبت دسترسی شروع رایگان انجام نشد.");
+    const claimId=claim.rows[0].id;
+    await client.query(`INSERT INTO public.workspace_subscriptions(workspace_id,plan_id,status,billing_interval,currency_code,amount_minor,entitlement_snapshot,starts_at,current_period_starts_at,current_period_ends_at,trial_claim_id,created_by)
+      VALUES($1,$2,'active','one_time','IRR',0,$3::jsonb,now(),now(),NULL,$4,$5)`,[workspaceId,plan.rows[0].id,entitlement,claimId,userId]);
+    if(isNewClaim)await client.query("INSERT INTO public.trial_events(trial_claim_id,event_type,actor_user_id,metadata) VALUES($1,'started',$2,$3::jsonb)",[claimId,userId,JSON.stringify({source:"central_management_bot",planCode:"trial-3d"})]);
+    await client.query("INSERT INTO public.subscriptions(user_id,starts_at,expires_at,created_by,workspace_id) VALUES($1,now(),$2,$1,$3) ON CONFLICT(user_id) DO NOTHING",[userId,freePlanEnd,workspaceId]);
+    await client.query("UPDATE public.management_channel_accounts SET active_workspace_id=$3 WHERE platform=$1 AND external_user_id=$2 AND user_id=$4",[platform,externalUserId,workspaceId,userId]);
+    await client.query("COMMIT");
+    return {created:true,workspace:workspace.rows[0]};
+  }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+  finally{client.release();}
 }
 function managementKeyboard(profileType: string): {text:string}[][] {
   // Root keyboard: do not show a Home button inside the Home menu itself.
