@@ -99,10 +99,13 @@ const secondServiceId = testId + "-20";
 const bufferServiceId = testId + "-buffer";
 const capacityServiceId = testId + "-capacity";
 const disabledServiceId = testId + "-disabled";
+const dualServiceId = testId + "-dual";
 const resourceAId = testId + "-resource-a";
 const resourceBId = testId + "-resource-b";
 const resourceCapacityId = testId + "-resource-capacity";
 const disabledResourceId = testId + "-resource-disabled";
+const dualStaffId = testId + "-staff-dual";
+const workstationId = testId + "-workstation";
 const testCategoryId = testId + "-category";
 const testMenuItemId = testId + "-menu-action";
 const firstServiceName = "QA رزرو ۴۵ دقیقه‌ای " + testId;
@@ -110,6 +113,7 @@ const secondServiceName = "QA رزرو ۲۰ دقیقه‌ای " + testId;
 const bufferServiceName = "QA آزمون فاصله رزرو " + testId;
 const capacityServiceName = "QA ظرفیت هم‌زمان " + testId;
 const disabledServiceName = "QA منبع غیرفعال " + testId;
+const dualServiceName = "QA پرسنل و ایستگاه هم‌زمان " + testId;
 const canEditMenus = initialDataResponse.body.canEditMenus === true;
 const canAddTestMenuItem = canEditMenus && (originalData.menuItems || []).length < Number(initialDataResponse.body.maxMenus || 0);
 const makeService = (id, name, duration, resourceIds = []) => ({
@@ -117,8 +121,8 @@ const makeService = (id, name, duration, resourceIds = []) => ({
   price: "1000", priceUnit: "تومان", available: true, duration: String(duration), capacity: "1",
   category: "", categoryId: "", subcategory: "", image: "", colors: [], resourceIds,
 });
-const makeResource = (id, name, bufferAfterMinutes = 0, capacity = 1, enabled = true) => ({
-  id, name, type: "staff", enabled, capacity, serviceIds: [],
+const makeResource = (id, name, bufferAfterMinutes = 0, capacity = 1, enabled = true, type = "staff", workstationKind = "") => ({
+  id, name, type, workstationKind, enabled, capacity, serviceIds: [],
   bufferBeforeMinutes: 0, bufferAfterMinutes, hours: [], exceptions: [],
 });
 let reservationIds = [];
@@ -129,7 +133,7 @@ try {
     ...originalData,
     booking: {
       ...(originalData.booking || {}),
-      resources: [...(originalData.booking?.resources || []), makeResource(resourceAId, "QA منبع الف", 15), makeResource(resourceBId, "QA منبع ب"), makeResource(resourceCapacityId, "QA منبع با ظرفیت دو", 0, 2), makeResource(disabledResourceId, "QA منبع غیرفعال", 0, 1, false)],
+      resources: [...(originalData.booking?.resources || []), makeResource(resourceAId, "QA منبع الف", 15), makeResource(resourceBId, "QA منبع ب"), makeResource(resourceCapacityId, "QA منبع با ظرفیت دو", 0, 2), makeResource(disabledResourceId, "QA منبع غیرفعال", 0, 1, false), makeResource(dualStaffId, "QA پرسنل دوم"), makeResource(workstationId, "QA صندلی آرایش", 0, 1, true, "workstation", "chair")],
     },
     catalogCategories: [...(originalData.catalogCategories || []), { id: testCategoryId, name: "دسته منوی آزمایشی", icon: "🧪", image: "" }],
     menuItems: canAddTestMenuItem ? [...(originalData.menuItems || []), { id: testMenuItemId, title: "نمایش دسته آزمایشی", description: "", parent: "", actionType: "catalog_category", sourceType: "catalog_category", sourceId: testCategoryId, sortOrder: 9999, enabled: true }] : (originalData.menuItems || []),
@@ -140,6 +144,7 @@ try {
       makeService(bufferServiceId, bufferServiceName, "۲۰ دقیقه", [resourceAId]),
       makeService(capacityServiceId, capacityServiceName, "۲۰ دقیقه", [resourceCapacityId]),
       makeService(disabledServiceId, disabledServiceName, "۲۰ دقیقه", [disabledResourceId]),
+      { ...makeService(dualServiceId, dualServiceName, "۳۰ دقیقه"), resourceRequirements: ["staff", "workstation"], resourceGroups: { staff: [dualStaffId], workstation: [workstationId] } },
     ],
   };
   dataWasChanged = true;
@@ -277,6 +282,17 @@ try {
   });
   assert.equal(bufferedBooking.status, 409, "Resource post-buffer must prevent an immediately adjacent booking.");
 
+  const dualBooking = await api("/api/business-reservations", {
+    method: "POST",
+    body: { customerName: "مشتری دو منبع", customerPhone: "09000000005", serviceId: dualServiceId, date: selected.date, time: selected.time, notes: "Automated simultaneous staff and workstation acceptance test." },
+  });
+  assert.equal(dualBooking.status, 201, "A service requiring both staff and a workstation must be bookable: " + JSON.stringify(dualBooking.body));
+  const dualReservationId = dualBooking.body.reservation?.id || "";
+  if (dualReservationId) reservationIds.push(dualReservationId);
+  assert.deepEqual((dualBooking.body.reservation?.resource_ids || []).sort(), [dualStaffId, workstationId].sort(), "The reservation must persist both the assigned staff and workstation.");
+  const duplicateDualBooking = await api("/api/business-reservations", { method: "POST", body: { customerName: "مشتری تداخل دو منبع", customerPhone: "09000000006", serviceId: dualServiceId, date: selected.date, time: selected.time } });
+  assert.equal(duplicateDualBooking.status, 409, "A second booking must be blocked when either required resource is occupied.");
+
   const disabledResourceBooking = await api("/api/business-reservations", {
     method: "POST",
     body: { customerName: "مشتری منبع غیرفعال", customerPhone: "09000000004", serviceId: disabledServiceId, date: selected.date, time: selected.time },
@@ -310,7 +326,7 @@ try {
   const beforeDelete = await api("/api/business-data");
   const withoutFixtures = {
     ...beforeDelete.body.businessData,
-    catalogItems: beforeDelete.body.businessData.catalogItems.filter(item => ![firstServiceId, secondServiceId, bufferServiceId, capacityServiceId, disabledServiceId].includes(item.id)),
+    catalogItems: beforeDelete.body.businessData.catalogItems.filter(item => ![firstServiceId, secondServiceId, bufferServiceId, capacityServiceId, disabledServiceId, dualServiceId].includes(item.id)),
     catalogCategories: (beforeDelete.body.businessData.catalogCategories || []).filter(category => category.id !== testCategoryId),
     menuItems: (beforeDelete.body.businessData.menuItems || []).filter(item => item.id !== testMenuItemId),
   };
@@ -327,6 +343,8 @@ try {
     serviceDelete: "passed",
     serviceDurations: [45, 20],
     resourceAssignment: "passed",
+    simultaneousStaffAndWorkstation: dualBooking.status,
+    dualResourceConflict: duplicateDualBooking.status,
     typedMenuAction: canAddTestMenuItem ? "passed" : "skipped (Preview menu quota is full or menu builder entitlement unavailable)",
     parallelResources: parallelResourceBooking.status,
     sameResourceConflict: sameResourceBooking.status,
@@ -353,7 +371,7 @@ try {
     if (restore.status !== 200) cleanupError = new Error("Could not restore the original Preview business data: " + JSON.stringify(restore.body));
     else {
       const verify = await api("/api/business-data");
-      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)) || (verify.body.businessData.booking?.resources || []).some(resource => [resourceAId, resourceBId, resourceCapacityId, disabledResourceId].includes(resource.id)) || (verify.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId) || (verify.body.businessData.menuItems || []).some(item => item.id === testMenuItemId)) {
+      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)) || (verify.body.businessData.booking?.resources || []).some(resource => [resourceAId, resourceBId, resourceCapacityId, disabledResourceId, dualStaffId, workstationId].includes(resource.id)) || (verify.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId) || (verify.body.businessData.menuItems || []).some(item => item.id === testMenuItemId)) {
         cleanupError = new Error("Temporary service fixtures remained after cleanup.");
       }
     }
