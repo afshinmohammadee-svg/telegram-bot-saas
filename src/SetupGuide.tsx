@@ -16,7 +16,7 @@ export default function SetupGuide({bot,businessData,integrations,workspaceRole,
   const hoursDone=Array.isArray(businessData?.hours)&&businessData.hours.some((day:any)=>day.enabled===true&&day.open&&day.close);
   const catalogDone=Array.isArray(businessData?.catalogItems)&&businessData.catalogItems.length>0;
   const channelDone=integrations.some((item:any)=>item.status==="active");
-  const tasks=[
+  const tasks:{id:string;title:string;description:string;done:boolean;icon:any;action?:()=>void;tab?:string;page?:string;label:string;optional?:boolean}[]=[
     {id:"profile",title:bot?"مشخصات کسب‌وکار":"ساخت دستیار",description:bot?"اطلاعات تماس و معرفی مجموعه را تکمیل کن.":"نوع فعالیت و نام کسب‌وکار را ثبت کن.",done:profileDone,icon:Building2,action:onWizard,label:bot?"ویرایش مشخصات":"شروع راه‌اندازی"},
     {id:"hours",title:"ساعات کاری",description:"زمان پاسخ‌گویی یا پذیرش مشتری را مشخص کن.",done:hoursDone,icon:Clock3,tab:"hours",label:"تنظیم ساعات"},
     {id:"catalog",title:"محصولات و خدمات",description:"موارد قابل ارائه و قیمت‌ها را ثبت کن.",done:catalogDone,icon:Package,tab:"catalog",label:"مدیریت فهرست"},
