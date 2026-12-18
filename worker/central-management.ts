@@ -546,7 +546,7 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
       ["📦 سفارش‌های جدید","📅 نوبت‌های در انتظار","📊 گزارش امروز","ℹ️ راهنما"];
     return "ربات مدیریت کسب‌وکار فعال است.\nاز دکمه‌های زیر استفاده کن:\n" + options.join("\n");
   }
-  const profileMatch=normalized.match(/^(?:نوع کسب ?و ?کار|پروفایل کسب ?و ?کار)\\s+(.+)$/);
+  const profileMatch=normalized.match(/^(?:نوع کسب(?:‌|\\s)?و(?:‌|\\s)?کار|پروفایل کسب(?:‌|\\s)?و(?:‌|\\s)?کار)\\s+(.+)$/);
   if(profileMatch){
     const labels:Record<string,string>={"فروشگاه":"shop","shop":"shop","سالن زیبایی":"beauty","زیبایی":"beauty","beauty":"beauty","کلینیک":"clinic","clinic":"clinic","رستوران":"restaurant","restaurant":"restaurant","بیمه":"insurance","insurance":"insurance","املاک":"realestate","realestate":"realestate","آموزش":"education","education":"education","عمومی":"general","general":"general"};
     const next=labels[profileMatch[1].trim()];
@@ -555,7 +555,7 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
     if(!saved.rowCount)await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,is_active) VALUES($1,$2,true)",[workspaceId,next]);
     return "نوع کسب‌وکار به‌روزرسانی شد. منوی ربات بر اساس همین نوع تنظیم می‌شود.";
   }
-  const renameMatch=normalized.match(/^نام کسب ?و ?کار\\s+(.+)$/);
+  const renameMatch=normalized.match(/^نام کسب(?:‌|\\s)?و(?:‌|\\s)?کار\\s+(.+)$/);
   if(renameMatch){
     const name=renameMatch[1].trim().slice(0,120);
     if(name.length<2)return "نام کسب‌وکار باید حداقل دو نویسه باشد.";
@@ -674,7 +674,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     return json({ok:true,workspaceCreated:true});
   }
   const availableWorkspaces=await workspacesForUser(pool,userId);
-  const listCommand=/^(?:فضاهای کاری|فضاهای‌کاری|workspace(?:s)?)$/.test(normalized);
+  const listCommand=/^(?:🏢\\s*)?(?:فضاهای کاری|فضاهای‌کاری|workspace(?:s)?)$/.test(normalized);
   const selectMatch=normalized.match(/^(?:انتخاب|تغییر) فضای کاری\\s+(\\d+)$/);
   if(listCommand){
     if(!availableWorkspaces.length){
