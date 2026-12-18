@@ -443,9 +443,14 @@ async function showInbox(pool:Pool,workspaceId:string) {
 }
 async function showWorkspaceTeam(pool:Pool,workspaceId:string,userId:string) {
   if(!(await canManageWorkspace(pool,workspaceId,userId)))return "مشاهده اعضای تیم فقط برای مالک یا مدیر فضای کاری مجاز است.";
-  const result=await pool.query(\`SELECT COALESCE(NULLIF(u.name,''),NULLIF(u.email,''),'عضو تیم') AS member_name,m.role,m.joined_at
-    FROM public.workspace_members m LEFT JOIN public."user" u ON u.id=m.user_id
-    WHERE m.workspace_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'manager' THEN 2 ELSE 3 END,m.joined_at LIMIT 30\`,[workspaceId]);
+  const result=await pool.query(\`SELECT member_name,role,joined_at FROM (
+      SELECT COALESCE(NULLIF(u.name,''),NULLIF(u.email,''),'مالک فضای کاری') AS member_name,'owner'::text AS role,w.created_at AS joined_at
+      FROM public.workspaces w LEFT JOIN public."user" u ON u.id=w.owner_user_id WHERE w.id=$1
+      UNION ALL
+      SELECT COALESCE(NULLIF(u.name,''),NULLIF(u.email,''),'عضو تیم') AS member_name,m.role,m.joined_at
+      FROM public.workspace_members m LEFT JOIN public."user" u ON u.id=m.user_id
+      WHERE m.workspace_id=$1 AND m.user_id<>(SELECT owner_user_id FROM public.workspaces WHERE id=$1)
+    ) members ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'manager' THEN 2 ELSE 3 END,joined_at LIMIT 30\`,[workspaceId]);
   if(!result.rowCount)return "هنوز عضوی به‌جز مالک برای این فضای کاری ثبت نشده است.";
   const roleLabel:Record<string,string>={owner:"مالک",admin:"مدیر",manager:"سرپرست",operator:"اپراتور"};
   return "👥 اعضای تیم\n\n"+result.rows.map((row:any,index:number)=>(index+1)+". "+row.member_name+" — "+(roleLabel[String(row.role)]||String(row.role))).join("\n");
