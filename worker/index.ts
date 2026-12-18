@@ -434,6 +434,7 @@ async function adminAssignPlanApi(request: Request, auth: ReturnType<typeof crea
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
   if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:true});
   let body: Record<string, unknown>;
   try { body = await request.json() as Record<string, unknown>; } catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
   const userId = typeof body.userId === "string" ? body.userId : "";
@@ -492,6 +493,7 @@ async function adminSubscriptionActionApi(request: Request, auth: ReturnType<typ
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
   if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:true});
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const id=typeof body.subscriptionId==="string"?body.subscriptionId:"";
@@ -575,6 +577,7 @@ async function adminUserStatusApi(request: Request,auth: ReturnType<typeof creat
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
   if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:true});
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const userId=typeof body.userId==="string"?body.userId:"",banned=body.banned===true;
@@ -591,6 +594,7 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
   if(!session?.user?.id) return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
   if(role.rows[0]?.role!=="super_admin") return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:true});
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
   const id=typeof body.id==="string"&&body.id?body.id:null;
@@ -669,6 +673,7 @@ async function adminPlanUpdateApi(request: Request, auth: ReturnType<typeof crea
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const role = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
   if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:true});
   let body: Record<string, unknown>;
   try { body = await request.json() as Record<string, unknown>; } catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
   const id=typeof body.id==="string"?body.id:"";
