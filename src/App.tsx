@@ -61,7 +61,7 @@ async function connectWizardBot(){
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||"اتصال ربات انجام نشد.");
   const status=await fetch("/api/integrations",{credentials:"same-origin",cache:"no-store"});
-  if(status.ok){const current=await status.json();setIntegrations(Array.isArray(current.integrations)?current.integrations:[]);setIntegrationsLoaded(true)}
+  if(status.ok){const current=await status.json();setIntegrations(Array.isArray(current.integrations)?current.integrations:[])}
   setConnectToken("");setModal(false);setIsNewOnboarding(false);setModalError("");setPage("home");
   try{await fetch("/api/setup-progress",{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({currentStep:5,draft:{},completedSteps:["assistant","business-profile","hours","catalog","booking","ai","channel"]})})}catch{}
   celebrate("تبریک! دستیار و رباتت آماده‌اند؛ حالا می‌توانی گفت‌وگو با مشتری‌ها را شروع کنی.");
