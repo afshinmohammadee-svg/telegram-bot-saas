@@ -62,6 +62,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
   const [modalError,setModalError]=useState("");
   const [notice,setNotice]=useState("");
   const messageListRef=useRef<HTMLDivElement|null>(null);
+  const detailRequestRef=useRef(0);
 
   const load=useCallback(async()=>{
     setLoading(true);setError("");
@@ -90,14 +91,16 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
   },[detail?.messages,detailLoading,selected]);
 
   async function loadDetail(item:InboxConversation){
+    const requestId=++detailRequestRef.current;
     setDetailLoading(true);setModalError("");
     try{
       const response=await fetch("/api/inbox/"+item.kind+"/"+item.id,{credentials:"same-origin"});
       const data=await response.json();
+      if(requestId!==detailRequestRef.current)return;
       if(!response.ok)throw new Error(data.error||"دریافت تاریخچه گفتگو ناموفق بود.");
       setDetail(data);setTagDraft((data.conversation?.tags||[]).join(", "));setCanAssign(data.canAssign===true);
-    }catch(e){setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
-    finally{setDetailLoading(false);}
+    }catch(e){if(requestId===detailRequestRef.current)setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
+    finally{if(requestId===detailRequestRef.current)setDetailLoading(false);}
   }
 
   async function openConversation(item:InboxConversation){
@@ -193,11 +196,11 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
     </div>}
     {!loading&&!error&&<div className="inbox-list-footer"><span>{items.length.toLocaleString("fa-IR")} گفتگو</span><span>{canReply?"امکان پاسخ‌گویی فعال":"مشاهده گفتگوها"}</span></div>}
 
-    {selected&&createPortal(<div className="inbox-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget){setSelected(null);setDetail(null)}}}>
+    {selected&&createPortal(<div className="inbox-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget){detailRequestRef.current++;setSelected(null);setDetail(null);setDetailLoading(false)}}}>
       <section className="inbox-modal" role="dialog" aria-modal="true" aria-labelledby="inbox-modal-title" dir="rtl">
         <header className="inbox-modal-head">
           <div><span className={"inbox-channel inbox-channel-"+selected.channel}>{channelLabel(selected.channel)}</span><h2 id="inbox-modal-title">{detail?.conversation.customer||selected.customer||"گفت‌وگو"}</h2><small>{detail?.conversation.username?("@"+detail.conversation.username+" · "):""}{detail?.conversation.account_name||selected.account_name||""}</small></div>
-          <button type="button" aria-label="بستن" onClick={()=>{setSelected(null);setDetail(null)}}><X size={18}/></button>
+          <button type="button" aria-label="بستن" onClick={()=>{detailRequestRef.current++;setSelected(null);setDetail(null);setDetailLoading(false)}}><X size={18}/></button>
         </header>
         {detail?.conversation.crm_lead_id&&<section className="inbox-crm-link" aria-label="پرونده مشتری در CRM">
           <div><b>پرونده مشتری</b><span>مرحله: {crmStageLabels[detail.conversation.crm_stage||"new"]||"جدید"}{detail.conversation.crm_next_followup_at?" · پیگیری: "+timeLabel(detail.conversation.crm_next_followup_at):""}</span></div>
