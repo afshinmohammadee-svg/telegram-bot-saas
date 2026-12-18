@@ -383,8 +383,20 @@ async function showReservations(pool: Pool, workspaceId: string) {
   if (!result.rowCount) return "نوبت در انتظار تأیید وجود ندارد.";
   return "📅 نوبت‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `کد: ${r.id}\nمشتری: ${r.customer_name}\nخدمت: ${r.service_name}\nزمان: ${new Date(r.starts_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}\nتأیید: تایید نوبت ${r.id}\nلغو: لغو نوبت ${r.id}`).join("\n\n");
 }
-async function workspaceBotData(pool:Pool,workspaceId:string) {
-  const result=await pool.query("SELECT id,config,template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+async function workspaceBotData(pool:Pool,workspaceId:string,userId?:string) {
+  let result=await pool.query("SELECT id,config,template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+  if(!result.rowCount&&userId&&await canManageWorkspace(pool,workspaceId,userId)){
+    const workspace=await pool.query("SELECT owner_user_id,name FROM public.workspaces WHERE id=$1",[workspaceId]);
+    if(workspace.rowCount){
+      const name=String(workspace.rows[0].name||"کسب‌وکار");
+      const data={botBanner:"",menuItems:[],catalogItems:[],catalogCategories:[],catalogCategoriesManaged:false,knowledgeItems:[],
+        businessInfo:{name,phone:"",whatsapp:"",email:"",address:"",website:"",instagram:"",intro:"",timezone:"Asia/Tehran"},
+        hours:["شنبه","یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه"].map(day=>({day,enabled:false,open:"09:00",close:"18:00"})),
+        booking:{enabled:false,slotMinutes:"30",advanceDays:"14",notes:"",resources:[],exceptions:[]},serviceDefaultsSeeded:false};
+      await pool.query("INSERT INTO public.bots(owner_id,workspace_id,template_key,business_name,display_name,config) VALUES($1,$2,'general',$3,$3,jsonb_build_object('businessData',$4::jsonb))",[workspace.rows[0].owner_user_id,workspaceId,name,JSON.stringify(data)]);
+      result=await pool.query("SELECT id,config,template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+    }
+  }
   if(!result.rowCount)return null;
   const config=result.rows[0].config&&typeof result.rows[0].config==="object"?result.rows[0].config:{};
   const data=config.businessData&&typeof config.businessData==="object"?config.businessData:{};
@@ -396,13 +408,13 @@ async function saveWorkspaceBotData(pool:Pool,workspaceId:string,botId:string,da
   const saved=await pool.query("UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$3::jsonb),updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id",[botId,workspaceId,JSON.stringify(data)]);
   if(!saved.rowCount)throw new Error("دستیار داخلی این فضای کاری پیدا نشد.");
 }
-async function showCatalog(pool:Pool,workspaceId:string) {
-  const bot=await workspaceBotData(pool,workspaceId);
+async function showCatalog(pool:Pool,workspaceId:string,userId:string) {
+  const bot=await workspaceBotData(pool,workspaceId,userId);
   const items=Array.isArray(bot?.data.catalogItems)?bot.data.catalogItems.filter((item:any)=>item&&item.available!==false):[];
   if(!items.length)return "هنوز کالا یا خدمتی در فهرست ثبت نشده است. برای افزودن بنویس:\nافزودن محصول نام محصول | قیمت به تومان\nیا\nافزودن خدمت نام خدمت | قیمت به تومان";
   return "📚 فهرست کالاها و خدمات\n\n"+items.slice(0,20).map((row:any,index:number)=>(index+1)+". "+(row.type==="service"?"خدمت":"محصول")+": "+row.name+"\nقیمت: "+(row.price?String(row.price)+" "+String(row.priceUnit||"تومان"):"نیازمند اعلام")+(row.type==="service"?"\nمدت: "+(row.duration||"۳۰")+" دقیقه":"")).join("\n\n");
 }
-async function showKnowledge(pool:Pool,workspaceId:string) {
+async function showKnowledge(pool:Pool,workspaceId:string,userId:string) {
   const bot=await workspaceBotData(pool,workspaceId);
   const items=Array.isArray(bot?.data.knowledgeItems)?bot.data.knowledgeItems.filter((item:any)=>item&&item.enabled!==false):[];
   if(!items.length)return "هنوز اطلاعاتی برای پاسخ‌گویی هوشمند ثبت نشده است. برای افزودن بنویس:\nثبت دانش عنوان | متن اطلاعات";
@@ -620,7 +632,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
         ? "راهنمای ربات سالن زیبایی\n\n• نوبت‌های در انتظار: مشاهده درخواست‌ها و بررسی آن‌ها\n• گزارش نوبت‌های امروز: آمار نوبت‌ها و فهرست نوبت‌های پیش‌رو\n• منوی اصلی: بازگشت به گزینه‌های اصلی\n• فهرست کالاها: مشاهده محصولات و خدمات\n• افزودن محصول نام یا افزودن خدمت نام: ثبت مورد جدید\n• دانش کسب‌وکار: مشاهده اطلاعات هوشمند\n• ثبت دانش عنوان | متن: افزودن اطلاعات به دانش هوشمند\n• پاسخ هوشمند: مشاهده وضعیت و فعال‌سازی/غیرفعال‌سازی پاسخ‌گویی هوشمند\n• فضاهای کاری: انتخاب فضای کاری دیگر\n• نوع کسب‌وکار سالن زیبایی: تنظیم منوی متناسب با کسب‌وکار\n• نام کسب‌وکار نام: تغییر نام نمایشی\n\nبرای تأیید یا لغو نوبت، دستور نمایش‌داده‌شده کنار هر نوبت را ارسال کن."
         : "راهنمای ربات مدیریت\n\n• سفارش‌های جدید: مشاهده، تأیید یا لغو سفارش‌ها\n• نوبت‌های در انتظار: بررسی درخواست‌های رزرو\n• گزارش امروز: خلاصه سفارش‌ها و نوبت‌ها\n• منوی اصلی: بازگشت به گزینه‌های اصلی\n• فهرست کالاها: مشاهده محصولات و خدمات\n• افزودن محصول نام یا افزودن خدمت نام: ثبت مورد جدید\n• دانش کسب‌وکار: مشاهده اطلاعات هوشمند\n• ثبت دانش عنوان | متن: افزودن اطلاعات به دانش هوشمند\n• پاسخ هوشمند: مشاهده وضعیت و فعال‌سازی/غیرفعال‌سازی پاسخ‌گویی هوشمند\n• فضاهای کاری: انتخاب فضای کاری دیگر\n• نوع کسب‌وکار عمومی: تنظیم نوع کسب‌وکار\n• نام کسب‌وکار نام: تغییر نام نمایشی";
   }
-  if (/^(?:📚\s*)?(?:فهرست کالاها|کاتالوگ|کالاها و خدمات)$/.test(normalized)) return showCatalog(pool,workspaceId);
+  if (/^(?:📚\s*)?(?:فهرست کالاها|کاتالوگ|کالاها و خدمات)$/.test(normalized)) return showCatalog(pool,workspaceId,userId);
   if (/^(?:🤖\s*)?(?:پاسخ هوشمند|وضعیت پاسخ هوشمند)$/.test(normalized)) {
     const settings=await pool.query("SELECT enabled,model FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
     const bot=await workspaceBotData(pool,workspaceId);
@@ -638,7 +650,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
     await pool.query("INSERT INTO public.workspace_ai_settings(workspace_id,enabled,updated_by) VALUES($1,false,$2) ON CONFLICT(workspace_id) DO UPDATE SET enabled=false,updated_by=EXCLUDED.updated_by,updated_at=now()",[workspaceId,userId]);
     return "پاسخ‌گویی هوشمند غیرفعال شد.";
   }
-  if (/^(?:📘\s*)?(?:دانش کسب‌وکار|اطلاعات هوشمند)$/.test(normalized)) return showKnowledge(pool,workspaceId);
+  if (/^(?:📘\s*)?(?:دانش کسب‌وکار|اطلاعات هوشمند)$/.test(normalized)) return showKnowledge(pool,workspaceId,userId);
   const itemMatch=normalized.match(/^(افزودن محصول|محصول جدید|افزودن خدمت|خدمت جدید)\s+(.+)$/);
   if(itemMatch){
     if(!(await canManageWorkspace(pool,workspaceId,userId)))return "برای افزودن کالا یا خدمت، دسترسی مدیر یا مالک فضای کاری لازم است.";
