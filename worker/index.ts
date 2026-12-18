@@ -2889,11 +2889,19 @@ function bookingDateLabel(iso:string,today:string){
 function bookingResourcesForService(data:any,service:any){
   const configuredRows=Array.isArray(data?.booking?.resources)?data.booking.resources.filter((r:any)=>r&&typeof r==="object"):[];
   const configured=configuredRows.filter((r:any)=>r.enabled!==false&&r.id&&r.name);
-  // Keep the legacy virtual resource only for workspaces that have never configured resources.
-  // If resources exist but are all disabled/invalid, silently falling back would reopen bookings.
-  if(!configuredRows.length){const match=normalizeBookingText(String(service?.capacity||"")).match(/\d+/);return [{id:"__default__",name:"",capacity:match?Math.max(1,Math.min(100,Number(match[0]))):1,bufferBeforeMinutes:0,bufferAfterMinutes:0,hours:[]}];}
+  if(!configuredRows.length){const match=normalizeBookingText(String(service?.capacity||"")).match(/\\d+/);return [{id:"__default__",name:"",type:"other",capacity:match?Math.max(1,Math.min(100,Number(match[0]))):1,bufferBeforeMinutes:0,bufferAfterMinutes:0,hours:[]}];}
   const assigned=Array.isArray(service?.resourceIds)?service.resourceIds.map(String):[];
   return configured.filter((r:any)=>(!assigned.length||assigned.includes(String(r.id)))&&(!Array.isArray(r.serviceIds)||!r.serviceIds.length||r.serviceIds.includes(String(service?.id||"")))).map((r:any)=>({...r,capacity:Math.max(1,Math.min(100,Number(r.capacity)||1))}));
+}
+function bookingResourceGroupsForService(data:any,service:any){
+  const requirements=Array.isArray(service?.resourceRequirements)?Array.from(new Set(service.resourceRequirements.map((x:any)=>String(x)))):[];
+  if(!requirements.length)return [bookingResourcesForService(data,service)];
+  const configured=(Array.isArray(data?.booking?.resources)?data.booking.resources:[]).filter((r:any)=>r&&r.enabled!==false&&r.id&&r.name);
+  const groups=requirements.map((type:string)=>{
+    const selected=Array.isArray(service?.resourceGroups?.[type])?service.resourceGroups[type].map(String):[];
+    return configured.filter((r:any)=>String(r.type||"other")===type&&(!selected.length||selected.includes(String(r.id)))&&(!Array.isArray(r.serviceIds)||!r.serviceIds.length||r.serviceIds.includes(String(service?.id||"")))).map((r:any)=>({...r,capacity:Math.max(1,Math.min(100,Number(r.capacity)||1))}));
+  });
+  return groups.some((group:any[])=>!group.length)?[]:groups;
 }
 function bookingHoursForDate(data:any,resource:any,iso:string){
   const weekday=bookingDayName(iso),resourceHours=Array.isArray(resource?.hours)&&resource.hours.length?resource.hours:data?.hours||[];
