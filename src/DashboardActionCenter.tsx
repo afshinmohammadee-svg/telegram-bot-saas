@@ -33,10 +33,10 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
       const available=(result:{ok:boolean;status:number})=>result.ok||![403,404].includes(result.status);
       setVisible({orders:available(o),reservations:available(r),integrations:available(i),crm:available(c)});
       setResourceErrors({orders:!o.ok&&available(o),reservations:!r.ok&&available(r),integrations:!i.ok&&available(i),crm:!c.ok&&available(c)});
-      if(o.ok)setOrders(Array.isArray(o.data?.orders)?o.data.orders:[]);
-      if(r.ok)setReservations(Array.isArray(r.data?.reservations)?r.data.reservations:[]);
-      if(i.ok)setIntegrations(Array.isArray(i.data?.integrations)?i.data.integrations:[]);
-      if(c.ok)setLeads(Array.isArray(c.data?.leads)?c.data.leads:[]);
+      setOrders(o.ok&&Array.isArray(o.data?.orders)?o.data.orders:[]);
+      setReservations(r.ok&&Array.isArray(r.data?.reservations)?r.data.reservations:[]);
+      setIntegrations(i.ok&&Array.isArray(i.data?.integrations)?i.data.integrations:[]);
+      setLeads(c.ok&&Array.isArray(c.data?.leads)?c.data.leads:[]);
     }finally{if(isActive())setExtraLoading(false);}
   }
   useEffect(()=>{let active=true;void loadExtra(()=>active);return()=>{active=false};},[]);
@@ -55,7 +55,11 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
     ...(visible.crm?overdue.slice(0,2).map((x:any)=>({key:"lead-"+x.id,title:x.display_name||"مشتری",detail:x.notes||"پیگیری سررسیدشده",time:dateLabel(x.next_followup_at),page:"customers",icon:Clock3})):[]),
     ...(visible.integrations?channelIssues.slice(0,2).map((x:any)=>({key:"channel-"+x.id,title:channelLabel[x.channel]||x.channel||"کانال",detail:"اتصال نیازمند بررسی",time:"",page:"integrations",icon:PlugZap})):[])
   ];
-  const total=requests.length+conversations.length+pendingReservations.length+openOrders.length+overdue.length+channelIssues.length;
+  const visibleReservations=visible.reservations?pendingReservations.length:0;
+  const visibleOrders=visible.orders?openOrders.length:0;
+  const visibleFollowups=visible.crm?overdue.length:0;
+  const visibleChannelIssues=visible.integrations?channelIssues.length:0;
+  const total=requests.length+conversations.length+visibleReservations+visibleOrders+visibleFollowups+visibleChannelIssues;
   const busy=loading||extraLoading;
   const failures=error||Object.values(resourceErrors).some(Boolean);
   return <section className="portal-workbench" dir="rtl" aria-labelledby="portal-workbench-title">
@@ -66,8 +70,8 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
     {busy?<div className="portal-workbench-loading" role="status">در حال بررسی موارد باز…</div>:error?<div className="portal-workbench-empty is-error"><span><RefreshCw size={19}/></span><b>اطلاعات داشبورد دریافت نشد.</b><button onClick={onRetry}>تلاش دوباره</button></div>:total===0&&!failures?<div className="portal-workbench-empty"><span><CheckCircle2 size={22}/></span><div><b>همه‌چیز مرتب است.</b><small>در حال حاضر کار فوری برای رسیدگی نداری.</small></div></div>:<div className="portal-workbench-content">
       <div className="portal-workbench-summary">
         <span><b>{(requests.length+conversations.length).toLocaleString("fa-IR")}</b><small>گفت‌وگو و درخواست</small></span>
-        <span><b>{(pendingReservations.length+openOrders.length).toLocaleString("fa-IR")}</b><small>رزرو و سفارش باز</small></span>
-        <span><b>{(overdue.length+channelIssues.length).toLocaleString("fa-IR")}</b><small>پیگیری و اتصال</small></span>
+        <span><b>{(visibleReservations+visibleOrders).toLocaleString("fa-IR")}</b><small>رزرو و سفارش باز</small></span>
+        <span><b>{(visibleFollowups+visibleChannelIssues).toLocaleString("fa-IR")}</b><small>پیگیری و اتصال</small></span>
       </div>
       {rows.length>0&&<div className="portal-workbench-list">{rows.slice(0,6).map(row=><button type="button" className="portal-workbench-row" key={row.key} onClick={()=>onNavigate(row.page)}><span className="portal-workbench-row-icon"><row.icon size={17}/></span><span className="portal-workbench-row-copy"><b>{row.title}</b><small>{row.detail}</small></span>{row.time&&<time>{row.time}</time>}<ArrowLeft size={15}/></button>)}</div>}
       {failures&&<p className="portal-workbench-warning">بعضی اطلاعات دریافت نشدند. <button onClick={()=>void loadExtra()}>تلاش دوباره</button></p>}
