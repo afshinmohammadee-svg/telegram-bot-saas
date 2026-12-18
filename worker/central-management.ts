@@ -322,13 +322,18 @@ function managementKeyboard(profileType: string): {text:string}[][] {
   // Root keyboard: do not show a Home button inside the Home menu itself.
   if (profileType === "shop") return [
     [{ text: "📦 سفارش‌های جدید" }],
-    [{ text: "📊 گزارش فروش امروز" }, { text: "ℹ️ راهنما" }],
+    [{ text: "📊 گزارش فروش امروز" }],
+    [{ text: "🏢 فضاهای کاری" }, { text: "ℹ️ راهنما" }],
   ];
   if (profileType === "beauty") return [
     [{ text: "📅 نوبت‌های در انتظار" }],
-    [{ text: "📊 گزارش نوبت‌های امروز" }, { text: "ℹ️ راهنما" }],
+    [{ text: "📊 گزارش نوبت‌های امروز" }],
+    [{ text: "🏢 فضاهای کاری" }, { text: "ℹ️ راهنما" }],
   ];
-  return keyboard;
+  return [
+    ...keyboard,
+    [{ text: "🏢 فضاهای کاری" }],
+  ];
 }
 async function workspaceProfileType(pool: Pool, workspaceId: string): Promise<string> {
   const result = await pool.query(`SELECT COALESCE(
@@ -541,12 +546,29 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
       ["📦 سفارش‌های جدید","📅 نوبت‌های در انتظار","📊 گزارش امروز","ℹ️ راهنما"];
     return "ربات مدیریت کسب‌وکار فعال است.\nاز دکمه‌های زیر استفاده کن:\n" + options.join("\n");
   }
+  const profileMatch=normalized.match(/^(?:نوع کسب ?و ?کار|پروفایل کسب ?و ?کار)\\s+(.+)$/);
+  if(profileMatch){
+    const labels:Record<string,string>={"فروشگاه":"shop","shop":"shop","سالن زیبایی":"beauty","زیبایی":"beauty","beauty":"beauty","کلینیک":"clinic","clinic":"clinic","رستوران":"restaurant","restaurant":"restaurant","بیمه":"insurance","insurance":"insurance","املاک":"realestate","realestate":"realestate","آموزش":"education","education":"education","عمومی":"general","general":"general"};
+    const next=labels[profileMatch[1].trim()];
+    if(!next)return "نوع کسب‌وکار شناخته نشد. گزینه‌ها: فروشگاه، سالن زیبایی، کلینیک، رستوران، بیمه، املاک، آموزش، عمومی.";
+    const saved=await pool.query("UPDATE public.business_profiles SET profile_type=$2,updated_at=now() WHERE workspace_id=$1 AND is_active=true RETURNING id",[workspaceId,next]);
+    if(!saved.rowCount)await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,is_active) VALUES($1,$2,true)",[workspaceId,next]);
+    return "نوع کسب‌وکار به‌روزرسانی شد. منوی ربات بر اساس همین نوع تنظیم می‌شود.";
+  }
+  const renameMatch=normalized.match(/^نام کسب ?و ?کار\\s+(.+)$/);
+  if(renameMatch){
+    const name=renameMatch[1].trim().slice(0,120);
+    if(name.length<2)return "نام کسب‌وکار باید حداقل دو نویسه باشد.";
+    await pool.query("UPDATE public.workspaces SET name=$2,updated_at=now() WHERE id=$1",[workspaceId,name]);
+    await pool.query("UPDATE public.business_profiles SET display_name=$2,updated_at=now() WHERE workspace_id=$1 AND is_active=true",[workspaceId,name]);
+    return "نام کسب‌وکار ذخیره شد.";
+  }
   if (/^(?:راهنما|کمک|\/help|ℹ️ راهنما)$/.test(normalized)) {
     return profileType === "shop"
-      ? "راهنمای ربات فروشگاه\n\n• سفارش‌های جدید: مشاهده سفارش‌ها و تأیید یا لغو هر سفارش\n• گزارش فروش امروز: تعداد سفارش‌ها، وضعیت پردازش و مجموع فروش\n• منوی اصلی: بازگشت به گزینه‌های اصلی\n\nبرای تأیید یا لغو، از دکمه کنار هر سفارش استفاده کن."
+      ? "راهنمای ربات فروشگاه\n\n• سفارش‌های جدید: مشاهده سفارش‌ها و تأیید یا لغو هر سفارش\n• گزارش فروش امروز: تعداد سفارش‌ها، وضعیت پردازش و مجموع فروش\n• منوی اصلی: بازگشت به گزینه‌های اصلی\n• فضاهای کاری: انتخاب فضای کاری دیگر\n• نوع کسب‌وکار فروشگاه: تنظیم منوی متناسب با کسب‌وکار\n• نام کسب‌وکار نام: تغییر نام نمایشی\n\nبرای تأیید یا لغو، از دکمه کنار هر سفارش استفاده کن."
       : profileType === "beauty"
-        ? "راهنمای ربات سالن زیبایی\n\n• نوبت‌های در انتظار: مشاهده درخواست‌ها و بررسی آن‌ها\n• گزارش نوبت‌های امروز: آمار نوبت‌ها و فهرست نوبت‌های پیش‌رو\n• منوی اصلی: بازگشت به گزینه‌های اصلی\n\nبرای تأیید یا لغو نوبت، دستور نمایش‌داده‌شده کنار هر نوبت را ارسال کن."
-        : "راهنمای ربات مدیریت\n\n• سفارش‌های جدید: مشاهده، تأیید یا لغو سفارش‌ها\n• نوبت‌های در انتظار: بررسی درخواست‌های رزرو\n• گزارش امروز: خلاصه سفارش‌ها و نوبت‌ها\n• منوی اصلی: بازگشت به گزینه‌های اصلی";
+        ? "راهنمای ربات سالن زیبایی\n\n• نوبت‌های در انتظار: مشاهده درخواست‌ها و بررسی آن‌ها\n• گزارش نوبت‌های امروز: آمار نوبت‌ها و فهرست نوبت‌های پیش‌رو\n• منوی اصلی: بازگشت به گزینه‌های اصلی\n• فضاهای کاری: انتخاب فضای کاری دیگر\n• نوع کسب‌وکار سالن زیبایی: تنظیم منوی متناسب با کسب‌وکار\n• نام کسب‌وکار نام: تغییر نام نمایشی\n\nبرای تأیید یا لغو نوبت، دستور نمایش‌داده‌شده کنار هر نوبت را ارسال کن."
+        : "راهنمای ربات مدیریت\n\n• سفارش‌های جدید: مشاهده، تأیید یا لغو سفارش‌ها\n• نوبت‌های در انتظار: بررسی درخواست‌های رزرو\n• گزارش امروز: خلاصه سفارش‌ها و نوبت‌ها\n• منوی اصلی: بازگشت به گزینه‌های اصلی\n• فضاهای کاری: انتخاب فضای کاری دیگر\n• نوع کسب‌وکار عمومی: تنظیم نوع کسب‌وکار\n• نام کسب‌وکار نام: تغییر نام نمایشی";
   }
   if (/^(?:📦\s*)?سفارش(?:‌|\s*)های جدید$/.test(normalized)) return showOrders(pool, workspaceId, profileType);
   if (/^(?:📅\s*)?نوبت(?:‌|\s*)های در انتظار$/.test(normalized)) return showReservations(pool, workspaceId);
