@@ -276,7 +276,7 @@ async function workspaceForUser(pool: Pool, userId: string, platform?: Platform,
   return workspaces[0];
 }
 async function createFirstWorkspace(pool:Pool,userId:string,platform:Platform,externalUserId:string,name:string) {
-  const cleanName=name.replace(/\\s+/g," ").trim().slice(0,120);
+  const cleanName=name.replace(/\s+/g," ").trim().slice(0,120);
   if(cleanName.length<2)throw new Error("نام فضای کاری باید حداقل دو نویسه باشد.");
   const client=await pool.connect();
   try{
@@ -546,7 +546,7 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
       ["📦 سفارش‌های جدید","📅 نوبت‌های در انتظار","📊 گزارش امروز","ℹ️ راهنما"];
     return "ربات مدیریت کسب‌وکار فعال است.\nاز دکمه‌های زیر استفاده کن:\n" + options.join("\n");
   }
-  const profileMatch=normalized.match(/^(?:نوع کسب(?:‌|\\s)?و(?:‌|\\s)?کار|پروفایل کسب(?:‌|\\s)?و(?:‌|\\s)?کار)\\s+(.+)$/);
+  const profileMatch=normalized.match(/^(?:نوع کسب(?:‌|\s)?و(?:‌|\s)?کار|پروفایل کسب(?:‌|\s)?و(?:‌|\s)?کار)\s+(.+)$/);
   if(profileMatch){
     const labels:Record<string,string>={"فروشگاه":"shop","shop":"shop","سالن زیبایی":"beauty","زیبایی":"beauty","beauty":"beauty","کلینیک":"clinic","clinic":"clinic","رستوران":"restaurant","restaurant":"restaurant","بیمه":"insurance","insurance":"insurance","املاک":"realestate","realestate":"realestate","آموزش":"education","education":"education","عمومی":"general","general":"general"};
     const next=labels[profileMatch[1].trim()];
@@ -555,7 +555,7 @@ async function handleCommand(pool: Pool, workspaceId: string, text: string, prof
     if(!saved.rowCount)await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,is_active) VALUES($1,$2,true)",[workspaceId,next]);
     return "نوع کسب‌وکار به‌روزرسانی شد. منوی ربات بر اساس همین نوع تنظیم می‌شود.";
   }
-  const renameMatch=normalized.match(/^نام کسب(?:‌|\\s)?و(?:‌|\\s)?کار\\s+(.+)$/);
+  const renameMatch=normalized.match(/^نام کسب(?:‌|\s)?و(?:‌|\s)?کار\s+(.+)$/);
   if(renameMatch){
     const name=renameMatch[1].trim().slice(0,120);
     if(name.length<2)return "نام کسب‌وکار باید حداقل دو نویسه باشد.";
@@ -659,14 +659,14 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   setRequestContext?.({userId});
   await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
   const normalized=normalizeText(update.text);
-  const createMatch=normalized.match(/^(?:ساخت|ایجاد) فضای کاری\\s+(.+)$/);
+  const createMatch=normalized.match(/^(?:ساخت|ایجاد) فضای کاری\s+(.+)$/);
   if(createMatch){
     try{
       const created=await createFirstWorkspace(pool,userId,platform,update.senderId,createMatch[1]);
       if(!created.created){
         await sendMessage(platform,token,update.chatId,`برای این حساب قبلاً فضای کاری «${created.workspace.name}» ساخته شده است. برای جابه‌جایی بین فضاها، «فضاهای کاری» را بفرست.`,[[{text:"فضاهای کاری"},{text:"راهنما"}]]);
       }else{
-        await sendMessage(platform,token,update.chatId,`🎉 فضای کاری «${created.workspace.name}» ساخته شد و پلن شروع رایگان فعال شد.\\n\\nحالا می‌توانی از همین ربات سفارش‌ها، نوبت‌ها و تنظیمات پایه کسب‌وکارت را مدیریت کنی.\\n\\nبرای دیدن امکانات، «راهنما» را بفرست.`,managementKeyboard("general"));
+        await sendMessage(platform,token,update.chatId,`🎉 فضای کاری «${created.workspace.name}» ساخته شد و پلن شروع رایگان فعال شد.\n\nحالا می‌توانی از همین ربات سفارش‌ها، نوبت‌ها و تنظیمات پایه کسب‌وکارت را مدیریت کنی.\n\nبرای دیدن امکانات، «راهنما» را بفرست.`,managementKeyboard("general"));
       }
     }catch(error){
       await sendMessage(platform,token,update.chatId,error instanceof Error?error.message:"ساخت فضای کاری انجام نشد.");
@@ -674,15 +674,15 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     return json({ok:true,workspaceCreated:true});
   }
   const availableWorkspaces=await workspacesForUser(pool,userId);
-  const listCommand=/^(?:🏢\\s*)?(?:فضاهای کاری|فضاهای‌کاری|workspace(?:s)?)$/.test(normalized);
-  const selectMatch=normalized.match(/^(?:انتخاب|تغییر) فضای کاری\\s+(\\d+)$/);
+  const listCommand=/^(?:🏢\s*)?(?:فضاهای کاری|فضاهای‌کاری|workspace(?:s)?)$/.test(normalized);
+  const selectMatch=normalized.match(/^(?:انتخاب|تغییر) فضای کاری\s+(\\d+)$/);
   if(listCommand){
     if(!availableWorkspaces.length){
-      await sendMessage(platform,token,update.chatId,"هنوز فضای کاری نداری. برای شروع این دستور را بفرست:\\nساخت فضای کاری نام کسب‌وکار");
+      await sendMessage(platform,token,update.chatId,"هنوز فضای کاری نداری. برای شروع این دستور را بفرست:\nساخت فضای کاری نام کسب‌وکار");
     }else{
       const current=await pool.query("SELECT active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
-      const list=availableWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}${String(item.id)===String(current.rows[0]?.active_workspace_id||"")?" ✓":""}\\nانتخاب فضای کاری ${index+1}`).join("\\n\\n");
-      await sendMessage(platform,token,update.chatId,"فضاهای کاری قابل مدیریت:\\n\\n"+list);
+      const list=availableWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}${String(item.id)===String(current.rows[0]?.active_workspace_id||"")?" ✓":""}\nانتخاب فضای کاری ${index+1}`).join("\n\n");
+      await sendMessage(platform,token,update.chatId,"فضاهای کاری قابل مدیریت:\n\n"+list);
     }
     return json({ok:true,workspaceList:true});
   }
@@ -694,13 +694,13 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     }else{
       await pool.query("UPDATE public.management_channel_accounts SET active_workspace_id=$3 WHERE platform=$1 AND external_user_id=$2 AND user_id=$4",[platform,update.senderId,selected.id,userId]);
       const type=await workspaceProfileType(pool,String(selected.id));
-      await sendMessage(platform,token,update.chatId,`فضای کاری فعال به «${selected.name}» تغییر کرد.\\nاز این پس عملیات روی همین فضا انجام می‌شود.`,managementKeyboard(type));
+      await sendMessage(platform,token,update.chatId,`فضای کاری فعال به «${selected.name}» تغییر کرد.\nاز این پس عملیات روی همین فضا انجام می‌شود.`,managementKeyboard(type));
     }
     return json({ok:true,workspaceSelected:Boolean(selected)});
   }
   const workspace = await workspaceForUser(pool,userId,platform,update.senderId);
   if (!workspace) {
-    await sendMessage(platform, token, update.chatId, "به ربات مدیریت خوش آمدی. برای شروع، بدون ساخت ربات اختصاصی کسب‌وکار، نام فضای کاری‌ات را با این دستور ثبت کن:\\nساخت فضای کاری نام کسب‌وکار");
+    await sendMessage(platform, token, update.chatId, "به ربات مدیریت خوش آمدی. برای شروع، بدون ساخت ربات اختصاصی کسب‌وکار، نام فضای کاری‌ات را با این دستور ثبت کن:\nساخت فضای کاری نام کسب‌وکار");
     return json({ ok: true, workspace: false });
   }
   const profileType = await workspaceProfileType(pool, String(workspace.id));
