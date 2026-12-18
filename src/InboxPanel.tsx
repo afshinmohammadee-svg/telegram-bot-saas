@@ -63,8 +63,10 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
   const [notice,setNotice]=useState("");
   const messageListRef=useRef<HTMLDivElement|null>(null);
   const detailRequestRef=useRef(0);
+  const listRequestRef=useRef(0);
 
   const load=useCallback(async(silent=false)=>{
+    const requestId=++listRequestRef.current;
     if(!silent)setLoading(true);setError("");
     try{
       const url=new URL("/api/inbox",window.location.origin);
@@ -74,12 +76,13 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       if(handoffOnly)url.searchParams.set("handoff","1");
       const response=await fetch(url.toString(),{credentials:"same-origin"});
       const data=await response.json();
+      if(requestId!==listRequestRef.current)return;
       if(!response.ok)throw new Error(data.error||"دریافت گفت‌وگوها ناموفق بود.");
       setItems(Array.isArray(data.conversations)?data.conversations:[]);
       setAssignees(Array.isArray(data.assignees)?data.assignees:[]);
       setCanReply(data.canReply===true);setCanAssign(data.canAssign===true);
-    }catch(e){setError(e instanceof Error?e.message:"خطا در دریافت گفت‌وگوها.");}
-    finally{if(!silent)setLoading(false);}
+    }catch(e){if(requestId===listRequestRef.current)setError(e instanceof Error?e.message:"خطا در دریافت گفت‌وگوها.");}
+    finally{if(!silent&&requestId===listRequestRef.current)setLoading(false);}
   },[statusFilter,channelFilter,appliedSearch,handoffOnly]);
 
   const loadDetail=useCallback(async(item:InboxConversation,silent=false)=>{
