@@ -270,7 +270,6 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
         const isNewClaim = Boolean(claim.rowCount);
         if (!claim.rowCount) claim = await client.query("SELECT id,ends_at FROM public.trial_claims WHERE owner_eligibility_hash=$1", [hash]);
         const claimId = claim.rows[0].id as string;
-        const endsAt = claim.rows[0].ends_at;
         const status = "active";
         await client.query("INSERT INTO public.workspace_subscriptions(workspace_id,plan_id,status,billing_interval,currency_code,amount_minor,entitlement_snapshot,starts_at,current_period_starts_at,current_period_ends_at,trial_claim_id,created_by) VALUES($1,$2,$3,'one_time','IRR',0,$4::jsonb,now(),now(),NULL,$5,$6)", [workspaceId,plan.rows[0].id,status,entitlement,claimId,userId]);
         if (isNewClaim) await client.query("INSERT INTO public.trial_events(trial_claim_id,event_type,actor_user_id,metadata) VALUES($1,'started',$2,$3::jsonb)", [claimId,userId,JSON.stringify({source:"public_signup",planCode:"trial-3d"})]);
@@ -360,8 +359,8 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
   const legacy = await pool.query(
     `SELECT starts_at, expires_at, GREATEST(0, CEIL(EXTRACT(EPOCH FROM (expires_at - now())) / 86400))::int AS days_remaining
        FROM public.subscriptions WHERE user_id = $1`, [userId]);
-  return json({ subscription: legacy.rowCount ? { ...legacy.rows[0], plan_code: "trial-3d", plan_name: "آزمایشی سه‌روزه",
-    subscription_status: new Date(legacy.rows[0].expires_at).getTime() > Date.now() ? "trialing" : "expired" } : null,workspaceRole:"owner" });
+  return json({ subscription: legacy.rowCount ? { ...legacy.rows[0], plan_code: "trial-3d", plan_name: "رایگان ماهانه",days_remaining:null,expires_at:null,
+    subscription_status: "active" } : null,workspaceRole:"owner" });
 }
 
 async function publicPlansApi(pool:Pool){
