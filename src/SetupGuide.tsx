@@ -1,33 +1,14 @@
 import {useEffect,useState} from "react";
-import {ArrowLeft,ArrowUpLeft,CheckCircle2,Circle,ClipboardList,Package,Plug,Brain,Users,Building2,Sparkles,Clock3} from "lucide-react";
+import {ArrowLeft,ArrowUpLeft,CheckCircle2,ChevronDown,ChevronUp,Circle,Clock3,Package,Plug,Sparkles,Brain,Building2,Users} from "lucide-react";
 
-type Props={
-  bot:any;
-  businessData:any;
-  integrations:any[];
-  workspaceRole:string;
-  setupProgress:any;
-  onWizard:()=>void;
-  onNavigate:(page:string)=>void;
-  onBusinessTab:(tab:string)=>void;
-  onAddOperator:()=>void;
-};
+type Props={bot:any;businessData:any;integrations:any[];workspaceRole:string;setupProgress:any;onWizard:()=>void;onNavigate:(page:string)=>void;onBusinessTab:(tab:string)=>void;onAddOperator:()=>void};
 export default function SetupGuide({bot,businessData,integrations,workspaceRole,setupProgress,onWizard,onNavigate,onBusinessTab,onAddOperator}:Props){
   const [aiEnabled,setAiEnabled]=useState(false);
-  const [operatorCount,setOperatorCount]=useState(0);
+  const [expanded,setExpanded]=useState(false);
   useEffect(()=>{
-    // This guide is owner-only. Avoid calling the owner-only team endpoint
-    // while the role is still unknown or belongs to an operator.
     if(workspaceRole!=="owner")return;
     let active=true;
-    Promise.all([
-      fetch("/api/ai/settings",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).catch(()=>null),
-      fetch("/api/business-team",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).catch(()=>null)
-    ]).then(([ai,team])=>{
-      if(!active)return;
-      setAiEnabled(ai?.settings?.enabled===true);
-      setOperatorCount(Array.isArray(team?.operators)?team.operators.length:0);
-    });
+    fetch("/api/ai/settings",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).then(d=>{if(active)setAiEnabled(d?.settings?.enabled===true)}).catch(()=>{});
     return()=>{active=false};
   },[workspaceRole]);
   const info=businessData?.businessInfo||{};
@@ -35,28 +16,26 @@ export default function SetupGuide({bot,businessData,integrations,workspaceRole,
   const hoursDone=Array.isArray(businessData?.hours)&&businessData.hours.some((day:any)=>day.enabled===true&&day.open&&day.close);
   const catalogDone=Array.isArray(businessData?.catalogItems)&&businessData.catalogItems.length>0;
   const channelDone=integrations.some((item:any)=>item.status==="active");
-  const isOwner=workspaceRole==="owner";
-  const tasks:{id:string;title:string;description:string;done:boolean;icon:any;page?:string;tab?:string;action?:()=>void;actionLabel:string;optional?:boolean}[]=[
-    {id:"profile",title:bot?"اطلاعات تکمیلی کسب‌وکار (اختیاری)":"دستیار کسب‌وکارت را بساز",description:bot?"در صورت نیاز، راه تماس، نشانی و معرفی مجموعه را اضافه کن؛ نام کسب‌وکار از قبل ثبت شده است.":"نوع فعالیت و نام کسب‌وکار را یک‌بار وارد کن؛ نام دستیار خودکار تنظیم می‌شود و بقیه اطلاعات اختیاری‌اند.",done:profileDone,icon:Building2,action:onWizard,actionLabel:bot?"تکمیل مشخصات":"شروع راه‌اندازی"},
-    {id:"hours",title:"ساعات کاری را مشخص کن",description:"روزها و ساعت‌هایی را که مشتری می‌تواند با کسب‌وکارت در ارتباط باشد تنظیم کن.",done:hoursDone,icon:Clock3,tab:"hours",actionLabel:"تنظیم ساعات کاری"},
-    {id:"catalog",title:"محصولات و خدماتت را معرفی کن",description:"هر محصول یا خدمت را با نرخ، تصویر و توضیحات ثبت کن تا دستیار اطلاعات دقیق‌تری بدهد.",done:catalogDone,icon:Package,tab:"catalog",actionLabel:"افزودن محصول یا خدمت"},
-    {id:"ai",title:"هوش مصنوعی را انتخاب و آزمایش کن",description:"پاسخ نمونه بگیر، دستورالعمل را تنظیم کن و در صورت نیاز پاسخ‌گویی هوشمند را فعال کن.",done:aiEnabled,icon:Brain,page:"ai",actionLabel:"انتخاب و آزمایش مدل"},
-    {id:"channels",title:"ربات کسب‌وکارت را متصل کن",description:"این مرحله اختیاری است؛ با اتصال پیام‌رسان، مشتری‌ها می‌توانند با دستیار گفتگو کنند.",done:channelDone,icon:Plug,page:"integrations",actionLabel:"اتصال پیام‌رسان",optional:true},
+  const tasks=[
+    {id:"profile",title:bot?"مشخصات کسب‌وکار":"ساخت دستیار",description:bot?"اطلاعات تماس و معرفی مجموعه را تکمیل کن.":"نوع فعالیت و نام کسب‌وکار را ثبت کن.",done:profileDone,icon:Building2,action:onWizard,label:bot?"ویرایش مشخصات":"شروع راه‌اندازی"},
+    {id:"hours",title:"ساعات کاری",description:"زمان پاسخ‌گویی یا پذیرش مشتری را مشخص کن.",done:hoursDone,icon:Clock3,tab:"hours",label:"تنظیم ساعات"},
+    {id:"catalog",title:"محصولات و خدمات",description:"موارد قابل ارائه و قیمت‌ها را ثبت کن.",done:catalogDone,icon:Package,tab:"catalog",label:"مدیریت فهرست"},
+    {id:"ai",title:"پاسخ‌گویی هوشمند",description:"مدل و دستورالعمل پاسخ‌گویی را تنظیم کن.",done:aiEnabled,icon:Brain,page:"ai",label:"تنظیم دستیار"},
+    {id:"channels",title:"اتصال پیام‌رسان",description:"برای ارتباط مشتری‌ها، یک کانال متصل کن.",done:channelDone,icon:Plug,page:"integrations",label:"اتصال کانال",optional:true}
   ];
-  const requiredTasks=tasks.filter(task=>!task.optional);
-  const completed=requiredTasks.filter(task=>task.done).length;
-  const next=requiredTasks.find(task=>!task.done);
+  const required=tasks.filter(x=>!x.optional);
+  const completed=required.filter(x=>x.done).length;
+  const next=required.find(x=>!x.done);
   const hasDraft=!bot&&setupProgress?.draft&&Object.keys(setupProgress.draft).length>0;
-  const percent=Math.round(completed/requiredTasks.length*100);
-  if(!isOwner)return null;
-  return <section className="portal-setup-guide" dir="rtl">
-    <div className="portal-setup-head">
-      <div><span className="portal-setup-kicker"><Sparkles size={14}/> راهنمای هوشمند راه‌اندازی</span><h3>قدم بعدی شما</h3><p>هر مرحله را انجام بده؛ تنظیمات بعداً هم از بخش مربوط به خودش قابل ویرایش است.</p></div>
-      <div className="portal-setup-progress"><b>{completed.toLocaleString("fa-IR")} از {requiredTasks.length.toLocaleString("fa-IR")}</b><small>مرحله تکمیل‌شده</small><span><i style={{width:percent+"%"}}/></span></div>
+  const percent=Math.round(completed/required.length*100);
+  if(workspaceRole!=="owner")return null;
+  return <section className="portal-setup-compact" dir="rtl" aria-labelledby="portal-setup-title">
+    <div className="portal-setup-compact-head">
+      <div><span className="portal-setup-compact-kicker"><Sparkles size={14}/> راه‌اندازی</span><h2 id="portal-setup-title">کسب‌وکارت را آماده کن</h2><p>{completed.toLocaleString("fa-IR")} از {required.length.toLocaleString("fa-IR")} مرحله اصلی انجام شده</p></div>
+      <div className="portal-setup-compact-progress"><b>{percent.toLocaleString("fa-IR")}٪</b><span><i style={{width:percent+"%"}}/></span></div>
     </div>
-    {hasDraft&&<div className="portal-setup-resume"><span><ClipboardList size={18}/></span><div><b>راه‌اندازی ناتمام ذخیره شده</b><small>از همان مرحله‌ای که متوقف شدی ادامه بده؛ اطلاعات قبلی حفظ شده‌اند.</small></div><button onClick={onWizard}>ادامه راه‌اندازی <ArrowLeft size={15}/></button></div>}
-    {!hasDraft&&next?<div className="portal-setup-next"><div className="portal-setup-next-icon"><next.icon size={22}/></div><div className="portal-setup-next-copy"><small>پیشنهاد بعدی</small><b>{next.title}</b><p>{next.description}</p></div><button onClick={next.action||(()=>onNavigate(next.page||"home"))}>{next.actionLabel} <ArrowUpLeft size={16}/></button></div> :!hasDraft?<div className="portal-setup-complete"><CheckCircle2 size={22}/><div><b>آفرین! راه‌اندازی پایه کامل شد.</b><small>حالا می‌توانی گفت‌وگوها را بررسی کنی و عملکرد دستیار را در عمل بسنجی.</small></div><button onClick={()=>onNavigate("messages")}>رفتن به گفت‌وگوها <ArrowLeft size={15}/></button></div>:null}
-    <div className="portal-setup-tasks">{tasks.map(task=><button key={task.id} className={task.done?"is-done":""} onClick={task.action||(task.tab?()=>onBusinessTab(task.tab!):()=>onNavigate(task.page||"home"))}><span className="portal-setup-task-status">{task.done?<CheckCircle2 size={17}/>:<Circle size={17}/>}</span><task.icon size={17}/><span>{task.title}</span><small>{task.done?"تکمیل شده":task.optional?"اختیاری":task.actionLabel}</small><ArrowLeft size={14}/></button>)}</div>
-    <div className="portal-setup-resume"><span><Users size={18}/></span><div><b>دعوت همکار (اختیاری)</b><small>اگر چند نفر در مدیریت کسب‌وکار همکاری می‌کنند، می‌توانی برایشان دسترسی اپراتور بسازی.</small></div><button type="button" onClick={onAddOperator}>{operatorCount>0?"مدیریت اپراتورها":"افزودن اپراتور"} <ArrowLeft size={15}/></button></div>
+    {hasDraft?<div className="portal-setup-compact-next"><span><Clock3 size={19}/></span><div><b>راه‌اندازی ناتمام ذخیره شده</b><small>از همان‌جا که متوقف شدی ادامه بده.</small></div><button onClick={onWizard}>ادامه <ArrowUpLeft size={15}/></button></div>:next?<div className="portal-setup-compact-next"><span><next.icon size={19}/></span><div><small>قدم پیشنهادی بعدی</small><b>{next.title}</b><small>{next.description}</small></div><button onClick={next.action||(()=>next.tab?onBusinessTab(next.tab):onNavigate(next.page||"home"))}>{next.label} <ArrowLeft size={15}/></button></div>:<div className="portal-setup-compact-done"><CheckCircle2 size={19}/><span>راه‌اندازی اصلی کامل شده؛ حالا می‌توانی روی ارتباط با مشتری‌ها تمرکز کنی.</span></div>}
+    <button className="portal-setup-compact-toggle" type="button" aria-expanded={expanded} onClick={()=>setExpanded(x=>!x)}>{expanded?"بستن مراحل":"نمایش همه مراحل"} {expanded?<ChevronUp size={15}/>:<ChevronDown size={15}/>}</button>
+    {expanded&&<div className="portal-setup-compact-list">{tasks.map(task=><button key={task.id} className={task.done?"is-done":""} onClick={task.action||(task.tab?()=>onBusinessTab(task.tab!):()=>onNavigate(task.page||"home"))}><span>{task.done?<CheckCircle2 size={17}/>:<Circle size={17}/>}</span><span><b>{task.title}</b><small>{task.description}</small></span><em>{task.done?"انجام شده":task.label}</em><ArrowLeft size={14}/></button>)}<button className="portal-setup-team-link" onClick={onAddOperator}><Users size={16}/> مدیریت همکاران <ArrowLeft size={14}/></button></div>}
   </section>;
 }
