@@ -1,4 +1,3 @@
-BEGIN;
 
 -- Convert the existing three-day trial into a non-expiring, usage-limited free plan.
 -- The internal plan code stays stable so existing workspaces and signup flows remain compatible.
@@ -56,4 +55,3 @@ CREATE INDEX IF NOT EXISTS idx_business_reservations_workspace_created_status
 CREATE INDEX IF NOT EXISTS idx_business_orders_workspace_created_status
   ON public.business_orders(workspace_id,created_at,status);
 
-COMMIT;
