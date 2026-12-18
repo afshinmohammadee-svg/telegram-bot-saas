@@ -83,7 +83,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       setAssignees(Array.isArray(data.assignees)?data.assignees:[]);
       setCanReply(data.canReply===true);setCanAssign(data.canAssign===true);
     }catch(e){if(requestId===listRequestRef.current)setError(e instanceof Error?e.message:"خطا در دریافت گفت‌وگوها.");}
-    finally{if(!silent&&requestId===listRequestRef.current)setLoading(false);}
+    finally{if(requestId===listRequestRef.current)setLoading(false);}
   },[statusFilter,channelFilter,appliedSearch,handoffOnly]);
 
   const loadDetail=useCallback(async(item:InboxConversation,silent=false)=>{
@@ -96,7 +96,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       if(!response.ok)throw new Error(data.error||"دریافت تاریخچه گفتگو ناموفق بود.");
       setDetail(data);if(!silent)setTagDraft((data.conversation?.tags||[]).join(", "));setCanAssign(data.canAssign===true);
     }catch(e){if(!silent&&requestId===detailRequestRef.current)setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
-    finally{if(!silent&&requestId===detailRequestRef.current)setDetailLoading(false);}
+    finally{if(requestId===detailRequestRef.current)setDetailLoading(false);}
   },[]);
 
   useEffect(()=>{void load()},[load]);
