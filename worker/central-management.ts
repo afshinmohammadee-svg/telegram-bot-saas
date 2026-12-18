@@ -195,9 +195,10 @@ export async function managementLinkStatusApi(request: Request, pool: Pool, auth
     [userId]
   );
   const botInfo = await pool.query("SELECT p.platform,info.bot_username,info.status FROM (VALUES ('telegram'),('bale'),('rubika')) AS p(platform) CROSS JOIN LATERAL public.app_public_management_bot_info(p.platform) AS info WHERE info.status='active' ORDER BY p.platform");
-  const workspaces = await pool.query(`SELECT DISTINCT w.id,w.name,w.slug
+  const workspaces = await pool.query(`SELECT w.id,w.name,w.slug,w.created_at
     FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
     WHERE w.owner_user_id=$1 OR (m.user_id=$1 AND m.role IN ('owner','admin','manager'))
+    GROUP BY w.id,w.name,w.slug,w.created_at
     ORDER BY w.name,w.created_at`, [userId]);
   const publicBotLinks = workspaces.rows.flatMap((workspace:any) => botInfo.rows.flatMap((bot:any) => {
     const platform = String(bot.platform) as Platform;
