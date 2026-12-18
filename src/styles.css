@@ -2921,6 +2921,10 @@ body{overflow-x:clip}
 .business-service-mobile-card .business-catalog-mobile-head{min-width:0}
 .business-service-mobile-card .business-catalog-mobile-head>div{min-width:0;overflow-wrap:anywhere}
 .business-service-mobile-card .business-service-card-actions{margin-top:10px}
+.business-service-card-actions{display:grid;grid-template-columns:repeat(2,38px);justify-content:start;align-items:center;width:100%;max-width:100%;box-sizing:border-box;gap:8px}
+.business-service-card-actions .business-icon-action{box-sizing:border-box;flex:0 0 auto;max-width:100%}
+.business-service-mobile-card .business-catalog-mobile-meta,.business-service-mobile-card .business-service-details{min-width:0;max-width:100%;overflow-wrap:anywhere}
+
 .business-calendar-scope{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;margin:12px 0;scrollbar-width:thin}
 .business-calendar-scope button{flex:none;min-height:40px;padding:8px 13px;border:1px solid var(--portal-border,#dbe2ea);border-radius:10px;background:var(--portal-surface,#fff);color:var(--portal-text,#475569);font:700 12px 'Vazirmatn',sans-serif;cursor:pointer}
 .business-calendar-scope button.active{background:#eaf6ee;border-color:#8fbea0;color:#246b47}
@@ -2938,6 +2942,9 @@ body{overflow-x:clip}
 .staff-hours-toggle{padding:10px 12px;border:1px solid var(--portal-border,#dbe2ea);border-radius:10px}
 @media(max-width:600px){
  .business-service-card-actions{gap:7px}
+ .business-service-card-actions{grid-template-columns:repeat(2,42px);gap:8px;width:100%}
+ .business-service-card-actions .business-icon-action{width:42px;min-width:42px;height:42px}
+
  .business-icon-action{width:42px;height:42px;min-width:42px}
  .business-calendar-scope{margin-inline:-2px}
  .business-calendar-scope button{min-height:42px}
