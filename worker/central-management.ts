@@ -335,7 +335,6 @@ function managementKeyboard(profileType: string): {text:string}[][] {
     [{ text: "📊 گزارش فروش امروز" }],
     [{ text: "📚 فهرست کالاها" }, { text: "📘 دانش کسب‌وکار" }],
     [{ text: "🤖 پاسخ هوشمند" }],
-    [{ text: "🤖 پاسخ هوشمند" }],
     [{ text: "🏢 فضاهای کاری" }, { text: "ℹ️ راهنما" }],
   ];
   if (profileType === "beauty") return [
