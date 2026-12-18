@@ -428,7 +428,7 @@ async function showKnowledge(pool:Pool,workspaceId:string,userId:string) {
   return "📘 اطلاعات فعال کسب‌وکار\n\n"+items.slice(0,15).map((row:any,index:number)=>(index+1)+". "+row.title).join("\n");
 }
 async function showInbox(pool:Pool,workspaceId:string) {
-  const result=await pool.query(\`SELECT c.status,c.unread_count,c.last_message_at,
+  const result=await pool.query(`SELECT c.status,c.unread_count,c.last_message_at,
       COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS customer_name,
       last_message.text_body,last_message.direction
     FROM public.conversations c
@@ -436,21 +436,21 @@ async function showInbox(pool:Pool,workspaceId:string) {
     LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
     LEFT JOIN LATERAL (SELECT text_body,direction FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) last_message ON true
     WHERE b.workspace_id=$1
-    ORDER BY c.last_message_at DESC NULLS LAST LIMIT 10\`,[workspaceId]);
+    ORDER BY c.last_message_at DESC NULLS LAST LIMIT 10`,[workspaceId]);
   if(!result.rowCount)return "هنوز گفت‌وگویی در صندوق پیام این فضای کاری ثبت نشده است. برای دریافت پیام مشتریان، یک کانال کسب‌وکار را از پنل متصل کن.";
   const statusLabel:Record<string,string>={open:"باز",pending:"در انتظار",closed:"بسته",resolved:"پاسخ‌داده‌شده"};
   return "💬 آخرین گفت‌وگوهای مشتریان\n\n"+result.rows.map((row:any,index:number)=>(index+1)+". "+row.customer_name+"\nوضعیت: "+(statusLabel[String(row.status)]||String(row.status))+" | خوانده‌نشده: "+Number(row.unread_count||0)+"\nآخرین پیام: "+String(row.text_body||"پیام غیرمتنی").slice(0,240)).join("\n\n");
 }
 async function showWorkspaceTeam(pool:Pool,workspaceId:string,userId:string) {
   if(!(await canManageWorkspace(pool,workspaceId,userId)))return "مشاهده اعضای تیم فقط برای مالک یا مدیر فضای کاری مجاز است.";
-  const result=await pool.query(\`SELECT member_name,role,joined_at FROM (
+  const result=await pool.query(`SELECT member_name,role,joined_at FROM (
       SELECT COALESCE(NULLIF(u.name,''),NULLIF(u.email,''),'مالک فضای کاری') AS member_name,'owner'::text AS role,w.created_at AS joined_at
       FROM public.workspaces w LEFT JOIN public."user" u ON u.id=w.owner_user_id WHERE w.id=$1
       UNION ALL
       SELECT COALESCE(NULLIF(u.name,''),NULLIF(u.email,''),'عضو تیم') AS member_name,m.role,m.joined_at
       FROM public.workspace_members m LEFT JOIN public."user" u ON u.id=m.user_id
       WHERE m.workspace_id=$1 AND m.user_id<>(SELECT owner_user_id FROM public.workspaces WHERE id=$1)
-    ) members ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'manager' THEN 2 ELSE 3 END,joined_at LIMIT 30\`,[workspaceId]);
+    ) members ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'manager' THEN 2 ELSE 3 END,joined_at LIMIT 30`,[workspaceId]);
   if(!result.rowCount)return "هنوز عضوی به‌جز مالک برای این فضای کاری ثبت نشده است.";
   const roleLabel:Record<string,string>={owner:"مالک",admin:"مدیر",manager:"سرپرست",operator:"اپراتور"};
   return "👥 اعضای تیم\n\n"+result.rows.map((row:any,index:number)=>(index+1)+". "+row.member_name+" — "+(roleLabel[String(row.role)]||String(row.role))).join("\n");
