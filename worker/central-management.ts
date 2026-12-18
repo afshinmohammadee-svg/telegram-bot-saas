@@ -628,16 +628,57 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       throw error;
     } finally { client.release(); }
   }
-  const linked = await pool.query("SELECT user_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
+  const linked = await pool.query("SELECT user_id,active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
   if (!linked.rowCount) {
     await sendMessage(platform, token, update.chatId, "برای اتصال، ابتدا وارد پنل شو و از بخش اتصال ربات مدیریت، کد یک‌بارمصرف بساز؛ سپس دستور /link کد را همین‌جا بفرست.");
     return json({ ok: true, linked: false });
   }
-  setRequestContext?.({userId:String(linked.rows[0].user_id)});
+  const userId=String(linked.rows[0].user_id);
+  setRequestContext?.({userId});
   await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
-  const workspace = await workspaceForUser(pool, String(linked.rows[0].user_id));
+  const normalized=normalizeText(update.text);
+  const createMatch=normalized.match(/^(?:ساخت|ایجاد) فضای کاری\\s+(.+)$/);
+  if(createMatch){
+    try{
+      const created=await createFirstWorkspace(pool,userId,platform,update.senderId,createMatch[1]);
+      if(!created.created){
+        await sendMessage(platform,token,update.chatId,`برای این حساب قبلاً فضای کاری «${created.workspace.name}» ساخته شده است. برای جابه‌جایی بین فضاها، «فضاهای کاری» را بفرست.`,[[{text:"فضاهای کاری"},{text:"راهنما"}]]);
+      }else{
+        await sendMessage(platform,token,update.chatId,`🎉 فضای کاری «${created.workspace.name}» ساخته شد و پلن شروع رایگان فعال شد.\\n\\nحالا می‌توانی از همین ربات سفارش‌ها، نوبت‌ها و تنظیمات پایه کسب‌وکارت را مدیریت کنی.\\n\\nبرای دیدن امکانات، «راهنما» را بفرست.`,managementKeyboard("general"));
+      }
+    }catch(error){
+      await sendMessage(platform,token,update.chatId,error instanceof Error?error.message:"ساخت فضای کاری انجام نشد.");
+    }
+    return json({ok:true,workspaceCreated:true});
+  }
+  const availableWorkspaces=await workspacesForUser(pool,userId);
+  const listCommand=/^(?:فضاهای کاری|فضاهای‌کاری|workspace(?:s)?)$/.test(normalized);
+  const selectMatch=normalized.match(/^(?:انتخاب|تغییر) فضای کاری\\s+(\\d+)$/);
+  if(listCommand){
+    if(!availableWorkspaces.length){
+      await sendMessage(platform,token,update.chatId,"هنوز فضای کاری نداری. برای شروع این دستور را بفرست:\\nساخت فضای کاری نام کسب‌وکار");
+    }else{
+      const current=await pool.query("SELECT active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
+      const list=availableWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}${String(item.id)===String(current.rows[0]?.active_workspace_id||"")?" ✓":""}\\nانتخاب فضای کاری ${index+1}`).join("\\n\\n");
+      await sendMessage(platform,token,update.chatId,"فضاهای کاری قابل مدیریت:\\n\\n"+list);
+    }
+    return json({ok:true,workspaceList:true});
+  }
+  if(selectMatch){
+    const index=Number(selectMatch[1])-1;
+    const selected=availableWorkspaces[index];
+    if(!selected){
+      await sendMessage(platform,token,update.chatId,"شماره فضای کاری معتبر نیست. برای مشاهده فهرست، «فضاهای کاری» را بفرست.");
+    }else{
+      await pool.query("UPDATE public.management_channel_accounts SET active_workspace_id=$3 WHERE platform=$1 AND external_user_id=$2 AND user_id=$4",[platform,update.senderId,selected.id,userId]);
+      const type=await workspaceProfileType(pool,String(selected.id));
+      await sendMessage(platform,token,update.chatId,`فضای کاری فعال به «${selected.name}» تغییر کرد.\\nاز این پس عملیات روی همین فضا انجام می‌شود.`,managementKeyboard(type));
+    }
+    return json({ok:true,workspaceSelected:Boolean(selected)});
+  }
+  const workspace = await workspaceForUser(pool,userId,platform,update.senderId);
   if (!workspace) {
-    await sendMessage(platform, token, update.chatId, "برای حساب متصل‌شده فضای کاری مدیریتی پیدا نشد. دسترسی مدیر فضای کاری را بررسی کن.");
+    await sendMessage(platform, token, update.chatId, "به ربات مدیریت خوش آمدی. برای شروع، بدون ساخت ربات اختصاصی کسب‌وکار، نام فضای کاری‌ات را با این دستور ثبت کن:\\nساخت فضای کاری نام کسب‌وکار");
     return json({ ok: true, workspace: false });
   }
   const profileType = await workspaceProfileType(pool, String(workspace.id));
