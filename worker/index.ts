@@ -2890,7 +2890,7 @@ function bookingDateLabel(iso:string,today:string){
 function bookingResourcesForService(data:any,service:any){
   const configuredRows=Array.isArray(data?.booking?.resources)?data.booking.resources.filter((r:any)=>r&&typeof r==="object"):[];
   const configured=configuredRows.filter((r:any)=>r.enabled!==false&&r.id&&r.name);
-  if(!configuredRows.length){const match=normalizeBookingText(String(service?.capacity||"")).match(/\\d+/);return [{id:"__default__",name:"",type:"other",capacity:match?Math.max(1,Math.min(100,Number(match[0]))):1,bufferBeforeMinutes:0,bufferAfterMinutes:0,hours:[]}];}
+  if(!configuredRows.length){const match=normalizeBookingText(String(service?.capacity||"")).match(/\d+/);return [{id:"__default__",name:"",type:"other",capacity:match?Math.max(1,Math.min(100,Number(match[0]))):1,bufferBeforeMinutes:0,bufferAfterMinutes:0,hours:[]}];}
   const assigned=Array.isArray(service?.resourceIds)?service.resourceIds.map(String):[];
   return configured.filter((r:any)=>(!assigned.length||assigned.includes(String(r.id)))&&(!Array.isArray(r.serviceIds)||!r.serviceIds.length||r.serviceIds.includes(String(service?.id||"")))).map((r:any)=>({...r,capacity:Math.max(1,Math.min(100,Number(r.capacity)||1))}));
 }
