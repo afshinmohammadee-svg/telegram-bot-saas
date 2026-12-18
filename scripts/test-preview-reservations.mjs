@@ -113,7 +113,7 @@ const staleReservationsResponse = await api("/api/business-reservations");
 assert.equal(staleReservationsResponse.status, 200, "Could not inspect stale Preview test reservations.");
 const staleTestReservations = (staleReservationsResponse.body.reservations || []).filter(row =>
   /^090000000(?:0[0-9]|1[01])$/.test(String(row.customer_phone || "")) &&
-  ["requested", "confirmed"].includes(String(row.status || ""))
+  ["confirmed"].includes(String(row.status || ""))
 );
 for (const row of staleTestReservations) {
   const closed = await apiWithTransientRetry("/api/business-reservations", {
