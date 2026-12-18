@@ -80,8 +80,25 @@ const clockText = value => String(Math.floor(value / 60)).padStart(2, "0") + ":"
 const initialDataResponse = await api("/api/business-data");
 assert.equal(initialDataResponse.status, 200, "Business data read failed: " + JSON.stringify(initialDataResponse.body));
 assert.equal(initialDataResponse.body.canManage, true, "The configured Preview account must own its workspace.");
-const originalData = initialDataResponse.body.businessData;
-assert.ok(originalData && Array.isArray(originalData.catalogItems) && Array.isArray(originalData.hours), "Business data is incomplete.");
+const rawOriginalData = initialDataResponse.body.businessData;
+assert.ok(rawOriginalData && Array.isArray(rawOriginalData.catalogItems) && Array.isArray(rawOriginalData.hours), "Business data is incomplete.");
+const isQaFixture = value => String(value?.id || "").startsWith("qa-manual-");
+const originalData = {
+  ...rawOriginalData,
+  catalogItems: rawOriginalData.catalogItems.filter(item => !isQaFixture(item)),
+  catalogCategories: (rawOriginalData.catalogCategories || []).filter(item => !isQaFixture(item)),
+  menuItems: (rawOriginalData.menuItems || []).filter(item => !isQaFixture(item)),
+  booking: {
+    ...(rawOriginalData.booking || {}),
+    resources: (rawOriginalData.booking?.resources || []).filter(item => !isQaFixture(item)),
+  },
+};
+// Previous interrupted Preview runs may leave only clearly tagged QA fixtures behind.
+// Strip those fixtures before the next test so each run starts from a clean snapshot.
+if (JSON.stringify(originalData) !== JSON.stringify(rawOriginalData)) {
+  const cleanup = await api("/api/business-data", { method: "PUT", body: { businessData: originalData } });
+  assert.equal(cleanup.status, 200, "Could not remove stale QA-only Preview fixtures: " + JSON.stringify(cleanup.body));
+}
 const timezone = originalData.businessInfo?.timezone || "Asia/Tehran";
 
 const reportBeforeResponse = await api("/api/business-reservations");
@@ -373,7 +390,14 @@ try {
     if (restore.status !== 200) cleanupError = new Error("Could not restore the original Preview business data: " + JSON.stringify(restore.body));
     else {
       const verify = await api("/api/business-data");
-      if (verify.status !== 200 || (verify.body.businessData.catalogItems || []).some(item => [firstServiceId, secondServiceId, bufferServiceId].includes(item.id)) || (verify.body.businessData.booking?.resources || []).some(resource => [resourceAId, resourceBId, resourceCapacityId, disabledResourceId, dualStaffId, workstationId, wrongWorkstationId].includes(resource.id)) || (verify.body.businessData.catalogCategories || []).some(category => category.id === testCategoryId) || (verify.body.businessData.menuItems || []).some(item => item.id === testMenuItemId)) {
+      const finalData = verify.body?.businessData || {};
+      const remainingQa = [
+        ...(finalData.catalogItems || []),
+        ...(finalData.catalogCategories || []),
+        ...(finalData.menuItems || []),
+        ...(finalData.booking?.resources || []),
+      ].some(isQaFixture);
+      if (verify.status !== 200 || remainingQa) {
         cleanupError = new Error("Temporary service fixtures remained after cleanup.");
       }
     }
