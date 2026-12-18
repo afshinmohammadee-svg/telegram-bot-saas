@@ -415,7 +415,7 @@ async function showCatalog(pool:Pool,workspaceId:string,userId:string) {
   return "📚 فهرست کالاها و خدمات\n\n"+items.slice(0,20).map((row:any,index:number)=>(index+1)+". "+(row.type==="service"?"خدمت":"محصول")+": "+row.name+"\nقیمت: "+(row.price?String(row.price)+" "+String(row.priceUnit||"تومان"):"نیازمند اعلام")+(row.type==="service"?"\nمدت: "+(row.duration||"۳۰")+" دقیقه":"")).join("\n\n");
 }
 async function showKnowledge(pool:Pool,workspaceId:string,userId:string) {
-  const bot=await workspaceBotData(pool,workspaceId);
+  const bot=await workspaceBotData(pool,workspaceId,userId);
   const items=Array.isArray(bot?.data.knowledgeItems)?bot.data.knowledgeItems.filter((item:any)=>item&&item.enabled!==false):[];
   if(!items.length)return "هنوز اطلاعاتی برای پاسخ‌گویی هوشمند ثبت نشده است. برای افزودن بنویس:\nثبت دانش عنوان | متن اطلاعات";
   return "📘 اطلاعات فعال کسب‌وکار\n\n"+items.slice(0,15).map((row:any,index:number)=>(index+1)+". "+row.title).join("\n");
@@ -621,7 +621,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
     if(name.length<2)return "نام کسب‌وکار باید حداقل دو نویسه باشد.";
     await pool.query("UPDATE public.workspaces SET name=$2,updated_at=now() WHERE id=$1",[workspaceId,name]);
     await pool.query("UPDATE public.business_profiles SET display_name=$2,updated_at=now() WHERE workspace_id=$1 AND is_active=true",[workspaceId,name]);
-    const bot=await workspaceBotData(pool,workspaceId);
+    const bot=await workspaceBotData(pool,workspaceId,userId);
     if(bot){bot.data.businessInfo={...(bot.data.businessInfo||{}),name};await saveWorkspaceBotData(pool,workspaceId,bot.botId,bot.data);await pool.query("UPDATE public.bots SET business_name=$2,display_name=$2 WHERE id=$1",[bot.botId,name]);}
     return "نام کسب‌وکار ذخیره شد.";
   }
@@ -635,7 +635,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
   if (/^(?:📚\s*)?(?:فهرست کالاها|کاتالوگ|کالاها و خدمات)$/.test(normalized)) return showCatalog(pool,workspaceId,userId);
   if (/^(?:🤖\s*)?(?:پاسخ هوشمند|وضعیت پاسخ هوشمند)$/.test(normalized)) {
     const settings=await pool.query("SELECT enabled,model FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-    const bot=await workspaceBotData(pool,workspaceId);
+    const bot=await workspaceBotData(pool,workspaceId,userId);
     const count=(Array.isArray(bot?.data.knowledgeItems)?bot.data.knowledgeItems:[]).filter((item:any)=>item?.enabled!==false&&item?.title&&item?.content).length;
     return "وضعیت پاسخ‌گویی هوشمند: "+(settings.rows[0]?.enabled?"فعال":"غیرفعال")+"\nمدل: "+String(settings.rows[0]?.model||"پیش‌فرض")+"\nمدخل‌های دانش فعال: "+count+"\n\nبرای روشن‌کردن: فعال‌سازی پاسخ هوشمند\nبرای خاموش‌کردن: غیرفعال‌سازی پاسخ هوشمند";
   }
@@ -659,7 +659,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
     const name=parts[0].trim().slice(0,180);
     const price=String(parts[1]||"").replace(/[۰-۹٠-٩]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)>=0?"۰۱۲۳۴۵۶۷۸۹".indexOf(d):"٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"").slice(0,15);
     if(name.length<2)return "نام کالا یا خدمت باید حداقل دو نویسه باشد.";
-    const bot=await workspaceBotData(pool,workspaceId);
+    const bot=await workspaceBotData(pool,workspaceId,userId);
     if(!bot)return "ابتدا دستیار داخلی این فضای کاری را راه‌اندازی کن.";
     const items=Array.isArray(bot.data.catalogItems)?bot.data.catalogItems:[];
     if(items.length>=200)return "سهمیه ۲۰۰ قلم کالا و خدمت تکمیل شده است.";
@@ -674,7 +674,7 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
     if(!(await canManageWorkspace(pool,workspaceId,userId)))return "برای ویرایش دانش کسب‌وکار، دسترسی مدیر یا مالک فضای کاری لازم است.";
     const title=knowledgeMatch[1].trim(),content=knowledgeMatch[2].trim();
     if(!title||!content)return "عنوان و متن دانش را کامل وارد کن.";
-    const bot=await workspaceBotData(pool,workspaceId);
+    const bot=await workspaceBotData(pool,workspaceId,userId);
     if(!bot)return "ابتدا دستیار داخلی این فضای کاری را راه‌اندازی کن.";
     const items=Array.isArray(bot.data.knowledgeItems)?bot.data.knowledgeItems:[];
     if(items.length>=200)return "سهمیه ۲۰۰ مدخل دانش تکمیل شده است.";
