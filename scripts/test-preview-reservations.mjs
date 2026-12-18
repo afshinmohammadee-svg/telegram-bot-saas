@@ -108,6 +108,20 @@ if (JSON.stringify(originalData) !== JSON.stringify(rawOriginalData)) {
 }
 const timezone = originalData.businessInfo?.timezone || "Asia/Tehran";
 
+// Complete only stale reservations created by this automated test's reserved dummy phone range.
+const staleReservationsResponse = await api("/api/business-reservations");
+assert.equal(staleReservationsResponse.status, 200, "Could not inspect stale Preview test reservations.");
+const staleTestReservations = (staleReservationsResponse.body.reservations || []).filter(row =>
+  /^090000000(?:0[0-9]|1[01])$/.test(String(row.customer_phone || "")) &&
+  ["requested", "confirmed"].includes(String(row.status || ""))
+);
+for (const row of staleTestReservations) {
+  const closed = await apiWithTransientRetry("/api/business-reservations", {
+    method: "PUT", body: { id: row.id, status: "completed" },
+  });
+  assert.equal(closed.status, 200, "Could not complete a stale automated Preview reservation: " + JSON.stringify(closed.body));
+}
+
 const reportBeforeResponse = await api("/api/business-reservations");
 assert.equal(reportBeforeResponse.status, 200, "Weekly reservation report read failed: " + JSON.stringify(reportBeforeResponse.body));
 const reportBefore = reportBeforeResponse.body.weeklyReport;
