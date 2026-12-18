@@ -82,6 +82,19 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
     finally{if(!silent)setLoading(false);}
   },[statusFilter,channelFilter,appliedSearch,handoffOnly]);
 
+  const loadDetail=useCallback(async(item:InboxConversation,silent=false)=>{
+    const requestId=++detailRequestRef.current;
+    if(!silent){setDetailLoading(true);setModalError("");}
+    try{
+      const response=await fetch("/api/inbox/"+item.kind+"/"+item.id,{credentials:"same-origin"});
+      const data=await response.json();
+      if(requestId!==detailRequestRef.current)return;
+      if(!response.ok)throw new Error(data.error||"دریافت تاریخچه گفتگو ناموفق بود.");
+      setDetail(data);setTagDraft((data.conversation?.tags||[]).join(", "));setCanAssign(data.canAssign===true);
+    }catch(e){if(requestId===detailRequestRef.current)setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
+    finally{if(!silent&&requestId===detailRequestRef.current)setDetailLoading(false);}
+  },[]);
+
   useEffect(()=>{void load()},[load]);
 
   useEffect(()=>{
@@ -98,19 +111,6 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
     if(!list||detailLoading)return;
     list.scrollTop=list.scrollHeight;
   },[detail?.messages,detailLoading,selected]);
-
-  const loadDetail=useCallback(async(item:InboxConversation,silent=false)=>{
-    const requestId=++detailRequestRef.current;
-    if(!silent){setDetailLoading(true);setModalError("");}
-    try{
-      const response=await fetch("/api/inbox/"+item.kind+"/"+item.id,{credentials:"same-origin"});
-      const data=await response.json();
-      if(requestId!==detailRequestRef.current)return;
-      if(!response.ok)throw new Error(data.error||"دریافت تاریخچه گفتگو ناموفق بود.");
-      setDetail(data);setTagDraft((data.conversation?.tags||[]).join(", "));setCanAssign(data.canAssign===true);
-    }catch(e){if(requestId===detailRequestRef.current)setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
-    finally{if(!silent&&requestId===detailRequestRef.current)setDetailLoading(false);}
-  },[]);
 
   async function openConversation(item:InboxConversation){
     setSelected(item);setDetail(null);setDraft("");setTagDraft((item.tags||[]).join(", "));setIdempotencyKey("");setNotice("");setModalError("");
