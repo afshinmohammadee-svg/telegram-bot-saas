@@ -3034,3 +3034,67 @@ body{overflow-x:clip}
 @media(max-width:380px){
  .staff-wizard-options{grid-template-columns:minmax(0,1fr)}
 }
+
+
+/* Salon onboarding: compact workstation/staff setup and focused assignment modal. */
+.portal-wizard-booking{gap:9px}
+.portal-wizard-resource-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:5px}
+.portal-wizard-resource-head>div{display:grid;gap:3px;min-width:0}
+.portal-wizard-resource-head b{font-size:12px;color:#294c39}
+.portal-wizard-resource-head small{font-size:10px;color:#718278}
+.portal-wizard-resource-head>button{display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:none;min-height:36px;padding:6px 10px;border:1px solid #cfe2d4;border-radius:9px;background:#f2faf4;color:#216b46;font:700 10px 'Vazirmatn',sans-serif}
+.portal-wizard-resource-empty{padding:10px 12px;border:1px dashed #d4e2d7;border-radius:10px;background:#fafdfb;color:#75867a;font-size:10px;line-height:1.8}
+.portal-wizard-workstation-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.portal-wizard-workstation{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px;gap:6px;min-width:0;padding:7px;border:1px solid #e1ebe4;border-radius:10px;background:#fbfdfb}
+.portal-wizard-workstation input,.portal-wizard-workstation select{width:100%;min-width:0;min-height:36px;padding:6px 8px;border:1px solid #dce8df;border-radius:8px;background:#fff;color:#29483b;font:10px 'Vazirmatn',sans-serif}
+.portal-wizard-workstation>button{display:grid;place-items:center;min-height:36px;border:1px solid #f1d4d1;border-radius:8px;background:#fff8f7;color:#a33b2f}
+.portal-wizard-staff-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.portal-wizard-staff-card{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:9px 10px;border:1px solid #e1ebe4;border-radius:10px;background:#fbfdfb}
+.portal-wizard-staff-card>div{display:grid;gap:3px;min-width:0}
+.portal-wizard-staff-card b{font-size:11px;color:#294c39}
+.portal-wizard-staff-card small{font-size:9px;color:#718278;overflow-wrap:anywhere;line-height:1.6}
+.portal-wizard-staff-card>span{display:flex;gap:5px;flex:none}
+.portal-wizard-staff-card button{min-height:30px;padding:4px 7px;border:1px solid #dce8df;border-radius:7px;background:#fff;color:#496458;font:10px 'Vazirmatn',sans-serif}
+.portal-wizard-staff-card button:last-child{border-color:#f1d4d1;color:#a33b2f;background:#fff8f7}
+.portal-staff-modal-backdrop{position:fixed;inset:0;z-index:15100;display:grid;place-items:center;padding:12px;background:rgba(8,24,18,.58);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.portal-staff-modal{display:grid;gap:12px;width:min(100%,520px);max-height:80dvh;overflow:auto;padding:17px;border:1px solid #dce8df;border-radius:18px;background:#fff;box-shadow:0 24px 80px rgba(0,0,0,.24)}
+.portal-staff-modal>header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0}
+.portal-staff-modal>header small{font-size:10px;color:#718278}
+.portal-staff-modal>header h3{margin:3px 0 0;font-size:15px;color:#183d2d}
+.portal-staff-modal>header>button{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:9px;background:#f1f5f3;color:#52675a}
+.portal-staff-modal>label{display:grid;gap:5px;font-size:11px;font-weight:700;color:#496458}
+.portal-staff-modal>label input{width:100%;min-height:42px;padding:8px 10px;border:1px solid #dce8df;border-radius:9px;background:#fbfdfb;font:12px 'Vazirmatn',sans-serif}
+.portal-staff-modal-section{display:grid;gap:8px;padding:10px;border:1px solid #e1ebe4;border-radius:10px}
+.portal-staff-modal-section>b{font-size:11px;color:#294c39}
+.portal-staff-modal-section>small{font-size:10px;color:#718278}
+.portal-staff-modal-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.portal-staff-modal-options>label{display:flex;align-items:center;gap:7px;min-width:0;min-height:38px;padding:6px 8px;border:1px solid #e1ebe4;border-radius:8px;background:#fbfdfb;font-size:10px;color:#496458;overflow-wrap:anywhere}
+.portal-staff-modal-options input{width:16px;height:16px;flex:none;accent-color:#287b55}
+.portal-staff-modal>footer{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:10px;border-top:1px solid #edf2ee}
+.portal-staff-modal>footer button{min-height:42px;border:1px solid #dce8df;border-radius:9px;background:#fff;color:#52675a;font:700 11px 'Vazirmatn',sans-serif}
+.portal-staff-modal>footer button:last-child{border-color:#287b55;background:#287b55;color:#fff}
+.portal-staff-modal>footer button:disabled{opacity:.45}
+@media(max-width:620px){
+ .portal-wizard-booking{gap:7px}
+ .portal-wizard-workstation-grid,.portal-wizard-staff-grid{grid-template-columns:minmax(0,1fr);gap:6px}
+ .portal-wizard-workstation{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px}
+ .portal-wizard-staff-card{padding:7px 8px}
+ .portal-staff-modal{width:100%;max-height:76dvh;padding:13px;gap:9px}
+ .portal-staff-modal-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .portal-wizard-resource-head b{font-size:11px}
+ .portal-wizard-resource-head small{font-size:9px}
+}
+@media(max-width:380px){
+ .portal-wizard-workstation{grid-template-columns:minmax(0,1fr) 32px}
+ .portal-wizard-workstation select{grid-column:1}
+ .portal-wizard-workstation>button{grid-column:2;grid-row:1/3}
+ .portal-staff-modal-options{grid-template-columns:minmax(0,1fr)}
+}
+
+/* The active onboarding step owns the viewport; only long option lists scroll internally. */
+@media(max-width:620px){
+ .portal-wizard-content:has(.portal-wizard-booking){overflow:hidden;padding-bottom:2px}
+ .portal-wizard-content:has(.portal-wizard-booking)>.portal-wizard-coach{margin-bottom:5px}
+ .portal-wizard-booking .portal-wizard-toggle{padding:8px 10px}
+ .portal-wizard-booking .portal-wizard-toggle small{font-size:9px;line-height:1.55}
+}
