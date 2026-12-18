@@ -207,8 +207,8 @@ export async function managementLinkStatusApi(request: Request, pool: Pool, auth
     const slug = String(workspace.slug);
     const command = platform === "telegram" ? `/start biz_${slug}` : `شروع biz_${slug}`;
     const url = platform === "telegram" ? `https://t.me/${username}?start=biz_${encodeURIComponent(slug)}`
-      : platform === "bale" ? `https://ble.ir/${username}` : `https://rubika.ir/${username}`;
-    return [{ workspaceId:String(workspace.id),workspaceName:String(workspace.name),platform,platformLabel:platform==="telegram"?"تلگرام":platform==="bale"?"بله":"روبیکا",username,url,command,requiresCommand:platform!=="telegram" }];
+      : platform === "bale" ? `https://ble.ir/${username}?start=biz_${encodeURIComponent(slug)}` : `https://rubika.ir/${username}`;
+    return [{ workspaceId:String(workspace.id),workspaceName:String(workspace.name),platform,platformLabel:platform==="telegram"?"تلگرام":platform==="bale"?"بله":"روبیکا",username,url,command,requiresCommand:platform==="rubika" }];
   }));
   return json({ accounts: result.rows.map(row => ({
     platform: String(row.platform),
