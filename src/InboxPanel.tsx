@@ -90,8 +90,8 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       const data=await response.json();
       if(requestId!==detailRequestRef.current)return;
       if(!response.ok)throw new Error(data.error||"دریافت تاریخچه گفتگو ناموفق بود.");
-      setDetail(data);setTagDraft((data.conversation?.tags||[]).join(", "));setCanAssign(data.canAssign===true);
-    }catch(e){if(requestId===detailRequestRef.current)setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
+      setDetail(data);if(!silent)setTagDraft((data.conversation?.tags||[]).join(", "));setCanAssign(data.canAssign===true);
+    }catch(e){if(!silent&&requestId===detailRequestRef.current)setModalError(e instanceof Error?e.message:"دریافت گفتگو ناموفق بود.");}
     finally{if(!silent&&requestId===detailRequestRef.current)setDetailLoading(false);}
   },[]);
 
