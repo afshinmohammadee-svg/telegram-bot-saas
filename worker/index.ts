@@ -264,16 +264,17 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
         const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
         const plan = await client.query("SELECT id,features,max_bots,max_menus,max_visitors FROM public.license_plans WHERE code='trial-3d' AND is_active=true LIMIT 1");
         if (!plan.rowCount) throw new Error("پلن آزمایشی فعال نیست.");
-        const entitlement = JSON.stringify({planCode:"trial-3d",planName:"آزمایشی سه‌روزه",...plan.rows[0].features,limits:{maxBots:plan.rows[0].max_bots,maxMenus:plan.rows[0].max_menus,maxVisitors:plan.rows[0].max_visitors}});
-        let claim = await client.query("INSERT INTO public.trial_claims(owner_eligibility_hash,workspace_id,owner_user_id,profile_types,status,ends_at,entitlement_snapshot) VALUES($1,$2,$3,ARRAY['insurance','services','products']::text[],'active',now()+interval '3 days',$4::jsonb) ON CONFLICT(owner_eligibility_hash) DO NOTHING RETURNING id,ends_at", [hash,workspaceId,userId,entitlement]);
+        const entitlement = JSON.stringify({planCode:"trial-3d",planName:"رایگان ماهانه",...plan.rows[0].features,limits:{maxBots:plan.rows[0].max_bots,maxMenus:plan.rows[0].max_menus,maxVisitors:plan.rows[0].max_visitors}});
+        const freePlanEnd = "9999-12-31T23:59:59.999Z";
+        let claim = await client.query("INSERT INTO public.trial_claims(owner_eligibility_hash,workspace_id,owner_user_id,profile_types,status,ends_at,entitlement_snapshot) VALUES($1,$2,$3,ARRAY['insurance','services','products']::text[],'active',$4,$5::jsonb) ON CONFLICT(owner_eligibility_hash) DO NOTHING RETURNING id,ends_at", [hash,workspaceId,userId,freePlanEnd,entitlement]);
         const isNewClaim = Boolean(claim.rowCount);
         if (!claim.rowCount) claim = await client.query("SELECT id,ends_at FROM public.trial_claims WHERE owner_eligibility_hash=$1", [hash]);
         const claimId = claim.rows[0].id as string;
         const endsAt = claim.rows[0].ends_at;
-        const status = new Date(endsAt).getTime() > Date.now() ? "trialing" : "expired";
-        await client.query("INSERT INTO public.workspace_subscriptions(workspace_id,plan_id,status,billing_interval,currency_code,amount_minor,entitlement_snapshot,starts_at,current_period_starts_at,current_period_ends_at,trial_claim_id,created_by) VALUES($1,$2,$3,'trial','IRR',0,$4::jsonb,now(),now(),$5,$6,$7)", [workspaceId,plan.rows[0].id,status,entitlement,endsAt,claimId,userId]);
+        const status = "active";
+        await client.query("INSERT INTO public.workspace_subscriptions(workspace_id,plan_id,status,billing_interval,currency_code,amount_minor,entitlement_snapshot,starts_at,current_period_starts_at,current_period_ends_at,trial_claim_id,created_by) VALUES($1,$2,$3,'one_time','IRR',0,$4::jsonb,now(),now(),NULL,$5,$6)", [workspaceId,plan.rows[0].id,status,entitlement,claimId,userId]);
         if (isNewClaim) await client.query("INSERT INTO public.trial_events(trial_claim_id,event_type,actor_user_id,metadata) VALUES($1,'started',$2,$3::jsonb)", [claimId,userId,JSON.stringify({source:"public_signup",planCode:"trial-3d"})]);
-        await client.query("INSERT INTO public.subscriptions(user_id,starts_at,expires_at,created_by,workspace_id) VALUES($1,now(),$2,$1,$3) ON CONFLICT(user_id) DO NOTHING", [userId,endsAt,workspaceId]);
+        await client.query("INSERT INTO public.subscriptions(user_id,starts_at,expires_at,created_by,workspace_id) VALUES($1,now(),$2,$1,$3) ON CONFLICT(user_id) DO NOTHING", [userId,freePlanEnd,workspaceId]);
       }
       }
       await client.query("COMMIT");
@@ -365,6 +366,7 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
 
 async function publicPlansApi(pool:Pool){
   const result=await pool.query(`SELECT p.id,p.code,p.name,p.description,p.duration_days,p.max_bots,p.max_menus,p.max_visitors,p.features,
+    (SELECT COALESCE(json_object_agg(pe.entitlement_key,json_build_object('quantityLimit',pe.quantity_limit,'enabled',pe.enabled)),'{}'::json) FROM public.plan_entitlements pe WHERE pe.plan_id=p.id) AS entitlements,
     (SELECT json_agg(json_build_object('interval',pp.billing_interval,'currency',pp.currency_code,'amount',pp.amount_minor) ORDER BY pp.billing_interval)
       FROM public.plan_prices pp WHERE pp.plan_id=p.id AND pp.is_active=true AND pp.effective_from<=now() AND (pp.effective_until IS NULL OR pp.effective_until>now())) AS prices
     FROM public.license_plans p WHERE p.is_active=true AND p.code<>'tester' ORDER BY p.duration_days,p.name`);
@@ -419,6 +421,7 @@ async function adminPlansApi(request: Request, auth: ReturnType<typeof createAut
   if (role.rows[0]?.role !== "super_admin") return json({ error: "دسترسی به این بخش مجاز نیست." }, 403);
   const plans = await pool.query(`
     SELECT p.id,p.code,p.name,p.description,p.duration_days,p.max_bots,p.max_menus,p.max_visitors,p.features,p.is_active,
+      (SELECT COALESCE(json_object_agg(pe.entitlement_key,json_build_object('quantityLimit',pe.quantity_limit,'enabled',pe.enabled)),'{}'::json) FROM public.plan_entitlements pe WHERE pe.plan_id=p.id) AS entitlements,
       (SELECT json_agg(json_build_object('interval',pp.billing_interval,'currency',pp.currency_code,'amount',pp.amount_minor)
         ORDER BY pp.billing_interval) FROM public.plan_prices pp WHERE pp.plan_id=p.id AND pp.is_active=true
           AND pp.effective_from<=now() AND (pp.effective_until IS NULL OR pp.effective_until>now())) AS prices,
@@ -451,12 +454,13 @@ async function adminAssignPlanApi(request: Request, auth: ReturnType<typeof crea
     await client.query("UPDATE public.workspace_subscriptions SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND status IN ('trialing','active','pending','past_due','suspended')", [workspaceId]);
     const p=plan.rows[0];
     const isTester=p.code==="tester";
-    const endDays = isTester?null:Math.max(1,Math.min(3650,Number(p.duration_days)||30));
+    const isUsageBasedFree=p.code==="trial-3d";
+    const endDays = isTester||isUsageBasedFree?null:Math.max(1,Math.min(3650,Number(p.duration_days)||30));
     const entitlement=JSON.stringify({planCode:p.code,planName:p.name,isTester,...(p.features||{}),limits:{maxBots:p.max_bots,maxMenus:p.max_menus,maxVisitors:p.max_visitors}});
     await client.query(`INSERT INTO public.workspace_subscriptions(workspace_id,plan_id,status,billing_interval,currency_code,amount_minor,entitlement_snapshot,starts_at,current_period_starts_at,current_period_ends_at,created_by)
       VALUES($1,$2,'active','one_time','IRR',0,$3::jsonb,now(),now(),CASE WHEN $4::int IS NULL THEN NULL ELSE now()+($4::text||' days')::interval END,$5)`,
       [workspaceId,planId,entitlement,endDays,session.user.id]);
-    await client.query("INSERT INTO public.audit_logs(actor_user_id,target_user_id,action,metadata) VALUES($1,$2,'admin.subscription.assigned',$3::jsonb)", [session.user.id,userId,JSON.stringify({planCode:p.code,planName:p.name,durationDays:endDays,isTester})]);
+    await client.query("INSERT INTO public.audit_logs(actor_user_id,target_user_id,action,metadata) VALUES($1,$2,'admin.subscription.assigned',$3::jsonb)", [session.user.id,userId,JSON.stringify({planCode:p.code,planName:p.name,durationDays:endDays,isTester,isUsageBasedFree})]);
     await client.query("COMMIT");
     return json({ success:true,message:"پلن کاربر با موفقیت به‌روزرسانی شد." });
   } catch(error) {
@@ -597,10 +601,14 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
   const duration=Math.trunc(Number(body.durationDays)),maxBots=Math.trunc(Number(body.maxBots)),maxMenus=Math.trunc(Number(body.maxMenus));
   if(code==="tester")return json({error:"پلن تستر سیستمی است و از این فرم قابل ایجاد یا ویرایش نیست."},403);
   const maxVisitors=body.maxVisitors===null||body.maxVisitors===""?null:Math.trunc(Number(body.maxVisitors));
+  const monthlyOrdersLimit=body.monthlyOrdersLimit===null||body.monthlyOrdersLimit===""||body.monthlyOrdersLimit===undefined?null:Math.trunc(Number(body.monthlyOrdersLimit));
+  const monthlyReservationsLimit=body.monthlyReservationsLimit===null||body.monthlyReservationsLimit===""||body.monthlyReservationsLimit===undefined?null:Math.trunc(Number(body.monthlyReservationsLimit));
   if(!(/^[a-z0-9][a-z0-9_-]{1,39}$/.test(code)||(Boolean(id)&&code==="-----"))||!name||name.length>80||description.length>500||
      !Number.isInteger(duration)||duration<1||duration>3650||!Number.isInteger(maxBots)||maxBots<1||maxBots>10000||
      !Number.isInteger(maxMenus)||maxMenus<0||maxMenus>100000||
-     (maxVisitors!==null&&(!Number.isInteger(maxVisitors)||maxVisitors<0||maxVisitors>100000000)))
+     (maxVisitors!==null&&(!Number.isInteger(maxVisitors)||maxVisitors<0||maxVisitors>100000000))||
+     (monthlyOrdersLimit!==null&&(!Number.isInteger(monthlyOrdersLimit)||monthlyOrdersLimit<0||monthlyOrdersLimit>10000000))||
+     (monthlyReservationsLimit!==null&&(!Number.isInteger(monthlyReservationsLimit)||monthlyReservationsLimit<0||monthlyReservationsLimit>10000000)))
     return json({error:"نام، شناسه و محدودیت‌های پلن را بررسی کن."},400);
   const raw=body.features&&typeof body.features==="object"?body.features as Record<string,unknown>:{};
   const allowed=["trial","aiReplies","autoReplies","menuBuilder","conversations","orders","humanHandoff","analytics","customBranding","exportData"];
@@ -628,6 +636,12 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
         [code,name,description||null,duration,maxBots,maxMenus,maxVisitors,JSON.stringify(safeFeatures),isActive,session.user.id]);
     }
     const planId=saved.rows[0].id;
+    for(const [key,limit] of [["orders_monthly",monthlyOrdersLimit],["reservations_monthly",monthlyReservationsLimit]] as const){
+      await client.query(`INSERT INTO public.plan_entitlements(plan_id,entitlement_key,quantity_limit,enabled,configuration)
+        VALUES($1,$2,$3,true,'{}'::jsonb)
+        ON CONFLICT(plan_id,entitlement_key) DO UPDATE SET quantity_limit=EXCLUDED.quantity_limit,enabled=true,updated_at=now()`,
+        [planId,key,limit]);
+    }
     if(price===null){
       await client.query("UPDATE public.plan_prices SET is_active=false,effective_until=GREATEST(now(),effective_from + interval '1 microsecond') WHERE plan_id=$1 AND is_active=true AND effective_until IS NULL",[planId]);
     }else{
@@ -636,11 +650,12 @@ async function adminPlanSaveApi(request: Request, auth: ReturnType<typeof create
     }
     await client.query(`UPDATE public.workspace_subscriptions s SET entitlement_snapshot=
       jsonb_build_object('planCode',p.code,'planName',p.name,'limits',jsonb_build_object('maxBots',p.max_bots,'maxMenus',p.max_menus,'maxVisitors',p.max_visitors)) || p.features,
-      current_period_ends_at=COALESCE(s.current_period_starts_at,s.starts_at,now()) + (p.duration_days::text || ' days')::interval,
+      status=CASE WHEN p.code='trial-3d' THEN 'active' ELSE s.status END,
+      current_period_ends_at=CASE WHEN p.code='trial-3d' THEN NULL ELSE COALESCE(s.current_period_starts_at,s.starts_at,now()) + (p.duration_days::text || ' days')::interval END,
       updated_at=now() FROM public.license_plans p WHERE s.plan_id=p.id AND p.id=$1
       AND s.status IN ('trialing','active','pending','past_due','suspended')`,[planId]);
     await client.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,$2,$3::jsonb)",
-      [session.user.id,id?"admin.plan.updated":"admin.plan.created",JSON.stringify({planId,code,name,isActive,features:safeFeatures,limits:{duration,maxBots,maxMenus,maxVisitors},price,interval,currency})]);
+      [session.user.id,id?"admin.plan.updated":"admin.plan.created",JSON.stringify({planId,code,name,isActive,features:safeFeatures,limits:{duration,maxBots,maxMenus,maxVisitors,monthlyOrdersLimit,monthlyReservationsLimit},price,interval,currency})]);
     await client.query("COMMIT");
     return json({success:true,planId,isActive,message:id?"پلن و دسترسی مشترکان آن به‌روزرسانی شد.":"پلن جدید ساخته شد."});
   }catch(error){
@@ -1100,6 +1115,12 @@ function hasWorkspaceFeature(entitlement:WorkspaceEntitlement|null,feature:strin
 function configuredEntitlementLimit(entitlement:WorkspaceEntitlement|null,key:string):number|null{
   const value=entitlement?.limits[key];
   return typeof value==="number"&&Number.isFinite(value)&&value>=0?Math.floor(value):null;
+}
+async function monthlyReservationQuotaAvailable(client:any,workspaceId:string,monthlyLimit:number|null):Promise<boolean>{
+  if(monthlyLimit===null)return true;
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":reservations_monthly"]);
+  const usage=await client.query("SELECT count(*)::bigint AS used FROM public.business_reservations WHERE workspace_id=$1 AND created_at>=date_trunc('month',now()) AND status<>'cancelled'",[workspaceId]);
+  return Number(usage.rows[0]?.used||0)<monthlyLimit;
 }
 function aiEntitlementLimits(entitlement:WorkspaceEntitlement|null){
   return {daily:configuredEntitlementLimit(entitlement,"ai_replies_daily"),monthly:configuredEntitlementLimit(entitlement,"ai_replies_monthly"),perMinute:configuredEntitlementLimit(entitlement,"ai_requests_per_minute"),inputCharacters:configuredEntitlementLimit(entitlement,"ai_input_characters_max"),outputCharacters:configuredEntitlementLimit(entitlement,"ai_output_characters_max")};
@@ -1701,6 +1722,8 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری",requestedWorkspaceId);
   if(requestedWorkspaceId&&workspace.id!==requestedWorkspaceId)return json({error:"به این فضای کاری دسترسی نداری."},403);
   const workspaceId=workspace.id;
+  const reservationEntitlement=await workspaceEntitlements(pool,workspaceId);
+  const monthlyReservationLimit=configuredEntitlementLimit(reservationEntitlement,"reservations_monthly");
   if(request.method==="GET"){
     if(!hasWorkspacePermission(workspace,"reservations.read"))return json({error:"مجوز مشاهده رزروها برای شما فعال نیست."},403);
     const profile=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
@@ -1740,6 +1763,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     const client=await pool.connect();let saved:any;
     try{
       await client.query("BEGIN");await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":booking-resources"]);
+      if(!await monthlyReservationQuotaAvailable(client,workspaceId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
       const selectedResources=await findAvailableBookingResources(client,workspaceId,resourceGroups,start,end,false);
       if(!selectedResources){await client.query("ROLLBACK");return json({error:"در این ساعت پرسنل یا ایستگاه کاری آزاد پیدا نشد؛ ساعت دیگری انتخاب کن."},409);}
       const primary=selectedResources[0];
@@ -1780,7 +1804,7 @@ async function insertBusinessOrderWithQuota(pool:Pool,input:{workspaceId:string;
    SELECT pg_advisory_xact_lock(hashtextextended($1::text||':orders_monthly',0))
   ),current_usage AS MATERIALIZED (
    SELECT count(*)::bigint AS used FROM public.business_orders,workspace_lock
-   WHERE workspace_id=$1 AND created_at>=date_trunc('month',now())
+   WHERE workspace_id=$1 AND created_at>=date_trunc('month',now()) AND status<>'cancelled'
   ),eligible AS MATERIALIZED (
    SELECT 1 FROM current_usage WHERE $12::bigint IS NULL OR used<$12::bigint
   )
@@ -2040,6 +2064,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const service=(items||[]).find((entry:any)=>String(entry?.id||"")===itemId&&entry?.type==="service"&&entry?.available!==false);
   if(!data.booking?.enabled||!service)return json({error:"نوبت‌دهی برای این خدمت فعال نیست."},409);
   if(!preferredAt)return json({error:"برای ثبت نوبت، یک زمان آزاد انتخاب کن."},400);
+  const reservationEntitlement=await workspaceEntitlements(pool,wsId),monthlyReservationLimit=configuredEntitlementLimit(reservationEntitlement,"reservations_monthly");
   const timezone=bookingTimezone(data),date=localDateInZone(preferredAt,timezone),slots=await availableBusinessSlots(pool,wsId,data,service,date,true);
   const selectedSlot=slots.find((slot:any)=>Math.abs(new Date(slot.startsAt).getTime()-preferredAt.getTime())<1000);
   if(!selectedSlot)return json({error:"این زمان دیگر آزاد نیست؛ زمان‌های آزاد را تازه‌سازی و دوباره انتخاب کن."},409);
@@ -2047,6 +2072,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   try{
    await client.query("BEGIN");
    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[wsId+":booking-resources"]);
+   if(!await monthlyReservationQuotaAvailable(client,wsId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
    const groups=bookingResourceGroupsForService(data,service),selectedResources=await findAvailableBookingResources(client,wsId,groups,new Date(selectedSlot.startsAt),new Date(selectedSlot.endsAt),true);
    if(!selectedResources){await client.query("ROLLBACK");return json({error:"این زمان همین حالا برای یکی از منابع موردنیاز رزرو شد؛ زمان‌های آزاد را تازه‌سازی کن."},409);}
    const primary=selectedResources[0];
@@ -3234,10 +3260,12 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       await saveBookingFlow(pool,conversationId,null);
       return {answer:"ساعات کاری یا منطقه زمانی یکی از منابع تغییر کرده است. برای جلوگیری از ثبت زمان اشتباه، لطفاً دوباره زمان‌های آزاد را دریافت کن.",options:["رزرو","🏠 منوی اصلی"]};
     }
+    const reservationEntitlement=await workspaceEntitlements(pool,workspaceId),monthlyReservationLimit=configuredEntitlementLimit(reservationEntitlement,"reservations_monthly");
     const client=await pool.connect();
     try{
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":booking-resources"]);
+      if(!await monthlyReservationQuotaAvailable(client,workspaceId,monthlyReservationLimit)){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"سهمیه رزرو ماهانه این کسب‌وکار تکمیل شده است. برای ادامه با مدیر مجموعه تماس بگیر.",options:[]};}
       const groups=bookingResourceGroupsForService(data,flow.service),selectedResources=await findAvailableBookingResources(client,workspaceId,groups,new Date(slot.startsAt),new Date(slot.endsAt),false);
       if(!selectedResources){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"این زمان همین الان برای یکی از منابع موردنیاز رزرو شد. دوباره پیام «رزرو» را بفرست تا زمان‌های آزاد را ببینی.",options:[]};}
       const primary=selectedResources[0];
