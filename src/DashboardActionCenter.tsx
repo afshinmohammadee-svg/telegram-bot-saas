@@ -1,4 +1,4 @@
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {ArrowLeft,CalendarClock,CheckCircle2,Clock3,MessageCircle,PlugZap,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
 
 type Props={overview:any;loading:boolean;error:boolean;onRetry:()=>void;onNavigate:(page:string)=>void};
@@ -19,8 +19,10 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
   const [visible,setVisible]=useState({orders:false,reservations:false,integrations:false,crm:false});
   const [resourceErrors,setResourceErrors]=useState({orders:false,reservations:false,integrations:false,crm:false});
   const [extraLoading,setExtraLoading]=useState(true);
+  const loadRequestRef=useRef(0);
 
   async function loadExtra(isActive:()=>boolean=()=>true){
+    const requestId=++loadRequestRef.current;
     setExtraLoading(true);
     setResourceErrors({orders:false,reservations:false,integrations:false,crm:false});
     const read=async(path:string)=>{
@@ -29,7 +31,7 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
     };
     try{
       const [o,r,i,c]=await Promise.all([read("/api/business-orders"),read("/api/business-reservations"),read("/api/integrations"),read("/api/crm/leads")]);
-      if(!isActive())return;
+      if(!isActive()||requestId!==loadRequestRef.current)return;
       const available=(result:{ok:boolean;status:number})=>result.ok||![403,404].includes(result.status);
       setVisible({orders:available(o),reservations:available(r),integrations:available(i),crm:available(c)});
       setResourceErrors({orders:!o.ok&&available(o),reservations:!r.ok&&available(r),integrations:!i.ok&&available(i),crm:!c.ok&&available(c)});
@@ -37,7 +39,7 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
       setReservations(r.ok&&Array.isArray(r.data?.reservations)?r.data.reservations:[]);
       setIntegrations(i.ok&&Array.isArray(i.data?.integrations)?i.data.integrations:[]);
       setLeads(c.ok&&Array.isArray(c.data?.leads)?c.data.leads:[]);
-    }finally{if(isActive())setExtraLoading(false);}
+    }finally{if(isActive()&&requestId===loadRequestRef.current)setExtraLoading(false);}
   }
   useEffect(()=>{let active=true;void loadExtra(()=>active);return()=>{active=false};},[]);
 
