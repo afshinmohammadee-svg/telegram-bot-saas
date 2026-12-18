@@ -793,7 +793,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   }
   const availableWorkspaces=await workspacesForUser(pool,userId);
   const listCommand=/^(?:🏢\s*)?(?:فضاهای کاری|فضاهای‌کاری|workspace(?:s)?)$/.test(normalized);
-  const selectMatch=normalized.match(/^(?:انتخاب|تغییر) فضای کاری\s+(\\d+)$/);
+  const selectMatch=normalized.match(/^(?:انتخاب|تغییر) فضای کاری\s+(\d+)$/);
   if(listCommand){
     if(!availableWorkspaces.length){
       await sendMessage(platform,token,update.chatId,"هنوز فضای کاری نداری. برای شروع این دستور را بفرست:\nساخت فضای کاری نام کسب‌وکار");
