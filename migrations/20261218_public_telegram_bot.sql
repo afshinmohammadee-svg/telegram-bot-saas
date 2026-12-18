@@ -48,3 +48,8 @@ CREATE POLICY public_bot_sessions_update ON public.public_bot_sessions
     AND public.app_can_public_storefront_workspace(workspace_id)
     AND workspace_slug = (public.app_current_context()->>'public_slug')
   );
+
+-- Allow the shared public bot to resolve only the workspace whose slug is in request context.
+DROP POLICY IF EXISTS workspaces_public_bot_read ON public.workspaces;
+CREATE POLICY workspaces_public_bot_read ON public.workspaces
+  FOR SELECT USING (status='active' AND public.app_can_public_storefront_workspace(id));
