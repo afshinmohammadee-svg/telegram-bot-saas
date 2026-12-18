@@ -11,9 +11,7 @@ CREATE INDEX IF NOT EXISTS business_reservations_resource_ids_gin_idx
   ON public.business_reservations USING gin (resource_ids)
   WHERE status IN ('requested', 'confirmed');
 
-DROP FUNCTION IF EXISTS public.app_get_booking_resource_conflicts(uuid, text[], timestamptz, timestamptz);
-
-CREATE FUNCTION public.app_get_booking_resource_conflicts(
+CREATE OR REPLACE FUNCTION public.app_get_booking_resource_conflicts(
   target_workspace_id uuid,
   target_resource_ids text[],
   range_start timestamptz,
