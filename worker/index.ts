@@ -1704,7 +1704,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(request.method==="GET"){
     if(!hasWorkspacePermission(workspace,"reservations.read"))return json({error:"مجوز مشاهده رزروها برای شما فعال نیست."},403);
     const [result,workspaces,profile]=await Promise.all([
-      pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]),
+      pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 500",[workspaceId]),
       pool.query(`SELECT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1 WHERE (w.owner_user_id=$1 OR m.user_id=$1) AND (m.role IS NULL OR m.role=ANY($2::text[])) ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at`,[session.user.id,["owner","admin","operator","viewer"]]),
       pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId])
     ]);
