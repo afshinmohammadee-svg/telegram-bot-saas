@@ -3831,3 +3831,58 @@ body{overflow-x:clip}
  .portal-catalog-modal-grid>label{font-size:12px!important}
  .portal-catalog-modal>footer{position:sticky!important;bottom:0!important;padding:12px 0 0!important}
 }
+
+
+/* Final wizard palette: the wizard shell is .portal-modal, not .portal-wizard-modal. */
+.portal-modal-bg .portal-modal,
+.portal-modal-bg .portal-modal header,
+.portal-modal-bg .portal-modal .portal-wizard-content {
+  color: #252640 !important;
+}
+.portal-modal-bg .portal-modal .portal-wizard-save-hint {
+  color: #666a80 !important;
+  background: #f5f5fa !important;
+  border-color: #e4e4ef !important;
+}
+.portal-modal-bg .portal-modal .portal-wizard-preview-trigger,
+.portal-modal-bg .portal-modal .portal-wizard-sound {
+  color: #403985 !important;
+  background: #eeedfb !important;
+  border-color: #dcdaf4 !important;
+}
+.portal-modal-bg .portal-modal .portal-wizard-test-button,
+.portal-modal-bg .portal-modal .portal-wizard-resource-head>button,
+.portal-modal-bg .portal-modal .portal-wizard-catalog-add-buttons>button {
+  color: #37308a !important;
+  background: #f0effb !important;
+  border-color: #d9d7f0 !important;
+}
+.portal-modal-bg .portal-modal .portal-wizard-connected-list>span,
+.portal-modal-bg .portal-modal .portal-wizard-test-actions>span.is-success {
+  color: #403985 !important;
+  background: #f0effb !important;
+  border-color: #dedcf5 !important;
+}
+.portal-modal-bg .portal-modal .portal-wizard-preview-panel {
+  background: #fafaff !important;
+  border-color: #dedcf5 !important;
+}
+.portal-modal-bg .portal-modal .portal-wizard-preview-panel>header span,
+.portal-modal-bg .portal-modal .portal-wizard-resource-head b,
+.portal-modal-bg .portal-modal .portal-wizard-staff-card b,
+.portal-modal-bg .portal-modal .portal-wizard-section h3 {
+  color: #37308a !important;
+}
+.portal-modal-bg .portal-modal .portal-wizard-workstation,
+.portal-modal-bg .portal-modal .portal-wizard-staff-card,
+.portal-modal-bg .portal-modal .portal-wizard-resource-empty,
+.portal-modal-bg .portal-modal .portal-wizard-connected-list {
+  color: #41445b !important;
+  background: #fafafd !important;
+  border-color: #e4e4ef !important;
+}
+.portal-modal-bg .portal-modal .portal-wizard-catalog-available input,
+.portal-modal-bg .portal-modal .portal-wizard-section input[type="checkbox"],
+.portal-modal-bg .portal-modal .portal-wizard-section input[type="radio"] {
+  accent-color: #4f46a5 !important;
+}
