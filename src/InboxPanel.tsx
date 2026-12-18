@@ -64,6 +64,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
   const messageListRef=useRef<HTMLDivElement|null>(null);
   const detailRequestRef=useRef(0);
   const listRequestRef=useRef(0);
+  const selectedConversationKeyRef=useRef("");
 
   const load=useCallback(async(silent=false)=>{
     const requestId=++listRequestRef.current;
@@ -116,31 +117,35 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
   },[detail?.messages,detailLoading,selected]);
 
   async function openConversation(item:InboxConversation){
+    selectedConversationKeyRef.current=item.kind+":"+item.id;
     setSelected(item);setDetail(null);setDraft("");setTagDraft((item.tags||[]).join(", "));setIdempotencyKey("");setNotice("");setModalError("");
     await loadDetail(item);
   }
 
   async function updateConversation(patch:Record<string,unknown>){
     if(!selected||saving)return;
+    const targetKey=selected.kind+":"+selected.id;
     setSaving(true);setModalError("");setNotice("");
     try{
       const response=await fetch("/api/inbox/"+selected.kind+"/"+selected.id,{method:"PATCH",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(patch)});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"ذخیره تغییرات انجام نشد.");
-      setNotice("تغییرات ذخیره شد.");await load();await loadDetail(selected);
+      if(selectedConversationKeyRef.current===targetKey){setNotice("تغییرات ذخیره شد.");await loadDetail(selected);}
+      await load();
     }catch(e){setModalError(e instanceof Error?e.message:"ذخیره تغییرات انجام نشد.");}
     finally{setSaving(false);}
   }
 
   async function sendNote(){
     if(!selected||!detail||sending||!draft.trim()||selected.kind!=="channel"||!canReply)return;
+    const targetKey=selected.kind+":"+selected.id;
     if(draft.trim().length>2000){setModalError("یادداشت داخلی حداکثر ۲۰۰۰ نویسه است.");return;}
     setSending(true);setModalError("");setNotice("");
     try{
       const response=await fetch("/api/inbox/"+selected.kind+"/"+selected.id,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"note",text:draft.trim()})});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"ثبت یادداشت انجام نشد.");
-      setDraft("");setNotice("یادداشت داخلی ثبت شد.");await loadDetail(selected);
+      if(selectedConversationKeyRef.current===targetKey){setDraft("");setNotice("یادداشت داخلی ثبت شد.");await loadDetail(selected);}
     }catch(e){setModalError(e instanceof Error?e.message:"ثبت یادداشت انجام نشد.");}
     finally{setSending(false);}
   }
@@ -154,28 +159,30 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
   async function retryFailedMessage(message:InboxMessage){
     if(!selected||!detail||sending||message.delivery_status!=="failed"||!message.text_body||!canReply)return;
     if(selected.kind==="legacy"&&detail.conversation.reply_account_available!==true)return;
+    const targetKey=selected.kind+":"+selected.id;
     const key=message.idempotency_key||crypto.randomUUID();
     setSending(true);setModalError("");setNotice("");
     try{
       const response=await fetch("/api/inbox/"+selected.kind+"/"+selected.id,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:message.text_body,idempotencyKey:key})});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"ارسال مجدد پیام ناموفق بود.");
-      setNotice(data.deliveryStatus==="sent"?"پیام ناموفق با موفقیت دوباره ارسال شد.":"درخواست ارسال مجدد ثبت شد.");
-      await loadDetail(selected);await load();
+      if(selectedConversationKeyRef.current===targetKey){setNotice(data.deliveryStatus==="sent"?"پیام ناموفق با موفقیت دوباره ارسال شد.":"درخواست ارسال مجدد ثبت شد.");await loadDetail(selected);}
+      await load();
     }catch(e){setModalError(e instanceof Error?e.message:"ارسال مجدد پیام ناموفق بود.");}
     finally{setSending(false);}
   }
 
   async function sendReply(){
     if(!selected||!detail||sending||!draft.trim()||!canReply)return;
+    const targetKey=selected.kind+":"+selected.id;
     const key=idempotencyKey||crypto.randomUUID();
     setIdempotencyKey(key);setSending(true);setModalError("");setNotice("");
     try{
       const response=await fetch("/api/inbox/"+selected.kind+"/"+selected.id,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:draft.trim(),idempotencyKey:key})});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"ارسال پیام انجام نشد.");
-      setDraft("");setIdempotencyKey("");setNotice(data.deliveryStatus==="sent"?"پیام ارسال شد.":"درخواست ارسال ثبت شد.");
-      await loadDetail(selected);await load();
+      if(selectedConversationKeyRef.current===targetKey){setDraft("");setIdempotencyKey("");setNotice(data.deliveryStatus==="sent"?"پیام ارسال شد.":"درخواست ارسال ثبت شد.");await loadDetail(selected);}
+      await load();
     }catch(e){setModalError(e instanceof Error?e.message:"ارسال پیام انجام نشد.");}
     finally{setSending(false);}
   }
@@ -208,7 +215,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
     </div>}
     {!loading&&!error&&<div className="inbox-list-footer"><span>{items.length.toLocaleString("fa-IR")} گفتگو</span><span>{canReply?"امکان پاسخ‌گویی فعال":"مشاهده گفتگوها"}</span></div>}
 
-    {selected&&createPortal(<div className="inbox-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget){detailRequestRef.current++;setSelected(null);setDetail(null);setDetailLoading(false)}}}>
+    {selected&&createPortal(<div className="inbox-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget){detailRequestRef.current++;selectedConversationKeyRef.current="";setSelected(null);setDetail(null);setDetailLoading(false)}}}>
       <section className="inbox-modal" role="dialog" aria-modal="true" aria-labelledby="inbox-modal-title" dir="rtl">
         <header className="inbox-modal-head">
           <div><span className={"inbox-channel inbox-channel-"+selected.channel}>{channelLabel(selected.channel)}</span><h2 id="inbox-modal-title">{detail?.conversation.customer||selected.customer||"گفت‌وگو"}</h2><small>{detail?.conversation.username?("@"+detail.conversation.username+" · "):""}{detail?.conversation.account_name||selected.account_name||""}</small></div>
