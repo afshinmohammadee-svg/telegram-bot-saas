@@ -1704,7 +1704,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(request.method==="GET"){
     if(!hasWorkspacePermission(workspace,"reservations.read"))return json({error:"مجوز مشاهده رزروها برای شما فعال نیست."},403);
     const [result,workspaces,profile]=await Promise.all([
-      pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]),
+      pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 100",[workspaceId]),
       pool.query(`SELECT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1 WHERE (w.owner_user_id=$1 OR m.user_id=$1) AND (m.role IS NULL OR m.role=ANY($2::text[])) ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at`,[session.user.id,["owner","admin","operator","viewer"]]),
       pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId])
     ]);
@@ -1730,16 +1730,17 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     const timezone=String(businessData.businessInfo?.timezone||"Asia/Tehran"),start=localDateTimeToUtc(date,time,timezone);
     const parts=new Intl.DateTimeFormat("en-GB",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(start),clock=parts.find(x=>x.type==="hour")?.value+":"+parts.find(x=>x.type==="minute")?.value;
     const duration=bookingDuration(service,Math.max(5,Math.min(240,Number(businessData.booking?.slotMinutes)||30))),end=new Date(start.getTime()+duration*60000),toMinutes=(v:string)=>Number(v.slice(0,2))*60+Number(v.slice(3,5)),startMinute=toMinutes(time);
-    const eligibleResources=bookingResourcesForService(businessData,service).filter((resource:any)=>{const schedule=bookingHoursForDate(businessData,resource,date);return Boolean(schedule&&startMinute>=toMinutes(schedule.open)&&startMinute+duration<=toMinutes(schedule.close));});
-    if(start.getTime()<=Date.now()||localDateInZone(start,timezone)!==date||clock!==time||!eligibleResources.length)return json({error:"تاریخ یا ساعت انتخاب‌شده خارج از ساعات کاری منابع یا نامعتبر است."},409);
+    const resourceGroups=bookingResourceGroupsForService(businessData,service).map((group:any[])=>group.filter((resource:any)=>{const schedule=bookingHoursForDate(businessData,resource,date);return Boolean(schedule&&startMinute>=toMinutes(schedule.open)&&startMinute+duration<=toMinutes(schedule.close));}));
+    if(start.getTime()<=Date.now()||localDateInZone(start,timezone)!==date||clock!==time||!resourceGroups.length||resourceGroups.some((group:any[])=>!group.length))return json({error:"تاریخ یا ساعت انتخاب‌شده خارج از ساعات کاری پرسنل یا ایستگاه‌های موردنیاز است."},409);
     const client=await pool.connect();let saved:any;
     try{
       await client.query("BEGIN");await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":booking-resources"]);
-      const resource=await findAvailableBookingResource(client,workspaceId,{...businessData,booking:{...businessData.booking,resources:eligibleResources.filter((item:any)=>item.id!=="__default__")}},service,start,end,false);
-      if(!resource||!eligibleResources.some((item:any)=>item.id===resource.id)){await client.query("ROLLBACK");return json({error:"این زمان برای همه منابع انتخاب‌شده رزرو شده است؛ ساعت دیگری انتخاب کن."},409);}
-      const result=await client.query(`INSERT INTO public.business_reservations(workspace_id,channel,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,buffer_before_minutes,buffer_after_minutes)
-        VALUES($1,'web',$2,$3,$4,$5,$6,$7,'confirmed',$8,$9,$10,$11,$12) RETURNING id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,created_at`,
-        [workspaceId,customerName,customerPhone,serviceId,String(service.name||"خدمت"),start.toISOString(),end.toISOString(),("ثبت توسط مدیر/اپراتور"+(notes?" — "+notes:"")).slice(0,2000),resource.id,resource.name||null,resource.bufferBeforeMinutes||0,resource.bufferAfterMinutes||0]);
+      const selectedResources=await findAvailableBookingResources(client,workspaceId,resourceGroups,start,end,false);
+      if(!selectedResources){await client.query("ROLLBACK");return json({error:"در این ساعت پرسنل یا ایستگاه کاری آزاد پیدا نشد؛ ساعت دیگری انتخاب کن."},409);}
+      const primary=selectedResources[0];
+      const result=await client.query(`INSERT INTO public.business_reservations(workspace_id,channel,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes)
+        VALUES($1,'web',$2,$3,$4,$5,$6,$7,'confirmed',$8,$9,$10,$11,$12,$13) RETURNING id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,created_at`,
+        [workspaceId,customerName,customerPhone,serviceId,String(service.name||"خدمت"),start.toISOString(),end.toISOString(),("ثبت توسط مدیر/اپراتور"+(notes?" — "+notes:"")).slice(0,2000),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0]);
       saved=result.rows[0];await client.query("COMMIT");
     }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
     return json({success:true,reservation:saved,message:"نوبت مشتری ثبت و تأیید شد."},201);
@@ -2041,10 +2042,10 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   try{
    await client.query("BEGIN");
    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[wsId+":booking-resources"]);
-   const resource=bookingResourcesForService(data,service).find((item:any)=>item.id===selectedSlot.resourceId);
-   const conflicts=resource?await bookingConflictRows(client,wsId,[resource],new Date(selectedSlot.startsAt),new Date(selectedSlot.endsAt),true):{rows:[]};
-   if(!resource||!resourceHasCapacity(conflicts.rows||[],resource,new Date(selectedSlot.startsAt),new Date(selectedSlot.endsAt))){await client.query("ROLLBACK");return json({error:"این زمان همین حالا برای منبع انتخاب‌شده رزرو شد؛ زمان‌های آزاد را تازه‌سازی کن."},409);}
-   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,buffer_before_minutes,buffer_after_minutes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,created_at",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,itemId,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,resource.id,resource.name||null,resource.bufferBeforeMinutes||0,resource.bufferAfterMinutes||0]);
+   const groups=bookingResourceGroupsForService(data,service),selectedResources=await findAvailableBookingResources(client,wsId,groups,new Date(selectedSlot.startsAt),new Date(selectedSlot.endsAt),true);
+   if(!selectedResources){await client.query("ROLLBACK");return json({error:"این زمان همین حالا برای یکی از منابع موردنیاز رزرو شد؛ زمان‌های آزاد را تازه‌سازی کن."},409);}
+   const primary=selectedResources[0];
+   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,itemId,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0]);
    savedReservation=saved.rows[0];await client.query("COMMIT");
   }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
   const when=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:timezone}).format(new Date(selectedSlot.startsAt));
@@ -3215,10 +3216,10 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     try{
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":booking-resources"]);
-      const resource=bookingResourcesForService(data,flow.service).find((item:any)=>item.id===slot.resourceId);
-      const conflicts=resource?await bookingConflictRows(client,workspaceId,[resource],new Date(slot.startsAt),new Date(slot.endsAt),false):{rows:[]};
-      if(!resource||!resourceHasCapacity(conflicts.rows||[],resource,new Date(slot.startsAt),new Date(slot.endsAt))){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"این زمان همین الان برای منبع انتخاب‌شده رزرو شد. دوباره پیام «رزرو» را بفرست تا زمان‌های آزاد را ببینی.",options:[]};}
-      await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,buffer_before_minutes,buffer_after_minutes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11,$12,$13,$14,$15)",[workspaceId,channelAccountId,conversationId,channel,externalCustomerId,customerName||"مشتری",flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),resource.id,resource.name||null,resource.bufferBeforeMinutes||0,resource.bufferAfterMinutes||0]);
+      const groups=bookingResourceGroupsForService(data,flow.service),selectedResources=await findAvailableBookingResources(client,workspaceId,groups,new Date(slot.startsAt),new Date(slot.endsAt),false);
+      if(!selectedResources){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"این زمان همین الان برای یکی از منابع موردنیاز رزرو شد. دوباره پیام «رزرو» را بفرست تا زمان‌های آزاد را ببینی.",options:[]};}
+      const primary=selectedResources[0];
+      await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11,$12,$13,$14,$15,$16)",[workspaceId,channelAccountId,conversationId,channel,externalCustomerId,customerName||"مشتری",flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0]);
       await client.query("COMMIT");
       const bookingTime=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:data?.businessInfo?.timezone||"Asia/Tehran"}).format(new Date(slot.startsAt));
       await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید\nمشتری: "+(customerName||"مشتری")+"\nخدمت: "+flow.serviceName+"\nزمان: "+bookingTime+"\nوضعیت: در انتظار تأیید");
