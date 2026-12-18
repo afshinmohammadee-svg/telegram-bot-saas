@@ -1706,7 +1706,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     const profile=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
     const businessData=profile.rows[0]?.data||{},timezone=String(businessData.businessInfo?.timezone||"Asia/Tehran");
     const fromDate=url.searchParams.get("from")||"",toDate=url.searchParams.get("to")||"";
-    const dateRangeValid=/^\\d{4}-\\d{2}-\\d{2}$/.test(fromDate)&&/^\\d{4}-\\d{2}-\\d{2}$/.test(toDate)&&toDate>=fromDate&&toDate<=addIsoDays(fromDate,31);
+    const dateRangeValid=/^\d{4}-\d{2}-\d{2}$/.test(fromDate)&&/^\d{4}-\d{2}-\d{2}$/.test(toDate)&&toDate>=fromDate&&toDate<=addIsoDays(fromDate,31);
     const resultQuery=dateRangeValid
       ?pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 AND starts_at >= $2 AND starts_at < $3 ORDER BY starts_at ASC LIMIT 1000",[workspaceId,localDateTimeToUtc(fromDate,"00:00",timezone).toISOString(),localDateTimeToUtc(addIsoDays(toDate,1),"00:00",timezone).toISOString()])
       :pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 500",[workspaceId]);
