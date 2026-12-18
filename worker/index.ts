@@ -1703,12 +1703,17 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   const workspaceId=workspace.id;
   if(request.method==="GET"){
     if(!hasWorkspacePermission(workspace,"reservations.read"))return json({error:"مجوز مشاهده رزروها برای شما فعال نیست."},403);
-    const [result,workspaces,profile]=await Promise.all([
-      pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 500",[workspaceId]),
-      pool.query(`SELECT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1 WHERE (w.owner_user_id=$1 OR m.user_id=$1) AND (m.role IS NULL OR m.role=ANY($2::text[])) ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at`,[session.user.id,["owner","admin","operator","viewer"]]),
-      pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId])
-    ]);
+    const profile=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
     const businessData=profile.rows[0]?.data||{},timezone=String(businessData.businessInfo?.timezone||"Asia/Tehran");
+    const fromDate=url.searchParams.get("from")||"",toDate=url.searchParams.get("to")||"";
+    const dateRangeValid=/^\\d{4}-\\d{2}-\\d{2}$/.test(fromDate)&&/^\\d{4}-\\d{2}-\\d{2}$/.test(toDate)&&toDate>=fromDate&&toDate<=addIsoDays(fromDate,31);
+    const resultQuery=dateRangeValid
+      ?pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 AND starts_at >= $2 AND starts_at < $3 ORDER BY starts_at ASC LIMIT 1000",[workspaceId,localDateTimeToUtc(fromDate,"00:00",timezone).toISOString(),localDateTimeToUtc(addIsoDays(toDate,1),"00:00",timezone).toISOString()])
+      :pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 500",[workspaceId]);
+    const [result,workspaces]=await Promise.all([
+      resultQuery,
+      pool.query(`SELECT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1 WHERE (w.owner_user_id=$1 OR m.user_id=$1) AND (m.role IS NULL OR m.role=ANY($2::text[])) ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at`,[session.user.id,["owner","admin","operator","viewer"]])
+    ]);
     const localToday=localDateInZone(new Date(),timezone),weekday=new Date(localToday+"T12:00:00Z").getUTCDay(),weekStart=addIsoDays(localToday,-((weekday+1)%7)),weekEnd=addIsoDays(weekStart,7);
     const rangeStart=localDateTimeToUtc(weekStart,"00:00",timezone),rangeEnd=localDateTimeToUtc(weekEnd,"00:00",timezone);
     const weekly=await pool.query(`SELECT status,count(*)::int AS count,COALESCE(sum(extract(epoch from (ends_at-starts_at))/60),0)::int AS minutes
