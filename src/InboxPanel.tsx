@@ -132,7 +132,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       if(!response.ok)throw new Error(data.error||"ذخیره تغییرات انجام نشد.");
       if(selectedConversationKeyRef.current===targetKey){setNotice("تغییرات ذخیره شد.");await loadDetail(selected);}
       await load();
-    }catch(e){setModalError(e instanceof Error?e.message:"ذخیره تغییرات انجام نشد.");}
+    }catch(e){if(selectedConversationKeyRef.current===targetKey)setModalError(e instanceof Error?e.message:"ذخیره تغییرات انجام نشد.");}
     finally{setSaving(false);}
   }
 
@@ -146,7 +146,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"ثبت یادداشت انجام نشد.");
       if(selectedConversationKeyRef.current===targetKey){setDraft("");setNotice("یادداشت داخلی ثبت شد.");await loadDetail(selected);}
-    }catch(e){setModalError(e instanceof Error?e.message:"ثبت یادداشت انجام نشد.");}
+    }catch(e){if(selectedConversationKeyRef.current===targetKey)setModalError(e instanceof Error?e.message:"ثبت یادداشت انجام نشد.");}
     finally{setSending(false);}
   }
 
@@ -168,7 +168,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       if(!response.ok)throw new Error(data.error||"ارسال مجدد پیام ناموفق بود.");
       if(selectedConversationKeyRef.current===targetKey){setNotice(data.deliveryStatus==="sent"?"پیام ناموفق با موفقیت دوباره ارسال شد.":"درخواست ارسال مجدد ثبت شد.");await loadDetail(selected);}
       await load();
-    }catch(e){setModalError(e instanceof Error?e.message:"ارسال مجدد پیام ناموفق بود.");}
+    }catch(e){if(selectedConversationKeyRef.current===targetKey)setModalError(e instanceof Error?e.message:"ارسال مجدد پیام ناموفق بود.");}
     finally{setSending(false);}
   }
 
@@ -183,7 +183,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       if(!response.ok)throw new Error(data.error||"ارسال پیام انجام نشد.");
       if(selectedConversationKeyRef.current===targetKey){setDraft("");setIdempotencyKey("");setNotice(data.deliveryStatus==="sent"?"پیام ارسال شد.":"درخواست ارسال ثبت شد.");await loadDetail(selected);}
       await load();
-    }catch(e){setModalError(e instanceof Error?e.message:"ارسال پیام انجام نشد.");}
+    }catch(e){if(selectedConversationKeyRef.current===targetKey)setModalError(e instanceof Error?e.message:"ارسال پیام انجام نشد.");}
     finally{setSending(false);}
   }
 
