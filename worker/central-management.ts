@@ -172,14 +172,18 @@ export async function managementLinkChallengeApi(request: Request, env: Env, poo
   const username = typeof integration.rows[0].bot_username === "string" ? integration.rows[0].bot_username.replace(/^@/, "") : "";
   const url = platform === "telegram" && /^[A-Za-z0-9_]{5,32}$/.test(username)
     ? `https://t.me/${username}?start=${token}`
-    : platform === "rubika" && /^[A-Za-z0-9_]{3,64}$/.test(username)
-      ? `https://rubika.ir/${username}`
-      : null;
+    : platform === "bale" && /^[A-Za-z0-9_]{3,64}$/.test(username)
+      ? `https://ble.ir/${username}`
+      : platform === "rubika" && /^[A-Za-z0-9_]{3,64}$/.test(username)
+        ? `https://rubika.ir/${username}`
+        : null;
   const instructions = platform === "telegram" && url
-    ? "لینک را فقط در حساب تلگرام خودت باز کن و Start را بزن."
-    : platform === "rubika" && url
-      ? "لینک ربات روبیکا را باز کن و دستور اتصال نمایش‌داده‌شده را در گفتگوی خصوصی ربات بفرست."
-      : "ربات مرکزی را در پیام‌رسان باز کن و دستور نمایش‌داده‌شده را در گفتگوی خصوصی آن بفرست.";
+    ? "لینک را با همان حسابی باز کن که می‌خواهی به پنل کسب‌وکار متصل شود و Start را بزن."
+    : platform === "bale" && url
+      ? "ربات را در بله باز کن و دستور اتصال یک‌بارمصرف را در گفتگوی خصوصی آن بفرست."
+      : platform === "rubika" && url
+        ? "ربات را در روبیکا باز کن و دستور اتصال یک‌بارمصرف را در گفتگوی خصوصی آن بفرست."
+        : "ربات مرکزی را در پیام‌رسان باز کن و دستور اتصال نمایش‌داده‌شده را در گفتگوی خصوصی آن بفرست.";
   return json({ platform, botUsername: username || null, token, command: `/link ${token}`, url, expiresInSeconds: 600, instructions }, 201);
 }
 
@@ -250,6 +254,7 @@ function publicBotKeyboard(): {text:string}[][] {
     [{text:"🛍️ محصولات و خدمات"},{text:"📅 خدمات قابل رزرو"}],
     [{text:"🕒 ساعات کاری"},{text:"☎️ تماس با ما"}],
     [{text:"🌐 باز کردن صفحه کسب‌وکار"},{text:"🏠 منوی اصلی"}],
+    [{text:"🔐 ورود به مدیریت کسب‌وکار"}],
   ];
 }
 function publicStorefrontUrl(env:Env,slug:string) {
@@ -261,6 +266,15 @@ function publicStorefrontUrl(env:Env,slug:string) {
     if(parsed.protocol!=="https:" || parsed.username || parsed.password) return "";
     return new URL("/s/"+encodeURIComponent(slug),parsed.origin).toString();
   } catch { return ""; }
+}
+function publicStorefrontItemUrl(env:Env,slug:string,itemId:string) {
+  const base=publicStorefrontUrl(env,slug);
+  if(!base || !itemId)return base;
+  try {
+    const url=new URL(base);
+    url.hash="store-item-"+itemId;
+    return url.toString();
+  } catch { return base; }
 }
 async function handlePublicBotMessage(
   pool:Pool,platform:Platform,token:string,update:{senderId:string;chatId:string;text:string;username:string|null;displayName:string|null},
@@ -308,10 +322,11 @@ async function handlePublicBotMessage(
   }else if(/^(?:🛍️?\s*)?(?:محصولات|محصولات و خدمات|کالاها|کاتالوگ)$/.test(normalized)){
     const lines=items.slice(0,18).map((item:any)=>{
       const price=String(item.price||"").trim();
-      return "• "+String(item.name).slice(0,100)+(price?" — "+price+" "+String(item.priceUnit||""):"");
+      const itemUrl=publicStorefrontItemUrl(env,workspaceSlug,String(item.id||""));
+      return "• "+String(item.name).slice(0,100)+(price?" — "+price+" "+String(item.priceUnit||""):"")+(itemUrl?"\n"+itemUrl:"");
     });
-    answer=lines.length?"فهرست محصولات و خدمات "+businessName+":\n\n"+lines.join("\n"):"هنوز محصول یا خدمتی برای نمایش ثبت نشده است.";
-    if(storefront)answer+="\n\nبرای جزئیات کامل، ثبت سفارش یا خرید:\n"+storefront;
+    answer=lines.length?"فهرست محصولات و خدمات "+businessName+":\n\n"+lines.join("\n\n"):"هنوز محصول یا خدمتی برای نمایش ثبت نشده است.";
+    if(storefront)answer+="\n\nبرای مشاهده همه موارد و ثبت سفارش:\n"+storefront;
   }else if(/^(?:📅\s*)?(?:خدمات قابل رزرو|خدمات رزرو|نوبت|رزرو)$/.test(normalized)){
     answer=services.length?"خدمات قابل رزرو:\n\n"+services.slice(0,18).map((item:any)=>"• "+String(item.name)+(item.duration?" — "+item.duration+" دقیقه":"")+(item.price?" — "+item.price+" "+String(item.priceUnit||""):"")).join("\n"):"در حال حاضر خدمتی برای رزرو آنلاین ثبت نشده است.";
     if(storefront)answer+="\n\nبرای مشاهده زمان‌های آزاد و ثبت نوبت:\n"+storefront;
@@ -942,6 +957,25 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       throw error;
     } finally { client.release(); }
   }
+  const incomingCommand=normalizeText(update.text);
+  const switchToPublic=/^(?:🛍️\s*)?(?:بازگشت به ربات عمومی|ورود به ربات عمومی|حالت مشتری)$/.test(incomingCommand);
+  const switchToManagement=/^(?:🔐\s*)?(?:ورود به مدیریت کسب‌وکار|ورود به مدیریت|مدیریت کسب‌وکار|مدیریت)$/.test(incomingCommand);
+  if(switchToPublic){
+    const publicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+    if(publicSession.rowCount){
+      await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
+      return json({ok:true,publicBusiness:true});
+    }
+    await sendMessage(platform,token,update.chatId,"هنوز وارد صفحه عمومی هیچ کسب‌وکاری نشده‌ای. لینک عمومی کسب‌وکار را باز کن تا این گزینه فعال شود.");
+    return json({ok:true,publicBusiness:false});
+  }
+  if(!switchToManagement){
+    const publicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+    if(publicSession.rowCount){
+      await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
+      return json({ok:true,publicBusiness:true});
+    }
+  }
   const linked = await pool.query("SELECT user_id,active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
   if (!linked.rowCount) {
     const publicSession = await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
@@ -949,7 +983,11 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
       return json({ok:true,publicBusiness:true});
     }
-    await sendMessage(platform, token, update.chatId, "برای استفاده از ربات عمومی، لینک اختصاصی کسب‌وکار را باز کن. اگر می‌خواهی ربات مدیریت کسب‌وکار خودت را فعال کنی، ابتدا وارد پنل شو و از بخش اتصال ربات مدیریت کد یک‌بارمصرف بساز.");
+    if(switchToManagement){
+      await sendMessage(platform,token,update.chatId,"این حساب هنوز به پنل مدیریت متصل نیست. وارد پنل کسب‌وکار شو، بخش «اتصال ربات مدیریت مرکزی» را باز کن و کد یک‌بارمصرف را بساز؛ سپس دستور اتصال را همین‌جا بفرست.");
+    }else{
+      await sendMessage(platform, token, update.chatId, "برای استفاده از ربات عمومی، لینک اختصاصی کسب‌وکار را باز کن. برای مدیریت کسب‌وکار خودت، ابتدا حساب پیام‌رسان را از پنل به ربات مدیریت مرکزی متصل کن.");
+    }
     return json({ ok: true, linked: false });
   }
   const userId=String(linked.rows[0].user_id);
@@ -978,8 +1016,11 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       await sendMessage(platform,token,update.chatId,"هنوز فضای کاری نداری. برای شروع این دستور را بفرست:\nساخت فضای کاری نام کسب‌وکار");
     }else{
       const current=await pool.query("SELECT active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
-      const list=availableWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}${String(item.id)===String(current.rows[0]?.active_workspace_id||"")?" ✓":""}\nانتخاب فضای کاری ${index+1}`).join("\n\n");
-      await sendMessage(platform,token,update.chatId,"فضاهای کاری قابل مدیریت:\n\n"+list);
+      const activeId=String(current.rows[0]?.active_workspace_id||"");
+      const list=availableWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}${String(item.id)===activeId?" ✓ (فعال)":""}`).join("\n");
+      const selectionKeyboard=availableWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
+      selectionKeyboard.push([{text:"بازگشت به مدیریت"}]);
+      await sendMessage(platform,token,update.chatId,"🏢 انتخاب فضای کاری\n\nفضای کاری یعنی محیط مستقل هر کسب‌وکار؛ محصولات، سفارش‌ها، نوبت‌ها و تنظیمات هر فضا جدا نگهداری می‌شود.\n\nفضای فعال فعلی با ✓ مشخص شده است. با زدن دکمه مربوط به کسب‌وکار، عملیات مدیریتی به همان فضا منتقل می‌شود.\n\n"+list,selectionKeyboard);
     }
     return json({ok:true,workspaceList:true});
   }
@@ -989,9 +1030,13 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     if(!selected){
       await sendMessage(platform,token,update.chatId,"شماره فضای کاری معتبر نیست. برای مشاهده فهرست، «فضاهای کاری» را بفرست.");
     }else{
-      await pool.query("UPDATE public.management_channel_accounts SET active_workspace_id=$3 WHERE platform=$1 AND external_user_id=$2 AND user_id=$4",[platform,update.senderId,selected.id,userId]);
+      const saved=await pool.query("UPDATE public.management_channel_accounts SET active_workspace_id=$3 WHERE platform=$1 AND external_user_id=$2 AND user_id=$4 RETURNING active_workspace_id",[platform,update.senderId,selected.id,userId]);
+      if(!saved.rowCount){
+        await sendMessage(platform,token,update.chatId,"تغییر فضای کاری ذخیره نشد. ابتدا اتصال حساب مدیریت را از پنل بررسی و دوباره تلاش کن.");
+        return json({ok:true,workspaceSelected:false});
+      }
       const type=await workspaceProfileType(pool,String(selected.id));
-      await sendMessage(platform,token,update.chatId,`فضای کاری فعال به «${selected.name}» تغییر کرد.\nاز این پس عملیات روی همین فضا انجام می‌شود.`,managementKeyboard(type));
+      await sendMessage(platform,token,update.chatId,`فضای کاری فعال به «${selected.name}» تغییر کرد.\nاز این پس همه عملیات مدیریتی، محصولات، سفارش‌ها و نوبت‌ها روی همین فضا انجام می‌شود.`,managementKeyboard(type));
     }
     return json({ok:true,workspaceSelected:Boolean(selected)});
   }
@@ -1003,9 +1048,11 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   const profileType = await workspaceProfileType(pool, String(workspace.id));
   const answer = await handleCommand(pool, String(workspace.id), userId, update.text, profileType, env);
   const isRootMenu=/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalizeText(update.text));
+  const hasPublicSession=await pool.query("SELECT 1 FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
   const addHome=(source:{text:string}[][])=> {
     const rows=source.map(row=>row.map(item=>({...item})));
-    if(!isRootMenu&&!rows.some(row=>row.some(item=>normalizeText(item.text)==="🏠 منوی اصلی")))rows.push([{text:"🏠 منوی اصلی"}]);
+    if(!isRootMenu&&!rows.some(row=>rows.some(row=>row.some(item=>normalizeText(item.text)==="🏠 منوی اصلی"))))rows.push([{text:"🏠 منوی اصلی"}]);
+    if(hasPublicSession.rowCount&&!rows.some(row=>row.some(item=>normalizeText(item.text)==="🛍️ بازگشت به ربات عمومی")))rows.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
     return rows;
   };
   if(typeof answer==="string"){
