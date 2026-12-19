@@ -1770,6 +1770,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
       if(phone.length<10||phone.length>15)return json({error:"شماره موبایل معتبر وارد کن."},400);
       if(body.action==="unblock_phone"){
         const result=await pool.query("UPDATE public.reservation_phone_blocks SET active=false WHERE workspace_id=$1 AND phone=$2 AND active=true RETURNING id",[workspaceId,phone]);
+        if(result.rowCount)await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'reservation.phone_unblocked',$2::jsonb)",[session.user.id,JSON.stringify({workspaceId,phone})]);
         return json({success:true,unblocked:result.rowCount>0});
       }
       const days=Number(body.days),expiresAt=Number.isInteger(days)&&days>0&&days<=365?new Date(Date.now()+days*86400000).toISOString():null;
