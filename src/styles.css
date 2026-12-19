@@ -4070,3 +4070,19 @@ body{overflow-x:clip}
  .management-link-actions>*{flex:1 1 100%;width:100%}
  .management-link-action-row .management-link-copy,.management-link-action-row .management-link-open{flex:1 1 100%;width:100%}
 }
+
+
+/* Clearer manager/public bot connection actions */
+.management-link-action-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:10px}
+.management-link-action-row .management-link-value{min-width:0;width:100%}
+.management-link-open,.management-link-copy{min-height:44px;padding:11px 15px;font-size:12px;font-weight:900;border-radius:10px}
+.management-link-copy{border-color:#0f766e;background:#0f766e;color:#fff;box-shadow:0 3px 8px rgba(15,118,110,.18)}
+.management-link-copy:hover{background:#115e59;color:#fff;filter:none}
+.management-link-copy.is-primary{border-color:#1d4ed8;background:#1d4ed8;color:#fff;box-shadow:0 3px 8px rgba(29,78,216,.2)}
+.management-link-copy.is-primary:hover{background:#1e40af;color:#fff}
+.management-link-open{background:#fff;color:var(--portal-text,#172033)}
+.management-link-copy:active,.management-link-open:active{transform:translateY(1px)}
+@media(max-width:700px){
+ .management-link-action-row{grid-template-columns:1fr}
+ .management-link-action-row .management-link-value,.management-link-action-row .management-link-copy,.management-link-action-row .management-link-open{width:100%;min-width:0}
+}
