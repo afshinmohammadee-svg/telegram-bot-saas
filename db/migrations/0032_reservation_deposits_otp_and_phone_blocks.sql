@@ -85,5 +85,16 @@ CREATE POLICY business_reservation_events_read ON public.business_reservation_ev
   FOR SELECT USING (app_has_workspace_permission(workspace_id,'reservations.read'));
 DROP POLICY IF EXISTS business_reservation_events_insert ON public.business_reservation_events;
 CREATE POLICY business_reservation_events_insert ON public.business_reservation_events
-  FOR INSERT WITH CHECK (app_has_workspace_permission(workspace_id,'reservations.manage'));
+  FOR INSERT WITH CHECK (
+    app_has_workspace_permission(workspace_id,'reservations.manage')
+    OR (
+      app_can_public_storefront_workspace(workspace_id)
+      AND event_type IN ('created','deposit_submitted')
+      AND EXISTS (
+        SELECT 1 FROM public.business_reservations r
+        WHERE r.id=reservation_id AND r.workspace_id=business_reservation_events.workspace_id
+          AND app_can_access_customer(r.customer_id)
+      )
+    )
+  );
 GRANT SELECT,INSERT ON public.business_reservation_events TO app_preview_runtime;
