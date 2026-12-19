@@ -3544,7 +3544,23 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
     if(!account.rowCount)continue;
     const channelAccount=account.rows[0],workspaceId=channelAccount.workspace_id as string;
     setRequestDbContext(pool,{channelAccountId:String(channelAccount.id),externalAccountId:String(entry.id||"")});
-    const channelEntitlement=await workspaceEntitlements(pool,workspaceId);
+    const context=await pool.query(`SELECT entitlement.available AS has_entitlement,entitlement.features AS entitlement_features,entitlement.is_tester AS is_tester,to_jsonb(ai_settings) AS ai_settings
+      FROM (SELECT 1) seed
+      LEFT JOIN LATERAL (
+        SELECT true AS available,base.features,
+          (SELECT p.code='tester' FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+           WHERE s.workspace_id=$1 AND s.status IN ('trialing','active')
+             AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
+             AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
+           ORDER BY s.created_at DESC LIMIT 1) AS is_tester
+        FROM public.app_get_workspace_entitlements($1) base LIMIT 1
+      ) entitlement ON true
+      LEFT JOIN LATERAL (
+        SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold
+        FROM public.workspace_ai_settings WHERE workspace_id=$1 LIMIT 1
+      ) ai_settings ON true`,[workspaceId]);
+    const channelEntitlement=context.rows[0]?.has_entitlement?{features:{...(context.rows[0].entitlement_features&&typeof context.rows[0].entitlement_features==="object"?context.rows[0].entitlement_features:{}),isTester:context.rows[0].is_tester===true}}:null;
+    const aiSettings=context.rows[0]?.ai_settings||null;
     if(!hasWorkspaceChannel(channelEntitlement,"instagram"))continue;
     for(const event of entry.messaging||[]){
       const senderId=String(event.sender?.id||""),textBody=event.message?.text;
@@ -3553,22 +3569,27 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const claim=await claimChannelWebhookEvent(pool,String(channelAccount.id),eventId,payloadHash);
       if(!claim.id){if(claim.retry)return json({error:"پردازش رویداد قبلی هنوز کامل نشده است."},503);continue;}
       activeEventId=claim.id;
-      const contact=await pool.query(`INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,display_name,metadata)
-        VALUES($1,'instagram',$2,$2,'{}'::jsonb) ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET last_seen_at=now() RETURNING id`,[workspaceId,senderId]);
-      const conv=await pool.query(`INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
-        VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status='open',updated_at=now() RETURNING id`,[workspaceId,channelAccount.id,contact.rows[0].id,senderId]);
+      const conv=await pool.query(`WITH contact AS (
+          INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,display_name,metadata)
+          VALUES($1,'instagram',$2,$2,'{}'::jsonb)
+          ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET last_seen_at=now() RETURNING id
+        ), conversation AS (
+          INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
+          SELECT $1,$3,contact.id,$2,'open',now() FROM contact
+          ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status='open',updated_at=now()
+          RETURNING id,metadata->'instagramQuickReplies' AS quick_replies,ai_paused
+        )
+        SELECT id,quick_replies,ai_paused FROM conversation`,[workspaceId,senderId,channelAccount.id]);
       const conversationId=conv.rows[0].id;
       const storedMessage=await pool.query(`WITH inserted AS (
         INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
         VALUES($1,$2,'inbound','customer',$3,to_timestamp($4/1000.0),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING conversation_id
-      ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id`,
+      ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id,ai_paused`,
       [conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
       if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
       const quickPayload=String(event.message?.quick_reply?.payload||"");
-      const quickMapResult=quickPayload?await pool.query("SELECT metadata->'instagramQuickReplies' AS quick_replies FROM public.channel_conversations WHERE id=$1",[conversationId]):{rows:[]};
-      const incomingText=String(quickMapResult.rows[0]?.quick_replies?.[quickPayload]||textBody);
-      const takeover=await pool.query("SELECT ai_paused FROM public.channel_conversations WHERE id=$1",[conversationId]);
-      if(takeover.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
+      const incomingText=String(conv.rows[0]?.quick_replies?.[quickPayload]||textBody);
+      if(storedMessage.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
       const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL,channelEntitlement);
       const resolvedMenuAction=resolveBusinessMenuAction(businessData,incomingText);
       const commandText=resolvedMenuAction?.commandText||incomingText;
@@ -3578,7 +3599,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const orderReply=(businessFactRequest||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,"instagram",senderId,senderId,commandText,businessData,env);
       const bookingReply=(businessFactRequest||catalogReply||orderReply)?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,commandText,businessData,env);
       const menuReply=bookingReply||orderReply||catalogReply||businessFactRequest||resolvedMenuAction?null:await handleBusinessMenu(pool,conversationId,commandText,businessData);
-      const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+      const ai={rows:aiSettings?[aiSettings]:[]};
       const aiEntitlement=channelEntitlement;
       let answer=resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
       if(!answer&&ai.rows[0]?.enabled&&hasWorkspaceFeature(aiEntitlement,"aiReplies")){
