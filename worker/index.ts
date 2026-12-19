@@ -4336,8 +4336,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const allButtonLabels=Array.from(new Set([...replyLabels,...photoItemsForButtons.filter((item:any)=>item.type!=="service").map((item:any)=>"انتخاب: "+String(item.name).slice(0,48))]));
   const buttonMap:Record<string,string>={},buttonIds:Record<string,string>={};
   allButtonLabels.forEach((label:string)=>{const id="b"+crypto.randomUUID().replace(/-/g,"").slice(0,10);buttonMap[id]=label;buttonIds[label]=id;});
-  const previousButtons=await pool.query("SELECT metadata->'interactiveButtons' AS buttons FROM public.channel_conversations WHERE id=$1",[conversationId]);
-  const mergedButtons={...(previousButtons.rows[0]?.buttons||{}),...buttonMap};
+  const previousButtons=conversation.rows[0]?.buttons||{};
+  const mergedButtons={...previousButtons,...buttonMap};
   const retainedButtons=Object.fromEntries(Object.entries(mergedButtons).slice(-120));
   await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
   const inlineRows=(labels:string[])=>Array.from({length:Math.ceil(labels.length/2)},(_,i)=>labels.slice(i*2,i*2+2).map((label:string)=>({text:label,callback_data:buttonIds[label]})));
@@ -4375,8 +4375,12 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       }catch(error){console.error("Storefront URL button delivery failed",{channel,error:error instanceof Error?error.message:String(error)});}
     }
     if(sentData.ok&&sentData.result){
-      await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,String(sentData.result.message_id),formattedAnswer,Number(sentData.result.date)]);
-      await pool.query("UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1",[conversationId]);
+      await pool.query(`WITH inserted AS (
+        INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status)
+        VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent')
+        ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING id
+      )
+      UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1`,[conversationId,String(sentData.result.message_id),formattedAnswer,Number(sentData.result.date)]);
       if(usedAi&&freeGroupReply){
         await pool.query(`UPDATE public.workspace_ai_usage_daily SET inbound_messages=inbound_messages+1,output_characters=output_characters+$2,updated_at=now() WHERE workspace_id=$1 AND usage_date=current_date`,[workspaceId,answer.length]);
       }else if(usedAi){
