@@ -47,12 +47,12 @@ function recordDbFailure(context:RlsRequestContext){const metrics=requestDbMetri
 
 function safeDbRoute(path: string) {
   const patterns: Array<[RegExp,string]> = [
-    [/^\\/api\\/webhooks\\/(telegram|bale|rubika)\\/[^/]+(?:\\/[^/]+)?$/i, "/api/webhooks/$1/:account"],
-    [/^\\/api\\/management\\/webhook\\/(bale|rubika)\\/[^/]+\\/[^/]+$/i, "/api/management/webhook/$1/:account/:secret"],
-    [/^\\/api\\/inbox\\/(channel|legacy)\\/[^/]+$/i, "/api/inbox/$1/:conversation"],
+    [new RegExp("^/api/webhooks/(telegram|bale|rubika)/[^/]+(?:/[^/]+)?$","i"), "/api/webhooks/$1/:account"],
+    [new RegExp("^/api/management/webhook/(bale|rubika)/[^/]+/[^/]+$","i"), "/api/management/webhook/$1/:account/:secret"],
+    [new RegExp("^/api/inbox/(channel|legacy)/[^/]+$","i"), "/api/inbox/$1/:conversation"],
   ];
   for (const [pattern,label] of patterns) if(pattern.test(path)) return path.replace(pattern,label);
-  return path.replace(/\\/[0-9a-f]{8}-[0-9a-f-]{27,}\\b/gi,"/:id");
+  return path.replace(new RegExp("/[0-9a-f]{8}-[0-9a-f-]{27,}","gi"),"/:id");
 }
 function queryTextOf(args: any[]): string {
   const query = args[0];
