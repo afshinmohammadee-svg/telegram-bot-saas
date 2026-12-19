@@ -1977,14 +1977,34 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
  if(request.method==="GET"){
   if(!hasWorkspacePermission(workspace,"orders.read"))return json({error:"مجوز مشاهده سفارش‌ها برای شما فعال نیست."},403);
   const canReadCustomers=hasWorkspacePermission(workspace,"customers.read");
-  const [result,customers]=await Promise.all([
-   pool.query("SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]),
-   canReadCustomers
-    ?pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500`,[workspace.id])
-    :Promise.resolve({rows:[] as any[]})
-  ]);
-  const entitlement=await workspaceEntitlements(pool,workspace.id);
-  return json({orders:result.rows,customers:customers.rows,canManage:hasWorkspacePermission(workspace,"orders.manage"),canCreate:hasWorkspacePermission(workspace,"orders.create"),canOrder:hasWorkspaceFeature(entitlement,"orders")});
+  const result=await pool.query(`WITH orders AS (
+       SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at
+       FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300
+     ), customers AS (
+       SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name,l.updated_at
+       FROM public.crm_leads l
+       LEFT JOIN public.channel_contacts c ON c.id=l.contact_id
+       LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+       WHERE $2::boolean AND l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500
+     ), base AS (
+       SELECT features FROM public.app_get_workspace_entitlements($1) LIMIT 1
+     ), active_plan AS (
+       SELECT s.plan_id,p.code AS plan_code
+       FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+       WHERE s.workspace_id=$1 AND s.status IN ('trialing','active')
+         AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
+         AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
+       ORDER BY s.created_at DESC LIMIT 1
+     )
+     SELECT
+       COALESCE((SELECT json_agg(to_jsonb(orders) ORDER BY orders.created_at DESC) FROM orders),'[]'::json) AS orders,
+       COALESCE((SELECT json_agg(json_build_object('id',customers.id,'name',customers.name) ORDER BY customers.updated_at DESC) FROM customers),'[]'::json) AS customers,
+       (SELECT features FROM base) AS features,
+       (SELECT plan_code='tester' FROM active_plan) AS is_tester
+   `,[workspace.id,canReadCustomers]);
+   const row=result.rows[0]||{};
+   const entitlement=row.features?{features:{...(row.features&&typeof row.features==="object"?row.features:{}),isTester:row.is_tester===true}}:null;
+   return json({orders:row.orders||[],customers:row.customers||[],canManage:hasWorkspacePermission(workspace,"orders.manage"),canCreate:hasWorkspacePermission(workspace,"orders.create"),canOrder:hasWorkspaceFeature(entitlement,"orders")});
  }
  const requestedPermission=request.method==="POST"?"orders.create":request.method==="PUT"?"orders.manage":"orders.read";
  if(!hasWorkspacePermission(workspace,requestedPermission))return json({error:"مجوز انجام این عملیات سفارش برای شما فعال نیست."},403);
@@ -2329,8 +2349,22 @@ async function customerPortalApi(request:Request,auth:ReturnType<typeof createAu
 }
 async function businessModulesApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
- if(request.method==="GET"){const [profile,bot,ws]=await Promise.all([pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true AND profile_type=(SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1) ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspace.id]),pool.query("SELECT slug FROM public.workspaces WHERE id=$1",[workspace.id])]);const slug=String(ws.rows[0]?.slug||"");return json({templateKey:bot.rows[0]?.template_key||"general",module:profile.rows[0]?.configuration||{},profileType:profile.rows[0]?.profile_type||bot.rows[0]?.template_key||"general",storefrontUrl:slug?new URL("/s/"+slug,request.url).toString():"",canManage:workspace.owner});}
- if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند ماژول کسب‌وکار را ویرایش کند."},403);
+ if(request.method==="GET"){
+    const result=await pool.query(`SELECT bot.template_key,profile.profile_type,profile.configuration,workspace.slug
+      FROM public.workspaces workspace
+      LEFT JOIN LATERAL (
+        SELECT template_key FROM public.bots WHERE workspace_id=workspace.id ORDER BY updated_at DESC LIMIT 1
+      ) bot ON true
+      LEFT JOIN LATERAL (
+        SELECT profile_type,configuration FROM public.business_profiles
+        WHERE workspace_id=workspace.id AND is_active=true AND profile_type=bot.template_key
+        ORDER BY updated_at DESC LIMIT 1
+      ) profile ON true
+      WHERE workspace.id=$1 LIMIT 1`,[workspace.id]);
+    const row=result.rows[0]||{},slug=String(row.slug||"");
+    return json({templateKey:row.template_key||"general",module:row.configuration||{},profileType:row.profile_type||row.template_key||"general",storefrontUrl:slug?new URL("/s/"+slug,request.url).toString():"",canManage:workspace.owner});
+  }
+  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند ماژول کسب‌وکار را ویرایش کند."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}const template=typeof body.templateKey==="string"?body.templateKey:"general",module=body.module&&typeof body.module==="object"&&!Array.isArray(body.module)?body.module as Record<string,unknown>:{};
  if(!["insurance","realestate","beauty","shop","clinic","education","restaurant","general"].includes(template))return json({error:"قالب کسب‌وکار معتبر نیست."},400);
  const clean:Record<string,unknown>={};for(const [key,value] of Object.entries(module)){if(!/^[a-zA-Z0-9_]{1,48}$/.test(key))continue;if(typeof value==="string")clean[key]=value.trim().slice(0,2000);else if(typeof value==="boolean")clean[key]=value;else if(key==="records"&&Array.isArray(value)){if(value.length>150)return json({error:"تعداد موارد ثبت‌شده بیش از حد مجاز است."},413);clean.records=value.slice(0,150).map((row:any)=>{const item:Record<string,string>={};if(row&&typeof row==="object")for(const [k,v] of Object.entries(row)){if(/^[a-zA-Z0-9_]{1,48}$/.test(k)&&typeof v==="string")item[k]=v.trim().slice(0,1500)}return item})}}
