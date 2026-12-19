@@ -1201,28 +1201,13 @@ function hasWorkspaceChannel(entitlement:{features:Record<string,unknown>}|null,
   return channel==="telegram"?channels?.telegram!==false:channels?.[channel]===true;
 }
 async function claimChannelWebhookEvent(pool:Pool,accountId:string,eventId:string,payloadHash:string){
-  const result=await pool.query(`WITH claimed AS (
-      INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash,processing_error)
-      VALUES($1,$2,$3,'processing')
-      ON CONFLICT(channel_account_id,external_event_id) DO UPDATE
-        SET payload_hash=EXCLUDED.payload_hash,received_at=now(),processing_error='processing'
-        WHERE channel_webhook_events.processed_at IS NULL
-          AND (channel_webhook_events.processing_error IS DISTINCT FROM 'processing'
-            OR channel_webhook_events.received_at<now()-interval '60 seconds')
-      RETURNING id
-    ), existing AS (
-      SELECT id,processed_at FROM public.channel_webhook_events
-      WHERE channel_account_id=$1 AND external_event_id=$2
-        AND NOT EXISTS(SELECT 1 FROM claimed)
-      LIMIT 1
-    )
-    SELECT claimed.id AS claimed_id,existing.id AS existing_id,existing.processed_at
-    FROM (SELECT 1) seed
-    LEFT JOIN claimed ON true
-    LEFT JOIN existing ON true`,[accountId,eventId,payloadHash]);
-  const row=result.rows[0]||{};
-  if(row.claimed_id)return {id:String(row.claimed_id),retry:false};
-  return {id:null,retry:Boolean(row.existing_id&&!row.processed_at)};
+  const claimed=await pool.query(
+    "INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash,processing_error) VALUES($1,$2,$3,'processing') ON CONFLICT(channel_account_id,external_event_id) DO UPDATE SET payload_hash=EXCLUDED.payload_hash,received_at=now(),processing_error='processing' WHERE channel_webhook_events.processed_at IS NULL AND (channel_webhook_events.processing_error IS DISTINCT FROM 'processing' OR channel_webhook_events.received_at<now()-interval '60 seconds') RETURNING id",
+    [accountId,eventId,payloadHash],
+  );
+  if(claimed.rowCount)return {id:String(claimed.rows[0].id),retry:false};
+  const existing=await pool.query("SELECT processed_at FROM public.channel_webhook_events WHERE channel_account_id=$1 AND external_event_id=$2 LIMIT 1",[accountId,eventId]);
+  return {id:null,retry:Boolean(existing.rowCount&&!existing.rows[0].processed_at)};
 }
 async function completeChannelWebhookEvent(pool:Pool,eventId:string){
   await pool.query("UPDATE public.channel_webhook_events SET processed_at=now(),processing_error=NULL WHERE id=$1",[eventId]);
