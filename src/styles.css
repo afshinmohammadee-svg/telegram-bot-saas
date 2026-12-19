@@ -4311,7 +4311,7 @@ body{overflow-x:clip}
   }
   .portal-salon .portal-mobile-nav-follow:after{border-top-left-radius:100%}
   .portal-salon .portal-mobile-nav-follow:before{left:-27px;right:auto;border-top-right-radius:100%}
-  .portal-salon .portal-mobile-bottom-nav.active-home .portal-mobile-nav-follow{left:calc(50% - 130px)}
+  .portal-salon .portal-mobile-bottom-nav.active-home .portal-mobile-nav-follow{left:calc(50% - 127.5px)}
   .portal-salon .portal-mobile-bottom-nav.active-salon .portal-mobile-nav-follow{left:calc(50% - 62.5px)}
   .portal-salon .portal-mobile-bottom-nav.active-messages .portal-mobile-nav-follow{left:calc(50% + 2.5px)}
   .portal-salon .portal-mobile-bottom-nav.active-more .portal-mobile-nav-follow{left:calc(50% + 67.5px)}
