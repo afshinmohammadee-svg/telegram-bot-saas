@@ -3561,7 +3561,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const storedMessage=await pool.query(`WITH inserted AS (
         INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
         VALUES($1,$2,'inbound','customer',$3,to_timestamp($4/1000.0),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING conversation_id
-      ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id`,
+      ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id,ai_paused`,
       [conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
       if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
       const quickPayload=String(event.message?.quick_reply?.payload||"");
@@ -3578,7 +3578,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const orderReply=(businessFactRequest||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,"instagram",senderId,senderId,commandText,businessData,env);
       const bookingReply=(businessFactRequest||catalogReply||orderReply)?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,commandText,businessData,env);
       const menuReply=bookingReply||orderReply||catalogReply||businessFactRequest||resolvedMenuAction?null:await handleBusinessMenu(pool,conversationId,commandText,businessData);
-      const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+      const ai={rows:aiSettingsForGate.rows};
       const aiEntitlement=channelEntitlement;
       let answer=resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
       if(!answer&&ai.rows[0]?.enabled&&hasWorkspaceFeature(aiEntitlement,"aiReplies")){
@@ -4154,20 +4154,29 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
         (message.chat.type&&normalizedChatType!=="private") ||
         rubikaChatId!==String(message.from.id)
       );
-  const aiSettingsForGate=await pool.query("SELECT auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  const aiSettingsForGate=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
   const groupRepliesEnabled=(channel==="bale"||channel==="rubika")&&isGroupConversation&&aiSettingsForGate.rows[0]?.auto_reply_group_messages===true;
   if((channel==="bale"||channel==="rubika")&&isGroupConversation&&!groupRepliesEnabled){
     await completeChannelWebhookEvent(pool,activeEventId);
     activeEventId=null;
     return json({ok:true,stored:true,auto_reply_skipped:"group_replies_disabled"});
   }
-  const contact=await pool.query(`INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,username,display_name,first_name,last_name,language_code)
-    VALUES($1,$8,$2,$3,$4,$5,$6,$7)
-    ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET username=EXCLUDED.username,display_name=EXCLUDED.display_name,last_seen_at=now()
-    RETURNING id`,[workspaceId,String(from.id),from.username||null,[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||(channel==="bale"?"کاربر بله":channel==="rubika"?"کاربر روبیکا":"کاربر تلگرام"),from.first_name||null,from.last_name||null,from.language_code||null,channel]);
-  const conversation=await pool.query(`INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
-    VALUES($1,$2,$3,$4,'open',now()) ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND (channel_conversations.last_operator_activity_at IS NULL OR channel_conversations.last_operator_activity_at<=channel_conversations.handoff_requested_at) THEN channel_conversations.status WHEN channel_conversations.ai_paused AND NOT (channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at) THEN channel_conversations.status ELSE 'open' END,ai_paused=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN false ELSE channel_conversations.ai_paused END,handoff_requested_at=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN NULL ELSE channel_conversations.handoff_requested_at END,handoff_reason=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN NULL ELSE channel_conversations.handoff_reason END,updated_at=now() RETURNING id`,
-    [workspaceId,accountId,contact.rows[0].id,String(message.chat.id)]);
+  const conversation=await pool.query(`WITH contact AS (
+      INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,username,display_name,first_name,last_name,language_code)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT(workspace_id,channel,external_customer_id) DO UPDATE SET username=EXCLUDED.username,display_name=EXCLUDED.display_name,last_seen_at=now()
+      RETURNING id
+    ), conversation AS (
+      INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
+      SELECT $1,$9,contact.id,$10,'open',now() FROM contact
+      ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND (channel_conversations.last_operator_activity_at IS NULL OR channel_conversations.last_operator_activity_at<=channel_conversations.handoff_requested_at) THEN channel_conversations.status WHEN channel_conversations.ai_paused AND NOT (channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at) THEN channel_conversations.status ELSE 'open' END,ai_paused=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN false ELSE channel_conversations.ai_paused END,handoff_requested_at=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN NULL ELSE channel_conversations.handoff_requested_at END,handoff_reason=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN NULL ELSE channel_conversations.handoff_reason END,updated_at=now()
+      RETURNING id
+    )
+    SELECT id FROM conversation`,[
+      workspaceId,channel,String(from.id),from.username||null,
+      [from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||(channel==="bale"?"کاربر بله":channel==="rubika"?"کاربر روبیکا":"کاربر تلگرام"),
+      from.first_name||null,from.last_name||null,from.language_code||null,accountId,String(message.chat.id)
+    ]);
   const conversationId=conversation.rows[0].id;
   if(isButtonEvent){
     const stored=await pool.query("SELECT metadata->'interactiveButtons' AS buttons FROM public.channel_conversations WHERE id=$1",[conversationId]);
@@ -4183,8 +4192,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id`,
     [conversationId,inboundMessageId,message.text,Number(message.date||Date.now()/1000)]);
   if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
-  const takeover=await pool.query("SELECT ai_paused FROM public.channel_conversations WHERE id=$1",[conversationId]);
-  if(takeover.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
+  if(storedMessage.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
   const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL,channelEntitlement);
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const normalizedIncoming=normalizeBookingText(message.text);
