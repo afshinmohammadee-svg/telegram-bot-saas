@@ -75,6 +75,8 @@ const unauthenticated = await api("/api/inbox");
 await expectStatus(unauthenticated, 401, "Unauthenticated Inbox access");
 
 const ownerCookie = await signIn(ownerEmail, ownerPassword);
+const ownerOverview = await expectStatus(await api("/api/overview", ownerCookie), 200, "Owner dashboard overview");
+assert.ok(ownerOverview.counts && Array.isArray(ownerOverview.conversations) && Array.isArray(ownerOverview.customers) && Array.isArray(ownerOverview.requests), "Dashboard overview must return its consolidated datasets");
 const ownerInbox = await expectStatus(await api("/api/inbox", ownerCookie), 200, "Owner Inbox access");
 assert.equal(ownerInbox.canReply, true, "Owner must be allowed to reply");
 assert.equal(ownerInbox.canAssign, true, "Owner must be allowed to assign conversations");
