@@ -4031,3 +4031,42 @@ body{overflow-x:clip}
   .portal-modal-bg .portal-modal .portal-wizard-bot-options>button{min-height:unset}
   .portal-modal-bg .portal-modal .portal-wizard-public-result{width:100%;padding:14px}
 }
+
+
+/* Clear separation between the manager connection and customer-facing public bot. */
+.management-link-section{display:grid;gap:12px;margin-top:18px;padding:16px;border:1px solid var(--portal-border,#dbe2ea);border-radius:14px;background:var(--portal-surface,#fff)}
+.management-link-section-title{display:flex;align-items:flex-start;gap:10px;color:var(--portal-text,#172033)}
+.management-link-section-title>svg{flex:none;margin-top:2px;color:var(--portal-accent,#0f766e)}
+.management-link-section-title>div{display:grid;gap:3px}
+.management-link-section-title b{font-size:14px;font-weight:800}
+.management-link-section-title small{color:var(--portal-muted,#64748b);font-size:11px;line-height:1.7}
+.management-link-explainer{margin:0;color:var(--portal-muted,#64748b);font-size:12px;line-height:1.9}
+.management-link-admin{border-color:#9bb8f0;background:linear-gradient(180deg,#f8fbff,#fff)}
+.management-link-public{border-color:#9bd4c3;background:linear-gradient(180deg,#f5fcf9,#fff)}
+.management-link-public-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.management-link-public-card{display:grid;gap:10px;min-width:0;padding:13px;border:1px solid var(--portal-border,#dbe2ea);border-radius:12px;background:var(--portal-surface,#fff)}
+.management-link-public-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.management-link-public-card-head b{font-size:13px;color:var(--portal-text,#172033)}
+.management-link-public-card-head span{flex:none;padding:4px 8px;border-radius:999px;background:var(--portal-soft,#f1f5f9);color:var(--portal-muted,#475569);font-size:10px;font-weight:700}
+.management-link-value{display:grid;gap:5px;min-width:0;flex:1}
+.management-link-value small{color:var(--portal-muted,#64748b);font-size:10px;font-weight:700}
+.management-link-value code{display:block;max-width:100%;overflow-wrap:anywhere;white-space:normal;direction:ltr;text-align:left;padding:9px 10px;border:1px solid var(--portal-border,#dbe2ea);border-radius:8px;background:var(--portal-soft,#f8fafc);color:var(--portal-text,#172033);font-size:11px;line-height:1.7;user-select:all}
+.management-link-actions,.management-link-action-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.management-link-action-row .management-link-value{min-width:220px}
+.management-link-open,.management-link-copy{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:9px 13px;border:1px solid var(--portal-border,#cbd5e1);border-radius:9px;background:#fff;color:var(--portal-text,#172033);font-family:inherit;font-size:12px;font-weight:800;text-decoration:none;cursor:pointer;white-space:nowrap}
+.management-link-copy.is-primary{border-color:#2563eb;background:#2563eb;color:#fff;box-shadow:0 2px 6px #2563eb2b}
+.management-link-open:hover,.management-link-copy:hover{filter:brightness(.97);transform:translateY(-1px)}
+.management-link-copy:focus-visible,.management-link-open:focus-visible{outline:3px solid #60a5fa;outline-offset:2px}
+.management-link-connected{padding:10px 13px;border:1px solid #86c99b;border-radius:10px;background:#f0fdf4}
+.management-link-challenge{border-color:#93b4ec;background:#f5f9ff}
+.management-link-challenge>p,.management-link-command-note{margin:0;color:var(--portal-muted,#64748b);font-size:11px;line-height:1.9}
+.management-link-command-note code{direction:ltr;unicode-bidi:plaintext;font-size:11px}
+.management-link-empty{padding:13px;border:1px dashed var(--portal-border,#cbd5e1);border-radius:10px;color:var(--portal-muted,#64748b);font-size:12px;line-height:1.8}
+@media(max-width:700px){
+ .management-link-section{padding:12px}
+ .management-link-public-list{grid-template-columns:1fr}
+ .management-link-action-row{align-items:stretch}
+ .management-link-action-row .management-link-value{min-width:0;width:100%}
+ .management-link-actions>*{flex:1 1 100%;width:100%}
+ .management-link-action-row .management-link-copy,.management-link-action-row .management-link-open{flex:1 1 100%;width:100%}
+}
