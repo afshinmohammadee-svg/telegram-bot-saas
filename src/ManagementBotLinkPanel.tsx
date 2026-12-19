@@ -49,8 +49,11 @@ export default function ManagementBotLinkPanel() {
         }
       } catch { /* the one-time code remains visible; manual refresh is available */ }
     };
+    const expiresAt = Date.now() + Math.max(1, Number(challenge.expiresInSeconds) || 600) * 1000;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void check();
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() >= expiresAt) { window.clearInterval(timer); return; }
+      void check();
     }, 10000);
     void check();
     return () => { alive = false; window.clearInterval(timer); };
