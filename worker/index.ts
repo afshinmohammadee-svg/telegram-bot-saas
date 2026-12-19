@@ -2354,9 +2354,35 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   const workspaceId=workspace.id;
   if(request.method==="GET"){
-    const result=await pool.query("SELECT config->'businessData' AS business_data,template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
-    let businessData=result.rows[0]?.business_data||null;
-    if(result.rowCount&&result.rows[0]?.template_key==="beauty"&&businessData?.serviceDefaultsSeeded!==true){
+    const result=await pool.query(\`WITH base AS MATERIALIZED (
+        SELECT features,max_bots,max_menus,max_visitors
+        FROM public.app_get_workspace_entitlements($1) LIMIT 1
+      ), active_plan AS MATERIALIZED (
+        SELECT s.plan_id,p.code AS plan_code
+        FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+        WHERE s.workspace_id=$1 AND s.status IN ('trialing','active')
+          AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
+          AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
+        ORDER BY s.created_at DESC LIMIT 1
+      ), entitlement AS (
+        SELECT base.features,base.max_menus,active_plan.plan_code,
+          (SELECT COALESCE(json_object_agg(e.entitlement_key,e.quantity_limit),'{}'::json)
+           FROM public.plan_entitlements e
+           WHERE e.plan_id=active_plan.plan_id AND e.enabled=true AND e.quantity_limit IS NOT NULL) AS limits
+        FROM base LEFT JOIN active_plan ON true
+      )
+      SELECT bot.business_data,bot.template_key,entitlement.features,entitlement.max_menus,entitlement.plan_code,
+        COALESCE(entitlement.limits,'{}'::json) AS limits
+      FROM (SELECT 1) seed
+      LEFT JOIN entitlement ON true
+      LEFT JOIN LATERAL (
+        SELECT config->'businessData' AS business_data,template_key
+        FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1
+      ) bot ON true\`,[workspaceId]);
+    const row=result.rows[0]||{};
+    const hasBot=Boolean(row.template_key);
+    let businessData=row.business_data||null;
+    if(hasBot&&row.template_key==="beauty"&&businessData?.serviceDefaultsSeeded!==true){
       const current=businessData&&typeof businessData==="object"?businessData:{};
       const items=Array.isArray(current.catalogItems)?current.catalogItems:[];
       const hasServices=items.some((item:any)=>item?.type==="service");
@@ -2373,8 +2399,11 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
       // A read-only GET may derive defaults for display, but only the owner may persist them.
       if(workspace.owner)await pool.query("UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),updated_at=now() WHERE workspace_id=$2",[JSON.stringify(businessData),workspaceId]);
     }
-    const entitlement=await workspaceEntitlements(pool,workspaceId);
-    return json({hasBot:result.rowCount>0,businessData,canManage:workspace.owner,canEditMenus:hasWorkspaceFeature(entitlement,"menuBuilder"),maxMenus:entitlement?.maxMenus??0});
+    const limits=row.limits&&typeof row.limits==="object"?row.limits:{};
+    const isTester=row.plan_code==="tester";
+    const maxMenus=isTester?2147483647:(Number.isFinite(Number(limits.max_menus))?Math.floor(Number(limits.max_menus)):Number(row.max_menus||0));
+    const canEditMenus=isTester||row.features?.menuBuilder===true;
+    return json({hasBot,businessData,canManage:workspace.owner,canEditMenus,maxMenus});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
   if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند اطلاعات کسب‌وکار را ویرایش کند."},403);
