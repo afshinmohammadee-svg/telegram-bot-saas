@@ -2782,17 +2782,37 @@ body{overflow-x:clip}.root-panel, .customer-app, .admin-app{min-width:0;max-widt
 
 
 
-/* Theme-aware page canvas: the selected business type controls the full workspace background. */
-.portal-main,.portal-body{
-  background:linear-gradient(145deg,
-    color-mix(in srgb,var(--portal-accent-soft) 48%,var(--portal-bg)) 0%,
-    var(--portal-bg) 58%,
-    color-mix(in srgb,var(--portal-accent-soft) 26%,var(--portal-bg)) 100%)!important;
-  transition:background .42s ease;
+/* Dynamic workspace canvas: each selected business template gets a clearly visible, softly tinted background. */
+.portal{
+  min-height:100vh;
+  background:var(--portal-bg)!important;
+  transition:background-color .55s ease,color .25s ease;
+}
+.portal-main{
+  min-width:0;
+  min-height:100vh;
+  display:flex;
+  flex-direction:column;
+  background:
+    radial-gradient(ellipse at 92% 8%,color-mix(in srgb,var(--portal-accent) 17%,transparent) 0%,transparent 38%),
+    radial-gradient(ellipse at 8% 72%,color-mix(in srgb,var(--portal-accent-soft) 92%,transparent) 0%,transparent 43%),
+    linear-gradient(138deg,
+      color-mix(in srgb,var(--portal-bg) 76%,var(--portal-accent-soft) 24%) 0%,
+      var(--portal-bg) 48%,
+      color-mix(in srgb,var(--portal-bg) 84%,var(--portal-accent) 16%) 100%)!important;
+  background-attachment:local;
+  transition:background .65s ease,background-color .65s ease;
+}
+.portal-body{
+  flex:1 0 auto;
+  width:100%;
+  min-height:calc(100vh - 72px);
+  background:transparent!important;
+  transition:background-color .65s ease;
 }
 .portal-theme-insurance,.portal-theme-realestate,.portal-theme-shop,.portal-theme-clinic,
 .portal-theme-education,.portal-theme-restaurant,.portal-theme-beauty,.portal-theme-general{
-  transition:background-color .42s ease,color .25s ease;
+  transition:background-color .55s ease,color .25s ease;
 }
 /* Wizard exit confirmation now consumes the same semantic tokens as every other themed surface. */
 .portal .portal-wizard-exit-backdrop{
