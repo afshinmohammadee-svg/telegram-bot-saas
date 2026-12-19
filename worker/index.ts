@@ -4188,17 +4188,16 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
       SELECT $1,$9,contact.id,$10,'open',now() FROM contact
       ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND (channel_conversations.last_operator_activity_at IS NULL OR channel_conversations.last_operator_activity_at<=channel_conversations.handoff_requested_at) THEN channel_conversations.status WHEN channel_conversations.ai_paused AND NOT (channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at) THEN channel_conversations.status ELSE 'open' END,ai_paused=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN false ELSE channel_conversations.ai_paused END,handoff_requested_at=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN NULL ELSE channel_conversations.handoff_requested_at END,handoff_reason=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN NULL ELSE channel_conversations.handoff_reason END,updated_at=now()
-      RETURNING id
+      RETURNING id,metadata->'interactiveButtons' AS buttons
     )
-    SELECT id FROM conversation`,[
+    SELECT id,buttons FROM conversation`,[
       workspaceId,channel,String(from.id),from.username||null,
       [from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||(channel==="bale"?"کاربر بله":channel==="rubika"?"کاربر روبیکا":"کاربر تلگرام"),
       from.first_name||null,from.last_name||null,from.language_code||null,accountId,String(message.chat.id)
     ]);
   const conversationId=conversation.rows[0].id;
   if(isButtonEvent){
-    const stored=await pool.query("SELECT metadata->'interactiveButtons' AS buttons FROM public.channel_conversations WHERE id=$1",[conversationId]);
-    const buttonMap=stored.rows[0]?.buttons||{};
+    const buttonMap=conversation.rows[0]?.buttons||{};
     const selectedLabel=buttonMap[buttonId];
     if(typeof selectedLabel!=="string"){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
     message.text=selectedLabel;
