@@ -1360,7 +1360,18 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         WHERE b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')
         ON CONFLICT DO NOTHING`,[workspace.id,userId,workspace.role]);
     }
-    const rows=await pool.query(`
+    const rows=await pool.query(`SELECT
+      COALESCE(json_agg(to_jsonb(conversation) ORDER BY conversation.last_message_at DESC NULLS LAST),'[]'::json) AS conversations,
+      CASE WHEN $9::boolean THEN COALESCE((
+        SELECT json_agg(to_jsonb(assignee) ORDER BY CASE assignee.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,assignee.name)
+        FROM (
+          SELECT m.user_id AS id,u.name,m.role
+          FROM public.workspace_members m JOIN public."user" u ON u.id=m.user_id
+          WHERE m.workspace_id=$1 AND m.role IN ('owner','admin','operator')
+        ) assignee
+      ),'[]'::json) ELSE '[]'::json END AS assignees
+    FROM (
+
       SELECT * FROM (
         SELECT cc.id::text AS id,'channel'::text AS kind,ca.channel,
           COALESCE(NULLIF(c.display_name,''),NULLIF(c.username,''),'مشتری') AS customer,
@@ -1406,12 +1417,9 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         AND (NOT $8::boolean OR (inbox.kind='channel' AND inbox.status='pending' AND inbox.handoff_requested_at IS NOT NULL))
       ORDER BY inbox.last_message_at DESC NULLS LAST
       LIMIT 100
-    `,[workspace.id,userId,workspace.role,status,channel,search,canReadCrm,handoffOnly]);
-    const assignees=canAssign?await pool.query(`SELECT m.user_id AS id,u.name,m.role
-      FROM public.workspace_members m JOIN public."user" u ON u.id=m.user_id
-      WHERE m.workspace_id=$1 AND m.role IN ('owner','admin','operator')
-      ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,u.name`,[workspace.id]):{rows:[]};
-    return json({conversations:rows.rows,assignees:assignees.rows,canReply,canAssign,canReadCrm,workspaceRole:workspace.role});
+    
+    ) conversation`,[workspace.id,userId,workspace.role,status,channel,search,canReadCrm,handoffOnly,canAssign]);
+    return json({conversations:rows.rows[0]?.conversations||[],assignees:rows.rows[0]?.assignees||[],canReply,canAssign,canReadCrm,workspaceRole:workspace.role});
   }
 
   if(!kind||!conversationId||!["channel","legacy"].includes(kind)||!/^[0-9a-f-]{36}$/i.test(conversationId)){
@@ -1431,7 +1439,15 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         ca.display_name AS account_name,
         CASE WHEN $3::boolean THEN cl.id::text END AS crm_lead_id,
         CASE WHEN $3::boolean THEN cl.stage END AS crm_stage,
-        CASE WHEN $3::boolean THEN cl.next_followup_at END AS crm_next_followup_at
+        CASE WHEN $3::boolean THEN cl.next_followup_at END AS crm_next_followup_at,
+        COALESCE((
+          SELECT json_agg(to_jsonb(latest_messages) ORDER BY latest_messages.created_at ASC)
+          FROM (
+            SELECT id::text AS id,direction,sender_type,text_body,attachments,delivery_status,error_message,occurred_at,created_at,
+              metadata->>'idempotency_key' AS idempotency_key
+            FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 300
+          ) latest_messages
+        ),'[]'::json) AS messages
         FROM public.channel_conversations cc
         JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id
         LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
@@ -1439,13 +1455,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         LEFT JOIN public."user" u ON u.id=cc.assigned_to_user_id
         WHERE cc.id=$1 AND cc.workspace_id=$2 LIMIT 1`,[conversationId,workspace.id,canReadCrm]);
       if(!conversation.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
-      const messages=await pool.query(`SELECT id,direction,sender_type,text_body,attachments,delivery_status,error_message,occurred_at,created_at,idempotency_key
-        FROM (
-          SELECT id::text AS id,direction,sender_type,text_body,attachments,delivery_status,error_message,occurred_at,created_at,
-            metadata->>'idempotency_key' AS idempotency_key
-          FROM public.channel_messages WHERE conversation_id=$1 ORDER BY created_at DESC LIMIT 300
-        ) latest_messages ORDER BY created_at ASC`,[conversationId]);
-      return json({conversation:conversation.rows[0],messages:messages.rows,notes:Array.isArray(conversation.rows[0].notes)?conversation.rows[0].notes:[],canReply,canAssign});
+      return json({conversation:conversation.rows[0],messages:conversation.rows[0].messages||[],notes:Array.isArray(conversation.rows[0].notes)?conversation.rows[0].notes:[],canReply,canAssign});
     }
     const conversation=await pool.query(`SELECT c.id::text AS id,'legacy'::text AS kind,b.workspace_id,'telegram'::text AS channel,
       COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),NULLIF(v.username,''),'کاربر تلگرام') AS customer,
@@ -1456,7 +1466,16 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       CASE WHEN $5::boolean THEN cl.stage END AS crm_stage,
       CASE WHEN $5::boolean THEN cl.next_followup_at END AS crm_next_followup_at,
       EXISTS(SELECT 1 FROM public.channel_accounts ca WHERE ca.workspace_id=$2 AND ca.channel='telegram'
-        AND ca.external_account_id=b.telegram_bot_id::text AND ca.status='active') AS reply_account_available
+        AND ca.external_account_id=b.telegram_bot_id::text AND ca.status='active') AS reply_account_available,
+       COALESCE((
+         SELECT json_agg(to_jsonb(latest_messages) ORDER BY latest_messages.created_at ASC)
+         FROM (
+           SELECT id::text AS id,direction,sender_type,text_body,'[]'::jsonb AS attachments,
+             delivery_status,error_message,sent_at AS occurred_at,created_at,
+             telegram_payload->>'idempotency_key' AS idempotency_key
+           FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 300
+         ) latest_messages
+       ),'[]'::json) AS messages
       FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id
       LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
       LEFT JOIN public.crm_leads cl ON cl.workspace_id=$2 AND cl.visitor_id=c.visitor_id
@@ -1464,14 +1483,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       WHERE c.id=$1 AND (b.workspace_id=$2 OR (b.workspace_id IS NULL AND b.owner_id=$3 AND $4='owner')) LIMIT 1`,
       [conversationId,workspace.id,userId,workspace.role,canReadCrm]);
     if(!conversation.rowCount)return json({error:"گفت‌وگو پیدا نشد."},404);
-    const messages=await pool.query(`SELECT id,direction,sender_type,text_body,attachments,delivery_status,error_message,occurred_at,created_at,idempotency_key
-      FROM (
-        SELECT id::text AS id,direction,sender_type,text_body,'[]'::jsonb AS attachments,
-          delivery_status,error_message,sent_at AS occurred_at,created_at,
-          telegram_payload->>'idempotency_key' AS idempotency_key
-        FROM public.messages WHERE conversation_id=$1 ORDER BY created_at DESC LIMIT 300
-      ) latest_messages ORDER BY created_at ASC`,[conversationId]);
-    return json({conversation:conversation.rows[0],messages:messages.rows,canReply:canReply&&conversation.rows[0].reply_account_available===true,canAssign});
+    return json({conversation:conversation.rows[0],messages:conversation.rows[0].messages||[],canReply:canReply&&conversation.rows[0].reply_account_available===true,canAssign});
   }
 
   if(request.method==="PATCH"){
