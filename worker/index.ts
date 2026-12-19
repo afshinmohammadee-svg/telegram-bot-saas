@@ -4090,7 +4090,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
   setRequestDbContext(pool,{channelAccountId:accountId,webhookSecretHash:supplied?await sha256(supplied):""});
   const account=await pool.query(`SELECT ca.id,ca.workspace_id,ca.credentials_ciphertext,ca.webhook_secret_hash,ca.updated_at,
-      entitlement.available AS has_entitlement,entitlement.features AS entitlement_features,
+      entitlement.available AS has_entitlement,entitlement.features AS entitlement_features,entitlement.is_tester AS is_tester,
       to_jsonb(ai_settings) AS ai_settings
     FROM public.channel_accounts ca
     LEFT JOIN LATERAL (
