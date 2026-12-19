@@ -1782,30 +1782,71 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری",requestedWorkspaceId);
   if(requestedWorkspaceId&&workspace.id!==requestedWorkspaceId)return json({error:"به این فضای کاری دسترسی نداری."},403);
   const workspaceId=workspace.id;
-  const reservationEntitlement=await workspaceEntitlements(pool,workspaceId);
-  const monthlyReservationLimit=configuredEntitlementLimit(reservationEntitlement,"reservations_monthly");
   if(request.method==="GET"){
     if(!hasWorkspacePermission(workspace,"reservations.read"))return json({error:"مجوز مشاهده رزروها برای شما فعال نیست."},403);
-    const profile=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
-    const businessData=profile.rows[0]?.data||{},timezone=String(businessData.businessInfo?.timezone||"Asia/Tehran");
     const fromDate=url.searchParams.get("from")||"",toDate=url.searchParams.get("to")||"";
-    const dateRangeValid=/^\d{4}-\d{2}-\d{2}$/.test(fromDate)&&/^\d{4}-\d{2}-\d{2}$/.test(toDate)&&toDate>=fromDate&&toDate<=addIsoDays(fromDate,31);
-    const resultQuery=dateRangeValid
-      ?pool.query("SELECT r.id,r.service_id,r.customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,r.status,r.channel,r.resource_id,r.resource_name,r.resource_ids,r.buffer_before_minutes,r.buffer_after_minutes,r.created_at,r.confirmation_mode,r.deposit_amount_minor,r.deposit_status,r.deposit_reference,r.deposit_submitted_at,r.deposit_reviewed_at,r.deposit_reviewed_by,r.deposit_review_note,u.name AS deposit_reviewed_by_name FROM public.business_reservations r LEFT JOIN public.\"user\" u ON u.id=r.deposit_reviewed_by WHERE r.workspace_id=$1 AND r.starts_at >= $2 AND r.starts_at < $3 ORDER BY r.starts_at ASC LIMIT 1000",[workspaceId,localDateTimeToUtc(fromDate,"00:00",timezone).toISOString(),localDateTimeToUtc(addIsoDays(toDate,1),"00:00",timezone).toISOString()])
-      :pool.query("SELECT r.id,r.service_id,r.customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,r.status,r.channel,r.resource_id,r.resource_name,r.resource_ids,r.buffer_before_minutes,r.buffer_after_minutes,r.created_at,r.confirmation_mode,r.deposit_amount_minor,r.deposit_status,r.deposit_reference,r.deposit_submitted_at,r.deposit_reviewed_at,r.deposit_reviewed_by,r.deposit_review_note,u.name AS deposit_reviewed_by_name FROM public.business_reservations r LEFT JOIN public.\"user\" u ON u.id=r.deposit_reviewed_by WHERE r.workspace_id=$1 ORDER BY r.starts_at DESC LIMIT 500",[workspaceId]);
-    const [result,workspaces,phoneBlocks]=await Promise.all([
-      resultQuery,
-      pool.query(`SELECT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1 WHERE (w.owner_user_id=$1 OR m.user_id=$1) AND (m.role IS NULL OR m.role=ANY($2::text[])) ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at`,[session.user.id,["owner","admin","operator","viewer"]]),
-      hasWorkspacePermission(workspace,"reservations.manage")?pool.query("SELECT id,phone,reason,created_at,expires_at FROM public.reservation_phone_blocks WHERE workspace_id=$1 AND active=true AND (expires_at IS NULL OR expires_at>now()) ORDER BY created_at DESC LIMIT 200",[workspaceId]):Promise.resolve({rows:[]})
-    ]);
-    const localToday=localDateInZone(new Date(),timezone),weekday=new Date(localToday+"T12:00:00Z").getUTCDay(),weekStart=addIsoDays(localToday,-((weekday+1)%7)),weekEnd=addIsoDays(weekStart,7);
-    const rangeStart=localDateTimeToUtc(weekStart,"00:00",timezone),rangeEnd=localDateTimeToUtc(weekEnd,"00:00",timezone);
-    const weekly=await pool.query(`SELECT status,count(*)::int AS count,COALESCE(sum(extract(epoch from (ends_at-starts_at))/60),0)::int AS minutes
-      FROM public.business_reservations WHERE workspace_id=$1 AND starts_at>=$2 AND starts_at<$3 GROUP BY status`,[workspaceId,rangeStart.toISOString(),rangeEnd.toISOString()]);
-    const counts:Record<string,number>={requested:0,confirmed:0,cancelled:0,completed:0};
-    let bookedMinutes=0;for(const row of weekly.rows){counts[String(row.status)]=Number(row.count)||0;if(String(row.status)!=="cancelled")bookedMinutes+=Number(row.minutes)||0;}
-    const weeklyReport={weekStart,weekEnd,total:Object.values(counts).reduce((a,b)=>a+b,0),pending:counts.requested,confirmed:counts.confirmed,cancelled:counts.cancelled,completed:counts.completed,bookedMinutes};
-    return json({reservations:result.rows,phoneBlocks:phoneBlocks.rows,canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:workspaces.rows,timezone,weeklyReport});
+    const dateRangeValid=/^\\d{4}-\\d{2}-\\d{2}$/.test(fromDate)&&/^\\d{4}-\\d{2}-\\d{2}$/.test(toDate)&&toDate>=fromDate&&toDate<=addIsoDays(fromDate,31);
+    // One statement returns the calendar, workspace selector, phone blocks,
+    // timezone, and weekly summary. This avoids repeating request/RLS setup
+    // for five independent reads on every calendar refresh.
+    const result=await pool.query(`WITH profile AS MATERIALIZED (
+        SELECT config->'businessData' AS data FROM public.bots
+        WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1
+      ), timezone AS (
+        SELECT COALESCE(NULLIF(profile.data->'businessInfo'->>'timezone',''),'Asia/Tehran') AS zone
+        FROM (SELECT 1) seed LEFT JOIN profile ON true
+      ), week AS (
+        SELECT zone,local_today,local_today-((EXTRACT(DOW FROM local_today)::int+1)%7) AS week_start
+        FROM (SELECT zone,(now() AT TIME ZONE zone)::date AS local_today FROM timezone) local_clock
+      ), reservations AS (
+        SELECT r.id,r.service_id,r.customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,r.status,r.channel,r.resource_id,r.resource_name,r.resource_ids,r.buffer_before_minutes,r.buffer_after_minutes,r.created_at,r.confirmation_mode,r.deposit_amount_minor,r.deposit_status,r.deposit_reference,r.deposit_submitted_at,r.deposit_reviewed_at,r.deposit_reviewed_by,r.deposit_review_note,u.name AS deposit_reviewed_by_name
+        FROM public.business_reservations r
+        LEFT JOIN public."user" u ON u.id=r.deposit_reviewed_by
+        CROSS JOIN timezone tz
+        WHERE r.workspace_id=$1
+          AND (NOT $4::boolean OR (
+            r.starts_at>=($5::date::timestamp AT TIME ZONE tz.zone)
+            AND r.starts_at<(($6::date+1)::timestamp AT TIME ZONE tz.zone)
+          ))
+        ORDER BY CASE WHEN $4::boolean THEN r.starts_at END ASC NULLS LAST,
+          CASE WHEN NOT $4::boolean THEN r.starts_at END DESC NULLS LAST
+        LIMIT CASE WHEN $4::boolean THEN 1000 ELSE 500 END
+      ), workspaces AS (
+        SELECT w.id,w.name,CASE WHEN w.owner_user_id=$2 THEN 0 ELSE 1 END AS owner_order,w.created_at
+        FROM public.workspaces w
+        LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$2
+        WHERE (w.owner_user_id=$2 OR m.user_id=$2) AND (m.role IS NULL OR m.role=ANY($3::text[]))
+      ), phone_blocks AS (
+        SELECT id,phone,reason,created_at,expires_at
+        FROM public.reservation_phone_blocks
+        WHERE workspace_id=$1 AND $7::boolean AND active=true AND (expires_at IS NULL OR expires_at>now())
+      ), weekly_status AS (
+        SELECT r.status,count(*)::int AS count,
+          COALESCE(sum(extract(epoch from (r.ends_at-r.starts_at))/60),0)::int AS minutes
+        FROM public.business_reservations r CROSS JOIN week w
+        WHERE r.workspace_id=$1
+          AND r.starts_at>=(w.week_start::timestamp AT TIME ZONE w.zone)
+          AND r.starts_at<((w.week_start+7)::timestamp AT TIME ZONE w.zone)
+        GROUP BY r.status
+      )
+      SELECT
+        (SELECT data FROM profile) AS business_data,
+        (SELECT zone FROM timezone) AS timezone,
+        COALESCE((SELECT json_agg(to_jsonb(reservations) ORDER BY reservations.starts_at ASC) FROM reservations),'[]'::json) AS reservations,
+        COALESCE((SELECT json_agg(json_build_object('id',workspaces.id,'name',workspaces.name) ORDER BY workspaces.owner_order,workspaces.created_at) FROM workspaces),'[]'::json) AS workspaces,
+        COALESCE((SELECT json_agg(json_build_object('id',phone_blocks.id,'phone',phone_blocks.phone,'reason',phone_blocks.reason,'created_at',phone_blocks.created_at,'expires_at',phone_blocks.expires_at) ORDER BY phone_blocks.created_at DESC) FROM phone_blocks),'[]'::json) AS phone_blocks,
+        (SELECT json_build_object(
+          'weekStart',week.week_start::text,'weekEnd',(week.week_start+7)::text,
+          'total',COALESCE(sum(weekly_status.count),0)::int,
+          'pending',COALESCE(sum(weekly_status.count) FILTER (WHERE weekly_status.status='requested'),0)::int,
+          'confirmed',COALESCE(sum(weekly_status.count) FILTER (WHERE weekly_status.status='confirmed'),0)::int,
+          'cancelled',COALESCE(sum(weekly_status.count) FILTER (WHERE weekly_status.status='cancelled'),0)::int,
+          'completed',COALESCE(sum(weekly_status.count) FILTER (WHERE weekly_status.status='completed'),0)::int,
+          'bookedMinutes',COALESCE(sum(weekly_status.minutes) FILTER (WHERE weekly_status.status<>'cancelled'),0)::int
+        ) FROM week LEFT JOIN weekly_status ON true GROUP BY week.week_start) AS weekly_report
+    `,[workspaceId,session.user.id,["owner","admin","operator","viewer"],dateRangeValid,fromDate||null,toDate||null,hasWorkspacePermission(workspace,"reservations.manage")]);
+    const data=result.rows[0]||{};
+    return json({reservations:data.reservations||[],phoneBlocks:data.phone_blocks||[],canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:data.workspaces||[],timezone:data.timezone||"Asia/Tehran",weeklyReport:data.weekly_report||{weekStart:"",weekEnd:"",total:0,pending:0,confirmed:0,cancelled:0,completed:0,bookedMinutes:0}});
   }
   if(request.method==="POST"){
     if(!hasWorkspacePermission(workspace,"reservations.manage"))return json({error:"مجوز مدیریت نوبت‌ها برای شما فعال نیست."},403);
@@ -1826,6 +1867,8 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     }
     const customerName=typeof body.customerName==="string"?body.customerName.trim().slice(0,120):"",customerPhone=typeof body.customerPhone==="string"?body.customerPhone.trim().slice(0,40):"",serviceId=typeof body.serviceId==="string"?body.serviceId:"",date=typeof body.date==="string"?body.date:"",time=typeof body.time==="string"?body.time:"",notes=typeof body.notes==="string"?body.notes.trim().slice(0,1000):"";
     if(customerName.length<2||!/^\+?[0-9۰-۹٠-٩ ()-]{7,24}$/.test(customerPhone)||!serviceId||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return json({error:"نام، شماره تماس، خدمت، تاریخ و ساعت را درست وارد کن."},400);
+    const reservationEntitlement=await workspaceEntitlements(pool,workspaceId);
+    const monthlyReservationLimit=configuredEntitlementLimit(reservationEntitlement,"reservations_monthly");
     const profile=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
     const businessData=profile.rows[0]?.data||{},catalog=Array.isArray(businessData.catalogItems)?businessData.catalogItems:[];
     const service=catalog.find((item:any)=>String(item?.id||"")===serviceId&&item?.type==="service"&&item?.available!==false);
