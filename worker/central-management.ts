@@ -1051,7 +1051,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   const hasPublicSession=await pool.query("SELECT 1 FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
   const addHome=(source:{text:string}[][])=> {
     const rows=source.map(row=>row.map(item=>({...item})));
-    if(!isRootMenu&&!rows.some(row=>rows.some(row=>row.some(item=>normalizeText(item.text)==="🏠 منوی اصلی"))))rows.push([{text:"🏠 منوی اصلی"}]);
+    if(!isRootMenu&&!rows.some(row=>row.some(item=>normalizeText(item.text)==="🏠 منوی اصلی")))rows.push([{text:"🏠 منوی اصلی"}]);
     if(hasPublicSession.rowCount&&!rows.some(row=>row.some(item=>normalizeText(item.text)==="🛍️ بازگشت به ربات عمومی")))rows.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
     return rows;
   };
