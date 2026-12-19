@@ -1766,8 +1766,8 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     if(!hasWorkspacePermission(workspace,"reservations.manage"))return json({error:"مجوز مدیریت نوبت‌ها برای شما فعال نیست."},403);
     let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
     if(body.action==="block_phone"||body.action==="unblock_phone"){
-      const phone=normalizeIranMobile(String(body.phone||"")),reason=typeof body.reason==="string"?body.reason.trim().slice(0,500):"";
-      if(!phone)return json({error:"شماره موبایل معتبر وارد کن."},400);
+      const phone=storefrontCanonicalPhone(body.phone),reason=typeof body.reason==="string"?body.reason.trim().slice(0,500):"";
+      if(phone.length<10||phone.length>15)return json({error:"شماره موبایل معتبر وارد کن."},400);
       if(body.action==="unblock_phone"){
         const result=await pool.query("UPDATE public.reservation_phone_blocks SET active=false WHERE workspace_id=$1 AND phone=$2 AND active=true RETURNING id",[workspaceId,phone]);
         return json({success:true,unblocked:result.rowCount>0});
@@ -1921,6 +1921,10 @@ function storefrontDigits(value:unknown){
  const map:Record<string,string>={"۰":"0","۱":"1","۲":"2","۳":"3","۴":"4","۵":"5","۶":"6","۷":"7","۸":"8","۹":"9","٠":"0","١":"1","٢":"2","٣":"3","٤":"4","٥":"5","٦":"6","٧":"7","٨":"8","٩":"9"};
  return String(value??"").replace(/[۰-۹٠-٩]/g,d=>map[d]).replace(/[^0-9]/g,"");
 }
+function storefrontCanonicalPhone(value:unknown){
+ const digits=storefrontDigits(value);
+ return digits.startsWith("0098")?"0"+digits.slice(4):digits.startsWith("98")?"0"+digits.slice(2):digits;
+}
 function storefrontItemPrice(item:any){
  const digits=storefrontDigits(item?.price);if(!digits)return null;
  const amount=Number(digits);if(!Number.isSafeInteger(amount)||amount<0)return null;
@@ -2007,7 +2011,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  if(!workspace.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
  const wsId=String(workspace.rows[0].id),templateKey=String(workspace.rows[0].template_key||"general"),action=String(body.action||"request");
  if(action==="send_otp"){
-  const name=typeof body.customerName==="string"?body.customerName.trim():"",phone=storefrontDigits(body.customerPhone);
+  const name=typeof body.customerName==="string"?body.customerName.trim():"",phone=storefrontCanonicalPhone(body.customerPhone);
   if(name.length<2||name.length>120||phone.length<10||phone.length>15)return json({error:"نام و شماره موبایل معتبر وارد کن."},400);
   setRequestDbContext(pool,{storefrontPhone:phone});
   if(!env.KAVENEGAR_API_KEY||!env.KAVENEGAR_SENDER)return json({error:"ثبت‌نام پیامکی هنوز فعال نشده است؛ اتصال سرویس پیامک فروشگاه باید توسط مدیر سامانه پیکربندی شود."},503);
@@ -2031,7 +2035,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   return json({success:true,message:"کد تأیید برای شماره موبایل ارسال شد."});
  }
  if(action==="verify_otp"){
-  const phone=storefrontDigits(body.customerPhone),code=storefrontDigits(body.code),name=typeof body.customerName==="string"?body.customerName.trim():"";
+  const phone=storefrontCanonicalPhone(body.customerPhone),code=storefrontDigits(body.code),name=typeof body.customerName==="string"?body.customerName.trim():"";
   if(phone.length<10||phone.length>15||code.length!==6)return json({error:"شماره موبایل یا کد تأیید معتبر نیست."},400);
   setRequestDbContext(pool,{storefrontPhone:phone});
   const blocked=await pool.query("SELECT id FROM public.reservation_phone_blocks WHERE workspace_id=$1 AND phone=$2 AND active=true AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",[wsId,phone]);
