@@ -125,11 +125,11 @@ export default function ManagementBotLinkPanel() {
         {challenge.url && <div className="management-link-copy-row management-link-action-row">
           <div className="management-link-value"><small>۱) آدرس ربات مرکزی — آن را باز کن</small><code dir="ltr">{challenge.url}</code></div>
           <a className="management-link-open" href={challenge.url} target="_blank" rel="noopener noreferrer">بازکردن ربات <ExternalLink size={14}/></a>
-          <button type="button" className="management-link-copy" onClick={() => void copyValue(challenge.url, "challenge-link")}><Copy size={15}/>{copied === "challenge-link" ? "لینک کپی شد" : "کپی لینک ربات"}</button>
+          <button type="button" className="management-link-copy" onClick={() => void copyValue(challenge.url, "challenge-link")}><Copy size={15}/>{copied === "challenge-link" ? "لینک کپی شد" : "کپی آدرس ربات مدیریت"}</button>
         </div>}
         <div className="management-link-copy-row management-link-action-row">
           <div className="management-link-value"><small>۲) کد اتصال مدیر — داخل گفتگوی ربات ارسال کن</small><code dir="ltr">{challenge.command}</code></div>
-          <button type="button" className="management-link-copy is-primary" onClick={() => void copyValue(challenge.command, "challenge-command")}><Copy size={15}/>{copied === "challenge-command" ? "دستور کپی شد" : "کپی دستور اتصال"}</button>
+          <button type="button" className="management-link-copy is-primary" onClick={() => void copyValue(challenge.command, "challenge-command")}><Copy size={15}/>{copied === "challenge-command" ? "دستور کپی شد" : "کپی کد اتصال مدیر"}</button>
         </div>
         <p>{challenge.instructions} ربات را باز کن، کد اتصال مدیر را از همان حساب پیام‌رسانی که می‌خواهی به پنل وصل شود ارسال کن. این کد ۱۰ دقیقه اعتبار دارد و فقط یک‌بار استفاده می‌شود. بعد از اتصال، منوی مدیریت کسب‌وکار برایت نمایش داده می‌شود.</p>
       </div>}
@@ -146,7 +146,7 @@ export default function ManagementBotLinkPanel() {
             <div className="management-link-value"><small>لینک عمومی مشتریان — برای ارسال به بازدیدکنندگان</small><code dir="ltr">{item.url}</code></div>
             <div className="management-link-actions">
               <a className="management-link-open" href={item.url} target="_blank" rel="noopener noreferrer">بازکردن ربات <ExternalLink size={14}/></a>
-              <button type="button" className="management-link-copy is-primary" onClick={() => void copyValue(item.url, key)}><Copy size={15}/>{copied === key ? "لینک کپی شد" : "کپی لینک مشتری"}</button>
+              <button type="button" className="management-link-copy is-primary" onClick={() => void copyValue(item.url, key)}><Copy size={15}/>{copied === key ? "لینک کپی شد" : "کپی لینک عمومی مشتریان"}</button>
               {item.requiresCommand && <button type="button" className="management-link-copy" onClick={() => void copyValue(item.command, key + "-command")}><Copy size={15}/>{copied === key + "-command" ? "دستور کپی شد" : "کپی دستور شروع"}</button>}
             </div>
             {item.requiresCommand && <p className="management-link-command-note">در روبیکا پس از بازکردن ربات، این دستور را هم بفرست: <code dir="ltr">{item.command}</code></p>}
