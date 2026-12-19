@@ -4107,3 +4107,18 @@ body{overflow-x:clip}
 .management-link-qr img{display:block;width:220px;height:220px;max-width:100%;object-fit:contain;padding:7px;border:1px solid #e2e8f0;border-radius:10px;background:#fff}
 .management-link-qr-download{display:inline-flex;align-items:center;justify-content:center;min-height:40px;width:100%;padding:9px 12px;border-radius:9px;background:#4338ca;color:#fff!important;font-size:12px;font-weight:900;text-decoration:none}
 .management-link-qr-download:hover{background:#3730a3;transform:translateY(-1px)}
+
+
+/* Salon booking workflow: focused operational lists and deposit details. */
+.business-reservation-list{display:grid;gap:12px;margin:16px 0}
+.business-reservation-list>.business-item{margin:0;padding:16px;border:1px solid var(--border,#e5e7eb);border-radius:14px;background:var(--panel,#fff)}
+.business-reservation-list .business-form-grid{gap:8px 14px}
+.business-reservation-list .portal-notice{margin:12px 0}
+.business-reservation-list .business-item-title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.storefront-booking-policy{display:grid;gap:8px;margin:14px 0;padding:14px;border:1px solid var(--border,#dbe3ee);border-radius:14px;background:var(--surface-subtle,#f8fafc)}
+.storefront-booking-policy>p{margin:0;line-height:1.8}
+.storefront-deposit-info{display:grid;gap:6px;padding:12px;border-radius:10px;background:var(--surface,#fff)}
+.storefront-deposit-submit{display:flex;gap:8px;align-items:center;margin-top:10px}
+.storefront-deposit-submit input{flex:1;min-width:0}
+.storefront-deposit-submit button{white-space:nowrap}
+@media(max-width:560px){.storefront-deposit-submit{align-items:stretch;flex-direction:column}.storefront-deposit-submit button{width:100%}}
