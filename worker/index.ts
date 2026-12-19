@@ -2114,6 +2114,12 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  }
  const note=typeof body.note==="string"?body.note.trim():"",itemId=typeof body.itemId==="string"?body.itemId:"",requestType=typeof body.requestType==="string"?body.requestType:"inquiry",preferredAt=typeof body.preferredAt==="string"&&body.preferredAt?new Date(body.preferredAt):null;
  if(note.length>2000||!["order","appointment","property_visit","inquiry"].includes(requestType)||(preferredAt&&!Number.isFinite(preferredAt.getTime())))return json({error:"اطلاعات درخواست معتبر نیست."},400);
+ if(requestType==="appointment"){
+  if(!customerSession||!customerSession.phone_verified_at)return json({error:"برای ثبت درخواست نوبت باید شماره موبایل را با کد پیامکی تأیید کنی."},401);
+  setRequestDbContext(pool,{storefrontPhone:customerPhone});
+  const blocked=await pool.query("SELECT id FROM public.reservation_phone_blocks WHERE workspace_id=$1 AND phone=$2 AND active=true AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",[wsId,customerPhone]);
+  if(blocked.rowCount)return json({error:"ثبت نوبت با این شماره توسط مجموعه مسدود شده است."},403);
+ }
  const catalog=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[wsId]);
  const data=catalog.rows[0]?.data||{},items=Array.isArray(data.catalogItems)?data.catalogItems:[];
  const module=await pool.query("SELECT configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[wsId]);
@@ -2122,10 +2128,6 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  if(itemId&&!item)return json({error:"مورد انتخاب‌شده دیگر در دسترس نیست."},404);
  const itemName=String(item?.name||item?.title||"درخواست عمومی").slice(0,180),number="REQ-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,5).toUpperCase();
  if(requestType==="appointment"&&data.booking?.enabled){
-  if(!customerSession||!customerSession.phone_verified_at)return json({error:"برای ثبت نوبت باید شماره موبایل را با کد پیامکی تأیید کنی؛ ورود از طریق لینک ربات به‌تنهایی کافی نیست."},401);
-  setRequestDbContext(pool,{storefrontPhone:customerPhone});
-  const blocked=await pool.query("SELECT id FROM public.reservation_phone_blocks WHERE workspace_id=$1 AND phone=$2 AND active=true AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",[wsId,customerPhone]);
-  if(blocked.rowCount)return json({error:"ثبت نوبت با این شماره توسط مجموعه مسدود شده است. برای هماهنگی با مجموعه تماس بگیر."},403);
   const service=(items||[]).find((entry:any)=>String(entry?.id||"")===itemId&&entry?.type==="service"&&entry?.available!==false);
   if(!data.booking?.enabled||!service)return json({error:"نوبت‌دهی برای این خدمت فعال نیست."},409);
   if(!preferredAt)return json({error:"برای ثبت نوبت، یک زمان آزاد انتخاب کن."},400);
