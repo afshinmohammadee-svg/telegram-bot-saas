@@ -83,8 +83,6 @@ function wrapRequestClient(client: any, context: RlsRequestContext) {
             inTransaction = true;
             try {
               const result = await target.query("BEGIN");
-              await target.query("SET LOCAL ROLE app_preview_runtime");
-              await target.query("SET LOCAL search_path TO pg_catalog, public");
               await applyRequestRlsContext(target, context);
               return result;
             } catch (error) {
@@ -97,8 +95,6 @@ function wrapRequestClient(client: any, context: RlsRequestContext) {
             const result = await target.query(...args);
             inTransaction = true;
             try {
-              await target.query("SET LOCAL ROLE app_preview_runtime");
-              await target.query("SET LOCAL search_path TO pg_catalog, public");
               await applyRequestRlsContext(target, context);
             } catch (error) {
               try { await target.query("ROLLBACK"); } catch {}
@@ -178,8 +174,8 @@ async function getSessionWithRetry(request: Request, auth: ReturnType<typeof cre
 }
 
 function createRequestPool(env: Env): Pool {
-  // Hyperdrive uses transaction pooling. Apply tenant context with SET LOCAL
-  // inside each query transaction; connection/session state is never reused.
+  // Hyperdrive uses transaction pooling. Apply role, search_path, and tenant
+  // context transaction-locally; connection/session state is never reused.
   const rawPool = new Pool({
     connectionString: env.HYPERDRIVE.connectionString,
     max: 5,
