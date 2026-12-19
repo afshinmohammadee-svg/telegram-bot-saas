@@ -268,6 +268,12 @@ function publicStorefrontUrl(env:Env,slug:string) {
     return new URL("/s/"+encodeURIComponent(slug),parsed.origin).toString();
   } catch { return ""; }
 }
+function publicCatalogItemId(item:any) {
+  const existing=String(item?.id||"").trim();
+  if(existing)return existing;
+  const name=String(item?.name||"").trim();
+  return name?"legacy-"+Array.from(name).map(character=>character.codePointAt(0)!.toString(16)).join("").slice(0,32):"";
+}
 function publicStorefrontItemUrl(env:Env,slug:string,itemId:string) {
   const base=publicStorefrontUrl(env,slug);
   if(!base || !itemId)return base;
@@ -323,7 +329,7 @@ async function handlePublicBotMessage(
   }else if(/^(?:🛍️?\s*)?(?:محصولات|محصولات و خدمات|کالاها|کاتالوگ)$/.test(normalized)){
     const lines=items.slice(0,18).map((item:any)=>{
       const price=String(item.price||"").trim();
-      const itemUrl=publicStorefrontItemUrl(env,workspaceSlug,String(item.id||""));
+      const itemUrl=publicStorefrontItemUrl(env,workspaceSlug,publicCatalogItemId(item));
       return "• "+String(item.name).slice(0,100)+(price?" — "+price+" "+String(item.priceUnit||""):"")+(itemUrl?"\n"+itemUrl:"");
     });
     answer=lines.length?"فهرست محصولات و خدمات "+businessName+":\n\n"+lines.join("\n\n"):"هنوز محصول یا خدمتی برای نمایش ثبت نشده است.";
@@ -964,7 +970,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       }
       const linkedWorkspaces=await workspacesForUser(pool,userId);
       if(linkedWorkspaces.length>1){
-        const selectionKeyboard=linkedWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1} — ${item.name}`}]);
+        const selectionKeyboard=linkedWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
         selectionKeyboard.push([{text:"فضاهای کاری"},{text:"راهنما"}]);
         const workspaceNames=linkedWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}`).join("\n");
         await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد.\n\nاین حساب اکنون به پنل شما متصل است. برای مدیریت، یکی از فضاهای کاری زیر را انتخاب کن. فضای کاری محیط مستقل هر کسب‌وکار است و محصولات، سفارش‌ها و تنظیمات آن جداست:\n\n"+workspaceNames,selectionKeyboard);
@@ -1060,7 +1066,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       const current=await pool.query("SELECT active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
       const activeId=String(current.rows[0]?.active_workspace_id||"");
       const list=availableWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}${String(item.id)===activeId?" ✓ (فعال)":""}`).join("\n");
-      const selectionKeyboard=availableWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1} — ${item.name}`}]);
+      const selectionKeyboard=availableWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
       selectionKeyboard.push([{text:"🏠 منوی اصلی"}]);
       await sendMessage(platform,token,update.chatId,"🏢 انتخاب فضای کاری\n\nفضای کاری یعنی محیط مستقل هر کسب‌وکار؛ محصولات، سفارش‌ها، نوبت‌ها و تنظیمات هر فضا جدا نگهداری می‌شود.\n\nفضای فعال فعلی با ✓ مشخص شده است. با زدن دکمه مربوط به کسب‌وکار، عملیات مدیریتی به همان فضا منتقل می‌شود.\n\n"+list,selectionKeyboard);
     }
