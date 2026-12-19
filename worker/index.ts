@@ -4090,7 +4090,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
   setRequestDbContext(pool,{channelAccountId:accountId,webhookSecretHash:supplied?await sha256(supplied):""});
   const account=await pool.query(`SELECT ca.id,ca.workspace_id,ca.credentials_ciphertext,ca.webhook_secret_hash,ca.updated_at,
-      entitlement.available AS has_entitlement,entitlement.features AS entitlement_features
+      entitlement.available AS has_entitlement,entitlement.features AS entitlement_features,
+      to_jsonb(ai_settings) AS ai_settings
     FROM public.channel_accounts ca
     LEFT JOIN LATERAL (
       SELECT true AS available,base.features,
@@ -4102,6 +4103,10 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
          ORDER BY s.created_at DESC LIMIT 1) AS is_tester
       FROM public.app_get_workspace_entitlements(ca.workspace_id) base LIMIT 1
     ) entitlement ON true
+    LEFT JOIN LATERAL (
+      SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold
+      FROM public.workspace_ai_settings WHERE workspace_id=ca.workspace_id LIMIT 1
+    ) ai_settings ON true
     WHERE ca.id=$1 AND ca.channel=$2 AND ca.status='active'`,[accountId,channel]);
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
   if(!supplied||!constantTimeEqual(await sha256(supplied),String(account.rows[0].webhook_secret_hash))) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
@@ -4167,7 +4172,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
         (message.chat.type&&normalizedChatType!=="private") ||
         rubikaChatId!==String(message.from.id)
       );
-  const aiSettingsForGate=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  const aiSettingsForGate={rows:account.rows[0].ai_settings?[account.rows[0].ai_settings]:[]};
   const groupRepliesEnabled=(channel==="bale"||channel==="rubika")&&isGroupConversation&&aiSettingsForGate.rows[0]?.auto_reply_group_messages===true;
   if((channel==="bale"||channel==="rubika")&&isGroupConversation&&!groupRepliesEnabled){
     await completeChannelWebhookEvent(pool,activeEventId);
