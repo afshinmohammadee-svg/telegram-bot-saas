@@ -45,7 +45,7 @@ export default function AuthGate(){
  if(window.location.pathname==="/customer")return <CustomerPortalPage/>;
  if(window.location.pathname.startsWith("/s/"))return <PublicStorefrontPage/>;
  if(isPending)return <div className="auth-screen auth-screen-animated" dir="rtl"><div className="auth-card"><Bot/><p>در حال بررسی نشست امن…</p></div></div>;
- if(!user)return <div className="auth-screen" dir="rtl"><form className="auth-card auth-card-vivid auth-card-enter" onSubmit={submit}>
+ if(!user)return <div className="auth-screen auth-screen-animated" dir="rtl"><form className="auth-card auth-card-vivid auth-card-enter" onSubmit={submit}>
   <div className="auth-brand"><span><Bot size={25}/></span><div><b>هیرا همراه</b><small>دستیار هوشمند کسب‌وکار</small></div></div>
   <div className="auth-welcome-icon">{mode==="signup"?<UserPlus size={24}/>:<Sparkles size={24}/>}</div>
   <h1>{mode==="signup"?"شروع رایگان سه‌روزه":"خوش برگشتی"}</h1>
