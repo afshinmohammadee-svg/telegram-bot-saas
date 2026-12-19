@@ -1095,13 +1095,14 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
 }
 type WorkspaceEntitlement={features:Record<string,unknown>;limits:Record<string,number>;maxBots:number;maxMenus:number;maxVisitors:number|null};
 async function workspaceEntitlements(pool:Pool,workspaceId:string):Promise<WorkspaceEntitlement|null>{
-  const result=await pool.query("SELECT features,max_bots,max_menus,max_visitors FROM public.app_get_workspace_entitlements($1)",[workspaceId]);
-  if(!result.rowCount)return null;
-  const row=result.rows[0];
-  // Boolean feature flags remain on license_plans.features. Numeric quotas are
-  // read from the normalized plan_entitlements catalog, which stores the
-  // configured trial limits without inventing defaults.
-  const quotaResult=await pool.query(`WITH active_plan AS (
+  // Fetch plan features and normalized quotas together. This helper is used by
+  // webhook, storefront, reservation, and management paths; a second query
+  // here multiplied database traffic across all of them.
+  const result=await pool.query(`WITH base AS MATERIALIZED (
+      SELECT features,max_bots,max_menus,max_visitors
+      FROM public.app_get_workspace_entitlements($1)
+      LIMIT 1
+    ), active_plan AS MATERIALIZED (
       SELECT s.plan_id,p.code AS plan_code FROM public.workspace_subscriptions s
       JOIN public.license_plans p ON p.id=s.plan_id
       WHERE s.workspace_id=$1 AND s.status IN ('trialing','active')
@@ -1109,11 +1110,16 @@ async function workspaceEntitlements(pool:Pool,workspaceId:string):Promise<Works
         AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
       ORDER BY s.created_at DESC LIMIT 1
     )
-    SELECT a.plan_code,e.entitlement_key,e.quantity_limit
-    FROM active_plan a LEFT JOIN public.plan_entitlements e ON e.plan_id=a.plan_id AND e.enabled=true AND e.quantity_limit IS NOT NULL`,[workspaceId]);
+    SELECT base.features,base.max_bots,base.max_menus,base.max_visitors,
+      active_plan.plan_code,e.entitlement_key,e.quantity_limit
+    FROM base
+    LEFT JOIN active_plan ON true
+    LEFT JOIN public.plan_entitlements e ON e.plan_id=active_plan.plan_id AND e.enabled=true AND e.quantity_limit IS NOT NULL`,[workspaceId]);
+  if(!result.rowCount)return null;
+  const row=result.rows[0];
   const limits:Record<string,number>={};
-  const isTester=quotaResult.rows[0]?.plan_code==="tester";
-  for(const item of quotaResult.rows){
+  const isTester=row.plan_code==="tester";
+  for(const item of result.rows){
     const value=Number(item.quantity_limit);
     if(typeof item.entitlement_key==="string"&&Number.isFinite(value)&&value>=0)limits[item.entitlement_key]=Math.floor(value);
   }
