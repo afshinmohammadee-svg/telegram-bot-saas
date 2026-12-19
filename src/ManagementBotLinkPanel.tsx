@@ -9,6 +9,9 @@ const choices: { id: Platform; label: string }[] = [
   { id: "bale", label: "بله" },
   { id: "rubika", label: "روبیکا" },
 ];
+function platformQrLogo(platform:Platform){const marks={telegram:'<path d="M5 11.5 26 4.2c1.1-.4 2.1.3 1.7 1.8l-3.6 17.1c-.3 1.3-1.1 1.6-2.2 1l-6-4.4-2.9 2.8c-.3.3-.6.6-1.2.6l.5-6.1L23 7.8c.4-.4-.1-.6-.6-.3L9.2 15.6l-5.8-1.8c-1.3-.4-1.3-1.3 1.6-2.3Z" fill="#fff"/>',bale:'<path d="M8 7h12a5 5 0 0 1 0 10h-2l-5 5v-5H8a5 5 0 0 1 0-10Z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><circle cx="12" cy="12" r="1" fill="#fff"/><circle cx="16" cy="12" r="1" fill="#fff"/><circle cx="20" cy="12" r="1" fill="#fff"/>',rubika:'<path d="M8 6h13a5 5 0 0 1 0 10h-5l-6 5v-5H8a5 5 0 0 1 0-10Z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M13 9v5m4-5v5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>'};const colors={telegram:"#229ED9",bale:"#168DE2",rubika:"#7B3FE4"};return "data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="'+colors[platform]+'"/>'+marks[platform]+'</svg>')}
+function platformQrUrl(url:string,platform:Platform){return "https://quickchart.io/qr?"+new URLSearchParams({text:url,size:"420",margin:"3",ecLevel:"H",dark:"172554",light:"ffffff",centerImageUrl:platformQrLogo(platform),centerImageSizeRatio:"0.22"}).toString()}
+async function downloadPlatformQr(url:string,name:string){try{const response=await fetch(url);if(!response.ok)throw new Error("QR unavailable");const blob=await response.blob(),objectUrl=URL.createObjectURL(blob),anchor=document.createElement("a");anchor.href=objectUrl;anchor.download=name;document.body.appendChild(anchor);anchor.click();anchor.remove();window.setTimeout(()=>URL.revokeObjectURL(objectUrl),1500)}catch{window.open(url,"_blank","noopener,noreferrer")}}
 export default function ManagementBotLinkPanel() {
   const [platform, setPlatform] = useState<Platform>("telegram");
   const [challenge, setChallenge] = useState<any>(null);
@@ -141,8 +144,10 @@ export default function ManagementBotLinkPanel() {
       {publicBotLinks.length > 0 ? <div className="management-link-public-list">
         {publicBotLinks.map(item => {
           const key = item.workspaceId + "-" + item.platform;
+          const qrUrl = platformQrUrl(item.url,item.platform);
           return <div className="management-link-public-card" key={key}>
             <div className="management-link-public-card-head"><b>{item.workspaceName}</b><span>{item.platformLabel}</span></div>
+            <div className="management-link-qr"><img src={qrUrl} alt={"QR لینک مشتریان با نشان "+item.platformLabel}/><a className="management-link-qr-download" href={qrUrl} download={"hirayar-"+item.platform+"-"+item.workspaceId+".png"} onClick={event=>{event.preventDefault();void downloadPlatformQr(qrUrl,"hirayar-"+item.platform+"-"+item.workspaceId+".png")}}>دانلود تصویر QR با آیکون {item.platformLabel}</a></div>
             <div className="management-link-value"><small>لینک عمومی مشتریان — برای ارسال به بازدیدکنندگان</small><code dir="ltr">{item.url}</code></div>
             <div className="management-link-actions">
               <a className="management-link-open" href={item.url} target="_blank" rel="noopener noreferrer">بازکردن ربات <ExternalLink size={14}/></a>
