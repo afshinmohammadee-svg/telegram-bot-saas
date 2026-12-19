@@ -2351,16 +2351,16 @@ async function businessModulesApi(request:Request,auth:ReturnType<typeof createA
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){
     const result=await pool.query(`SELECT bot.template_key,profile.profile_type,profile.configuration,workspace.slug
-      FROM public.workspaces workspace
+      FROM public.workspaces ws
       LEFT JOIN LATERAL (
-        SELECT template_key FROM public.bots WHERE workspace_id=workspace.id ORDER BY updated_at DESC LIMIT 1
+        SELECT template_key FROM public.bots WHERE workspace_id=ws.id ORDER BY updated_at DESC LIMIT 1
       ) bot ON true
       LEFT JOIN LATERAL (
         SELECT profile_type,configuration FROM public.business_profiles
-        WHERE workspace_id=workspace.id AND is_active=true AND profile_type=bot.template_key
+        WHERE workspace_id=ws.id AND is_active=true AND profile_type=bot.template_key
         ORDER BY updated_at DESC LIMIT 1
       ) profile ON true
-      WHERE workspace.id=$1 LIMIT 1`,[workspace.id]);
+      WHERE ws.id=$1 LIMIT 1`,[ws.id]);
     const row=result.rows[0]||{},slug=String(row.slug||"");
     return json({templateKey:row.template_key||"general",module:row.configuration||{},profileType:row.profile_type||row.template_key||"general",storefrontUrl:slug?new URL("/s/"+slug,request.url).toString():"",canManage:workspace.owner});
   }
@@ -2369,7 +2369,7 @@ async function businessModulesApi(request:Request,auth:ReturnType<typeof createA
  if(!["insurance","realestate","beauty","shop","clinic","education","restaurant","general"].includes(template))return json({error:"قالب کسب‌وکار معتبر نیست."},400);
  const clean:Record<string,unknown>={};for(const [key,value] of Object.entries(module)){if(!/^[a-zA-Z0-9_]{1,48}$/.test(key))continue;if(typeof value==="string")clean[key]=value.trim().slice(0,2000);else if(typeof value==="boolean")clean[key]=value;else if(key==="records"&&Array.isArray(value)){if(value.length>150)return json({error:"تعداد موارد ثبت‌شده بیش از حد مجاز است."},413);clean.records=value.slice(0,150).map((row:any)=>{const item:Record<string,string>={};if(row&&typeof row==="object")for(const [k,v] of Object.entries(row)){if(/^[a-zA-Z0-9_]{1,48}$/.test(k)&&typeof v==="string")item[k]=v.trim().slice(0,1500)}return item})}}
  if(JSON.stringify(clean).length>500000)return json({error:"حجم اطلاعات ماژول بیش از حد مجاز است."},413);
- await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,display_name,configuration,is_active,updated_at) VALUES($1,$2,$3,$4::jsonb,true,now()) ON CONFLICT(workspace_id,profile_type) DO UPDATE SET configuration=EXCLUDED.configuration,display_name=EXCLUDED.display_name,is_active=true,updated_at=now()",[workspace.id,template,template,JSON.stringify(clean)]);return json({success:true,message:"تنظیمات ماژول تخصصی ذخیره شد."});
+ await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,display_name,configuration,is_active,updated_at) VALUES($1,$2,$3,$4::jsonb,true,now()) ON CONFLICT(workspace_id,profile_type) DO UPDATE SET configuration=EXCLUDED.configuration,display_name=EXCLUDED.display_name,is_active=true,updated_at=now()",[ws.id,template,template,JSON.stringify(clean)]);return json({success:true,message:"تنظیمات ماژول تخصصی ذخیره شد."});
 }
 async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
