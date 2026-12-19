@@ -1812,7 +1812,8 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     const current=await pool.query("SELECT id,status,deposit_status,deposit_amount_minor,customer_name,customer_phone,service_name,starts_at FROM public.business_reservations WHERE id=$1 AND workspace_id=$2 LIMIT 1",[id,workspaceId]);
     if(!current.rowCount)return json({error:"نوبت پیدا نشد."},404);
     if(current.rows[0].deposit_status!=="submitted")return json({error:"فقط رسیدهای ارسال‌شده قابل بررسی هستند."},409);
-    const nextStatus=decision==="approved"&&current.rows[0].status==="requested"?"confirmed":String(current.rows[0].status);
+    if(decision==="approved"&&current.rows[0].status!=="requested")return json({error:"این نوبت دیگر در وضعیت قابل تأیید نیست."},409);
+    const nextStatus=decision==="approved"?"confirmed":String(current.rows[0].status);
     const updated=await pool.query("UPDATE public.business_reservations SET deposit_status=$3,deposit_reviewed_at=now(),deposit_reviewed_by=$4,deposit_review_note=$5,status=$6,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status='submitted' RETURNING id,status,deposit_status,deposit_reviewed_at,deposit_reviewed_by,deposit_review_note",[id,workspaceId,decision,session.user.id,reviewNote,nextStatus]);
     if(!updated.rowCount)return json({error:"رسید هم‌زمان بررسی شده است؛ فهرست را تازه‌سازی کن."},409);
     await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,$4,$5::jsonb)",[workspaceId,id,session.user.id,decision==="approved"?"deposit_approved":"deposit_rejected",JSON.stringify({note:reviewNote,previousStatus:current.rows[0].status,nextStatus})]);
@@ -1827,6 +1828,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     WHERE r.id=$1 AND r.workspace_id=$2 LIMIT 1`,[id,workspaceId]);
   if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
   const reservation=current.rows[0];
+  if(status==="confirmed"&&reservation.deposit_status&& !["not_required","approved"].includes(String(reservation.deposit_status)))return json({error:"برای قطعی‌کردن این نوبت ابتدا بیعانه باید دریافت و توسط مجموعه تأیید شود."},409);
   if(reservation.status===status)return json({success:true,reservation:{id,status},notificationSent:false,idempotent:true});
   if(!canTransitionReservationStatus(String(reservation.status),status))return json({error:"تغییر وضعیت از حالت فعلی مجاز نیست.",currentStatus:reservation.status},409);
   const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND status=$4 RETURNING id,status",[id,workspaceId,status,reservation.status]);
