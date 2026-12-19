@@ -2327,17 +2327,31 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   return json({success:true,message:"اطلاعات کسب‌وکار ذخیره شد و به هوش مصنوعی متصل شد."});
 }
 async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl=""){
-  const [result,workspace]=await Promise.all([pool.query("SELECT business_name,template_key,config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]),pool.query("SELECT slug FROM public.workspaces WHERE id=$1",[workspaceId])]);
+  // Fetch the bot, workspace slug, and matching vertical profile in one round trip.
+  // This helper runs on every inbound message, so three independent reads here
+  // multiplied Hyperdrive usage across all connected channels.
+  const result=await pool.query(`SELECT b.business_name,b.template_key,b.config->'businessData' AS business_data,
+      w.slug,bp.configuration AS vertical_configuration
+    FROM public.bots b
+    LEFT JOIN public.workspaces w ON w.id=$1
+    LEFT JOIN LATERAL (
+      SELECT configuration FROM public.business_profiles
+      WHERE workspace_id=$1 AND is_active=true
+        AND profile_type=COALESCE(b.template_key,'general')
+      ORDER BY updated_at DESC LIMIT 1
+    ) bp ON true
+    WHERE b.workspace_id=$1
+    ORDER BY b.updated_at DESC LIMIT 1`,[workspaceId]);
   if(!result.rowCount)return null;
-  const data=result.rows[0]?.business_data||{};
+  const row=result.rows[0];
+  const data=row.business_data||{};
   const info=data.businessInfo&&typeof data.businessInfo==="object"?data.businessInfo:{};
-  const templateKey=String(result.rows[0]?.template_key||"general");
-  const profile=await pool.query("SELECT profile_type,configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true AND profile_type=$2 ORDER BY updated_at DESC LIMIT 1",[workspaceId,templateKey]);
-  const slug=String(workspace.rows[0]?.slug||"");
+  const templateKey=String(row.template_key||"general");
+  const slug=String(row.slug||"");
   const storefrontUrl=slug&&appUrl?new URL("/s/"+slug,appUrl).toString():"";
   const entitlement=await workspaceEntitlements(pool,workspaceId);
   const canOrder=hasWorkspaceFeature(entitlement,"orders");
-  return {...data,storefrontUrl,canOrder,businessInfo:{...info,name:info.name||result.rows[0]?.business_name||""},verticalModule:profile.rows[0]?.configuration||{},verticalModuleType:templateKey};
+  return {...data,storefrontUrl,canOrder,businessInfo:{...info,name:info.name||row.business_name||""},verticalModule:row.vertical_configuration||{},verticalModuleType:templateKey};
 }
 type RetrievedBusinessKnowledge={context:string;sources:{title:string;category:string;sourceLabel:string;updatedAt:string}[];confidence:number};
 function normalizeKnowledgeText(value:string){
