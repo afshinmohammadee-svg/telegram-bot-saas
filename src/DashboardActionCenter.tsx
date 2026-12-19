@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {ArrowLeft,CalendarClock,CheckCircle2,Clock3,CreditCard,MessageCircle,PlugZap,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
 
-type Props={overview:any;loading:boolean;error:boolean;onRetry:()=>void;onNavigate:(page:string)=>void;isSalon?:boolean;timezone?:string};
+type Props={overview:any;loading:boolean;error:boolean;onRetry:()=>void;onNavigate:(page:string)=>void;isSalon?:boolean;timezone?:string;integrationsData:any[]};
 function dateLabel(value:any){
   if(!value)return "";
   const date=new Date(value);
@@ -11,7 +11,7 @@ function dateLabel(value:any){
 const orderStatusLabel:Record<string,string>={new:"جدید",confirmed:"تأییدشده",processing:"در حال آماده‌سازی",ready:"آماده تحویل",completed:"تکمیل‌شده",cancelled:"لغوشده"};
 const channelLabel:Record<string,string>={telegram:"تلگرام",bale:"بله",rubika:"روبیکا",instagram:"اینستاگرام"};
 
-export default function DashboardActionCenter({overview,loading,error,onRetry,onNavigate,isSalon=false,timezone="Asia/Tehran"}:Props){
+export default function DashboardActionCenter({overview,loading,error,onRetry,onNavigate,isSalon=false,timezone="Asia/Tehran",integrationsData}:Props){
   const [orders,setOrders]=useState<any[]>([]);
   const [reservations,setReservations]=useState<any[]>([]);
   const [integrations,setIntegrations]=useState<any[]>([]);
@@ -30,18 +30,19 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
       catch{return {ok:false,status:0,data:null};}
     };
     try{
-      const [o,r,i,c]=await Promise.all([read("/api/business-orders"),read("/api/business-reservations"),read("/api/integrations"),read("/api/crm/leads")]);
+      const [o,r,c]=await Promise.all([read("/api/business-orders"),read("/api/business-reservations"),read("/api/crm/leads")]);
       if(!isActive()||requestId!==loadRequestRef.current)return;
       const available=(result:{ok:boolean;status:number})=>result.ok||![403,404].includes(result.status);
-      setVisible({orders:available(o),reservations:available(r),integrations:available(i),crm:available(c)});
-      setResourceErrors({orders:!o.ok&&available(o),reservations:!r.ok&&available(r),integrations:!i.ok&&available(i),crm:!c.ok&&available(c)});
+      setVisible({orders:available(o),reservations:available(r),integrations:true,crm:available(c)});
+      setResourceErrors({orders:!o.ok&&available(o),reservations:!r.ok&&available(r),integrations:false,crm:!c.ok&&available(c)});
       setOrders(o.ok&&Array.isArray(o.data?.orders)?o.data.orders:[]);
       setReservations(r.ok&&Array.isArray(r.data?.reservations)?r.data.reservations:[]);
-      setIntegrations(i.ok&&Array.isArray(i.data?.integrations)?i.data.integrations:[]);
+      
       setLeads(c.ok&&Array.isArray(c.data?.leads)?c.data.leads:[]);
     }finally{if(isActive()&&requestId===loadRequestRef.current)setExtraLoading(false);}
   }
-  useEffect(()=>{let active=true;void loadExtra(()=>active);return()=>{active=false};},[]);
+  useEffect(()=>{setIntegrations(Array.isArray(integrationsData)?integrationsData:[])},[integrationsData]);
+   useEffect(()=>{let active=true;void loadExtra(()=>active);return()=>{active=false};},[]);
 
   const requests=Array.isArray(overview?.requests)?overview.requests:[];
   const conversations=(Array.isArray(overview?.conversations)?overview.conversations:[]).filter((x:any)=>x.status==="open");
