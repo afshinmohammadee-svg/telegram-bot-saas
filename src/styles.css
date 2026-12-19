@@ -4886,3 +4886,14 @@ body{font-size:14px;line-height:1.82;letter-spacing:-.012em}
 h1,h2,h3,h4{font-weight:750;letter-spacing:-.03em;line-height:1.48}
 button,input,select,textarea{font-weight:600;letter-spacing:-.012em}
 p,small,label{letter-spacing:-.006em}
+
+
+.auth-card-vivid .auth-brand b{color:#493a49!important}
+.auth-card-vivid .auth-brand small{color:#8f8290!important}
+.auth-card-vivid h1,.auth-card-vivid h2{color:#413543!important}
+.auth-card-vivid .auth-subtitle{color:#817582!important}
+.auth-card-vivid label{color:#675768!important}
+.auth-card-vivid input{color:#433744!important;border-color:#e8dce6!important}
+.auth-card-vivid input::placeholder{color:#aa9da9!important}
+.auth-card-vivid .auth-password-wrap button{background:#f0e9f1!important;color:#806b82!important}
+.auth-card-vivid .auth-secure{color:#8f8290!important}
