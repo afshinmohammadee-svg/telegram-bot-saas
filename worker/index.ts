@@ -1810,15 +1810,15 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(body.action==="review_deposit"){
     const id=typeof body.id==="string"?body.id:"",decision=body.decision==="approved"?"approved":body.decision==="rejected"?"rejected":"",reviewNote=typeof body.note==="string"?body.note.trim().slice(0,500):"";
     if(!/^[0-9a-f-]{36}$/i.test(id)||!decision)return json({error:"شناسه نوبت یا نتیجه بررسی معتبر نیست."},400);
-    const current=await pool.query("SELECT id,status,deposit_status,deposit_amount_minor,customer_name,customer_phone,service_name,starts_at FROM public.business_reservations WHERE id=$1 AND workspace_id=$2 LIMIT 1",[id,workspaceId]);
+    const current=await pool.query("SELECT id,status,deposit_status,confirmation_mode,deposit_amount_minor,customer_name,customer_phone,service_name,starts_at FROM public.business_reservations WHERE id=$1 AND workspace_id=$2 LIMIT 1",[id,workspaceId]);
     if(!current.rowCount)return json({error:"نوبت پیدا نشد."},404);
     if(current.rows[0].deposit_status!=="submitted")return json({error:"فقط رسیدهای ارسال‌شده قابل بررسی هستند."},409);
     if(decision==="approved"&&current.rows[0].status!=="requested")return json({error:"این نوبت دیگر در وضعیت قابل تأیید نیست."},409);
-    const nextStatus=decision==="approved"?"confirmed":String(current.rows[0].status);
+    const nextStatus=decision==="approved"&&current.rows[0].confirmation_mode==="deposit"?"confirmed":String(current.rows[0].status);
     const updated=await pool.query("UPDATE public.business_reservations SET deposit_status=$3,deposit_reviewed_at=now(),deposit_reviewed_by=$4,deposit_review_note=$5,status=$6,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status='submitted' RETURNING id,status,deposit_status,deposit_reviewed_at,deposit_reviewed_by,deposit_review_note",[id,workspaceId,decision,session.user.id,reviewNote,nextStatus]);
     if(!updated.rowCount)return json({error:"رسید هم‌زمان بررسی شده است؛ فهرست را تازه‌سازی کن."},409);
     await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,$4,$5::jsonb)",[workspaceId,id,session.user.id,decision==="approved"?"deposit_approved":"deposit_rejected",JSON.stringify({note:reviewNote,previousStatus:current.rows[0].status,nextStatus})]);
-    const message=decision==="approved"?"بیعانه نوبت شما تأیید شد و نوبت قطعی شد.":"رسید بیعانه نوبت شما تأیید نشد."+(reviewNote?" توضیح: "+reviewNote:"")+" لطفاً با مجموعه تماس بگیر.";
+    const message=decision==="approved"?(current.rows[0].confirmation_mode==="deposit"?"بیعانه نوبت شما تأیید شد و نوبت قطعی شد.":"بیعانه نوبت شما تأیید شد؛ برای قطعی‌شدن نوبت، تأیید نهایی مجموعه را دریافت کن."):"رسید بیعانه نوبت شما تأیید نشد."+(reviewNote?" توضیح: "+reviewNote:"")+" لطفاً با مجموعه تماس بگیر.";
     try{await notifyCustomerByPhone(pool,env,workspaceId,String(current.rows[0].customer_phone||""),message)}catch(error){console.error("Deposit review customer notification failed",error)}
     return json({success:true,reservation:updated.rows[0]});
   }
