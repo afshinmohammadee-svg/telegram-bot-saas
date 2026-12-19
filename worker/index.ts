@@ -3561,7 +3561,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const storedMessage=await pool.query(`WITH inserted AS (
         INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
         VALUES($1,$2,'inbound','customer',$3,to_timestamp($4/1000.0),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING conversation_id
-      ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id,ai_paused`,
+      ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id`,
       [conversationId,eventId,textBody,Number(event.timestamp||Date.now())]);
       if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
       const quickPayload=String(event.message?.quick_reply?.payload||"");
@@ -4207,7 +4207,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const storedMessage=await pool.query(`WITH inserted AS (
     INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
     VALUES($1,$2,'inbound','customer',$3,to_timestamp($4),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING conversation_id
-  ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id`,
+  ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id,ai_paused`,
     [conversationId,inboundMessageId,message.text,Number(message.date||Date.now()/1000)]);
   if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
   if(storedMessage.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
