@@ -47,7 +47,7 @@ function queryTextOf(args: any[]): string {
 
 async function applyRequestRlsContext(client: any, context: RlsRequestContext) {
   await client.query(
-    "SELECT set_config('app.user_id',$1,true),set_config('app.public_slug',$2,true),set_config('app.channel_account_id',$3,true),set_config('app.external_account_id',$4,true),set_config('app.conversation_id',$5,true),set_config('app.customer_session_hash',$6,true),set_config('app.customer_portal_token_hash',$7,true),set_config('app.management_platform',$8,true),set_config('app.management_external_user_id',$9,true),set_config('app.management_token_hash',$10,true),set_config('app.webhook_secret_hash',$11,true),set_config('app.management_webhook_secret_hash',$12,true),set_config('app.storefront_phone',$13,true),set_config('app.instagram_state_hash',$14,true),set_config('app.is_super_admin',$15,true)",
+    "SELECT set_config('role','app_preview_runtime',true),set_config('search_path','pg_catalog, public',true),set_config('app.user_id',$1,true),set_config('app.public_slug',$2,true),set_config('app.channel_account_id',$3,true),set_config('app.external_account_id',$4,true),set_config('app.conversation_id',$5,true),set_config('app.customer_session_hash',$6,true),set_config('app.customer_portal_token_hash',$7,true),set_config('app.management_platform',$8,true),set_config('app.management_external_user_id',$9,true),set_config('app.management_token_hash',$10,true),set_config('app.webhook_secret_hash',$11,true),set_config('app.management_webhook_secret_hash',$12,true),set_config('app.storefront_phone',$13,true),set_config('app.instagram_state_hash',$14,true),set_config('app.is_super_admin',$15,true)",
     [context.userId || "", context.publicSlug || "", context.channelAccountId || "", context.externalAccountId || "", context.conversationId || "", context.customerSessionHash || "", context.customerPortalTokenHash || "", context.managementPlatform || "", context.managementExternalUserId || "", context.managementTokenHash || "", context.webhookSecretHash || "", context.managementWebhookSecretHash || "", context.storefrontPhone || "", context.instagramStateHash || "", context.isSuperAdmin ? "true" : "false"],
   );
 }
@@ -57,8 +57,9 @@ async function runRequestScopedQuery(client: any, context: RlsRequestContext, ar
   // inside each transaction so RLS cannot be bypassed by the owner role.
   try {
     await client.query("BEGIN");
-    await client.query("SET LOCAL ROLE app_preview_runtime");
-    await client.query("SET LOCAL search_path TO pg_catalog, public");
+    // Apply the runtime role, search path, and tenant context in one transaction-local
+    // statement. This preserves the same RLS boundary while avoiding two extra
+    // Hyperdrive statements for every logical query.
     await applyRequestRlsContext(client, context);
     const result = await client.query(...args);
     await client.query("COMMIT");
@@ -1318,8 +1319,9 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
     const channel=(url.searchParams.get("channel")||"").trim().slice(0,20);
     const search=(url.searchParams.get("q")||"").trim().slice(0,120);
     const handoffOnly=url.searchParams.get("handoff")==="1";
-    // Keep a one-to-one CRM record for each known contact/visitor; never merge identities by name.
-    if(canReadCrm&&canWriteCrm){
+    // CRM backfill is deliberately opt-in: the UI requests it on initial/manual
+    // loads, never on the recurring silent poll.
+    if(url.searchParams.get("sync")==="1"&&canReadCrm&&canWriteCrm){
       await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id)
         SELECT workspace_id,id FROM public.channel_contacts WHERE workspace_id=$1 ON CONFLICT DO NOTHING`,[workspace.id]);
       await pool.query(`INSERT INTO public.crm_leads(workspace_id,visitor_id)
