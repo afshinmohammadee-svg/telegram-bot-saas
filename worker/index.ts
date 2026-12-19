@@ -3578,7 +3578,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const orderReply=(businessFactRequest||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,"instagram",senderId,senderId,commandText,businessData,env);
       const bookingReply=(businessFactRequest||catalogReply||orderReply)?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,commandText,businessData,env);
       const menuReply=bookingReply||orderReply||catalogReply||businessFactRequest||resolvedMenuAction?null:await handleBusinessMenu(pool,conversationId,commandText,businessData);
-      const ai={rows:aiSettingsForGate.rows};
+      const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
       const aiEntitlement=channelEntitlement;
       let answer=resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
       if(!answer&&ai.rows[0]?.enabled&&hasWorkspaceFeature(aiEntitlement,"aiReplies")){
@@ -4270,7 +4270,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const selected=menuItems.find((x:any)=>normalizedText===String(x.title).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").trim().toLowerCase());
     if(selected)answer=selected.description||("گزینه «"+selected.title+"» انتخاب شد.");
   }
-  const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
+  const ai={rows:aiSettingsForGate.rows};
   const aiEntitlement=channelEntitlement;
   const hasAiEntitlement=hasWorkspaceFeature(aiEntitlement,"aiReplies");
   const freeGroupReply=Boolean(groupRepliesEnabled&&!hasAiEntitlement);
