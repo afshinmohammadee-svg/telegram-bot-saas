@@ -273,7 +273,7 @@ function publicStorefrontItemUrl(env:Env,slug:string,itemId:string) {
   if(!base || !itemId)return base;
   try {
     const url=new URL(base);
-    url.hash="store-item-"+itemId;
+    url.searchParams.set("item",itemId);
     return url.toString();
   } catch { return base; }
 }
