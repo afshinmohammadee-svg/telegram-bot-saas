@@ -2861,8 +2861,14 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
       const settings=result.rows[0]||defaultSettings;
       return json({settings:{...settings,system_prompt:""},canManage:false,usage:null,limits:null,quotaUsage:null});
     }
-    const [result,entitlement]=await Promise.all([
-      pool.query(`WITH settings AS (
+    const result=await pool.query(`WITH active_plan AS MATERIALIZED (
+          SELECT s.plan_id
+          FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+          WHERE s.workspace_id=$1 AND s.status IN ('trialing','active')
+            AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
+            AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
+          ORDER BY s.created_at DESC LIMIT 1
+        ), settings AS (
           SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,auto_reply_group_messages
           FROM public.workspace_ai_settings WHERE workspace_id=$1
         ), usage AS (
@@ -2881,10 +2887,12 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
         )
         SELECT (SELECT to_jsonb(settings) FROM settings LIMIT 1) AS settings,
           (SELECT to_jsonb(usage) FROM usage) AS usage,
-          (SELECT to_jsonb(quota_usage) FROM quota_usage) AS quota_usage`,[workspaceId]),
-      workspaceEntitlements(pool,workspaceId)
-    ]);
+          (SELECT to_jsonb(quota_usage) FROM quota_usage) AS quota_usage,
+          (SELECT COALESCE(json_object_agg(e.entitlement_key,e.quantity_limit),'{}'::json)
+           FROM public.plan_entitlements e
+           WHERE e.plan_id=(SELECT plan_id FROM active_plan) AND e.enabled=true AND e.quantity_limit IS NOT NULL) AS entitlement_limits`,[workspaceId]);
     const row=result.rows[0]||{};
+    const entitlement={limits:row.entitlement_limits&&typeof row.entitlement_limits==="object"?row.entitlement_limits:{}};
     return json({settings:row.settings||defaultSettings,canManage:true,usage:row.usage||{inbound_messages:0,model_requests:0,input_characters:0,output_characters:0,prompt_tokens:0,completion_tokens:0,handoffs:0},limits:aiEntitlementLimits(entitlement),quotaUsage:row.quota_usage||{daily_requests:0,monthly_requests:0,requests_last_minute:0}});
   }
   if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند تنظیمات دستیار را تغییر دهد."},403);
