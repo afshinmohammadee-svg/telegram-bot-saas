@@ -4575,3 +4575,314 @@ body{overflow-x:clip}
   border-color:#efc8c2!important;
   color:#a33b2f!important;
 }
+
+
+/* Unified theme system: all business templates use their own palette on every workspace page. */
+.portal-main,.portal-body{
+  background:linear-gradient(145deg,
+    color-mix(in srgb,var(--portal-accent-soft) 48%,var(--portal-bg)) 0%,
+    var(--portal-bg) 58%,
+    color-mix(in srgb,var(--portal-accent-soft) 26%,var(--portal-bg)) 100%)!important;
+  transition:background .42s ease;
+}
+.portal-theme-insurance,.portal-theme-realestate,.portal-theme-shop,.portal-theme-clinic,
+.portal-theme-education,.portal-theme-restaurant,.portal-theme-beauty,.portal-theme-general{
+  transition:background-color .42s ease,color .25s ease;
+}
+:where(.portal) .portal-logo>span{color:var(--portal-text)!important}
+:where(.portal) .portal-logo small{color:var(--portal-muted)!important}
+:where(.portal) .portal-side-label{color:var(--portal-muted)!important}
+:where(.portal) .portal-nav{color:var(--portal-text)!important}
+:where(.portal) .portal-nav.active{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-user-card>span{color:var(--portal-text)!important}
+:where(.portal) .portal-user-card small{color:var(--portal-muted)!important}
+:where(.portal) .portal-user-card em{color:var(--portal-muted)!important}
+:where(.portal) .portal-support>span{color:var(--portal-text)!important}
+:where(.portal) .portal-support p{color:var(--portal-muted)!important}
+:where(.portal) .portal-support button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-version{color:var(--portal-muted)!important}
+:where(.portal) .portal-bell{color:var(--portal-text)!important}
+:where(.portal) .portal-account>span{color:var(--portal-text)!important}
+:where(.portal) .portal-eyebrow{color:var(--portal-text)!important}
+:where(.portal) .portal-heading p{color:var(--portal-muted)!important}
+:where(.portal) .portal-notice{color:var(--portal-text)!important}
+:where(.portal) .portal-pill{color:rgba(255,255,255,.86)!important}
+:where(.portal) .portal-hero p{color:rgba(255,255,255,.86)!important}
+:where(.portal) .portal-hero-actions button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-bot-icon{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-stat small{color:var(--portal-muted)!important}
+:where(.portal) .portal-panel-head>span{color:var(--portal-text)!important}
+:where(.portal) .portal-template>svg{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-step>span{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-step>svg{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-plan-mini p{color:var(--portal-muted)!important}
+:where(.portal) .portal-plan-mini>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-empty-panel>span{color:var(--portal-muted)!important}
+:where(.portal) .portal-empty-panel p{color:var(--portal-muted)!important}
+:where(.portal) .portal-plan-intro>div>span{color:var(--portal-text)!important}
+:where(.portal) .portal-plan-intro p{color:var(--portal-muted)!important}
+:where(.portal) .portal-plan-intro>b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-popular{color:var(--portal-text)!important}
+:where(.portal) .portal-plan-card p{color:var(--portal-muted)!important}
+:where(.portal) .portal-plan-card strong{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-plan-card li{color:var(--portal-text)!important}
+:where(.portal) .portal-plan-card li svg{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-plan-card>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-settings>div b{color:var(--portal-text)!important}
+:where(.portal) .portal-modal>header span{color:var(--portal-text)!important}
+:where(.portal) .portal-modal p{color:var(--portal-muted)!important}
+:where(.portal) .portal-modal>header>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-modal-templates button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-modal-templates button.chosen{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-fields label{color:var(--portal-text)!important}
+:where(.portal) .portal-includes{color:var(--portal-text)!important}
+:where(.portal) .portal-includes small{color:var(--portal-muted)!important}
+:where(.portal) .portal-modal-actions button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-menu{color:var(--portal-text)!important}
+:where(.portal) .portal-current-plan{color:var(--portal-text)!important}
+:where(.portal) .portal-data-row small{color:var(--portal-muted)!important}
+:where(.portal) .portal-empty-inline{color:var(--portal-muted)!important}
+:where(.portal) .portal-empty-inline svg{color:var(--portal-muted)!important}
+:where(.portal) .portal-empty-inline b{color:var(--portal-muted)!important}
+:where(.portal) .portal-plan-tier-icon.tier-0{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-integration-intro>span{color:var(--portal-text)!important}
+:where(.portal) .portal-integration-intro p{color:var(--portal-muted)!important}
+:where(.portal) .portal-integration-card label{color:var(--portal-text)!important}
+:where(.portal) .portal-ai-settings label{color:var(--portal-text)!important}
+:where(.portal) .portal-ai-playground label{color:var(--portal-text)!important}
+:where(.portal) .portal-connected-list .portal-panel-head>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-ai-toggle small{color:var(--portal-muted)!important}
+:where(.portal) .portal-ai-answer{color:var(--portal-text)!important}
+:where(.portal) .portal-plan-admin-note{color:var(--portal-muted)!important}
+:where(.portal) .portal-plan-feature-tags span{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-section{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-section>p{color:var(--portal-muted)!important}
+:where(.portal) .portal-wizard-toggle b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-toggle small{color:var(--portal-muted)!important}
+:where(.portal) .portal-modal>header p{color:var(--portal-muted)!important}
+:where(.portal) .portal-help-modal>header span{color:var(--portal-text)!important}
+:where(.portal) .portal-help-modal>header p{color:var(--portal-muted)!important}
+:where(.portal) .portal-help-modal>header>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-help-options>button>span{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-help-options small{color:var(--portal-muted)!important}
+:where(.portal) .portal-help-article{color:var(--portal-text)!important}
+:where(.portal) .portal-setup-tasks>button.is-done .portal-setup-task-status{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-setup-complete>svg{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-support-compact{color:var(--portal-muted)!important}
+:where(.portal) .portal-wizard-feature-list label{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-feature-list label:has(input:checked){color:var(--portal-text)!important}
+:where(.portal) .portal-notice-mark{color:var(--portal-text)!important}
+:where(.portal) .portal-notice-success{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-notice-success .portal-notice-mark{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-state-loading{color:var(--portal-muted)!important}
+:where(.portal) .portal-state-error{color:var(--portal-text)!important}
+:where(.portal) .portal-state-error button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-empty-inline button{color:var(--portal-muted)!important}
+:where(.portal) .portal-panel-state-loading{color:var(--portal-muted)!important}
+:where(.portal) .portal-panel-state-error{color:var(--portal-text)!important}
+:where(.portal) .portal-panel-state-error button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-nav-group-title{color:var(--portal-muted)!important}
+:where(.portal) .portal-ai-model-heading{color:var(--portal-text)!important}
+:where(.portal) .portal-ai-model-heading small{color:var(--portal-muted)!important}
+:where(.portal) .portal-ai-model-note{color:var(--portal-muted)!important}
+:where(.portal) .portal-ai-model-options button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-ai-model-top b{color:var(--portal-text)!important}
+:where(.portal) .portal-ai-model-top i{color:var(--portal-text)!important}
+:where(.portal) .portal-ai-model-options button>small{color:var(--portal-muted)!important}
+:where(.portal) .portal-ai-model-options button>em{color:var(--portal-muted)!important}
+:where(.portal) .portal-onboarding-name-note{color:var(--portal-muted)!important}
+:where(.portal) .portal-wizard-optional>summary{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-optional>summary:after{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-connect-onboarding-step{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-connect-onboarding-icon{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-connect-onboarding>p{color:var(--portal-muted)!important}
+:where(.portal) .portal-connect-onboarding-options span{color:var(--portal-text)!important}
+:where(.portal) .portal-connect-onboarding-skip{color:var(--portal-text)!important}
+:where(.portal) .portal-channel-onboarding-links>a{color:var(--portal-text)!important}
+:where(.portal) .portal-channel-status>div:first-child>span{color:var(--portal-text)!important}
+:where(.portal) .portal-channel-status>div:first-child b{color:var(--portal-text)!important}
+:where(.portal) .portal-channel-status>div:first-child small{color:var(--portal-muted)!important}
+:where(.portal) .portal-channel-status-list span{color:var(--portal-text)!important}
+:where(.portal) .portal-channel-status>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-connect-note svg{color:var(--portal-muted)!important}
+:where(.portal) .portal-preview-dialog>header span{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-header-actions>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-header-actions>button:hover{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-header-actions .portal-wizard-sound{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-coach>span{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-coach b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-coach small{color:var(--portal-muted)!important}
+:where(.portal) .portal-wizard-celebration{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-confetti{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-not-applicable b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-not-applicable p{color:var(--portal-muted)!important}
+:where(.portal) .portal-modal-actions-right>.portal-wizard-skip{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-connected-list>b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-connected-list>span{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-connect-help a{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-test-button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-test-actions>span.is-success{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-catalog-add-buttons>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-preview-panel>header span{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-preview-panel>header b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-catalog-summary-actions{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-catalog-modal>header small{color:var(--portal-muted)!important}
+:where(.portal) .portal-catalog-modal>header>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-catalog-modal-grid>label{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-catalog-modal-image{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-catalog-modal>footer button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-resource-head b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-resource-head small{color:var(--portal-muted)!important}
+:where(.portal) .portal-wizard-resource-head>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-resource-empty{color:var(--portal-muted)!important}
+:where(.portal) .portal-wizard-staff-card b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-wizard-staff-card small{color:var(--portal-muted)!important}
+:where(.portal) .portal-wizard-staff-card button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-staff-modal>header small{color:var(--portal-muted)!important}
+:where(.portal) .portal-staff-modal>header>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-staff-modal>label{color:var(--portal-text)!important}
+:where(.portal) .portal-staff-modal-section>b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-staff-modal-section>small{color:var(--portal-muted)!important}
+:where(.portal) .portal-staff-modal-options>label{color:var(--portal-text)!important}
+:where(.portal) .portal-staff-modal>footer button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-nav:hover{color:var(--portal-text)!important}
+:where(.portal) .portal-logout{color:var(--portal-muted)!important}
+:where(.portal) .portal-crumb b{color:var(--portal-text)!important}
+:where(.portal) .portal-workbench-kicker{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-setup-compact-kicker{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-workbench-link{color:var(--portal-text)!important}
+:where(.portal) .portal-workbench-empty{color:var(--portal-muted)!important}
+:where(.portal) .portal-workbench-empty b{color:var(--portal-muted)!important}
+:where(.portal) .portal-workbench-summary b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-workbench-row{color:var(--portal-text)!important}
+:where(.portal) .portal-workbench-row-icon{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-workbench-warning button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-workbench-shortcuts button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-setup-compact-progress b{color:var(--portal-text)!important}
+:where(.portal) .portal-setup-compact-next>span{color:var(--portal-text)!important}
+:where(.portal) .portal-setup-compact-next>div>b{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-setup-compact-done{color:var(--portal-text)!important}
+:where(.portal) .portal-setup-compact-toggle{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-setup-compact-list>button{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-setup-compact-list>button>span:first-child{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-setup-compact-list>button.is-done>span:first-child{color:var(--portal-accent-strong)!important}
+:where(.portal) .portal-setup-compact-list .portal-setup-team-link{color:var(--portal-text)!important}
+:where(.portal) .portal-wizard-preview-trigger{color:var(--portal-accent-strong)!important}
+/* Theme-aware component surfaces that previously kept legacy green fills. */
+:where(.portal) .portal-support>span{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-primary{background:var(--portal-accent)!important}
+:where(.portal) .portal-hero{background:linear-gradient(115deg,var(--portal-hero-start),var(--portal-hero-mid) 55%,var(--portal-hero-end))!important}
+:where(.portal) .portal-pill i{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-empty-panel button{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-plan-card.featured>button{background:var(--portal-accent)!important}
+:where(.portal) .portal-modal-actions button:last-child{background:var(--portal-accent)!important}
+:where(.portal) .portal-close{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-integration-card>button{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-ai-playground>button{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-ai-save{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-wizard-progress i{background:var(--portal-accent)!important}
+:where(.portal) .portal-modal>header span:before{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-help-back{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-help-modal>footer button{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-scroll-top{background:var(--portal-accent)!important}
+:where(.portal) .portal-scroll-top:hover{background:var(--portal-accent)!important}
+:where(.portal) .portal-setup-complete button{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-wizard-feature-list input[type=checkbox]:checked{background:var(--portal-accent)!important}
+:where(.portal) .portal-wizard-error button{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-wizard-error button:hover{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-connect-onboarding-primary{background:var(--portal-accent)!important}
+:where(.portal) .portal-channel-onboarding-actions>button:first-child{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-wizard-connect-note{background:var(--portal-accent-soft)!important}
+:where(.portal) .portal-preview-fab{background:var(--portal-accent)!important}
+:where(.portal) .portal-modal-actions-right>button:last-child{background:var(--portal-accent)!important}
+:where(.portal) .portal-catalog-modal-progress>span{background:var(--portal-accent)!important}
+:where(.portal) .portal-catalog-modal>footer button:last-child{background:var(--portal-accent)!important}
+:where(.portal) .portal-staff-modal>footer button:last-child{background:var(--portal-accent)!important}
+:where(.portal) .portal-primary:hover{background:var(--portal-accent)!important}
+:where(.portal) .portal-setup-compact-progress i{background:var(--portal-accent)!important}
+:where(.portal) .portal-setup-compact-next>button{background:var(--portal-accent-soft)!important}
+/* The wizard exit confirmation uses legacy --surface/--primary variables; bind it to the active business theme. */
+.portal .portal-wizard-exit-backdrop{
+  background:color-mix(in srgb,var(--portal-accent-strong),transparent 82%)!important;
+}
+.portal .portal-wizard-exit-dialog{
+  background:var(--portal-surface)!important;
+  border:1px solid var(--portal-border)!important;
+  color:var(--portal-text)!important;
+  box-shadow:0 24px 70px color-mix(in srgb,var(--portal-text),transparent 82%)!important;
+}
+.portal .portal-wizard-exit-icon{
+  background:var(--portal-accent-soft)!important;
+  color:var(--portal-accent)!important;
+}
+.portal .portal-wizard-exit-dialog h3{color:var(--portal-text)!important;font-weight:750}
+.portal .portal-wizard-exit-dialog p{color:var(--portal-muted)!important}
+.portal .portal-wizard-exit-dialog button{
+  border:1px solid var(--portal-border)!important;
+  background:var(--portal-surface)!important;
+  color:var(--portal-accent-strong)!important;
+  border-radius:12px!important;
+  transition:background .2s ease,border-color .2s ease,transform .2s ease;
+}
+.portal .portal-wizard-exit-dialog button:hover{border-color:var(--portal-accent)!important;transform:translateY(-1px)}
+.portal .portal-wizard-exit-dialog button:last-child{
+  border-color:var(--portal-accent)!important;
+  background:var(--portal-accent)!important;
+  color:#fff!important;
+}
+/* Warmer, more expressive login palette; no teal/green gradients. */
+.auth-screen{
+  background:
+    radial-gradient(ellipse at 16% 12%,rgba(166,95,112,.18),transparent 42%),
+    radial-gradient(ellipse at 88% 86%,rgba(111,91,157,.16),transparent 44%),
+    linear-gradient(145deg,#f8f3f1 0%,#f2eef4 52%,#f6f1f0 100%)!important;
+  color:#40343f!important;
+  font-family:"Estedad",sans-serif!important;
+}
+.auth-screen-animated:before{
+  background:radial-gradient(circle,rgba(191,126,145,.34) 0,transparent 70%)!important;
+}
+.auth-screen-animated:after{
+  background:radial-gradient(circle,rgba(137,122,184,.27) 0,transparent 70%)!important;
+}
+.auth-card-vivid{
+  border-color:#eadde2!important;
+  box-shadow:0 28px 90px rgba(74,49,66,.13),0 5px 18px rgba(74,49,66,.06)!important;
+}
+.auth-card-vivid:before{background:linear-gradient(90deg,#d9b47c,#a66a80,#786cae,#c58b9b)!important}
+.auth-card-vivid .auth-brand>span{
+  background:linear-gradient(145deg,#a66a80,#6d5b94)!important;
+  box-shadow:0 9px 22px rgba(126,83,115,.22)!important;
+}
+.auth-card-vivid .auth-welcome-icon{
+  background:linear-gradient(135deg,#f4e7e9,#eeebf7)!important;
+  color:#8d607c!important;
+}
+.auth-card-vivid .auth-submit{
+  background:linear-gradient(105deg,#a66a80,#75639f)!important;
+  box-shadow:0 10px 22px rgba(126,83,115,.22)!important;
+}
+.auth-card-vivid .auth-secure svg{color:#8d607c!important}
+.auth-card-vivid .auth-mode-toggle{
+  border-color:#e8dce6!important;background:#f7f1f6!important;color:#765b79!important;
+}
+.auth-card-vivid .auth-mode-toggle:hover{
+  background:#f0e8f1!important;border-color:#d6c3d9!important;
+}
+.auth-card-vivid input:focus{
+  border-color:#a66a80!important;box-shadow:0 0 0 4px rgba(166,106,128,.15)!important;
+}
+.auth-card-vivid .auth-success{
+  color:#765b79!important;background:#f5eef5!important;border-color:#e7d8e7!important;
+}
+/* Estedad across login, workspace, admin and customer surfaces, with softer Persian rhythm. */
+:root,body,body *{
+  font-family:"Estedad",sans-serif!important;
+  font-optical-sizing:auto;
+  font-feature-settings:"ss01" 1,"cv01" 1,"cv02" 1;
+  text-rendering:optimizeLegibility;
+}
+body{font-size:14px;line-height:1.82;letter-spacing:-.012em}
+h1,h2,h3,h4{font-weight:750;letter-spacing:-.03em;line-height:1.48}
+button,input,select,textarea{font-weight:600;letter-spacing:-.012em}
+p,small,label{letter-spacing:-.006em}
