@@ -4389,3 +4389,56 @@ body{overflow-x:clip}
   .portal-salon .portal-mobile-more-backdrop,
   .portal-salon .portal-mobile-more-sheet{transition:none!important;animation:none!important}
 }
+
+/* Theme-aware surfaces and controls for every workspace industry. */
+.portal .portal-stat,.portal .portal-panel,.portal .portal-empty-panel,.portal .portal-plan-card,
+.portal .portal-template,.portal .portal-settings,.portal .portal-modal{
+  background:var(--portal-surface)!important;border-color:var(--portal-border)!important;color:var(--portal-text)!important
+}
+.portal .portal-heading h1,.portal .portal-panel-head h3,.portal .portal-stat b,
+.portal .portal-plan-card h3,.portal .portal-template b,.portal .portal-settings h3{color:var(--portal-text)!important}
+.portal .portal-heading p,.portal .portal-stat small,.portal .portal-stat em,
+.portal .portal-plan-card p,.portal .portal-template small,.portal .portal-settings p{color:var(--portal-muted)!important}
+.portal .portal-plan-intro{background:var(--portal-accent-soft)!important;border-color:var(--portal-border)!important}
+.portal .portal-plan-intro>div>span,.portal .portal-plan-icon{background:var(--portal-surface)!important;color:var(--portal-accent)!important}
+.portal .portal-plan-intro p,.portal .portal-plan-intro>b{color:var(--portal-accent-strong)!important}
+.portal .portal-plan-card.featured{border-color:var(--portal-accent)!important;box-shadow:0 8px 25px color-mix(in srgb,var(--portal-accent),transparent 90%)!important}
+.portal .portal-popular{background:var(--portal-accent-soft)!important;color:var(--portal-accent-strong)!important}
+.portal .portal-plan-card strong,.portal .portal-plan-card li svg{color:var(--portal-accent)!important}
+.portal .portal-plan-card>button{border-color:var(--portal-border)!important;background:var(--portal-accent-soft)!important;color:var(--portal-accent-strong)!important}
+.portal .portal-plan-card.featured>button,.portal .portal-empty-panel button{background:var(--portal-accent)!important;border-color:var(--portal-accent)!important;color:#fff!important}
+.portal .portal-plan-mini>button,.portal .portal-settings>div b{color:var(--portal-accent)!important}
+.portal .portal-template:hover{border-color:var(--portal-accent)!important;background:var(--portal-accent-soft)!important}
+.portal .portal-template>span,.portal .portal-step>span{background:var(--portal-accent-soft)!important;color:var(--portal-accent)!important}
+.portal .portal-step>svg{color:var(--portal-success)!important}
+.portal .portal-notice{background:var(--portal-accent-soft)!important;border-color:var(--portal-border)!important;color:var(--portal-accent-strong)!important}
+.portal .portal-modal{color:var(--portal-text)!important}
+.portal .portal-modal>header span,.portal .portal-modal-actions button:last-child{color:var(--portal-accent)!important}
+.portal .portal-modal-actions button:last-child{background:var(--portal-accent)!important;border-color:var(--portal-accent)!important;color:#fff!important}
+.portal .portal-modal-templates button.chosen{border-color:var(--portal-accent)!important;background:var(--portal-accent-soft)!important;color:var(--portal-accent-strong)!important}
+.portal .portal-fields label,.portal .portal-modal label{color:var(--portal-text)!important}
+.portal .portal-fields input,.portal .portal-modal input,.portal .portal-modal select,.portal .portal-modal textarea{
+  border-color:var(--portal-border)!important;background:var(--portal-surface-soft)!important;color:var(--portal-text)!important
+}
+.portal .portal-fields input:focus,.portal .portal-modal input:focus,.portal .portal-modal select:focus,.portal .portal-modal textarea:focus{
+  border-color:var(--portal-accent)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--portal-accent),transparent 88%)!important
+}
+.portal .portal-mobile-more-sheet{background:var(--portal-surface)!important;border-color:var(--portal-border)!important;color:var(--portal-text)!important}
+.portal .portal-mobile-more-sheet>div>button{background:var(--portal-surface)!important;border-color:var(--portal-border)!important;color:var(--portal-text)!important}
+.portal .portal-mobile-more-sheet>div>button>svg:first-child{color:var(--portal-accent)!important}
+.portal .portal-mobile-more-sheet>header>button{background:var(--portal-accent-soft)!important;color:var(--portal-accent)!important}
+.portal .portal-mobile-more-help{background:var(--portal-accent-soft)!important;color:var(--portal-accent-strong)!important}
+.portal .portal-mobile-more-logout{background:var(--portal-danger-soft)!important;color:var(--portal-danger)!important}
+.portal .portal-setup-compact-progress i,.portal .portal-wizard-progress i,
+.portal .portal-wizard-progress>span,.portal .portal-catalog-modal-progress>span{background:var(--portal-accent)!important}
+.portal .portal-wizard-progress,.portal .portal-catalog-modal-progress{background:var(--portal-surface-soft)!important}
+.portal .portal-wizard-coach,.portal .portal-wizard-celebration{background:var(--portal-accent-soft)!important;border-color:var(--portal-border)!important;color:var(--portal-accent-strong)!important}
+.portal .portal-wizard-coach>span,.portal .portal-wizard-celebration>span{background:var(--portal-surface)!important;color:var(--portal-accent)!important}
+.portal .portal-wizard-coach b,.portal .portal-wizard-not-applicable b{color:var(--portal-accent-strong)!important}
+.portal .portal-wizard-catalog-add-buttons>button,.portal .portal-wizard-preview-trigger{background:var(--portal-accent-soft)!important;border-color:var(--portal-border)!important;color:var(--portal-accent-strong)!important}
+.portal .portal-wizard-catalog-card,.portal .portal-wizard-staff-card,.portal .portal-wizard-workstation,
+.portal .portal-wizard-hour,.portal .portal-wizard-not-applicable{background:var(--portal-surface)!important;border-color:var(--portal-border)!important}
+.portal .portal-wizard-hour input[type=checkbox],.portal .portal-wizard-toggle input,
+.portal .portal-wizard-catalog-available input,.portal .portal-catalog-modal-available input{accent-color:var(--portal-accent)!important}
+.portal .portal-wizard-catalog-summary-actions>button{background:var(--portal-surface-soft)!important;border-color:var(--portal-border)!important;color:var(--portal-accent-strong)!important}
+.portal .portal-wizard-catalog-summary-actions>button.portal-wizard-catalog-remove{background:var(--portal-danger-soft)!important;color:var(--portal-danger)!important}
