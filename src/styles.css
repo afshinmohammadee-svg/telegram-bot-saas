@@ -4363,3 +4363,65 @@ body{overflow-x:clip}
   .portal-salon .portal-mobile-nav-icon,
   .portal-salon .portal-mobile-nav-icon svg{transition:none!important}
 }
+
+
+/* CodePen ExRvoMo — Tab Style 1: a single moving follower creates the raised tab + curved shoulders. */
+@media(max-width:720px){
+  .portal-salon .portal-mobile-bottom-nav{
+    direction:ltr;isolation:isolate;overflow:visible;
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;
+  }
+  .portal-salon .portal-mobile-bottom-nav:after{content:none!important;display:none!important}
+  .portal-salon .portal-mobile-nav-follow{
+    position:absolute;z-index:1;top:-5px;left:12.5%;
+    width:60px;height:60px;box-sizing:border-box;border-radius:50%;
+    border:9px solid #fbf7f5;background:#fbf7f5;
+    transform:translateX(-50%);
+    transition:left .46s cubic-bezier(.22,1,.36,1),background-color .28s ease,border-color .28s ease;
+    pointer-events:none;
+  }
+  .portal-salon .portal-mobile-nav-follow:before,
+  .portal-salon .portal-mobile-nav-follow:after{
+    content:"";position:absolute;top:27px;width:20px;height:20px;
+    background:#fffdfc;border-top:9px solid #fbf7f5;box-sizing:border-box;
+    transition:border-color .28s ease;
+  }
+  .portal-salon .portal-mobile-nav-follow:before{
+    left:-28px;border-top-right-radius:100%;
+  }
+  .portal-salon .portal-mobile-nav-follow:after{
+    right:-28px;border-top-left-radius:100%;
+  }
+  .portal-salon .portal-mobile-bottom-nav.active-salon .portal-mobile-nav-follow{left:37.5%}
+  .portal-salon .portal-mobile-bottom-nav.active-messages .portal-mobile-nav-follow{left:62.5%}
+  .portal-salon .portal-mobile-bottom-nav.active-more .portal-mobile-nav-follow{left:87.5%}
+  .portal-salon .portal-mobile-bottom-nav>button{z-index:2;direction:rtl}
+  .portal-salon .portal-mobile-nav-icon{
+    width:60px;height:60px;flex:0 0 60px;margin:0;
+    background:#fffdfc;color:#686064;border:9px solid transparent;
+    transform:translateY(0) scale(1);
+    transition:transform .46s cubic-bezier(.22,1,.36,1),background-color .28s ease,color .28s ease,border-color .28s ease,box-shadow .3s ease;
+    will-change:transform;
+  }
+  .portal-salon .portal-mobile-nav-icon svg{
+    transition:transform .35s cubic-bezier(.22,1,.36,1);
+  }
+  .portal-salon .portal-mobile-bottom-nav>button.active .portal-mobile-nav-icon{
+    position:relative;z-index:3;
+    background:#a65f70;color:#fff;border-color:#fbf7f5;
+    box-shadow:0 4px 8px #49343e24,0 8px 16px #49343e20;
+    transform:translateY(-21px) scale(1);
+  }
+  .portal-salon .portal-mobile-bottom-nav>button.active .portal-mobile-nav-icon svg{transform:scale(1.02)}
+  .portal-salon .portal-mobile-bottom-nav>button.active:before,
+  .portal-salon .portal-mobile-bottom-nav>button.active:after{display:none!important;content:none!important}
+  .portal-salon .portal-mobile-nav-label{display:none!important}
+  .portal-salon .portal-mobile-bottom-nav>button:active .portal-mobile-nav-icon{transform:translateY(-17px) scale(.96)}
+}
+@media(prefers-reduced-motion:reduce){
+  .portal-salon .portal-mobile-nav-follow,
+  .portal-salon .portal-mobile-nav-follow:before,
+  .portal-salon .portal-mobile-nav-follow:after,
+  .portal-salon .portal-mobile-nav-icon,
+  .portal-salon .portal-mobile-nav-icon svg{transition:none!important}
+}
