@@ -4131,3 +4131,11 @@ body{overflow-x:clip}
 .business-service-mobile-card .business-service-thumb{display:block!important;box-sizing:border-box;width:72px!important;height:72px!important;min-width:72px;max-width:72px!important;min-height:72px;max-height:72px!important;flex:0 0 72px;aspect-ratio:1/1;object-fit:cover;object-position:center;overflow:hidden;border:1px solid #e1ebe4;border-radius:11px;background:#f3f7f4}
 .business-service-mobile-card .business-catalog-mobile-head>div{flex:1;min-width:0;overflow:hidden}
 .business-service-mobile-card .business-catalog-mobile-head img{vertical-align:middle}
+
+
+/* Compact owner landing page for salon operations. */
+.business-salon-hub{grid-template-columns:repeat(2,minmax(0,1fr))}
+.business-salon-hub .business-hub-card{min-height:132px}
+.business-phone-block-manager>.business-item-title{align-items:center}
+.business-phone-block-manager>.business-item-title>button{white-space:nowrap}
+@media(max-width:620px){.business-salon-hub{grid-template-columns:minmax(0,1fr)}}
