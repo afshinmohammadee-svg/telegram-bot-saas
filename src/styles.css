@@ -4122,3 +4122,12 @@ body{overflow-x:clip}
 .storefront-deposit-submit input{flex:1;min-width:0}
 .storefront-deposit-submit button{white-space:nowrap}
 @media(max-width:560px){.storefront-deposit-submit{align-items:stretch;flex-direction:column}.storefront-deposit-submit button{width:100%}}
+
+
+/* Salon service imagery: fixed-size crops, never render the uploaded source dimensions. */
+.business-service-image-preview{display:flex;align-items:center;gap:12px;min-width:0;max-width:100%;overflow:hidden}
+.business-service-image-preview .business-service-image-preview-img{display:block!important;box-sizing:border-box;width:112px!important;height:112px!important;min-width:112px;max-width:112px!important;min-height:112px;max-height:112px!important;flex:0 0 112px;aspect-ratio:1/1;object-fit:cover;object-position:center;border:1px solid #dce8df;border-radius:12px}
+.business-service-mobile-card .business-catalog-mobile-head{align-items:flex-start;min-width:0}
+.business-service-mobile-card .business-service-thumb{display:block!important;box-sizing:border-box;width:72px!important;height:72px!important;min-width:72px;max-width:72px!important;min-height:72px;max-height:72px!important;flex:0 0 72px;aspect-ratio:1/1;object-fit:cover;object-position:center;overflow:hidden;border:1px solid #e1ebe4;border-radius:11px;background:#f3f7f4}
+.business-service-mobile-card .business-catalog-mobile-head>div{flex:1;min-width:0;overflow:hidden}
+.business-service-mobile-card .business-catalog-mobile-head img{vertical-align:middle}
