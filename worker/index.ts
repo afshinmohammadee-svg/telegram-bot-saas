@@ -2350,7 +2350,7 @@ async function customerPortalApi(request:Request,auth:ReturnType<typeof createAu
 async function businessModulesApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){
-    const result=await pool.query(`SELECT bot.template_key,profile.profile_type,profile.configuration,workspace.slug
+    const result=await pool.query(`SELECT bot.template_key,profile.profile_type,profile.configuration,ws.slug
       FROM public.workspaces ws
       LEFT JOIN LATERAL (
         SELECT template_key FROM public.bots WHERE workspace_id=ws.id ORDER BY updated_at DESC LIMIT 1
@@ -2360,7 +2360,7 @@ async function businessModulesApi(request:Request,auth:ReturnType<typeof createA
         WHERE workspace_id=ws.id AND is_active=true AND profile_type=bot.template_key
         ORDER BY updated_at DESC LIMIT 1
       ) profile ON true
-      WHERE ws.id=$1 LIMIT 1`,[ws.id]);
+      WHERE ws.id=$1 LIMIT 1`,[workspace.id]);
     const row=result.rows[0]||{},slug=String(row.slug||"");
     return json({templateKey:row.template_key||"general",module:row.configuration||{},profileType:row.profile_type||row.template_key||"general",storefrontUrl:slug?new URL("/s/"+slug,request.url).toString():"",canManage:workspace.owner});
   }
