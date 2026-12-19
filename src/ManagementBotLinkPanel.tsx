@@ -98,7 +98,7 @@ export default function ManagementBotLinkPanel() {
     <header className="portal-panel-head">
       <div>
         <h3><ShieldCheck size={18}/> اتصال حساب مدیر به ربات مدیریت مرکزی</h3>
-        <p>این مرحله، حساب پیام‌رسان شما را به حساب پنل متصل می‌کند؛ ربات جداگانه‌ای برای کسب‌وکار ساخته نمی‌شود. پس از اتصال، صاحب یا مدیر کسب‌وکار می‌تواند فضای کاری، کالاها، خدمات، سفارش‌ها، نوبت‌ها و پاسخ‌گویی هوشمند را از همین ربات اداره کند.</p>
+        <p>این ربات مرکزی دو کاربرد جدا دارد: مشتری با لینک اختصاصی هر کسب‌وکار وارد ویترین عمومی می‌شود؛ اما صاحب یا مدیر کسب‌وکار باید حساب پیام‌رسان خودش را از بخش اول با کد یک‌بارمصرف به پنل وصل کند. صرفِ بازکردن لینک عمومی، دسترسی مدیریت ایجاد نمی‌کند.</p>
       </div>
       <button type="button" className="management-link-refresh" onClick={() => void refreshStatus()} disabled={checking}><RefreshCw size={15}/>{checking ? "در حال بررسی…" : "بررسی وضعیت"}</button>
     </header>
@@ -118,32 +118,32 @@ export default function ManagementBotLinkPanel() {
       {linked && <div className="management-link-result management-link-success">
         <b><CheckCircle2 size={17}/> اتصال مدیریت فعال است</b>
         <p>حساب متصل‌شده: {linked.displayName || (linked.username ? "@"+linked.username : "حساب پیام‌رسان")}</p>
-        <p>در گفتگوی خصوصی ربات، «/start» را بفرست. سپس از منوی «فضاهای کاری» کسب‌وکار موردنظر را انتخاب کن. همه عملیات مدیریتی روی فضای فعال انجام می‌شود.</p>
+        <p>اتصال مدیر انجام شده است. در گفتگوی خصوصی همین ربات «/start» را بفرست؛ برای شروع یا جابه‌جایی، نام کسب‌وکار را از فهرست فضاهای کاری انتخاب کن. مشتریان باید از لینک‌های بخش دوم وارد شوند.</p>
       </div>}
       {challenge && !linked && <div className="management-link-result management-link-challenge">
-        <b><MessageCircle size={17}/> اتصال را در پیام‌رسان کامل کن</b>
+        <b><MessageCircle size={17}/> مرحله دوم اتصال مدیر: کد را از حساب خودت بفرست</b>
         {challenge.url && <div className="management-link-copy-row management-link-action-row">
-          <div className="management-link-value"><small>نشانی ربات مرکزی</small><code dir="ltr">{challenge.url}</code></div>
+          <div className="management-link-value"><small>۱) آدرس ربات مرکزی — آن را باز کن</small><code dir="ltr">{challenge.url}</code></div>
           <a className="management-link-open" href={challenge.url} target="_blank" rel="noopener noreferrer">بازکردن ربات <ExternalLink size={14}/></a>
           <button type="button" className="management-link-copy" onClick={() => void copyValue(challenge.url, "challenge-link")}><Copy size={15}/>{copied === "challenge-link" ? "لینک کپی شد" : "کپی لینک ربات"}</button>
         </div>}
         <div className="management-link-copy-row management-link-action-row">
-          <div className="management-link-value"><small>دستور یک‌بارمصرف اتصال</small><code dir="ltr">{challenge.command}</code></div>
+          <div className="management-link-value"><small>۲) کد اتصال مدیر — داخل گفتگوی ربات ارسال کن</small><code dir="ltr">{challenge.command}</code></div>
           <button type="button" className="management-link-copy is-primary" onClick={() => void copyValue(challenge.command, "challenge-command")}><Copy size={15}/>{copied === "challenge-command" ? "دستور کپی شد" : "کپی دستور اتصال"}</button>
         </div>
-        <p>{challenge.instructions} دستور را فقط از همان حسابی ارسال کن که می‌خواهی به پنل متصل شود. کد پس از ۱۰ دقیقه منقضی می‌شود و فقط یک‌بار قابل استفاده است؛ وضعیت اتصال همین‌جا خودکار بررسی می‌شود.</p>
+        <p>{challenge.instructions} ربات را باز کن، کد اتصال مدیر را از همان حساب پیام‌رسانی که می‌خواهی به پنل وصل شود ارسال کن. این کد ۱۰ دقیقه اعتبار دارد و فقط یک‌بار استفاده می‌شود. بعد از اتصال، منوی مدیریت کسب‌وکار برایت نمایش داده می‌شود.</p>
       </div>}
     </div>
 
     <div className="management-link-section management-link-public">
-      <div className="management-link-section-title"><Store size={18}/><div><b>۲. لینک ورود مشتریان به ربات عمومی</b><small>این لینک‌ها برای بازدیدکنندگان است، نه برای اتصال مدیر به پنل.</small></div></div>
+      <div className="management-link-section-title"><Store size={18}/><div><b>۲. لینک ورود مشتریان به ربات عمومی</b><small>این لینک‌ها فقط برای مشتریان و بازدیدکنندگان‌اند؛ مدیر نباید از این لینک برای اتصال حساب مدیریتی استفاده کند.</small></div></div>
       <p className="management-link-explainer">ربات عمومی، ویترین هر کسب‌وکار را به مشتری نشان می‌دهد: محصولات، خدمات، ساعات کاری و راه‌های تماس. مشتری از لینک اختصاصی همان کسب‌وکار وارد می‌شود و به پنل مدیریت دسترسی ندارد. برای خرید یا رزرو، لینک صفحه رسمی همان کسب‌وکار در پیام ربات نمایش داده می‌شود.</p>
       {publicBotLinks.length > 0 ? <div className="management-link-public-list">
         {publicBotLinks.map(item => {
           const key = item.workspaceId + "-" + item.platform;
           return <div className="management-link-public-card" key={key}>
             <div className="management-link-public-card-head"><b>{item.workspaceName}</b><span>{item.platformLabel}</span></div>
-            <div className="management-link-value"><small>لینک اختصاصی مشتریان</small><code dir="ltr">{item.url}</code></div>
+            <div className="management-link-value"><small>لینک عمومی مشتریان — برای ارسال به بازدیدکنندگان</small><code dir="ltr">{item.url}</code></div>
             <div className="management-link-actions">
               <a className="management-link-open" href={item.url} target="_blank" rel="noopener noreferrer">بازکردن ربات <ExternalLink size={14}/></a>
               <button type="button" className="management-link-copy is-primary" onClick={() => void copyValue(item.url, key)}><Copy size={15}/>{copied === key ? "لینک کپی شد" : "کپی لینک مشتری"}</button>
