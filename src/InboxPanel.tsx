@@ -105,8 +105,10 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
   useEffect(()=>{
     const timer=window.setInterval(()=>{
       if(document.visibilityState!=="visible"||sending||saving)return;
-      void load(true);
+      // Refresh only the visible surface: when a conversation is open the
+      // list is behind the modal and does not need a parallel database request.
       if(selected)void loadDetail(selected,true);
+      else void load(true);
     },60000);
     return()=>window.clearInterval(timer);
   },[load,loadDetail,selected,sending,saving]);
