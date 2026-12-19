@@ -1949,10 +1949,13 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const storefrontCategoryIds=new Set(storefrontCategories.map((x:any)=>String(x.id||"").trim()).filter(Boolean));
   const storefrontCategoryNames=new Set(storefrontCategories.map((x:any)=>String(x.name||"").trim()).filter(Boolean));
   const catalog=rawCatalogItems.filter((x:any)=>{
-   if(!x||x.available===false||!x.name||x.type==="service")return false;
+   if(!x||x.available===false||!x.name)return false;
+   // Services are valid storefront destinations too; products without a category belong to the general catalog.
+   if(x.type==="service")return true;
    const categoryId=String(x.categoryId||"").trim(),category=String(x.category||"").trim();
-   return categoryId?storefrontCategoryIds.has(categoryId):Boolean(category&&storefrontCategoryNames.has(category));
-  }).map((x:any)=>({id:String(x.id||""),type:"product",name:String(x.name),description:String(x.description||""),price:String(x.price??x.priceAmount??x.price_amount??x.details?.price??x.details?.priceAmount??x.details?.price_amount??""),priceUnit:String(x.priceUnit??x.price_unit??x.details?.priceUnit??x.details?.price_unit??""),image:String(x.image||""),category:String(x.category||""),details:x.details&&typeof x.details==="object"?x.details:{}}));
+   if(categoryId)return storefrontCategoryIds.has(categoryId);
+   return !category||storefrontCategoryNames.has(category);
+  }).map((x:any)=>({id:String(x.id||""),type:x.type==="service"?"service":"product",name:String(x.name),description:String(x.description||""),price:String(x.price??x.priceAmount??x.price_amount??x.details?.price??x.details?.priceAmount??x.details?.price_amount??""),priceUnit:String(x.priceUnit??x.price_unit??x.details?.priceUnit??x.details?.price_unit??""),image:String(x.image||""),duration:String(x.duration||""),category:String(x.category||""),details:x.details&&typeof x.details==="object"?x.details:{}}));
   const records=Array.isArray(row.module?.records)?row.module.records.filter((x:any)=>x&&typeof x==="object").slice(0,200).map((x:any)=>({...x,description:x.description||[x.transaction,x.propertyType,x.area&&String(x.area)+" متر",x.rooms&&String(x.rooms)+" اتاق",x.specialty,x.doctor&&"پزشک: "+x.doctor,x.duration,x.schedule,x.address].filter(Boolean).join(" · ")})):[];
   let customer:any=null;
   if(customerSession){
