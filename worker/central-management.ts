@@ -300,7 +300,7 @@ async function handlePublicBotMessage(
     return true;
   }
   const workspace=result.rows[0],workspaceId=String(workspace.id),workspaceSlug=String(workspace.slug);
-  await pool.query(`INSERT INTO public.public_bot_sessions(platform,external_user_id,external_chat_id,workspace_id,workspace_slug,display_name,username,last_seen_at)
+  await pool.query(`INSERT INTO public.public_bot_sessions(platform,external_user_id,external_chat_id,workspace_id,workspace_slug,display_name,username,last_seen_at,bot_mode)
     VALUES($1,$2,$3,$4,$5,$6,$7,now(),'public')
     ON CONFLICT(platform,external_user_id) DO UPDATE SET external_chat_id=EXCLUDED.external_chat_id,
       workspace_id=EXCLUDED.workspace_id,workspace_slug=EXCLUDED.workspace_slug,display_name=EXCLUDED.display_name,
