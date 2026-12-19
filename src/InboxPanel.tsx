@@ -71,6 +71,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
     if(!silent)setLoading(true);setError("");
     try{
       const url=new URL("/api/inbox",window.location.origin);
+      if(!silent)url.searchParams.set("sync","1");
       if(statusFilter)url.searchParams.set("status",statusFilter);
       if(channelFilter)url.searchParams.set("channel",channelFilter);
       if(appliedSearch)url.searchParams.set("q",appliedSearch);
@@ -106,7 +107,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       if(document.visibilityState!=="visible"||sending||saving)return;
       void load(true);
       if(selected)void loadDetail(selected,true);
-    },30000);
+    },60000);
     return()=>window.clearInterval(timer);
   },[load,loadDetail,selected,sending,saving]);
 
