@@ -1785,7 +1785,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(request.method==="GET"){
     if(!hasWorkspacePermission(workspace,"reservations.read"))return json({error:"مجوز مشاهده رزروها برای شما فعال نیست."},403);
     const fromDate=url.searchParams.get("from")||"",toDate=url.searchParams.get("to")||"";
-    const dateRangeValid=/^\\d{4}-\\d{2}-\\d{2}$/.test(fromDate)&&/^\\d{4}-\\d{2}-\\d{2}$/.test(toDate)&&toDate>=fromDate&&toDate<=addIsoDays(fromDate,31);
+    const dateRangeValid=/^\d{4}-\d{2}-\d{2}$/.test(fromDate)&&/^\d{4}-\d{2}-\d{2}$/.test(toDate)&&toDate>=fromDate&&toDate<=addIsoDays(fromDate,31);
     // One statement returns the calendar, workspace selector, phone blocks,
     // timezone, and weekly summary. This avoids repeating request/RLS setup
     // for five independent reads on every calendar refresh.
