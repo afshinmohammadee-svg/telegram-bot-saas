@@ -175,6 +175,13 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
     finally{setSending(false);}
   }
 
+  function closeConversation(){
+    detailRequestRef.current++;
+    selectedConversationKeyRef.current="";
+    setSelected(null);setDetail(null);setDetailLoading(false);
+    void load(true);
+  }
+
   async function sendReply(){
     if(!selected||!detail||sending||!draft.trim()||!canReply)return;
     const targetKey=selected.kind+":"+selected.id;
@@ -218,11 +225,11 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
     </div>}
     {!loading&&!error&&<div className="inbox-list-footer"><span>{items.length.toLocaleString("fa-IR")} گفتگو</span><span>{canReply?"امکان پاسخ‌گویی فعال":"مشاهده گفتگوها"}</span></div>}
 
-    {selected&&createPortal(<div className="inbox-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget){detailRequestRef.current++;selectedConversationKeyRef.current="";setSelected(null);setDetail(null);setDetailLoading(false)}}}>
+    {selected&&createPortal(<div className="inbox-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)closeConversation()}}>
       <section className="inbox-modal" role="dialog" aria-modal="true" aria-labelledby="inbox-modal-title" dir="rtl">
         <header className="inbox-modal-head">
           <div><span className={"inbox-channel inbox-channel-"+selected.channel}>{channelLabel(selected.channel)}</span><h2 id="inbox-modal-title">{detail?.conversation.customer||selected.customer||"گفت‌وگو"}</h2><small>{detail?.conversation.username?("@"+detail.conversation.username+" · "):""}{detail?.conversation.account_name||selected.account_name||""}</small></div>
-          <button type="button" aria-label="بستن" onClick={()=>{detailRequestRef.current++;selectedConversationKeyRef.current="";setSelected(null);setDetail(null);setDetailLoading(false)}}><X size={18}/></button>
+          <button type="button" aria-label="بستن" onClick={closeConversation}><X size={18}/></button>
         </header>
         {detail?.conversation.crm_lead_id&&<section className="inbox-crm-link" aria-label="پرونده مشتری در CRM">
           <div><b>پرونده مشتری</b><span>مرحله: {crmStageLabels[detail.conversation.crm_stage||"new"]||"جدید"}{detail.conversation.crm_next_followup_at?" · پیگیری: "+timeLabel(detail.conversation.crm_next_followup_at):""}</span></div>
