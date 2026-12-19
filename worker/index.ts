@@ -4093,13 +4093,19 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       entitlement.available AS has_entitlement,entitlement.features AS entitlement_features
     FROM public.channel_accounts ca
     LEFT JOIN LATERAL (
-      SELECT true AS available,features
-      FROM public.app_get_workspace_entitlements(ca.workspace_id) LIMIT 1
+      SELECT true AS available,base.features,
+        (SELECT p.code='tester' FROM public.workspace_subscriptions s
+         JOIN public.license_plans p ON p.id=s.plan_id
+         WHERE s.workspace_id=ca.workspace_id AND s.status IN ('trialing','active')
+           AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
+           AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
+         ORDER BY s.created_at DESC LIMIT 1) AS is_tester
+      FROM public.app_get_workspace_entitlements(ca.workspace_id) base LIMIT 1
     ) entitlement ON true
     WHERE ca.id=$1 AND ca.channel=$2 AND ca.status='active'`,[accountId,channel]);
   if(!account.rowCount) return json({error:"اتصال پیدا نشد."},404);
   if(!supplied||!constantTimeEqual(await sha256(supplied),String(account.rows[0].webhook_secret_hash))) return json({error:"درخواست وب‌هوک معتبر نیست."},401);
-  const channelEntitlement=account.rows[0].has_entitlement?{features:account.rows[0].entitlement_features&&typeof account.rows[0].entitlement_features==="object"?account.rows[0].entitlement_features:{}}:null;
+  const channelEntitlement=account.rows[0].has_entitlement?{features:{...(account.rows[0].entitlement_features&&typeof account.rows[0].entitlement_features==="object"?account.rows[0].entitlement_features:{}),isTester:account.rows[0].is_tester===true}}:null;
   if(!hasWorkspaceChannel(channelEntitlement,channel))return json({ok:true,auto_reply_skipped:"channel_not_in_plan"});
   // One-time refresh for already-connected accounts so they receive inline button callbacks too.
   if(new Date(account.rows[0].updated_at).getTime()<Date.parse("2026-12-07T05:27:04Z")){
