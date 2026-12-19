@@ -4257,28 +4257,30 @@ body{overflow-x:clip}
 
 
 
-/* Mobile salon tab bar — faithful Tab Style 1 layout, responsive four-item track. */
+/* Mobile salon tab bar — geometry aligned to the original raised-tab pattern. */
 @media(max-width:720px){
   .portal-salon .portal-mobile-bottom-nav{
     position:fixed;z-index:45;right:0;left:0;bottom:0;
-    height:74px;min-height:74px;box-sizing:border-box;
-    padding:0 0 env(safe-area-inset-bottom);
+    height:calc(120px + env(safe-area-inset-bottom));min-height:calc(120px + env(safe-area-inset-bottom));
+    box-sizing:border-box;padding:0 0 env(safe-area-inset-bottom);
     display:flex;align-items:flex-end;justify-content:center;gap:0;
     direction:ltr;isolation:isolate;overflow:visible;
     background:transparent!important;border:0!important;box-shadow:none!important;
   }
   .portal-salon .portal-mobile-bottom-nav:before{
-    content:"";position:absolute;z-index:0;inset:20px 0 0;
+    content:"";position:absolute;z-index:0;left:0;right:0;bottom:env(safe-area-inset-bottom);height:50px;
     background:#fffdfc;border:0;border-top:1px solid #eee1e1;
-    border-radius:20px 20px 0 0;box-shadow:0 -4px 12px #49343e12;
+    border-radius:18px 18px 0 0;box-shadow:0 -4px 12px #49343e12;
   }
-  .portal-salon .portal-mobile-bottom-nav:after{display:none!important;content:none!important}
+  .portal-salon .portal-mobile-bottom-nav:after,
+  .portal-salon .portal-mobile-bottom-nav>button:before,
+  .portal-salon .portal-mobile-bottom-nav>button:after{display:none!important;content:none!important}
   .portal-salon .portal-mobile-bottom-nav>button{
     position:relative;z-index:2;top:1px;left:auto;bottom:auto;
     width:60px;height:50px;min-width:60px;min-height:50px;max-height:50px;
-    flex:0 1 60px;margin:0 5px 0 0;padding:0;
+    flex:0 0 60px;margin:0 5px 0 0;padding:0;
     display:flex;align-items:center;justify-content:center;
-    border:0;border-radius:0;background:#fffdfc!important;
+    border:0;border-radius:50%;background:transparent!important;
     color:#756b70!important;overflow:visible;cursor:pointer;
     transition:top .2s ease-out,width .4s,border-radius .4s,box-shadow .4s;
     -webkit-tap-highlight-color:transparent;
@@ -4286,7 +4288,7 @@ body{overflow-x:clip}
   .portal-salon .portal-mobile-bottom-nav>button:last-of-type{margin-right:0}
   .portal-salon .portal-mobile-bottom-nav>button.active{
     z-index:100;width:60px;height:60px;min-height:60px;max-height:60px;
-    top:-32px;border-radius:100%;background:#a65f70!important;color:#fff!important;
+    top:-32px;border-radius:50%!important;background:#a65f70!important;color:#fff!important;
     box-shadow:0 4px 8px #0003,0 8px 16px #0003;
   }
   .portal-salon .portal-mobile-nav-icon{
@@ -4298,9 +4300,9 @@ body{overflow-x:clip}
   .portal-salon .portal-mobile-nav-icon svg{width:24px;height:24px;stroke-width:1.7}
   .portal-salon .portal-mobile-nav-label{display:none!important}
   .portal-salon .portal-mobile-nav-follow{
-    position:absolute;z-index:1;top:-48px;left:calc(50% - 127.5px);
+    position:absolute;z-index:1;top:22px;left:calc(50% - 127.5px);
     display:block;width:60px;height:60px;flex:0 0 60px;margin:0;
-    border:10px solid #fbf7f5;border-radius:100%;
+    border:10px solid #fbf7f5;border-radius:50%;
     background:#fbf7f5;box-sizing:border-box;pointer-events:none;
     transition:left .4s ease-in,background-color .4s,border-color .4s;
   }
