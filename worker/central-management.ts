@@ -249,13 +249,14 @@ async function sendMessage(platform: Platform, token: string, chatId: string, te
   await callBot(platform, token, "sendMessage", payload);
 }
 
-function publicBotKeyboard(): {text:string}[][] {
-  return [
+function publicBotKeyboard(showManagementSwitch=false): {text:string}[][] {
+  const rows:{text:string}[][]=[
     [{text:"🛍️ محصولات و خدمات"},{text:"📅 خدمات قابل رزرو"}],
     [{text:"🕒 ساعات کاری"},{text:"☎️ تماس با ما"}],
     [{text:"🌐 باز کردن صفحه کسب‌وکار"},{text:"🏠 منوی اصلی"}],
-    [{text:"🔐 ورود به مدیریت کسب‌وکار"}],
   ];
+  if(showManagementSwitch)rows.push([{text:"🔐 ورود به مدیریت کسب‌وکار"}]);
+  return rows;
 }
 function publicStorefrontUrl(env:Env,slug:string) {
   // Public/customer links must use the branded storefront domain, not the internal Worker/auth origin.
@@ -351,7 +352,8 @@ async function handlePublicBotMessage(
         (storefront?"\n\nصفحه کامل کسب‌وکار:\n"+storefront:"");
     }
   }
-  await sendMessage(platform,token,update.chatId,answer,publicBotKeyboard());
+  const managerAccount=await pool.query("SELECT 1 FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+  await sendMessage(platform,token,update.chatId,answer,publicBotKeyboard(Boolean(managerAccount.rowCount)));
   return true;
 }
 
