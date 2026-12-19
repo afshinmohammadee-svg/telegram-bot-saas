@@ -950,7 +950,19 @@ export async function managementWebhook(request: Request, platform: Platform, pa
         }
       }
       await client.query("COMMIT");
-      await sendMessage(platform, token, update.chatId, "اتصال حساب با موفقیت انجام شد. از این پس می‌توانی سفارش‌ها و نوبت‌های فضای کاری خودت را از همین ربات مدیریت کنی.");
+      const linkedWorkspaces=await workspacesForUser(pool,userId);
+      if(linkedWorkspaces.length>1){
+        const selectionKeyboard=linkedWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
+        selectionKeyboard.push([{text:"فضاهای کاری"},{text:"راهنما"}]);
+        const workspaceNames=linkedWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}`).join("\n");
+        await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد.\n\nاین حساب اکنون به پنل شما متصل است. برای مدیریت، یکی از فضاهای کاری زیر را انتخاب کن. فضای کاری محیط مستقل هر کسب‌وکار است و محصولات، سفارش‌ها و تنظیمات آن جداست:\n\n"+workspaceNames,selectionKeyboard);
+      }else if(linkedWorkspaces.length===1){
+        await pool.query("UPDATE public.management_channel_accounts SET active_workspace_id=$3 WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId,linkedWorkspaces[0].id]);
+        const type=await workspaceProfileType(pool,String(linkedWorkspaces[0].id));
+        await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد و فضای کاری «"+linkedWorkspaces[0].name+"» انتخاب شد.\nاز این پس /start را بفرست تا منوی مدیریت کسب‌وکار نمایش داده شود.",managementKeyboard(type));
+      }else{
+        await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد. برای شروع، دستور «ساخت فضای کاری نام کسب‌وکار» را بفرست.");
+      }
       return json({ ok: true, linked: true });
     } catch (error) {
       await client.query("ROLLBACK").catch(() => undefined);
@@ -1019,7 +1031,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       const activeId=String(current.rows[0]?.active_workspace_id||"");
       const list=availableWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}${String(item.id)===activeId?" ✓ (فعال)":""}`).join("\n");
       const selectionKeyboard=availableWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
-      selectionKeyboard.push([{text:"بازگشت به مدیریت"}]);
+      selectionKeyboard.push([{text:"🏠 منوی اصلی"}]);
       await sendMessage(platform,token,update.chatId,"🏢 انتخاب فضای کاری\n\nفضای کاری یعنی محیط مستقل هر کسب‌وکار؛ محصولات، سفارش‌ها، نوبت‌ها و تنظیمات هر فضا جدا نگهداری می‌شود.\n\nفضای فعال فعلی با ✓ مشخص شده است. با زدن دکمه مربوط به کسب‌وکار، عملیات مدیریتی به همان فضا منتقل می‌شود.\n\n"+list,selectionKeyboard);
     }
     return json({ok:true,workspaceList:true});
@@ -1036,7 +1048,10 @@ export async function managementWebhook(request: Request, platform: Platform, pa
         return json({ok:true,workspaceSelected:false});
       }
       const type=await workspaceProfileType(pool,String(selected.id));
-      await sendMessage(platform,token,update.chatId,`فضای کاری فعال به «${selected.name}» تغییر کرد.\nاز این پس همه عملیات مدیریتی، محصولات، سفارش‌ها و نوبت‌ها روی همین فضا انجام می‌شود.`,managementKeyboard(type));
+      const nextKeyboard=managementKeyboard(type);
+      const publicSession=await pool.query("SELECT 1 FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+      if(publicSession.rowCount)nextKeyboard.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
+      await sendMessage(platform,token,update.chatId,`فضای کاری فعال به «${selected.name}» تغییر کرد.\nاز این پس همه عملیات مدیریتی، محصولات، سفارش‌ها و نوبت‌ها روی همین فضا انجام می‌شود.`,nextKeyboard);
     }
     return json({ok:true,workspaceSelected:Boolean(selected)});
   }
