@@ -1962,7 +1962,6 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const result=await pool.query("SELECT w.id AS workspace_id,w.name AS workspace_name,b.business_name,b.template_key,b.config,p.configuration AS module FROM public.workspaces w JOIN LATERAL(SELECT business_name,template_key,config FROM public.bots WHERE workspace_id=w.id ORDER BY updated_at DESC LIMIT 1)b ON true LEFT JOIN LATERAL(SELECT configuration FROM public.business_profiles WHERE workspace_id=w.id AND is_active=true ORDER BY updated_at DESC LIMIT 1)p ON true WHERE w.slug=$1 LIMIT 1",[slug]);
   if(!result.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
   const row=result.rows[0],config=row.config||{},data=config.businessData||{},info=data.businessInfo||{},workspaceId=String(row.workspace_id);
-  const entitlement=await workspaceEntitlements(pool,workspaceId);
   const canOrder=hasWorkspaceFeature(entitlement,"orders");
   if(url.searchParams.get("action")==="slots"){
    if(!data?.booking?.enabled)return json({error:"نوبت‌دهی آنلاین فعال نیست."},403);
@@ -2326,7 +2325,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   if(!saved.rowCount)return json({error:"ابتدا از بخش «دستیار من» یک دستیار بساز."},404);
   return json({success:true,message:"اطلاعات کسب‌وکار ذخیره شد و به هوش مصنوعی متصل شد."});
 }
-async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl=""){
+async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl="",entitlement:WorkspaceEntitlement|null){
   // Fetch the bot, workspace slug, and matching vertical profile in one round trip.
   // This helper runs on every inbound message, so three independent reads here
   // multiplied Hyperdrive usage across all connected channels.
@@ -2786,12 +2785,12 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند آزمایش دستیار را اجرا کند."},403);
   const workspaceId=workspace.id;
-  const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
+  const entitlement=await workspaceEntitlements(pool,workspaceId);
+  const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL,entitlement);
   if(body.selfTest===true)return json({success:true,diagnostics:runBusinessAssistantSelfTests(businessData)});
   const directFact=buildBusinessFactReply(businessData,prompt);
   if(directFact)return json({success:true,answer:directFact.answer,decision:"business_data_fact",modelCalled:false,confidence:1,knowledgeSources:[],diagnostics:{industry:businessData?.verticalModuleType||"general",catalogItems:Array.isArray(businessData?.catalogItems)?businessData.catalogItems.length:0}});
   if(isCatalogListRequest(prompt))return json({success:true,answer:"هنوز محصول فعالی در کاتالوگ این کسب‌وکار ثبت نشده است.",decision:"business_data_fact",modelCalled:false,confidence:1,knowledgeSources:[]});
-  const entitlement=await workspaceEntitlements(pool,workspaceId);
   if(!entitlement)return json({error:"برای آزمایش هوش مصنوعی ابتدا اشتراک فعال کن."},402);
   if(!hasWorkspaceFeature(entitlement,"aiReplies"))return json({error:"هوش مصنوعی در پلن فعلی فعال نیست."},403);
   const inputLimit=configuredEntitlementLimit(entitlement,"ai_input_characters_max");
@@ -3433,7 +3432,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const incomingText=String(quickMapResult.rows[0]?.quick_replies?.[quickPayload]||textBody);
       const takeover=await pool.query("SELECT ai_paused FROM public.channel_conversations WHERE id=$1",[conversationId]);
       if(takeover.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;continue;}
-      const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
+      const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL,channelEntitlement);
       const resolvedMenuAction=resolveBusinessMenuAction(businessData,incomingText);
       const commandText=resolvedMenuAction?.commandText||incomingText;
       const catalogReply=await handleBusinessCatalog(pool,conversationId,commandText,businessData,resolvedMenuAction?.actionType==="catalog_category"?String(resolvedMenuAction.sourceId||""):"");
@@ -3443,7 +3442,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const bookingReply=(businessFactRequest||catalogReply||orderReply)?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,commandText,businessData,env);
       const menuReply=bookingReply||orderReply||catalogReply||businessFactRequest||resolvedMenuAction?null:await handleBusinessMenu(pool,conversationId,commandText,businessData);
       const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-      const aiEntitlement=await workspaceEntitlements(pool,workspaceId);
+      const aiEntitlement=channelEntitlement;
       let answer=resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
       if(!answer&&ai.rows[0]?.enabled&&hasWorkspaceFeature(aiEntitlement,"aiReplies")){
         try{
@@ -4049,7 +4048,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
   const takeover=await pool.query("SELECT ai_paused FROM public.channel_conversations WHERE id=$1",[conversationId]);
   if(takeover.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
-  const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL);
+  const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL,channelEntitlement);
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const normalizedIncoming=normalizeBookingText(message.text);
   const resolvedMenuAction=resolveBusinessMenuAction(businessData,message.text);
@@ -4110,7 +4109,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(selected)answer=selected.description||("گزینه «"+selected.title+"» انتخاب شد.");
   }
   const ai=await pool.query("SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-  const aiEntitlement=await workspaceEntitlements(pool,workspaceId);
+  const aiEntitlement=channelEntitlement;
   const hasAiEntitlement=hasWorkspaceFeature(aiEntitlement,"aiReplies");
   const freeGroupReply=Boolean(groupRepliesEnabled&&!hasAiEntitlement);
   const shouldUseAi=Boolean(ai.rows[0]?.enabled||groupRepliesEnabled);
