@@ -4086,3 +4086,19 @@ body{overflow-x:clip}
  .management-link-action-row{grid-template-columns:1fr}
  .management-link-action-row .management-link-value,.management-link-action-row .management-link-copy,.management-link-action-row .management-link-open{width:100%;min-width:0}
 }
+
+/* QR image actions: clear, full-width download affordance. */
+.portal-modal-bg .portal-modal .portal-wizard-public-result>.portal-wizard-qr-download{
+  display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;
+  padding:10px 14px;border:1px solid #4338ca;border-radius:11px;background:#4338ca;
+  color:#fff;font-size:13px;font-weight:800;text-decoration:none;box-shadow:0 3px 9px #4338ca26;
+}
+.portal-modal-bg .portal-modal .portal-wizard-public-result>.portal-wizard-qr-download:hover{
+  background:#3730a3;color:#fff;transform:translateY(-1px);
+}
+.portal-modal-bg .portal-modal .portal-wizard-public-result>img{
+  width:280px;height:280px;
+}
+@media(max-width:620px){
+  .portal-modal-bg .portal-modal .portal-wizard-public-result>.portal-wizard-qr-download{width:100%}
+}
