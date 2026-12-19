@@ -1746,11 +1746,12 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     const fromDate=url.searchParams.get("from")||"",toDate=url.searchParams.get("to")||"";
     const dateRangeValid=/^\d{4}-\d{2}-\d{2}$/.test(fromDate)&&/^\d{4}-\d{2}-\d{2}$/.test(toDate)&&toDate>=fromDate&&toDate<=addIsoDays(fromDate,31);
     const resultQuery=dateRangeValid
-      ?pool.query("SELECT id,service_id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 AND starts_at >= $2 AND starts_at < $3 ORDER BY starts_at ASC LIMIT 1000",[workspaceId,localDateTimeToUtc(fromDate,"00:00",timezone).toISOString(),localDateTimeToUtc(addIsoDays(toDate,1),"00:00",timezone).toISOString()])
-      :pool.query("SELECT id,service_id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,created_at FROM public.business_reservations WHERE workspace_id=$1 ORDER BY starts_at DESC LIMIT 500",[workspaceId]);
-    const [result,workspaces]=await Promise.all([
+      ?pool.query("SELECT r.id,r.service_id,r.customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,r.status,r.channel,r.resource_id,r.resource_name,r.resource_ids,r.buffer_before_minutes,r.buffer_after_minutes,r.created_at,r.confirmation_mode,r.deposit_amount_minor,r.deposit_status,r.deposit_reference,r.deposit_submitted_at,r.deposit_reviewed_at,r.deposit_reviewed_by,r.deposit_review_note,u.name AS deposit_reviewed_by_name FROM public.business_reservations r LEFT JOIN public.\"user\" u ON u.id=r.deposit_reviewed_by WHERE r.workspace_id=$1 AND r.starts_at >= $2 AND r.starts_at < $3 ORDER BY r.starts_at ASC LIMIT 1000",[workspaceId,localDateTimeToUtc(fromDate,"00:00",timezone).toISOString(),localDateTimeToUtc(addIsoDays(toDate,1),"00:00",timezone).toISOString()])
+      :pool.query("SELECT r.id,r.service_id,r.customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,r.status,r.channel,r.resource_id,r.resource_name,r.resource_ids,r.buffer_before_minutes,r.buffer_after_minutes,r.created_at,r.confirmation_mode,r.deposit_amount_minor,r.deposit_status,r.deposit_reference,r.deposit_submitted_at,r.deposit_reviewed_at,r.deposit_reviewed_by,r.deposit_review_note,u.name AS deposit_reviewed_by_name FROM public.business_reservations r LEFT JOIN public.\"user\" u ON u.id=r.deposit_reviewed_by WHERE r.workspace_id=$1 ORDER BY r.starts_at DESC LIMIT 500",[workspaceId]);
+    const [result,workspaces,phoneBlocks]=await Promise.all([
       resultQuery,
-      pool.query(`SELECT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1 WHERE (w.owner_user_id=$1 OR m.user_id=$1) AND (m.role IS NULL OR m.role=ANY($2::text[])) ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at`,[session.user.id,["owner","admin","operator","viewer"]])
+      pool.query(`SELECT w.id,w.name FROM public.workspaces w LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1 WHERE (w.owner_user_id=$1 OR m.user_id=$1) AND (m.role IS NULL OR m.role=ANY($2::text[])) ORDER BY CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at`,[session.user.id,["owner","admin","operator","viewer"]]),
+      hasWorkspacePermission(workspace,"reservations.manage")?pool.query("SELECT id,phone,reason,created_at,expires_at FROM public.reservation_phone_blocks WHERE workspace_id=$1 AND active=true AND (expires_at IS NULL OR expires_at>now()) ORDER BY created_at DESC LIMIT 200",[workspaceId]):Promise.resolve({rows:[]})
     ]);
     const localToday=localDateInZone(new Date(),timezone),weekday=new Date(localToday+"T12:00:00Z").getUTCDay(),weekStart=addIsoDays(localToday,-((weekday+1)%7)),weekEnd=addIsoDays(weekStart,7);
     const rangeStart=localDateTimeToUtc(weekStart,"00:00",timezone),rangeEnd=localDateTimeToUtc(weekEnd,"00:00",timezone);
@@ -1759,11 +1760,24 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     const counts:Record<string,number>={requested:0,confirmed:0,cancelled:0,completed:0};
     let bookedMinutes=0;for(const row of weekly.rows){counts[String(row.status)]=Number(row.count)||0;if(String(row.status)!=="cancelled")bookedMinutes+=Number(row.minutes)||0;}
     const weeklyReport={weekStart,weekEnd,total:Object.values(counts).reduce((a,b)=>a+b,0),pending:counts.requested,confirmed:counts.confirmed,cancelled:counts.cancelled,completed:counts.completed,bookedMinutes};
-    return json({reservations:result.rows,canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:workspaces.rows,timezone,weeklyReport});
+    return json({reservations:result.rows,phoneBlocks:phoneBlocks.rows,canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:workspaces.rows,timezone,weeklyReport});
   }
   if(request.method==="POST"){
-    if(!hasWorkspacePermission(workspace,"reservations.manage"))return json({error:"مجوز ثبت نوبت برای شما فعال نیست."},403);
+    if(!hasWorkspacePermission(workspace,"reservations.manage"))return json({error:"مجوز مدیریت نوبت‌ها برای شما فعال نیست."},403);
     let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+    if(body.action==="block_phone"||body.action==="unblock_phone"){
+      const phone=normalizeIranMobile(String(body.phone||"")),reason=typeof body.reason==="string"?body.reason.trim().slice(0,500):"";
+      if(!phone)return json({error:"شماره موبایل معتبر وارد کن."},400);
+      if(body.action==="unblock_phone"){
+        const result=await pool.query("UPDATE public.reservation_phone_blocks SET active=false WHERE workspace_id=$1 AND phone=$2 AND active=true RETURNING id",[workspaceId,phone]);
+        return json({success:true,unblocked:result.rowCount>0});
+      }
+      const days=Number(body.days),expiresAt=Number.isInteger(days)&&days>0&&days<=365?new Date(Date.now()+days*86400000).toISOString():null;
+      const updated=await pool.query("UPDATE public.reservation_phone_blocks SET reason=$3,created_by=$4,created_at=now(),expires_at=$5 WHERE workspace_id=$1 AND phone=$2 AND active=true RETURNING id",[workspaceId,phone,reason,session.user.id,expiresAt]);
+      const result=updated.rowCount?updated:await pool.query("INSERT INTO public.reservation_phone_blocks(workspace_id,phone,reason,created_by,expires_at) VALUES($1,$2,$3,$4,$5) RETURNING id",[workspaceId,phone,reason,session.user.id,expiresAt]);
+      await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'reservation.phone_blocked',$2::jsonb)",[session.user.id,JSON.stringify({workspaceId,phone,reason,expiresAt})]);
+      return json({success:true,block:result.rows[0]});
+    }
     const customerName=typeof body.customerName==="string"?body.customerName.trim().slice(0,120):"",customerPhone=typeof body.customerPhone==="string"?body.customerPhone.trim().slice(0,40):"",serviceId=typeof body.serviceId==="string"?body.serviceId:"",date=typeof body.date==="string"?body.date:"",time=typeof body.time==="string"?body.time:"",notes=typeof body.notes==="string"?body.notes.trim().slice(0,1000):"";
     if(customerName.length<2||!/^\+?[0-9۰-۹٠-٩ ()-]{7,24}$/.test(customerPhone)||!serviceId||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return json({error:"نام، شماره تماس، خدمت، تاریخ و ساعت را درست وارد کن."},400);
     const profile=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
@@ -1792,6 +1806,20 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
   if(!hasWorkspacePermission(workspace,"reservations.manage"))return json({error:"مجوز مدیریت رزروها برای شما فعال نیست."},403);
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  if(body.action==="review_deposit"){
+    const id=typeof body.id==="string"?body.id:"",decision=body.decision==="approved"?"approved":body.decision==="rejected"?"rejected":"",reviewNote=typeof body.note==="string"?body.note.trim().slice(0,500):"";
+    if(!/^[0-9a-f-]{36}$/i.test(id)||!decision)return json({error:"شناسه نوبت یا نتیجه بررسی معتبر نیست."},400);
+    const current=await pool.query("SELECT id,status,deposit_status,deposit_amount_minor,customer_name,customer_phone,service_name,starts_at FROM public.business_reservations WHERE id=$1 AND workspace_id=$2 LIMIT 1",[id,workspaceId]);
+    if(!current.rowCount)return json({error:"نوبت پیدا نشد."},404);
+    if(current.rows[0].deposit_status!=="submitted")return json({error:"فقط رسیدهای ارسال‌شده قابل بررسی هستند."},409);
+    const nextStatus=decision==="approved"&&current.rows[0].status==="requested"?"confirmed":String(current.rows[0].status);
+    const updated=await pool.query("UPDATE public.business_reservations SET deposit_status=$3,deposit_reviewed_at=now(),deposit_reviewed_by=$4,deposit_review_note=$5,status=$6,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status='submitted' RETURNING id,status,deposit_status,deposit_reviewed_at,deposit_reviewed_by,deposit_review_note",[id,workspaceId,decision,session.user.id,reviewNote,nextStatus]);
+    if(!updated.rowCount)return json({error:"رسید هم‌زمان بررسی شده است؛ فهرست را تازه‌سازی کن."},409);
+    await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,$4,$5::jsonb)",[workspaceId,id,session.user.id,decision==="approved"?"deposit_approved":"deposit_rejected",JSON.stringify({note:reviewNote,previousStatus:current.rows[0].status,nextStatus})]);
+    const message=decision==="approved"?"بیعانه نوبت شما تأیید شد و نوبت قطعی شد.":"رسید بیعانه نوبت شما تأیید نشد."+(reviewNote?" توضیح: "+reviewNote:"")+" لطفاً با مجموعه تماس بگیر.";
+    try{await notifyCustomerByPhone(pool,env,workspaceId,String(current.rows[0].customer_phone||""),message)}catch(error){console.error("Deposit review customer notification failed",error)}
+    return json({success:true,reservation:updated.rows[0]});
+  }
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
   const current=await pool.query(`SELECT r.id,r.status,r.channel,r.conversation_id,r.external_customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id,(SELECT b.config->'businessData'->'businessInfo'->>'timezone' FROM public.bots b WHERE b.workspace_id=r.workspace_id ORDER BY b.updated_at DESC LIMIT 1) AS timezone
@@ -1803,6 +1831,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(!canTransitionReservationStatus(String(reservation.status),status))return json({error:"تغییر وضعیت از حالت فعلی مجاز نیست.",currentStatus:reservation.status},409);
   const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND status=$4 RETURNING id,status",[id,workspaceId,status,reservation.status]);
   if(!updated.rowCount)return json({error:"وضعیت رزرو هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کن."},409);
+  await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,'status_changed',$4::jsonb)",[workspaceId,id,session.user.id,JSON.stringify({from:reservation.status,to:status})]);
   let notificationSent=false;
   if(["confirmed","cancelled"].includes(status)){
     const message="وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\nخدمت: "+reservation.service_name+"\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at));
