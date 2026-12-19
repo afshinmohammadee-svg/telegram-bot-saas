@@ -329,7 +329,10 @@ async function handlePublicBotMessage(
     answer=lines.length?"فهرست محصولات و خدمات "+businessName+":\n\n"+lines.join("\n\n"):"هنوز محصول یا خدمتی برای نمایش ثبت نشده است.";
     if(storefront)answer+="\n\nبرای مشاهده همه موارد و ثبت سفارش:\n"+storefront;
   }else if(/^(?:📅\s*)?(?:خدمات قابل رزرو|خدمات رزرو|نوبت|رزرو)$/.test(normalized)){
-    answer=services.length?"خدمات قابل رزرو:\n\n"+services.slice(0,18).map((item:any)=>"• "+String(item.name)+(item.duration?" — "+item.duration+" دقیقه":"")+(item.price?" — "+item.price+" "+String(item.priceUnit||""):"")).join("\n"):"در حال حاضر خدمتی برای رزرو آنلاین ثبت نشده است.";
+    answer=services.length?"خدمات قابل رزرو:\n\n"+services.slice(0,18).map((item:any)=>{
+      const itemUrl=publicStorefrontItemUrl(env,workspaceSlug,String(item.id||""));
+      return "• "+String(item.name)+(item.duration?" — "+item.duration+" دقیقه":"")+(item.price?" — "+item.price+" "+String(item.priceUnit||""):"")+(itemUrl?"\n"+itemUrl:"");
+    }).join("\n\n"):"در حال حاضر خدمتی برای رزرو آنلاین ثبت نشده است.";
     if(storefront)answer+="\n\nبرای مشاهده زمان‌های آزاد و ثبت نوبت:\n"+storefront;
   }else if(/^(?:🕒\s*)?(?:ساعات کاری|ساعت کاری|زمان فعالیت)$/.test(normalized)){
     answer=hours.length?"ساعات کاری "+businessName+":\n"+hours.map((item:any)=>String(item.day||"")+" — "+String(item.open||"")+" تا "+String(item.close||"")).join("\n"):"ساعات کاری هنوز ثبت نشده است.";
@@ -341,10 +344,12 @@ async function handlePublicBotMessage(
   }else{
     const selected=items.find((item:any)=>normalizeText(String(item.name||""))===normalized);
     if(selected){
+      const selectedUrl=publicStorefrontItemUrl(env,workspaceSlug,String(selected.id||""));
       answer=String(selected.name)+"\n"+String(selected.description||"").trim()+
         (selected.price?"\nقیمت: "+selected.price+" "+String(selected.priceUnit||""):"")+
         (selected.duration?"\nمدت: "+selected.duration+" دقیقه":"")+
-        (storefront?"\n\nبرای ثبت سفارش یا رزرو:\n"+storefront:"");
+        (selectedUrl?"\n\nمشاهده همین مورد و ثبت سفارش یا رزرو:\n"+selectedUrl:"");
+      if(storefront&&!selectedUrl)answer+="\n\nصفحه کامل کسب‌وکار:\n"+storefront;
     }else{
       const knowledge=(Array.isArray(data.knowledgeItems)?data.knowledgeItems:[]).find((item:any)=>item?.enabled!==false&&item?.title&&item?.content&&normalizeText(String(item.title)).includes(normalized));
       answer=knowledge?String(knowledge.content).slice(0,3000):
