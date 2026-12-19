@@ -964,7 +964,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       }
       const linkedWorkspaces=await workspacesForUser(pool,userId);
       if(linkedWorkspaces.length>1){
-        const selectionKeyboard=linkedWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
+        const selectionKeyboard=linkedWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1} — ${item.name}`}]);
         selectionKeyboard.push([{text:"فضاهای کاری"},{text:"راهنما"}]);
         const workspaceNames=linkedWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}`).join("\n");
         await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد.\n\nاین حساب اکنون به پنل شما متصل است. برای مدیریت، یکی از فضاهای کاری زیر را انتخاب کن. فضای کاری محیط مستقل هر کسب‌وکار است و محصولات، سفارش‌ها و تنظیمات آن جداست:\n\n"+workspaceNames,selectionKeyboard);
@@ -1052,7 +1052,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   }
   const availableWorkspaces=await workspacesForUser(pool,userId);
   const listCommand=/^(?:🏢\s*)?(?:فضاهای کاری|فضاهای‌کاری|workspace(?:s)?)$/.test(normalized);
-  const selectMatch=normalized.match(/^(?:انتخاب|تغییر) فضای کاری\s+(\d+)$/);
+  const selectMatch=normalized.match(/^(?:انتخاب|تغییر) فضای کاری\s+(\d+)(?:\s*[—–-]\s*.+)?$|^workspace\s+(\d+)$|^(\d+)$/);
   if(listCommand){
     if(!availableWorkspaces.length){
       await sendMessage(platform,token,update.chatId,"هنوز فضای کاری نداری. برای شروع این دستور را بفرست:\nساخت فضای کاری نام کسب‌وکار");
@@ -1060,14 +1060,14 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       const current=await pool.query("SELECT active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
       const activeId=String(current.rows[0]?.active_workspace_id||"");
       const list=availableWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}${String(item.id)===activeId?" ✓ (فعال)":""}`).join("\n");
-      const selectionKeyboard=availableWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
+      const selectionKeyboard=availableWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1} — ${item.name}`}]);
       selectionKeyboard.push([{text:"🏠 منوی اصلی"}]);
       await sendMessage(platform,token,update.chatId,"🏢 انتخاب فضای کاری\n\nفضای کاری یعنی محیط مستقل هر کسب‌وکار؛ محصولات، سفارش‌ها، نوبت‌ها و تنظیمات هر فضا جدا نگهداری می‌شود.\n\nفضای فعال فعلی با ✓ مشخص شده است. با زدن دکمه مربوط به کسب‌وکار، عملیات مدیریتی به همان فضا منتقل می‌شود.\n\n"+list,selectionKeyboard);
     }
     return json({ok:true,workspaceList:true});
   }
   if(selectMatch){
-    const index=Number(selectMatch[1])-1;
+    const requestedIndex=selectMatch[1]||selectMatch[2]||selectMatch[3];\n    const index=Number(requestedIndex)-1;
     const selected=availableWorkspaces[index];
     if(!selected){
       await sendMessage(platform,token,update.chatId,"شماره فضای کاری معتبر نیست. برای مشاهده فهرست، «فضاهای کاری» را بفرست.");
@@ -1081,7 +1081,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       const nextKeyboard=managementKeyboard(type);
       const publicSession=await pool.query("SELECT 1 FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
       if(publicSession.rowCount)nextKeyboard.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
-      await sendMessage(platform,token,update.chatId,`فضای کاری فعال به «${selected.name}» تغییر کرد.\nاز این پس همه عملیات مدیریتی، محصولات، سفارش‌ها و نوبت‌ها روی همین فضا انجام می‌شود.`,nextKeyboard);
+      await sendMessage(platform,token,update.chatId,`✓ فضای کاری فعال شد: «${selected.name}»\nاز این لحظه همه عملیات مدیریتی، فهرست محصولات، سفارش‌ها، نوبت‌ها و تنظیمات فقط برای همین کسب‌وکار انجام می‌شود.`,nextKeyboard);
     }
     return json({ok:true,workspaceSelected:Boolean(selected)});
   }
