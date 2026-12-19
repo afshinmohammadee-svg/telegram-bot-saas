@@ -114,4 +114,33 @@ CREATE POLICY business_reservation_events_insert ON public.business_reservation_
       )
     )
   );
+
+-- Bind a public reservation to the customer whose verified session is active.
+ALTER POLICY business_reservations_insert ON public.business_reservations
+  WITH CHECK (
+    app_can_operate_workspace(workspace_id)
+    OR (
+      conversation_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM public.channel_conversations cc
+        WHERE cc.id=business_reservations.conversation_id
+          AND cc.workspace_id=business_reservations.workspace_id
+          AND app_can_operate_conversation(cc.id)
+      )
+    )
+    OR (
+      channel='web'
+      AND app_can_public_storefront_workspace(workspace_id)
+      AND (customer_id IS NULL OR app_can_access_customer(customer_id))
+      AND (
+        app_can_submit_storefront_request(workspace_id,NULL::uuid,conversation_id)
+        OR EXISTS (
+          SELECT 1 FROM public.public_storefront_customers c
+          WHERE c.workspace_id=business_reservations.workspace_id
+            AND c.phone=business_reservations.customer_phone
+            AND app_can_access_customer(c.id)
+        )
+      )
+    )
+  );
 GRANT SELECT,INSERT ON public.business_reservation_events TO app_preview_runtime;
