@@ -1962,6 +1962,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const result=await pool.query("SELECT w.id AS workspace_id,w.name AS workspace_name,b.business_name,b.template_key,b.config,p.configuration AS module FROM public.workspaces w JOIN LATERAL(SELECT business_name,template_key,config FROM public.bots WHERE workspace_id=w.id ORDER BY updated_at DESC LIMIT 1)b ON true LEFT JOIN LATERAL(SELECT configuration FROM public.business_profiles WHERE workspace_id=w.id AND is_active=true ORDER BY updated_at DESC LIMIT 1)p ON true WHERE w.slug=$1 LIMIT 1",[slug]);
   if(!result.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
   const row=result.rows[0],config=row.config||{},data=config.businessData||{},info=data.businessInfo||{},workspaceId=String(row.workspace_id);
+  const entitlement=await workspaceEntitlements(pool,workspaceId);
   const canOrder=hasWorkspaceFeature(entitlement,"orders");
   if(url.searchParams.get("action")==="slots"){
    if(!data?.booking?.enabled)return json({error:"نوبت‌دهی آنلاین فعال نیست."},403);
@@ -2348,7 +2349,6 @@ async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl="",e
   const templateKey=String(row.template_key||"general");
   const slug=String(row.slug||"");
   const storefrontUrl=slug&&appUrl?new URL("/s/"+slug,appUrl).toString():"";
-  const entitlement=await workspaceEntitlements(pool,workspaceId);
   const canOrder=hasWorkspaceFeature(entitlement,"orders");
   return {...data,storefrontUrl,canOrder,businessInfo:{...info,name:info.name||row.business_name||""},verticalModule:row.vertical_configuration||{},verticalModuleType:templateKey};
 }
