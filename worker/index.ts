@@ -1832,7 +1832,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
       SELECT
         (SELECT data FROM profile) AS business_data,
         (SELECT zone FROM timezone) AS timezone,
-        COALESCE((SELECT json_agg(to_jsonb(reservations) ORDER BY reservations.starts_at ASC) FROM reservations),'[]'::json) AS reservations,
+        COALESCE((SELECT json_agg(to_jsonb(reservations) ORDER BY CASE WHEN $4::boolean THEN reservations.starts_at END ASC NULLS LAST,CASE WHEN NOT $4::boolean THEN reservations.starts_at END DESC NULLS LAST) FROM reservations),'[]'::json) AS reservations,
         COALESCE((SELECT json_agg(json_build_object('id',workspaces.id,'name',workspaces.name) ORDER BY workspaces.owner_order,workspaces.created_at) FROM workspaces),'[]'::json) AS workspaces,
         COALESCE((SELECT json_agg(json_build_object('id',phone_blocks.id,'phone',phone_blocks.phone,'reason',phone_blocks.reason,'created_at',phone_blocks.created_at,'expires_at',phone_blocks.expires_at) ORDER BY phone_blocks.created_at DESC) FROM phone_blocks),'[]'::json) AS phone_blocks,
         (SELECT json_build_object(
