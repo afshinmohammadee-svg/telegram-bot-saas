@@ -978,16 +978,16 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   }
   const linked = await pool.query("SELECT user_id,active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
   if (!linked.rowCount) {
+    if(switchToManagement){
+      await sendMessage(platform,token,update.chatId,"این حساب هنوز به پنل مدیریت متصل نیست. وارد پنل کسب‌وکار شو، بخش «اتصال حساب مدیر به ربات مدیریت مرکزی» را باز کن و کد یک‌بارمصرف را بساز؛ سپس دستور اتصال را همین‌جا بفرست.",publicBotKeyboard());
+      return json({ok:true,linked:false,managementLinkRequired:true});
+    }
     const publicSession = await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
     if(publicSession.rowCount){
       await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
       return json({ok:true,publicBusiness:true});
     }
-    if(switchToManagement){
-      await sendMessage(platform,token,update.chatId,"این حساب هنوز به پنل مدیریت متصل نیست. وارد پنل کسب‌وکار شو، بخش «اتصال ربات مدیریت مرکزی» را باز کن و کد یک‌بارمصرف را بساز؛ سپس دستور اتصال را همین‌جا بفرست.");
-    }else{
-      await sendMessage(platform, token, update.chatId, "برای استفاده از ربات عمومی، لینک اختصاصی کسب‌وکار را باز کن. برای مدیریت کسب‌وکار خودت، ابتدا حساب پیام‌رسان را از پنل به ربات مدیریت مرکزی متصل کن.");
-    }
+    await sendMessage(platform, token, update.chatId, "برای استفاده از ربات عمومی، لینک اختصاصی کسب‌وکار را باز کن. برای مدیریت کسب‌وکار خودت، ابتدا حساب پیام‌رسان را از پنل به ربات مدیریت مرکزی متصل کن.");
     return json({ ok: true, linked: false });
   }
   const userId=String(linked.rows[0].user_id);
