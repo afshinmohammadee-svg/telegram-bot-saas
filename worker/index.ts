@@ -2354,7 +2354,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   const workspaceId=workspace.id;
   if(request.method==="GET"){
-    const result=await pool.query(\`WITH base AS MATERIALIZED (
+    const result=await pool.query(`WITH base AS MATERIALIZED (
         SELECT features,max_bots,max_menus,max_visitors
         FROM public.app_get_workspace_entitlements($1) LIMIT 1
       ), active_plan AS MATERIALIZED (
@@ -2378,7 +2378,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
       LEFT JOIN LATERAL (
         SELECT id,config->'businessData' AS business_data,template_key
         FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1
-      ) bot ON true\`,[workspaceId]);
+      ) bot ON true`,[workspaceId]);
     const row=result.rows[0]||{};
     const hasBot=Boolean(row.bot_id);
     let businessData=row.business_data||null;
