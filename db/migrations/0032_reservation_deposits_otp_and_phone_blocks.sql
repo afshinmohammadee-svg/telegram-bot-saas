@@ -28,6 +28,23 @@ CREATE INDEX IF NOT EXISTS business_reservations_deposit_review_idx
   ON public.business_reservations(workspace_id,deposit_status,starts_at)
   WHERE deposit_status IN ('pending','submitted','rejected');
 
+-- Customers may submit a payment reference only for their own verified reservation.
+DROP POLICY IF EXISTS business_reservations_customer_deposit_update ON public.business_reservations;
+CREATE POLICY business_reservations_customer_deposit_update ON public.business_reservations
+  FOR UPDATE
+  USING (
+    channel='web'
+    AND customer_id IS NOT NULL
+    AND app_can_access_customer(customer_id)
+    AND deposit_status IN ('pending','rejected')
+  )
+  WITH CHECK (
+    channel='web'
+    AND customer_id IS NOT NULL
+    AND app_can_access_customer(customer_id)
+    AND deposit_status='submitted'
+  );
+
 CREATE TABLE IF NOT EXISTS public.reservation_phone_blocks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   workspace_id uuid NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
