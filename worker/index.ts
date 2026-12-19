@@ -20,6 +20,7 @@ interface Env {
 }
 const AUTH_CONTEXT_TIMEOUT_MS = 10_000;
 
+type DbRequestMetrics = { method:string; route:string; startedAt:number; logicalQueries:number; hyperdriveStatements:number; failures:number };
 type RlsRequestContext = {
   userId?: string;
   publicSlug?: string;
@@ -39,13 +40,27 @@ type RlsRequestContext = {
 };
 const requestRlsContexts = new WeakMap<object, RlsRequestContext>();
 const authRlsContexts = new WeakMap<object, RlsRequestContext>();
+const requestDbMetrics = new WeakMap<object, DbRequestMetrics>();
+function recordDbStatement(context:RlsRequestContext){const metrics=requestDbMetrics.get(context);if(metrics)metrics.hyperdriveStatements+=1;}
+function recordDbLogicalQuery(context:RlsRequestContext){const metrics=requestDbMetrics.get(context);if(metrics)metrics.logicalQueries+=1;}
+function recordDbFailure(context:RlsRequestContext){const metrics=requestDbMetrics.get(context);if(metrics)metrics.failures+=1;}
 
+function safeDbRoute(path: string) {
+  const patterns: Array<[RegExp,string]> = [
+    [/^\\/api\\/webhooks\\/(telegram|bale|rubika)\\/[^/]+(?:\\/[^/]+)?$/i, "/api/webhooks/$1/:account"],
+    [/^\\/api\\/management\\/webhook\\/(bale|rubika)\\/[^/]+\\/[^/]+$/i, "/api/management/webhook/$1/:account/:secret"],
+    [/^\\/api\\/inbox\\/(channel|legacy)\\/[^/]+$/i, "/api/inbox/$1/:conversation"],
+  ];
+  for (const [pattern,label] of patterns) if(pattern.test(path)) return path.replace(pattern,label);
+  return path.replace(/\\/[0-9a-f]{8}-[0-9a-f-]{27,}\\b/gi,"/:id");
+}
 function queryTextOf(args: any[]): string {
   const query = args[0];
   return typeof query === "string" ? query : typeof query?.text === "string" ? query.text : "";
 }
 
 async function applyRequestRlsContext(client: any, context: RlsRequestContext) {
+  recordDbStatement(context);
   await client.query(
     "SELECT set_config('role','app_preview_runtime',true),set_config('search_path','pg_catalog, public',true),set_config('app.user_id',$1,true),set_config('app.public_slug',$2,true),set_config('app.channel_account_id',$3,true),set_config('app.external_account_id',$4,true),set_config('app.conversation_id',$5,true),set_config('app.customer_session_hash',$6,true),set_config('app.customer_portal_token_hash',$7,true),set_config('app.management_platform',$8,true),set_config('app.management_external_user_id',$9,true),set_config('app.management_token_hash',$10,true),set_config('app.webhook_secret_hash',$11,true),set_config('app.management_webhook_secret_hash',$12,true),set_config('app.storefront_phone',$13,true),set_config('app.instagram_state_hash',$14,true),set_config('app.is_super_admin',$15,true)",
     [context.userId || "", context.publicSlug || "", context.channelAccountId || "", context.externalAccountId || "", context.conversationId || "", context.customerSessionHash || "", context.customerPortalTokenHash || "", context.managementPlatform || "", context.managementExternalUserId || "", context.managementTokenHash || "", context.webhookSecretHash || "", context.managementWebhookSecretHash || "", context.storefrontPhone || "", context.instagramStateHash || "", context.isSuperAdmin ? "true" : "false"],
@@ -55,17 +70,22 @@ async function applyRequestRlsContext(client: any, context: RlsRequestContext) {
 async function runRequestScopedQuery(client: any, context: RlsRequestContext, args: any[]) {
   // Hyperdrive authenticates as the database owner; switch the active role
   // inside each transaction so RLS cannot be bypassed by the owner role.
+  recordDbLogicalQuery(context);
   try {
+    recordDbStatement(context);
     await client.query("BEGIN");
     // Apply the runtime role, search path, and tenant context in one transaction-local
     // statement. This preserves the same RLS boundary while avoiding two extra
     // Hyperdrive statements for every logical query.
     await applyRequestRlsContext(client, context);
+    recordDbStatement(context);
     const result = await client.query(...args);
+    recordDbStatement(context);
     await client.query("COMMIT");
     return result;
   } catch (error) {
-    try { await client.query("ROLLBACK"); } catch {}
+    recordDbFailure(context);
+    try { recordDbStatement(context); await client.query("ROLLBACK"); } catch {}
     throw error;
   }
 }
@@ -82,6 +102,7 @@ function wrapRequestClient(client: any, context: RlsRequestContext) {
           if (/^BEGIN;?$/i.test(sql)) {
             inTransaction = true;
             try {
+              recordDbStatement(context);
               const result = await target.query("BEGIN");
               await applyRequestRlsContext(target, context);
               return result;
@@ -92,6 +113,7 @@ function wrapRequestClient(client: any, context: RlsRequestContext) {
             }
           }
           if (/^BEGIN\s/i.test(sql)) {
+            recordDbStatement(context);
             const result = await target.query(...args);
             inTransaction = true;
             try {
@@ -104,11 +126,17 @@ function wrapRequestClient(client: any, context: RlsRequestContext) {
             return result;
           }
           if (/^(?:COMMIT|ROLLBACK)\b/i.test(sql)) {
+            recordDbStatement(context);
             const result = await target.query(...args);
             inTransaction = false;
             return result;
           }
-          return inTransaction ? target.query(...args) : runRequestScopedQuery(target, context, args);
+          if (inTransaction) {
+            recordDbLogicalQuery(context);
+            recordDbStatement(context);
+            return target.query(...args);
+          }
+          return runRequestScopedQuery(target, context, args);
         };
         const promise = execute();
         if (callback) { promise.then(result => callback(null, result), error => callback(error)); return; }
@@ -173,7 +201,7 @@ async function getSessionWithRetry(request: Request, auth: ReturnType<typeof cre
   }
 }
 
-function createRequestPool(env: Env): Pool {
+function createRequestPool(env: Env, method: string, route: string): Pool {
   // Hyperdrive uses transaction pooling. Apply role, search_path, and tenant
   // context transaction-locally; connection/session state is never reused.
   const rawPool = new Pool({
@@ -191,6 +219,7 @@ function createRequestPool(env: Env): Pool {
     console.error("Request-scoped database pool error", message);
   });
   const context: RlsRequestContext = {};
+  requestDbMetrics.set(context, { method, route, startedAt: Date.now(), logicalQueries: 0, hyperdriveStatements: 0, failures: 0 });
   const pool = new Proxy(rawPool, {
     get(target, property) {
       if (property === "query") return (...incoming: any[]) => {
@@ -4396,7 +4425,7 @@ export default {
   async fetch(request: Request, env: Env, _ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     let requestPool: Pool | undefined;
-    const dbPool = () => requestPool ??= createRequestPool(env);
+    const dbPool = () => requestPool ??= createRequestPool(env, request.method, safeDbRoute(url.pathname));
     const runtime = () => getRuntime(env, dbPool(), url.origin);
     try {
       if (url.pathname.startsWith("/api/auth/")) {
@@ -4621,6 +4650,12 @@ export default {
       return new Response("Internal Server Error", { status: 500 });
     } finally {
       if (requestPool) {
+        const context = requestRlsContexts.get(requestPool);
+        const metrics = context ? requestDbMetrics.get(context) : undefined;
+        if (metrics && metrics.hyperdriveStatements > 0 &&
+          (Math.random() < 0.1 || metrics.hyperdriveStatements >= 40 || Date.now() - metrics.startedAt >= 1000 || metrics.failures > 0)) {
+          console.log("db request metrics", { route:metrics.route, method:metrics.method, logicalQueries:metrics.logicalQueries, hyperdriveStatements:metrics.hyperdriveStatements, failures:metrics.failures, durationMs:Date.now()-metrics.startedAt });
+        }
         try { await requestPool.end(); }
         catch (error) { console.error("Request-scoped database pool cleanup failed", error instanceof Error ? error.message : String(error)); }
       }
