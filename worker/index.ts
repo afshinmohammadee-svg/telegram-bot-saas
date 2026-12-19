@@ -3547,19 +3547,26 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
     const context=await pool.query(`SELECT entitlement.available AS has_entitlement,entitlement.features AS entitlement_features,entitlement.is_tester AS is_tester,entitlement.limits AS entitlement_limits,to_jsonb(ai_settings) AS ai_settings
       FROM (SELECT 1) seed
       LEFT JOIN LATERAL (
-        SELECT true AS available,base.features,
-          (SELECT p.code='tester' FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
-           WHERE s.workspace_id=$1 AND s.status IN ('trialing','active')
-             AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
-             AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
-           ORDER BY s.created_at DESC LIMIT 1) AS is_tester
-        FROM public.app_get_workspace_entitlements($1) base LIMIT 1
+        SELECT true AS available,base.features,active_plan.is_tester,
+          (SELECT COALESCE(json_object_agg(e.entitlement_key,e.quantity_limit),'{}'::json)
+           FROM public.plan_entitlements e
+           WHERE e.plan_id=active_plan.plan_id AND e.enabled=true AND e.quantity_limit IS NOT NULL) AS limits
+        FROM public.app_get_workspace_entitlements($1) base
+        LEFT JOIN LATERAL (
+          SELECT s.plan_id,p.code='tester' AS is_tester
+          FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id
+          WHERE s.workspace_id=$1 AND s.status IN ('trialing','active')
+            AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now())
+            AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now())
+          ORDER BY s.created_at DESC LIMIT 1
+        ) active_plan ON true
+        LIMIT 1
       ) entitlement ON true
       LEFT JOIN LATERAL (
         SELECT enabled,model,system_prompt,auto_reply_group_messages,fallback_behavior,confidence_threshold
         FROM public.workspace_ai_settings WHERE workspace_id=$1 LIMIT 1
       ) ai_settings ON true`,[workspaceId]);
-    const channelEntitlement=context.rows[0]?.has_entitlement?{features:{...(context.rows[0].entitlement_features&&typeof context.rows[0].entitlement_features==="object"?context.rows[0].entitlement_features:{}),isTester:context.rows[0].is_tester===true}}:null;
+    const channelEntitlement=context.rows[0]?.has_entitlement?{features:{...(context.rows[0].entitlement_features&&typeof context.rows[0].entitlement_features==="object"?context.rows[0].entitlement_features:{}),isTester:context.rows[0].is_tester===true},limits:context.rows[0].entitlement_limits&&typeof context.rows[0].entitlement_limits==="object"?context.rows[0].entitlement_limits:{}}:null;
     const aiSettings=context.rows[0]?.ai_settings||null;
     if(!hasWorkspaceChannel(channelEntitlement,"instagram"))continue;
     for(const event of entry.messaging||[]){
@@ -4111,7 +4118,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const supplied=channel==="telegram"?(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||""):(pathSecret||"");
   setRequestDbContext(pool,{channelAccountId:accountId,webhookSecretHash:supplied?await sha256(supplied):""});
   const account=await pool.query(`SELECT ca.id,ca.workspace_id,ca.credentials_ciphertext,ca.webhook_secret_hash,ca.updated_at,
-      entitlement.available AS has_entitlement,entitlement.features AS entitlement_features,entitlement.is_tester AS is_tester,
+      entitlement.available AS has_entitlement,entitlement.features AS entitlement_features,entitlement.is_tester AS is_tester,entitlement.limits AS entitlement_limits,
       to_jsonb(ai_settings) AS ai_settings
     FROM public.channel_accounts ca
     LEFT JOIN LATERAL (
