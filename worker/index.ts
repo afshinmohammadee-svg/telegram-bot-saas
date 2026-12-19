@@ -1823,7 +1823,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   }
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
-  const current=await pool.query(`SELECT r.id,r.status,r.channel,r.conversation_id,r.external_customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id,(SELECT b.config->'businessData'->'businessInfo'->>'timezone' FROM public.bots b WHERE b.workspace_id=r.workspace_id ORDER BY b.updated_at DESC LIMIT 1) AS timezone
+  const current=await pool.query(`SELECT r.id,r.status,r.deposit_status,r.channel,r.conversation_id,r.external_customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id,(SELECT b.config->'businessData'->'businessInfo'->>'timezone' FROM public.bots b WHERE b.workspace_id=r.workspace_id ORDER BY b.updated_at DESC LIMIT 1) AS timezone
     FROM public.business_reservations r LEFT JOIN public.channel_accounts ca ON ca.id=COALESCE(r.channel_account_id,(SELECT cc.channel_account_id FROM public.channel_conversations cc WHERE cc.id=r.conversation_id))
     WHERE r.id=$1 AND r.workspace_id=$2 LIMIT 1`,[id,workspaceId]);
   if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
