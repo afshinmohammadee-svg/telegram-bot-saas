@@ -2371,16 +2371,16 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
            WHERE e.plan_id=active_plan.plan_id AND e.enabled=true AND e.quantity_limit IS NOT NULL) AS limits
         FROM base LEFT JOIN active_plan ON true
       )
-      SELECT bot.business_data,bot.template_key,entitlement.features,entitlement.max_menus,entitlement.plan_code,
+      SELECT bot.id AS bot_id,bot.business_data,bot.template_key,entitlement.features,entitlement.max_menus,entitlement.plan_code,
         COALESCE(entitlement.limits,'{}'::json) AS limits
       FROM (SELECT 1) seed
       LEFT JOIN entitlement ON true
       LEFT JOIN LATERAL (
-        SELECT config->'businessData' AS business_data,template_key
+        SELECT id,config->'businessData' AS business_data,template_key
         FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1
       ) bot ON true\`,[workspaceId]);
     const row=result.rows[0]||{};
-    const hasBot=Boolean(row.template_key);
+    const hasBot=Boolean(row.bot_id);
     let businessData=row.business_data||null;
     if(hasBot&&row.template_key==="beauty"&&businessData?.serviceDefaultsSeeded!==true){
       const current=businessData&&typeof businessData==="object"?businessData:{};
