@@ -1844,7 +1844,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
           'completed',COALESCE(sum(weekly_status.count) FILTER (WHERE weekly_status.status='completed'),0)::int,
           'bookedMinutes',COALESCE(sum(weekly_status.minutes) FILTER (WHERE weekly_status.status<>'cancelled'),0)::int
         ) FROM week LEFT JOIN weekly_status ON true GROUP BY week.week_start) AS weekly_report
-    `,[workspaceId,session.user.id,["owner","admin","operator","viewer"],dateRangeValid,fromDate||null,toDate||null,hasWorkspacePermission(workspace,"reservations.manage")]);
+    `,[workspaceId,session.user.id,["owner","admin","operator","viewer"],dateRangeValid,dateRangeValid?fromDate:null,dateRangeValid?toDate:null,hasWorkspacePermission(workspace,"reservations.manage")]);
     const data=result.rows[0]||{};
     return json({reservations:data.reservations||[],phoneBlocks:data.phone_blocks||[],canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:data.workspaces||[],timezone:data.timezone||"Asia/Tehran",weeklyReport:data.weekly_report||{weekStart:"",weekEnd:"",total:0,pending:0,confirmed:0,cancelled:0,completed:0,bookedMinutes:0}});
   }
