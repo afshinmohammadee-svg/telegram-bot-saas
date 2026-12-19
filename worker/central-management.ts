@@ -1017,6 +1017,17 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       setRequestContext?.({publicSlug:String(modeSession.rows[0].workspace_slug)});
       await pool.query("UPDATE public.public_bot_sessions SET bot_mode='management',last_seen_at=now() WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
     }
+    await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
+    const activeWorkspace=await workspaceForUser(pool,userId,platform,update.senderId);
+    if(!activeWorkspace){
+      await sendMessage(platform,token,update.chatId,"حالت مدیریت فعال شد. برای شروع، دستور «ساخت فضای کاری نام کسب‌وکار» را بفرست.");
+    }else{
+      const activeType=await workspaceProfileType(pool,String(activeWorkspace.id));
+      const managementMenu=managementKeyboard(activeType);
+      if(modeSession.rowCount)managementMenu.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
+      await sendMessage(platform,token,update.chatId,`حالت مدیریت فعال شد. فضای کاری فعال: «${activeWorkspace.name}».\nبرای تغییر فضای کاری، «فضاهای کاری» را انتخاب کن.`,managementMenu);
+    }
+    return json({ok:true,managementMode:true});
   }
   await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
   const normalized=normalizeText(update.text);
