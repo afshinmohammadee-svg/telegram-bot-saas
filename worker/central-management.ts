@@ -301,10 +301,10 @@ async function handlePublicBotMessage(
   }
   const workspace=result.rows[0],workspaceId=String(workspace.id),workspaceSlug=String(workspace.slug);
   await pool.query(`INSERT INTO public.public_bot_sessions(platform,external_user_id,external_chat_id,workspace_id,workspace_slug,display_name,username,last_seen_at)
-    VALUES($1,$2,$3,$4,$5,$6,$7,now())
+    VALUES($1,$2,$3,$4,$5,$6,$7,now(),'public')
     ON CONFLICT(platform,external_user_id) DO UPDATE SET external_chat_id=EXCLUDED.external_chat_id,
       workspace_id=EXCLUDED.workspace_id,workspace_slug=EXCLUDED.workspace_slug,display_name=EXCLUDED.display_name,
-      username=EXCLUDED.username,last_seen_at=now()`,
+      username=EXCLUDED.username,bot_mode='public',last_seen_at=now()`,
     [platform,update.senderId,update.chatId,workspaceId,workspaceSlug,update.displayName,update.username]);
   const config=workspace.config&&typeof workspace.config==="object"?workspace.config:{};
   const data=config.businessData&&typeof config.businessData==="object"?config.businessData:{};
@@ -952,6 +952,11 @@ export async function managementWebhook(request: Request, platform: Platform, pa
         }
       }
       await client.query("COMMIT");
+      const existingPublicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+      if(existingPublicSession.rowCount){
+        setRequestContext?.({publicSlug:String(existingPublicSession.rows[0].workspace_slug)});
+        await pool.query("UPDATE public.public_bot_sessions SET bot_mode='management',last_seen_at=now() WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
+      }
       const linkedWorkspaces=await workspacesForUser(pool,userId);
       if(linkedWorkspaces.length>1){
         const selectionKeyboard=linkedWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
@@ -984,7 +989,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     return json({ok:true,publicBusiness:false});
   }
   if(!switchToManagement){
-    const publicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+    const publicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 AND bot_mode='public' LIMIT 1",[platform,update.senderId]);
     if(publicSession.rowCount){
       await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
       return json({ok:true,publicBusiness:true});
@@ -1006,6 +1011,13 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   }
   const userId=String(linked.rows[0].user_id);
   setRequestContext?.({userId});
+  if(switchToManagement){
+    const modeSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+    if(modeSession.rowCount){
+      setRequestContext?.({publicSlug:String(modeSession.rows[0].workspace_slug)});
+      await pool.query("UPDATE public.public_bot_sessions SET bot_mode='management',last_seen_at=now() WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
+    }
+  }
   await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
   const normalized=normalizeText(update.text);
   const createMatch=normalized.match(/^(?:ساخت|ایجاد) فضای کاری\s+(.+)$/);
