@@ -4297,7 +4297,7 @@ body{overflow-x:clip}
     background:transparent!important;color:#fff!important
   }
   .portal-salon .portal-mobile-nav-follow{
-    position:absolute;z-index:1;top:-40px;left:calc(50% - 150px);
+    position:absolute;z-index:1;top:-40px;left:calc(50% - 120px);
     display:block;width:60px;height:60px;flex:0 0 60px;
     margin:0;border:10px solid #fbf7f5;border-radius:100%;
     background:#fbf7f5;pointer-events:none;
@@ -4314,9 +4314,9 @@ body{overflow-x:clip}
   .portal-salon .portal-mobile-nav-follow:before{left:-27px;right:auto;border-top-right-radius:100%}
   /* The nav has four 60px slots centered as a group. */
   .portal-salon .portal-mobile-bottom-nav.active-home .portal-mobile-nav-follow{left:calc(50% - 150px)}
-  .portal-salon .portal-mobile-bottom-nav.active-salon .portal-mobile-nav-follow{left:calc(50% - 90px)}
-  .portal-salon .portal-mobile-bottom-nav.active-messages .portal-mobile-nav-follow{left:calc(50% - 30px)}
-  .portal-salon .portal-mobile-bottom-nav.active-more .portal-mobile-nav-follow{left:calc(50% + 30px)}
+  .portal-salon .portal-mobile-bottom-nav.active-salon .portal-mobile-nav-follow{left:calc(50% - 60px)}
+  .portal-salon .portal-mobile-bottom-nav.active-messages .portal-mobile-nav-follow{left:calc(50%)}
+  .portal-salon .portal-mobile-bottom-nav.active-more .portal-mobile-nav-follow{left:calc(50% + 60px)}
   .portal-salon .portal-mobile-bottom-nav>button:active{transform:none}
   .portal-salon .portal-mobile-more-backdrop{animation:salon-more-fade .2s ease both}
   .portal-salon .portal-mobile-more-sheet{animation:salon-more-rise .32s ease-out both}
