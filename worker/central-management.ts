@@ -1073,7 +1073,8 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     return json({ok:true,workspaceList:true});
   }
   if(selectMatch){
-    const requestedIndex=selectMatch[1]||selectMatch[2]||selectMatch[3];\n    const index=Number(requestedIndex)-1;
+    const requestedIndex=selectMatch[1]||selectMatch[2]||selectMatch[3];
+    const index=Number(requestedIndex)-1;
     const selected=availableWorkspaces[index];
     if(!selected){
       await sendMessage(platform,token,update.chatId,"شماره فضای کاری معتبر نیست. برای مشاهده فهرست، «فضاهای کاری» را بفرست.");
