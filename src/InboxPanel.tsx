@@ -254,7 +254,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
           :detail?.messages?.length?detail.messages.map(message=><article key={message.id} className={"inbox-message "+(message.direction==="outbound"?"inbox-message-out":"inbox-message-in")}>
             <div className="inbox-message-meta"><b>{message.sender_type==="operator"?"اپراتور":message.sender_type==="assistant"?"دستیار هوشمند":message.sender_type==="system"?"سامانه":"مشتری"}</b><time>{timeLabel(message.occurred_at||message.created_at)}</time></div>
             <p>{message.text_body||"پیام بدون متن"}</p>
-            {message.metadata?.ai?.sources?.length>0&&<small className="inbox-ai-sources">منابع پاسخ: {message.metadata.ai.sources.map((source:any)=>source.title).filter(Boolean).join("، ")}</small>}
+            {(message.metadata?.ai?.sources||[]).length>0&&<small className="inbox-ai-sources">منابع پاسخ: {(message.metadata?.ai?.sources||[]).map((source:any)=>source.title).filter(Boolean).join("، ")}</small>}
             {message.metadata?.ai?.decision==="handoff"&&<small className="inbox-ai-sources">این پاسخ به‌دلیل کمبود اطلاعات به اپراتور ارجاع شده است.</small>}
             {message.metadata?.response_source==="business_rules"&&<small className="inbox-ai-sources">پاسخ خودکار بر اساس اطلاعات ثبت‌شده کسب‌وکار</small>}
             {message.delivery_status==="failed"&&<><small className="inbox-delivery-error">ارسال ناموفق: {message.error_message||"خطای نامشخص"}</small>{canReply&&(selected.kind!=="legacy"||detail?.conversation.reply_account_available===true)&&<button type="button" className="inbox-retry-button" disabled={sending} onClick={()=>void retryFailedMessage(message)}><RefreshCw size={12}/>{sending?"در حال تلاش…":"ارسال مجدد"}</button>}</>}
