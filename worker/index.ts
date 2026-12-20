@@ -431,8 +431,9 @@ async function publicPlansApi(pool:Pool){
 async function adminDbMetricsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,db:NonNullable<Env["DB_METRICS"]>){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
-  const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
-  if(role.rows[0]?.role!=="super_admin")return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  // Better Auth's admin plugin places the persisted user role on the verified session.
+  // Reuse it instead of spending another Hyperdrive transaction just to authorize metrics.
+  if(session.user.role!=="super_admin")return json({error:"دسترسی به این بخش مجاز نیست."},403);
   const requested=Number(new URL(request.url).searchParams.get("hours")||24);
   const hours=[1,6,24,168,720].includes(requested)?requested:24;
   const fromMinute=Math.floor((Date.now()-hours*60*60*1000)/60000);
@@ -4935,7 +4936,7 @@ export default {
       if (requestPool) {
         const context = requestRlsContexts.get(requestPool);
         const metrics = context ? requestDbMetrics.get(context) : undefined;
-        if(metrics && metrics.hyperdriveStatements>0 && metrics.route!=="/api/admin/db-metrics" && env.DB_METRICS){
+        if(metrics && metrics.hyperdriveStatements>0 && env.DB_METRICS){
           const now=Date.now(),minute=Math.floor(now/60000),duration=Math.max(0,now-metrics.startedAt);
           const write=env.DB_METRICS.prepare(`INSERT INTO db_request_metrics
             (minute,route,method,requests,logical_queries,hyperdrive_statements,failures,duration_ms_total,duration_ms_max,updated_at)
