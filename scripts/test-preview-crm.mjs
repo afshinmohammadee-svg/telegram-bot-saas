@@ -69,6 +69,10 @@ const unsafeMerge=await api("/api/crm/leads/"+lead.id,owner,{method:"POST",body:
  action:"merge",sourceLeadId:lead.id,verificationMethod:"owner_verified",reason:"invalid self-merge test",confirmed:true
 }});
 assert.equal(unsafeMerge.status,400,"CRM must reject self-merges.");
+const invalidReservationLead=await api("/api/business-reservations",owner,{method:"POST",body:{
+ crmLeadId:randomUUID(),customerName:"آزمون اتصال CRM",customerPhone:"09120000000",serviceId:"missing-service",date:"2099-01-01",time:"12:00",notes:""
+}});
+assert.equal(invalidReservationLead.status,404,"Manual reservations must reject CRM profiles outside the Workspace.");
 const missingLead=await api("/api/crm/leads/"+randomUUID(),owner);
 assert.equal(missingLead.status,404,"CRM detail must not expose profiles outside the active Workspace.");
 
