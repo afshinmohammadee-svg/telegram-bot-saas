@@ -253,7 +253,7 @@ export function BusinessToolsPanel({initialTab="overview",isSalon=false,salonSet
   <fieldset className="business-readonly-fieldset" disabled={!canManage}>
   {tab==="menu"&&<section className="portal-panel business-section">{!canEditMenus?<div className="portal-notice">ساخت و ویرایش منو در پلن فعلی فعال نیست؛ حذف منوهای قبلی همچنان ممکن است.</div>:data.menuItems.length>=maxMenus&&<div className="portal-notice">سهمیه {maxMenus.toLocaleString("fa-IR")} آیتم منو تکمیل شده است.</div>}<div className="portal-panel-head"><div><h3>منوی ربات</h3><p>گزینه‌های اصلی و زیرمنوها را مرتب کن و هر گزینه را به قابلیت درست وصل کن.</p></div><button className="business-add" disabled={!canEditMenus||data.menuItems.length>=maxMenus} onClick={addMenu}><Plus size={16}/> افزودن گزینه</button></div>
    {data.menuItems.length===0&&<div className="portal-empty-inline"><MenuIcon size={28}/><b>هنوز گزینه دستی در منو ثبت نشده</b><small>قابلیت‌های اصلی صنف و دسته‌بندی‌ها به‌صورت خودکار ویرایش‌پذیر نمایش داده می‌شوند.</small></div>}
-   <div className="business-item" style={{marginBlock:"18px",padding:16,border:"1px solid var(--portal-border, #dbe2ea)",borderRadius:14,background:"var(--portal-surface, #fff)"}}>
+   <div className="business-item" style={{marginBlock:"18px",padding:16,border:"1px solid var(--portal-border)",borderRadius:14,background:"var(--portal-surface)"}}>
     <div className="business-item-title"><b>پیش‌نمایش تعاملی منوی مشتری</b><span>بدون ارسال پیام واقعی</span></div>
     <p>این پیش‌نمایش، چهار گزینه سفارشی ریشه و گزینه‌های خودکار قابل تشخیص از اطلاعات فعلی را نشان می‌دهد. برای دیدن زیرمنوها روی هر گزینه بزن.</p>
     <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:12}}>
