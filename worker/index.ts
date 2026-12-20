@@ -2419,33 +2419,205 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){
   if(!hasWorkspacePermission(workspace,"crm.read"))return json({error:"مجوز مشاهده پرونده‌های مشتریان برای شما فعال نیست."},403);
-  // Reading CRM must not write rows: read-only operators may view leads,
-  // while RLS correctly blocks them from creating or synchronizing CRM records.
   if(hasWorkspacePermission(workspace,"crm.write")){
-   await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id) SELECT workspace_id,id FROM public.channel_contacts WHERE workspace_id=$1 ON CONFLICT DO NOTHING`,[workspace.id]);
-   await pool.query(`INSERT INTO public.crm_leads(workspace_id,visitor_id)
-    SELECT $1,v.id FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
-    WHERE b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')
+   await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id,source_channel,source_label)
+    SELECT c.workspace_id,c.id,c.channel,c.channel FROM public.channel_contacts c
+    WHERE c.workspace_id=$1 AND NOT EXISTS(
+      SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=c.workspace_id AND i.contact_id=c.id
+    ) ON CONFLICT DO NOTHING`,[workspace.id]);
+   await pool.query(`INSERT INTO public.crm_leads(workspace_id,visitor_id,source_channel,source_label)
+    SELECT $1,v.id,'telegram','telegram' FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
+    WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
+      AND NOT EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=$1 AND i.visitor_id=v.id)
     ON CONFLICT DO NOTHING`,[workspace.id,session.user.id,workspace.role]);
+   await pool.query(`INSERT INTO public.crm_customer_identities(workspace_id,crm_lead_id,contact_id,channel,external_customer_id,verification_method,verification_evidence)
+    SELECT l.workspace_id,l.id,c.id,c.channel,c.external_customer_id,'primary','شناسه اصلی ثبت‌شده در کانال'
+    FROM public.crm_leads l JOIN public.channel_contacts c ON c.id=l.contact_id
+    WHERE l.workspace_id=$1 AND l.merged_into_lead_id IS NULL ON CONFLICT DO NOTHING`,[workspace.id]);
+   await pool.query(`INSERT INTO public.crm_customer_identities(workspace_id,crm_lead_id,visitor_id,channel,external_customer_id,verification_method,verification_evidence)
+    SELECT l.workspace_id,l.id,v.id,'telegram',v.telegram_user_id::text,'primary','شناسه اصلی بازدیدکننده تلگرام'
+    FROM public.crm_leads l JOIN public.bot_visitors v ON v.id=l.visitor_id
+    WHERE l.workspace_id=$1 AND l.merged_into_lead_id IS NULL ON CONFLICT DO NOTHING`,[workspace.id]);
   }
-  const result=await pool.query(`SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS display_name,COALESCE(c.username,v.username) AS username,COALESCE(c.channel,'telegram') AS channel,COALESCE(c.last_seen_at,v.last_seen_at) AS last_seen_at,COALESCE(cx.conversations,vx.conversations,0)::int AS conversations,l.stage,l.notes,l.next_followup_at,l.estimated_value,l.updated_at
-   FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
-   LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.channel_conversations cc WHERE cc.contact_id=c.id)cx ON true
-   LEFT JOIN LATERAL(SELECT count(*)::int AS conversations FROM public.conversations bc WHERE bc.visitor_id=v.id)vx ON true
-   WHERE l.workspace_id=$1 ORDER BY l.next_followup_at NULLS LAST,COALESCE(c.last_seen_at,v.last_seen_at) DESC NULLS LAST LIMIT 500`,[workspace.id]);
-  return json({leads:result.rows,canManage:hasWorkspacePermission(workspace,"crm.write"),canCreatePortalLink:workspace.owner});
+  const result=await pool.query(`SELECT l.id,
+    COALESCE(NULLIF(l.display_name_override,''),c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,c.username,'مشتری') AS display_name,
+    COALESCE(c.username,v.username) AS username,COALESCE(l.source_channel,c.channel,'telegram') AS channel,
+    COALESCE(c.last_seen_at,v.last_seen_at) AS last_seen_at,
+    (SELECT count(*)::int FROM public.crm_customer_identities i
+      WHERE i.crm_lead_id=l.id AND (
+        (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.contact_id=i.contact_id))
+        OR (i.visitor_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.conversations cv WHERE cv.visitor_id=i.visitor_id))
+      )) AS conversations,
+    (SELECT count(*)::int FROM public.crm_customer_identities i WHERE i.crm_lead_id=l.id) AS identity_count,
+    (SELECT count(*)::int FROM public.business_orders o WHERE o.crm_lead_id=l.id) AS orders_count,
+    (SELECT count(*)::int FROM public.business_reservations r WHERE r.crm_lead_id=l.id) AS reservations_count,
+    l.stage,l.notes,l.phone,l.email,l.company_name,l.source_label,l.assigned_to_user_id,
+    assigned.name AS assigned_to_name,l.next_action,l.next_followup_at,l.estimated_value,l.updated_at
+   FROM public.crm_leads l
+   LEFT JOIN public.channel_contacts c ON c.id=l.contact_id
+   LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+   LEFT JOIN public."user" assigned ON assigned.id=l.assigned_to_user_id
+   WHERE l.workspace_id=$1 AND l.merged_into_lead_id IS NULL
+   ORDER BY l.next_followup_at NULLS LAST,COALESCE(c.last_seen_at,v.last_seen_at) DESC NULLS LAST LIMIT 500`,[workspace.id]);
+  const assignees=hasWorkspacePermission(workspace,"crm.write")?await pool.query(`SELECT m.user_id AS id,u.name,m.role
+    FROM public.workspace_members m JOIN public."user" u ON u.id=m.user_id
+    WHERE m.workspace_id=$1 AND m.role IN ('owner','admin','operator')
+    UNION SELECT w.owner_user_id AS id,u.name,'owner'::text AS role
+    FROM public.workspaces w JOIN public."user" u ON u.id=w.owner_user_id
+    WHERE w.id=$1 AND NOT EXISTS(SELECT 1 FROM public.workspace_members m WHERE m.workspace_id=w.id AND m.user_id=w.owner_user_id)
+    ORDER BY role,name`,[workspace.id]):{rows:[]};
+  return json({leads:result.rows,assignees:assignees.rows,canManage:hasWorkspacePermission(workspace,"crm.write"),canCreatePortalLink:workspace.owner,canMerge:workspace.owner});
  }
  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
  if(!hasWorkspacePermission(workspace,"crm.write"))return json({error:"مجوز ویرایش پرونده‌های مشتریان برای شما فعال نیست."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
- const id=typeof body.id==="string"?body.id:"",stage=typeof body.stage==="string"?body.stage:"new",notes=typeof body.notes==="string"?body.notes.trim():"",followup=typeof body.nextFollowupAt==="string"&&body.nextFollowupAt.trim()?body.nextFollowupAt:null,raw=body.estimatedValue,value=raw===null||raw===""||raw===undefined?null:Number(raw);
+ const id=typeof body.id==="string"?body.id:"",stage=typeof body.stage==="string"?body.stage:"new";
+ const notes=typeof body.notes==="string"?body.notes.trim():"",phone=typeof body.phone==="string"?body.phone.trim():"",
+  email=typeof body.email==="string"?body.email.trim().toLowerCase():"",company=typeof body.companyName==="string"?body.companyName.trim():"",
+  displayName=typeof body.displayName==="string"?body.displayName.trim():"",
+  nextAction=typeof body.nextAction==="string"?body.nextAction.trim():"",
+  followup=typeof body.nextFollowupAt==="string"&&body.nextFollowupAt.trim()?body.nextFollowupAt:null,
+  assigned=typeof body.assignedToUserId==="string"&&body.assignedToUserId.trim()?body.assignedToUserId:null,
+  raw=body.estimatedValue,value=raw===null||raw===""||raw===undefined?null:Number(raw);
  if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","contacted","qualified","proposal","won","lost"].includes(stage))return json({error:"شناسه یا مرحله مشتری معتبر نیست."},400);
- if(notes.length>5000||(value!==null&&(!Number.isFinite(value)||value<0||value>9000000000000000)))return json({error:"یادداشت یا ارزش احتمالی معتبر نیست."},400);
+ if(notes.length>5000||phone.length>40||email.length>254||company.length>120||displayName.length>120||nextAction.length>500||(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||(value!==null&&(!Number.isFinite(value)||value<0||value>9000000000000000)))return json({error:"اطلاعات پروفایل، یادداشت یا ارزش احتمالی معتبر نیست."},400);
  if(followup&&!Number.isFinite(Date.parse(followup)))return json({error:"زمان پیگیری معتبر نیست."},400);
- const saved=await pool.query(`UPDATE public.crm_leads l SET stage=$3,notes=$4,next_followup_at=$5,estimated_value=$6,updated_at=now() WHERE l.id=$1 AND l.workspace_id=$2 RETURNING l.id,l.stage,l.notes,l.next_followup_at,l.estimated_value,l.updated_at`,[id,workspace.id,stage,notes,followup,value]);
+ if(assigned){
+  const member=await pool.query(`SELECT 1 FROM public.workspaces w WHERE w.id=$1 AND w.owner_user_id=$2
+    UNION SELECT 1 FROM public.workspace_members m WHERE m.workspace_id=$1 AND m.user_id=$2 AND m.role IN ('owner','admin','operator') LIMIT 1`,[workspace.id,assigned]);
+  if(!member.rowCount)return json({error:"مسئول انتخاب‌شده عضو فعال همین فضای کاری نیست."},400);
+ }
+ const previous=await pool.query(`SELECT stage,assigned_to_user_id,phone,email,company_name,display_name_override,next_action,next_followup_at,estimated_value
+  FROM public.crm_leads WHERE id=$1 AND workspace_id=$2 AND merged_into_lead_id IS NULL`,[id,workspace.id]);
+ if(!previous.rowCount)return json({error:"پرونده مشتری پیدا نشد."},404);
+ const before=previous.rows[0];
+ const saved=await pool.query(`UPDATE public.crm_leads l SET stage=$3,notes=$4,phone=$5,email=$6,company_name=$7,
+  display_name_override=NULLIF($8,''),assigned_to_user_id=$9,next_action=$10,next_followup_at=$11,
+  estimated_value=$12,updated_at=now()
+  WHERE l.id=$1 AND l.workspace_id=$2 AND l.merged_into_lead_id IS NULL
+  RETURNING l.id,l.stage,l.notes,l.phone,l.email,l.company_name,l.display_name_override,l.assigned_to_user_id,l.next_action,l.next_followup_at,l.estimated_value,l.updated_at`,
+  [id,workspace.id,stage,notes,phone,email,company,displayName,assigned,nextAction,followup,value]);
  if(!saved.rowCount)return json({error:"پرونده مشتری پیدا نشد."},404);
+ const events=[];
+ if(before.stage!==stage)events.push({type:"stage_changed",title:"تغییر مرحله فروش",body:"مرحله از "+before.stage+" به "+stage+" تغییر کرد.",metadata:{from:before.stage,to:stage}});
+ if((before.assigned_to_user_id||null)!==assigned)events.push({type:"assigned",title:"تغییر مسئول پرونده",body:assigned?"مسئول پرونده تغییر کرد.":"مسئول پرونده برداشته شد.",metadata:{from:before.assigned_to_user_id||null,to:assigned}});
+ if(before.phone!==phone||before.email!==email||before.company_name!==company||before.display_name_override!==(displayName||null)||before.next_action!==nextAction||String(before.next_followup_at||"")!==String(followup||"")||String(before.estimated_value||"")!==String(value||""))events.push({type:"profile_updated",title:"به‌روزرسانی اطلاعات مشتری",body:"اطلاعات پرونده مشتری و اقدام بعدی به‌روزرسانی شد.",metadata:{fields:["profile","next_action","followup","estimated_value"]}});
+ for(const event of events)await pool.query(`INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata)
+  VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)`,[workspace.id,id,session.user.id,event.type,event.title,event.body,JSON.stringify(event.metadata)]);
  return json({success:true,lead:saved.rows[0]});
 }
+async function crmLeadDetailApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,leadId:string){
+ const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+ const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
+ if(!/^[0-9a-f-]{36}$/i.test(leadId))return json({error:"شناسه مشتری معتبر نیست."},400);
+ if(!hasWorkspacePermission(workspace,"crm.read"))return json({error:"مجوز مشاهده پرونده‌های مشتریان برای شما فعال نیست."},403);
+ if(request.method==="GET"){
+  const lead=await pool.query(`SELECT l.*,COALESCE(NULLIF(l.display_name_override,''),c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,c.username,'مشتری') AS display_name,
+   COALESCE(c.username,v.username) AS username,COALESCE(l.source_channel,c.channel,'telegram') AS channel,
+   COALESCE(c.last_seen_at,v.last_seen_at) AS last_seen_at,assigned.name AS assigned_to_name
+   FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id
+   LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id LEFT JOIN public."user" assigned ON assigned.id=l.assigned_to_user_id
+   WHERE l.id=$1 AND l.workspace_id=$2 AND l.merged_into_lead_id IS NULL LIMIT 1`,[leadId,workspace.id]);
+  if(!lead.rowCount)return json({error:"پرونده مشتری پیدا نشد."},404);
+  const [identities,conversations,orders,reservations,activities,assignees]=await Promise.all([
+   pool.query(`SELECT i.id,i.channel,i.external_customer_id,i.verification_method,i.verification_evidence,i.verified_at,
+    COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'شناسه کانال') AS display_name,
+    COALESCE(c.username,v.username) AS username
+    FROM public.crm_customer_identities i LEFT JOIN public.channel_contacts c ON c.id=i.contact_id
+    LEFT JOIN public.bot_visitors v ON v.id=i.visitor_id
+    WHERE i.workspace_id=$1 AND i.crm_lead_id=$2 ORDER BY i.created_at`,[workspace.id,leadId]),
+   pool.query(`SELECT * FROM (
+    SELECT cc.id::text AS id,'channel'::text AS kind,ca.channel,cc.status::text AS status,cc.last_message_at,
+     COALESCE(c.display_name,c.username,'مشتری') AS customer,ca.display_name AS account_name,
+     (SELECT text_body FROM public.channel_messages m WHERE m.conversation_id=cc.id ORDER BY m.created_at DESC LIMIT 1) AS last_message
+    FROM public.crm_customer_identities i JOIN public.channel_conversations cc ON cc.contact_id=i.contact_id AND cc.workspace_id=i.workspace_id
+    JOIN public.channel_accounts ca ON ca.id=cc.channel_account_id LEFT JOIN public.channel_contacts c ON c.id=i.contact_id
+    WHERE i.crm_lead_id=$1 AND i.workspace_id=$2 AND i.contact_id IS NOT NULL
+    UNION ALL
+    SELECT cv.id::text,'legacy'::text,'telegram'::text,cv.status::text,cv.last_message_at,
+     COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری'),COALESCE(b.display_name,'ربات تلگرام'),
+     (SELECT text_body FROM public.messages m WHERE m.conversation_id=cv.id ORDER BY m.created_at DESC LIMIT 1)
+    FROM public.crm_customer_identities i JOIN public.conversations cv ON cv.visitor_id=i.visitor_id
+    JOIN public.bots b ON b.id=cv.bot_id LEFT JOIN public.bot_visitors v ON v.id=i.visitor_id
+    WHERE i.crm_lead_id=$1 AND i.workspace_id=$2 AND i.visitor_id IS NOT NULL
+   ) history ORDER BY last_message_at DESC NULLS LAST LIMIT 100`,[leadId,workspace.id]),
+   pool.query(`SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at
+    FROM public.business_orders WHERE workspace_id=$1 AND crm_lead_id=$2 ORDER BY created_at DESC LIMIT 100`,[workspace.id,leadId]),
+   pool.query(`SELECT id,service_name,customer_name,customer_phone,channel,starts_at,ends_at,status,notes,created_at,updated_at
+    FROM public.business_reservations WHERE workspace_id=$1 AND crm_lead_id=$2 ORDER BY starts_at DESC LIMIT 100`,[workspace.id,leadId]),
+   pool.query(`SELECT a.id,a.activity_type,a.title,a.body,a.metadata,a.created_at,u.name AS actor_name
+    FROM public.crm_activities a LEFT JOIN public."user" u ON u.id=a.actor_user_id
+    WHERE a.workspace_id=$1 AND (a.crm_lead_id=$2 OR a.crm_lead_id IN(
+      SELECT id FROM public.crm_leads WHERE workspace_id=$1 AND merged_into_lead_id=$2
+    )) ORDER BY a.created_at DESC LIMIT 200`,[workspace.id,leadId]),
+   hasWorkspacePermission(workspace,"crm.write")?pool.query(`SELECT m.user_id AS id,u.name,m.role FROM public.workspace_members m
+    JOIN public."user" u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role IN ('owner','admin','operator')
+    UNION SELECT w.owner_user_id,u.name,'owner'::text FROM public.workspaces w JOIN public."user" u ON u.id=w.owner_user_id
+    WHERE w.id=$1 AND NOT EXISTS(SELECT 1 FROM public.workspace_members m WHERE m.workspace_id=w.id AND m.user_id=w.owner_user_id)
+    ORDER BY role,name`,[workspace.id]):Promise.resolve({rows:[]})
+  ]);
+  return json({lead:lead.rows[0],identities:identities.rows,conversations:conversations.rows,orders:orders.rows,reservations:reservations.rows,
+   activities:activities.rows,assignees:assignees.rows,canManage:hasWorkspacePermission(workspace,"crm.write"),canMerge:workspace.owner});
+ }
+ if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+ if(!hasWorkspacePermission(workspace,"crm.write"))return json({error:"مجوز ثبت یادداشت یا ادغام پرونده را نداری."},403);
+ let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+ if(body.action==="note"){
+  const note=typeof body.text==="string"?body.text.trim():"";
+  if(note.length<1||note.length>3000)return json({error:"یادداشت باید بین ۱ تا ۳۰۰۰ نویسه باشد."},400);
+  const exists=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2 AND merged_into_lead_id IS NULL",[leadId,workspace.id]);
+  if(!exists.rowCount)return json({error:"پرونده مشتری پیدا نشد."},404);
+  const saved=await pool.query(`INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body)
+    VALUES($1,$2,$3,'note','یادداشت داخلی', $4) RETURNING id,activity_type,title,body,created_at`,[workspace.id,leadId,session.user.id,note]);
+  await pool.query("UPDATE public.crm_leads SET updated_at=now() WHERE id=$1 AND workspace_id=$2",[leadId,workspace.id]);
+  return json({success:true,activity:saved.rows[0]},201);
+ }
+ if(body.action==="merge"){
+  if(!workspace.owner)return json({error:"ادغام پرونده فقط با تأیید مدیر اصلی فضای کاری مجاز است."},403);
+  const sourceId=typeof body.sourceLeadId==="string"?body.sourceLeadId:"";
+  const method=typeof body.verificationMethod==="string"?body.verificationMethod:"";
+  const reason=typeof body.reason==="string"?body.reason.trim():"";
+  if(!/^[0-9a-f-]{36}$/i.test(sourceId)||sourceId===leadId||!["customer_confirmed","owner_verified"].includes(method)||body.confirmed!==true||reason.length<10||reason.length>500)
+   return json({error:"برای ادغام، مشتری مبدأ، تأیید صریح و دلیل قابل اتکا لازم است."},400);
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const locked=await client.query("SELECT id,contact_id,visitor_id FROM public.crm_leads WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND merged_into_lead_id IS NULL FOR UPDATE",[workspace.id,[leadId,sourceId]]);
+   if(locked.rowCount!==2)throw Object.assign(new Error("یکی از پرونده‌ها پیدا نشد یا قبلاً ادغام شده است."),{status:404});
+   const source=locked.rows.find((x:any)=>x.id===sourceId);
+   if(!source||(!source.contact_id&&!source.visitor_id))throw Object.assign(new Error("پرونده مبدأ شناسه قابل انتقال ندارد."),{status:409});
+   const moved=await client.query("UPDATE public.crm_customer_identities SET crm_lead_id=$3 WHERE workspace_id=$1 AND crm_lead_id=$2 RETURNING id",[workspace.id,sourceId,leadId]);
+   await client.query("UPDATE public.business_orders SET crm_lead_id=$3,updated_at=now() WHERE workspace_id=$1 AND crm_lead_id=$2",[workspace.id,sourceId,leadId]);
+   await client.query("UPDATE public.business_reservations SET crm_lead_id=$3,updated_at=now() WHERE workspace_id=$1 AND crm_lead_id=$2",[workspace.id,sourceId,leadId]);
+   await client.query(`UPDATE public.crm_leads target SET
+    display_name_override=COALESCE(NULLIF(target.display_name_override,''),NULLIF(source.display_name_override,'')),
+    phone=COALESCE(NULLIF(target.phone,''),source.phone),email=COALESCE(NULLIF(target.email,''),source.email),
+    company_name=COALESCE(NULLIF(target.company_name,''),source.company_name),
+    next_action=COALESCE(NULLIF(target.next_action,''),source.next_action),
+    next_followup_at=COALESCE(target.next_followup_at,source.next_followup_at),
+    estimated_value=COALESCE(target.estimated_value,source.estimated_value),
+    assigned_to_user_id=COALESCE(target.assigned_to_user_id,source.assigned_to_user_id),
+    notes=CASE WHEN NULLIF(trim(source.notes),'') IS NULL THEN target.notes
+      WHEN NULLIF(trim(target.notes),'') IS NULL THEN source.notes ELSE target.notes||E'\n\n'||source.notes END,
+    updated_at=now()
+    FROM public.crm_leads source WHERE target.id=$1 AND source.id=$2 AND target.workspace_id=$3 AND source.workspace_id=$3`,
+    [leadId,sourceId,workspace.id]);
+   await client.query("UPDATE public.crm_leads SET contact_id=NULL,visitor_id=NULL,merged_into_lead_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2",[sourceId,workspace.id,leadId]);
+   await client.query(`INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata)
+    VALUES($1,$2,$3,'identity_merged','ادغام پرونده مشتری',$4,$5::jsonb)`,
+    [workspace.id,leadId,session.user.id,reason,JSON.stringify({sourceLeadId:sourceId,verificationMethod:method,identitiesMoved:moved.rowCount})]);
+   await client.query("COMMIT");
+   return json({success:true,mergedLeadId:sourceId,leadId,identitiesMoved:moved.rowCount});
+  }catch(error){
+   try{await client.query("ROLLBACK")}catch{}
+   const status=typeof error==="object"&&error!==null&&"status" in error?Number(error.status):500;
+   if(status!==500)return json({error:error instanceof Error?error.message:"ادغام پرونده انجام نشد."},status);
+   throw error;
+  }finally{client.release()}
+ }
+ return json({error:"عملیات CRM پشتیبانی نمی‌شود."},400);
+}
+
 async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
@@ -4959,6 +5131,11 @@ export default {
       if (url.pathname === "/api/customer-portal" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await customerPortalApi(request, auth, pool); }
       if (url.pathname === "/api/business-modules" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessModulesApi(request, auth, pool); }
 
+      const crmLeadDetailMatch=url.pathname.match(/^\\/api\\/crm\\/leads\\/([0-9a-f-]{36})$/i);
+      if(crmLeadDetailMatch&&["GET","POST"].includes(request.method)){
+        const {auth,pool}=runtime();
+        return await crmLeadDetailApi(request,auth,pool,crmLeadDetailMatch[1]);
+      }
       if (url.pathname === "/api/crm/leads" && (request.method === "GET" || request.method === "PUT")) {
         const { auth, pool } = runtime();
         return await crmLeadsApi(request, auth, pool);
