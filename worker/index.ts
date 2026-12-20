@@ -2438,11 +2438,40 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
     SELECT l.workspace_id,l.id,v.id,'telegram',v.telegram_user_id::text,'primary','شناسه اصلی بازدیدکننده تلگرام'
     FROM public.crm_leads l JOIN public.bot_visitors v ON v.id=l.visitor_id
     WHERE l.workspace_id=$1 AND l.merged_into_lead_id IS NULL ON CONFLICT DO NOTHING`,[workspace.id]);
+   await pool.query(`INSERT INTO public.crm_leads(workspace_id,storefront_customer_id,display_name_override,phone,source_channel,source_label)
+    SELECT c.workspace_id,c.id,c.customer_name,c.phone,'web','وب‌سایت · شماره تأییدشده'
+    FROM public.public_storefront_customers c
+    WHERE c.workspace_id=$1 AND c.phone_verified_at IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=c.workspace_id AND i.storefront_customer_id=c.id)
+    ON CONFLICT DO NOTHING`,[workspace.id]);
+   await pool.query(`INSERT INTO public.crm_customer_identities(workspace_id,crm_lead_id,storefront_customer_id,channel,external_customer_id,verification_method,verification_evidence,verified_at)
+    SELECT l.workspace_id,l.id,c.id,'web',c.id::text,'customer_confirmed','شماره موبایل حساب مشتری با کد پیامکی تأیید شده است.',c.phone_verified_at
+    FROM public.crm_leads l JOIN public.public_storefront_customers c ON c.id=l.storefront_customer_id
+    WHERE l.workspace_id=$1 AND l.merged_into_lead_id IS NULL ON CONFLICT DO NOTHING`,[workspace.id]);
+   if(workspace.owner||workspace.role==="admin"){
+    await pool.query(`UPDATE public.business_orders o SET crm_lead_id=l.id
+      FROM public.crm_leads l WHERE o.crm_lead_id IS NULL AND o.workspace_id=$1
+      AND o.customer_id=l.storefront_customer_id AND l.workspace_id=$1 AND l.merged_into_lead_id IS NULL`,[workspace.id]);
+    await pool.query(`UPDATE public.business_reservations r SET crm_lead_id=l.id
+      FROM public.crm_leads l WHERE r.crm_lead_id IS NULL AND r.workspace_id=$1
+      AND r.customer_id=l.storefront_customer_id AND l.workspace_id=$1 AND l.merged_into_lead_id IS NULL`,[workspace.id]);
+    await pool.query(`UPDATE public.public_storefront_requests r SET crm_lead_id=l.id
+      FROM public.crm_leads l WHERE r.crm_lead_id IS NULL AND r.workspace_id=$1
+      AND r.customer_id=l.storefront_customer_id AND l.workspace_id=$1 AND l.merged_into_lead_id IS NULL`,[workspace.id]);
+    await pool.query(`WITH matches AS (
+      SELECT r.id,min(i.crm_lead_id::text)::uuid AS lead_id,count(DISTINCT i.crm_lead_id)::int AS matches
+      FROM public.public_storefront_requests r
+      JOIN public.crm_customer_identities i ON i.workspace_id=r.workspace_id AND i.contact_id IS NOT NULL
+      JOIN public.channel_conversations cc ON cc.id=r.conversation_id AND cc.workspace_id=r.workspace_id AND cc.contact_id=i.contact_id
+      WHERE r.workspace_id=$1 AND r.crm_lead_id IS NULL GROUP BY r.id
+    ) UPDATE public.public_storefront_requests r SET crm_lead_id=m.lead_id
+      FROM matches m WHERE r.id=m.id AND m.matches=1`,[workspace.id]);
+   }
   }
   const result=await pool.query(`SELECT l.id,
-    COALESCE(NULLIF(l.display_name_override,''),c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,c.username,'مشتری') AS display_name,
-    COALESCE(c.username,v.username) AS username,COALESCE(l.source_channel,c.channel,'telegram') AS channel,
-    COALESCE(c.last_seen_at,v.last_seen_at) AS last_seen_at,
+    COALESCE(NULLIF(l.display_name_override,''),c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,c.username,sc.customer_name,'مشتری') AS display_name,
+    COALESCE(c.username,v.username) AS username,COALESCE(l.source_channel,c.channel,CASE WHEN sc.id IS NOT NULL THEN 'web' ELSE 'telegram' END) AS channel,
+    COALESCE(c.last_seen_at,v.last_seen_at,sc.updated_at) AS last_seen_at,
     (SELECT count(*)::int FROM public.crm_customer_identities i
       WHERE i.crm_lead_id=l.id AND (
         (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.contact_id=i.contact_id))
@@ -2451,14 +2480,16 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
     (SELECT count(*)::int FROM public.crm_customer_identities i WHERE i.crm_lead_id=l.id) AS identity_count,
     (SELECT count(*)::int FROM public.business_orders o WHERE o.crm_lead_id=l.id) AS orders_count,
     (SELECT count(*)::int FROM public.business_reservations r WHERE r.crm_lead_id=l.id) AS reservations_count,
+    (SELECT count(*)::int FROM public.public_storefront_requests r WHERE r.crm_lead_id=l.id) AS requests_count,
     l.stage,l.notes,l.phone,l.email,l.company_name,l.source_label,l.assigned_to_user_id,
     assigned.name AS assigned_to_name,l.next_action,l.next_followup_at,l.estimated_value,l.updated_at
    FROM public.crm_leads l
    LEFT JOIN public.channel_contacts c ON c.id=l.contact_id
    LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+   LEFT JOIN public.public_storefront_customers sc ON sc.id=l.storefront_customer_id
    LEFT JOIN public."user" assigned ON assigned.id=l.assigned_to_user_id
    WHERE l.workspace_id=$1 AND l.merged_into_lead_id IS NULL
-   ORDER BY l.next_followup_at NULLS LAST,COALESCE(c.last_seen_at,v.last_seen_at) DESC NULLS LAST LIMIT 500`,[workspace.id]);
+   ORDER BY l.next_followup_at NULLS LAST,COALESCE(c.last_seen_at,v.last_seen_at,sc.updated_at) DESC NULLS LAST LIMIT 500`,[workspace.id]);
   const assignees=hasWorkspacePermission(workspace,"crm.write")?await pool.query(`SELECT m.user_id AS id,u.name,m.role
     FROM public.workspace_members m JOIN public."user" u ON u.id=m.user_id
     WHERE m.workspace_id=$1 AND m.role IN ('owner','admin','operator')
@@ -2512,19 +2543,21 @@ async function crmLeadDetailApi(request:Request,auth:ReturnType<typeof createAut
  if(!/^[0-9a-f-]{36}$/i.test(leadId))return json({error:"شناسه مشتری معتبر نیست."},400);
  if(!hasWorkspacePermission(workspace,"crm.read"))return json({error:"مجوز مشاهده پرونده‌های مشتریان برای شما فعال نیست."},403);
  if(request.method==="GET"){
-  const lead=await pool.query(`SELECT l.*,COALESCE(NULLIF(l.display_name_override,''),c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,c.username,'مشتری') AS display_name,
-   COALESCE(c.username,v.username) AS username,COALESCE(l.source_channel,c.channel,'telegram') AS channel,
-   COALESCE(c.last_seen_at,v.last_seen_at) AS last_seen_at,assigned.name AS assigned_to_name
+  const lead=await pool.query(`SELECT l.*,COALESCE(NULLIF(l.display_name_override,''),c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,c.username,sc.customer_name,'مشتری') AS display_name,
+   COALESCE(c.username,v.username) AS username,COALESCE(l.source_channel,c.channel,CASE WHEN sc.id IS NOT NULL THEN 'web' ELSE 'telegram' END) AS channel,
+   COALESCE(c.last_seen_at,v.last_seen_at,sc.updated_at) AS last_seen_at,assigned.name AS assigned_to_name
    FROM public.crm_leads l LEFT JOIN public.channel_contacts c ON c.id=l.contact_id
-   LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id LEFT JOIN public."user" assigned ON assigned.id=l.assigned_to_user_id
+   LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id LEFT JOIN public.public_storefront_customers sc ON sc.id=l.storefront_customer_id
+   LEFT JOIN public."user" assigned ON assigned.id=l.assigned_to_user_id
    WHERE l.id=$1 AND l.workspace_id=$2 AND l.merged_into_lead_id IS NULL LIMIT 1`,[leadId,workspace.id]);
   if(!lead.rowCount)return json({error:"پرونده مشتری پیدا نشد."},404);
-  const [identities,conversations,orders,reservations,activities,assignees]=await Promise.all([
+  const [identities,conversations,orders,reservations,requests,activities,assignees]=await Promise.all([
    pool.query(`SELECT i.id,i.channel,i.external_customer_id,i.verification_method,i.verification_evidence,i.verified_at,
-    COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'شناسه کانال') AS display_name,
+    COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,sc.customer_name,'شناسه کانال') AS display_name,
     COALESCE(c.username,v.username) AS username
     FROM public.crm_customer_identities i LEFT JOIN public.channel_contacts c ON c.id=i.contact_id
     LEFT JOIN public.bot_visitors v ON v.id=i.visitor_id
+    LEFT JOIN public.public_storefront_customers sc ON sc.id=i.storefront_customer_id
     WHERE i.workspace_id=$1 AND i.crm_lead_id=$2 ORDER BY i.created_at`,[workspace.id,leadId]),
    pool.query(`SELECT * FROM (
     SELECT cc.id::text AS id,'channel'::text AS kind,ca.channel,cc.status::text AS status,cc.last_message_at,
@@ -2545,6 +2578,8 @@ async function crmLeadDetailApi(request:Request,auth:ReturnType<typeof createAut
     FROM public.business_orders WHERE workspace_id=$1 AND crm_lead_id=$2 ORDER BY created_at DESC LIMIT 100`,[workspace.id,leadId]),
    pool.query(`SELECT id,service_name,customer_name,customer_phone,channel,starts_at,ends_at,status,notes,created_at,updated_at
     FROM public.business_reservations WHERE workspace_id=$1 AND crm_lead_id=$2 ORDER BY starts_at DESC LIMIT 100`,[workspace.id,leadId]),
+   pool.query(`SELECT id,request_number,request_type,item_name,customer_name,customer_phone,customer_note,preferred_at,status,created_at,updated_at
+    FROM public.public_storefront_requests WHERE workspace_id=$1 AND crm_lead_id=$2 ORDER BY created_at DESC LIMIT 100`,[workspace.id,leadId]),
    pool.query(`SELECT a.id,a.activity_type,a.title,a.body,a.metadata,a.created_at,u.name AS actor_name
     FROM public.crm_activities a LEFT JOIN public."user" u ON u.id=a.actor_user_id
     WHERE a.workspace_id=$1 AND (a.crm_lead_id=$2 OR a.crm_lead_id IN(
@@ -2556,7 +2591,7 @@ async function crmLeadDetailApi(request:Request,auth:ReturnType<typeof createAut
     WHERE w.id=$1 AND NOT EXISTS(SELECT 1 FROM public.workspace_members m WHERE m.workspace_id=w.id AND m.user_id=w.owner_user_id)
     ORDER BY role,name`,[workspace.id]):Promise.resolve({rows:[]})
   ]);
-  return json({lead:lead.rows[0],identities:identities.rows,conversations:conversations.rows,orders:orders.rows,reservations:reservations.rows,
+  return json({lead:lead.rows[0],identities:identities.rows,conversations:conversations.rows,orders:orders.rows,reservations:reservations.rows,requests:requests.rows,
    activities:activities.rows,assignees:assignees.rows,canManage:hasWorkspacePermission(workspace,"crm.write"),canMerge:workspace.owner});
  }
  if(request.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
@@ -2585,10 +2620,11 @@ async function crmLeadDetailApi(request:Request,auth:ReturnType<typeof createAut
    const locked=await client.query("SELECT id,contact_id,visitor_id FROM public.crm_leads WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND merged_into_lead_id IS NULL FOR UPDATE",[workspace.id,[leadId,sourceId]]);
    if(locked.rowCount!==2)throw Object.assign(new Error("یکی از پرونده‌ها پیدا نشد یا قبلاً ادغام شده است."),{status:404});
    const source=locked.rows.find((x:any)=>x.id===sourceId);
-   if(!source||(!source.contact_id&&!source.visitor_id))throw Object.assign(new Error("پرونده مبدأ شناسه قابل انتقال ندارد."),{status:409});
+   if(!source||(!source.contact_id&&!source.visitor_id&&!source.storefront_customer_id))throw Object.assign(new Error("پرونده مبدأ شناسه قابل انتقال ندارد."),{status:409});
    const moved=await client.query("UPDATE public.crm_customer_identities SET crm_lead_id=$3 WHERE workspace_id=$1 AND crm_lead_id=$2 RETURNING id",[workspace.id,sourceId,leadId]);
    await client.query("UPDATE public.business_orders SET crm_lead_id=$3,updated_at=now() WHERE workspace_id=$1 AND crm_lead_id=$2",[workspace.id,sourceId,leadId]);
    await client.query("UPDATE public.business_reservations SET crm_lead_id=$3,updated_at=now() WHERE workspace_id=$1 AND crm_lead_id=$2",[workspace.id,sourceId,leadId]);
+   await client.query("UPDATE public.public_storefront_requests SET crm_lead_id=$3,updated_at=now() WHERE workspace_id=$1 AND crm_lead_id=$2",[workspace.id,sourceId,leadId]);
    await client.query(`UPDATE public.crm_leads target SET
     display_name_override=COALESCE(NULLIF(target.display_name_override,''),NULLIF(source.display_name_override,'')),
     phone=COALESCE(NULLIF(target.phone,''),source.phone),email=COALESCE(NULLIF(target.email,''),source.email),
@@ -2602,7 +2638,7 @@ async function crmLeadDetailApi(request:Request,auth:ReturnType<typeof createAut
     updated_at=now()
     FROM public.crm_leads source WHERE target.id=$1 AND source.id=$2 AND target.workspace_id=$3 AND source.workspace_id=$3`,
     [leadId,sourceId,workspace.id]);
-   await client.query("UPDATE public.crm_leads SET contact_id=NULL,visitor_id=NULL,merged_into_lead_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2",[sourceId,workspace.id,leadId]);
+   await client.query("UPDATE public.crm_leads SET contact_id=NULL,visitor_id=NULL,storefront_customer_id=NULL,merged_into_lead_id=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2",[sourceId,workspace.id,leadId]);
    await client.query(`INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata)
     VALUES($1,$2,$3,'identity_merged','ادغام پرونده مشتری',$4,$5::jsonb)`,
     [workspace.id,leadId,session.user.id,reason,JSON.stringify({sourceLeadId:sourceId,verificationMethod:method,identitiesMoved:moved.rowCount})]);
