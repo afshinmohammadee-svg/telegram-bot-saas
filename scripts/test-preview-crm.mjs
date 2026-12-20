@@ -74,7 +74,7 @@ assert.equal(missingLead.status,404,"CRM detail must not expose profiles outside
 
 const operator=await signIn(operatorEmail,operatorPassword);
 const operatorList=await api("/api/crm/leads",operator);
-assert.equal(operatorList.status,200,"Configured operator must be able to read CRM.");
+assert.equal(operatorList.status,200,"Configured operator CRM read failed: "+JSON.stringify(operatorList.body));
 assert.equal(operatorList.body.canMerge,false,"Operators must never receive owner-only merge capability.");
 if(operatorList.body.leads.length){
  const operatorLead=operatorList.body.leads[0];

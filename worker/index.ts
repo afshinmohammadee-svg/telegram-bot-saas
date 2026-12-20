@@ -2476,37 +2476,37 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
       FROM matches m WHERE r.id=m.id AND m.matches=1`,[workspace.id]);
    }
   }
-  const result=await pool.query(`SELECT l.id,
+  const result=await pool.query(`WITH identity_summary AS (
+    SELECT workspace_id,crm_lead_id,count(*)::int AS identity_count
+    FROM public.crm_customer_identities WHERE workspace_id=$1 GROUP BY workspace_id,crm_lead_id
+   ), conversation_counts AS (
+    SELECT i.crm_lead_id,count(cc.id)::int AS conversations
+    FROM public.crm_customer_identities i JOIN public.channel_conversations cc
+      ON cc.workspace_id=i.workspace_id AND cc.contact_id=i.contact_id
+    WHERE i.workspace_id=$1 AND i.contact_id IS NOT NULL GROUP BY i.crm_lead_id
+    UNION ALL
+    SELECT i.crm_lead_id,count(cv.id)::int AS conversations
+    FROM public.crm_customer_identities i JOIN public.conversations cv ON cv.visitor_id=i.visitor_id
+    WHERE i.workspace_id=$1 AND i.visitor_id IS NOT NULL GROUP BY i.crm_lead_id
+   ), conversation_summary AS (
+    SELECT crm_lead_id,sum(conversations)::int AS conversations FROM conversation_counts GROUP BY crm_lead_id
+   ), order_summary AS (
+    SELECT crm_lead_id,count(*)::int AS orders_count FROM public.business_orders
+    WHERE workspace_id=$1 AND crm_lead_id IS NOT NULL GROUP BY crm_lead_id
+   ), reservation_summary AS (
+    SELECT crm_lead_id,count(*)::int AS reservations_count FROM public.business_reservations
+    WHERE workspace_id=$1 AND crm_lead_id IS NOT NULL GROUP BY crm_lead_id
+   ), request_summary AS (
+    SELECT crm_lead_id,count(*)::int AS requests_count FROM public.public_storefront_requests
+    WHERE workspace_id=$1 AND crm_lead_id IS NOT NULL GROUP BY crm_lead_id
+   )
+   SELECT l.id,
     COALESCE(NULLIF(l.display_name_override,''),c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,c.username,sc.customer_name,'مشتری') AS display_name,
     COALESCE(c.username,v.username) AS username,COALESCE(l.source_channel,c.channel,CASE WHEN sc.id IS NOT NULL THEN 'web' ELSE 'telegram' END) AS channel,
     COALESCE(c.last_seen_at,v.last_seen_at,sc.updated_at) AS last_seen_at,
-    (SELECT count(*)::int FROM public.crm_customer_identities i
-      WHERE i.crm_lead_id=l.id AND (
-        (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.contact_id=i.contact_id))
-        OR (i.visitor_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.conversations cv WHERE cv.visitor_id=i.visitor_id))
-      )) AS conversations,
-    (SELECT count(*)::int FROM public.crm_customer_identities i WHERE i.crm_lead_id=l.id) AS identity_count,
-    (SELECT count(*)::int FROM public.business_orders o WHERE o.workspace_id=l.workspace_id AND (
-      o.crm_lead_id=l.id OR EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=o.workspace_id AND i.crm_lead_id=l.id AND (
-       (i.storefront_customer_id IS NOT NULL AND o.customer_id=i.storefront_customer_id)
-       OR (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.id=o.conversation_id AND cc.contact_id=i.contact_id))
-       OR (i.visitor_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.conversations cv WHERE cv.id=o.conversation_id AND cv.visitor_id=i.visitor_id))
-      ))
-    )) AS orders_count,
-    (SELECT count(*)::int FROM public.business_reservations r WHERE r.workspace_id=l.workspace_id AND (
-      r.crm_lead_id=l.id OR EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=r.workspace_id AND i.crm_lead_id=l.id AND (
-       (i.storefront_customer_id IS NOT NULL AND r.customer_id=i.storefront_customer_id)
-       OR (i.channel=r.channel AND i.external_customer_id=r.external_customer_id)
-       OR (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.id=r.conversation_id AND cc.contact_id=i.contact_id))
-       OR (i.visitor_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.conversations cv WHERE cv.id=r.conversation_id AND cv.visitor_id=i.visitor_id))
-      ))
-    )) AS reservations_count,
-    (SELECT count(*)::int FROM public.public_storefront_requests r WHERE r.workspace_id=l.workspace_id AND (
-      r.crm_lead_id=l.id OR EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=r.workspace_id AND i.crm_lead_id=l.id AND (
-       (i.storefront_customer_id IS NOT NULL AND r.customer_id=i.storefront_customer_id)
-       OR (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.id=r.conversation_id AND cc.contact_id=i.contact_id))
-      ))
-    )) AS requests_count,
+    COALESCE(cs.conversations,0) AS conversations,COALESCE(ins.identity_count,0) AS identity_count,
+    COALESCE(os.orders_count,0) AS orders_count,COALESCE(rs.reservations_count,0) AS reservations_count,
+    COALESCE(qs.requests_count,0) AS requests_count,
     l.stage,l.notes,l.phone,l.email,l.company_name,l.source_label,l.assigned_to_user_id,
     assigned.name AS assigned_to_name,l.next_action,l.next_followup_at,l.estimated_value,l.updated_at
    FROM public.crm_leads l
@@ -2514,6 +2514,11 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
    LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
    LEFT JOIN public.public_storefront_customers sc ON sc.id=l.storefront_customer_id
    LEFT JOIN public."user" assigned ON assigned.id=l.assigned_to_user_id
+   LEFT JOIN identity_summary ins ON ins.workspace_id=l.workspace_id AND ins.crm_lead_id=l.id
+   LEFT JOIN conversation_summary cs ON cs.crm_lead_id=l.id
+   LEFT JOIN order_summary os ON os.crm_lead_id=l.id
+   LEFT JOIN reservation_summary rs ON rs.crm_lead_id=l.id
+   LEFT JOIN request_summary qs ON qs.crm_lead_id=l.id
    WHERE l.workspace_id=$1 AND l.merged_into_lead_id IS NULL
    ORDER BY l.next_followup_at NULLS LAST,COALESCE(c.last_seen_at,v.last_seen_at,sc.updated_at) DESC NULLS LAST LIMIT 500`,[workspace.id]);
   const assignees=hasWorkspacePermission(workspace,"crm.write")?await pool.query(`SELECT m.user_id AS id,u.name,m.role
