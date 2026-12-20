@@ -2381,7 +2381,7 @@ async function customerPortalApi(request:Request,auth:ReturnType<typeof createAu
  if(request.method==="POST"){
   const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند لینک پنل مشتری بسازد."},403);
   let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}const leadId=typeof body.leadId==="string"?body.leadId:"";if(!/^[0-9a-f-]{36}$/i.test(leadId))return json({error:"شناسه مشتری معتبر نیست."},400);
-  const lead=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2",[leadId,workspace.id]);if(!lead.rowCount)return json({error:"مشتری پیدا نشد."},404);
+  const lead=await pool.query("SELECT id FROM public.crm_leads WHERE id=$1 AND workspace_id=$2 AND merged_into_lead_id IS NULL",[leadId,workspace.id]);if(!lead.rowCount)return json({error:"مشتری پیدا نشد."},404);
   const bytes=crypto.getRandomValues(new Uint8Array(32));let binary="";for(const b of bytes)binary+=String.fromCharCode(b);const token=btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),tokenHash=await hashToken(token);
   await pool.query("INSERT INTO public.customer_portal_access(workspace_id,crm_lead_id,token_hash,expires_at,revoked_at) VALUES($1,$2,$3,now()+interval '90 days',NULL) ON CONFLICT(crm_lead_id) DO UPDATE SET token_hash=EXCLUDED.token_hash,expires_at=EXCLUDED.expires_at,revoked_at=NULL,created_at=now()",[workspace.id,leadId,tokenHash]);
   return json({success:true,url:new URL("/customer?token="+encodeURIComponent(token),request.url).toString(),expiresInDays:90});
@@ -2393,7 +2393,7 @@ async function customerPortalApi(request:Request,auth:ReturnType<typeof createAu
    FROM public.customer_portal_access a JOIN public.crm_leads l ON l.id=a.crm_lead_id AND l.merged_into_lead_id IS NULL JOIN public.workspaces w ON w.id=a.workspace_id LEFT JOIN public.channel_contacts c ON c.id=l.contact_id LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id LEFT JOIN public.public_storefront_customers sc ON sc.id=l.storefront_customer_id LEFT JOIN LATERAL(SELECT business_name,config FROM public.bots WHERE workspace_id=a.workspace_id ORDER BY updated_at DESC LIMIT 1)b ON true
    WHERE a.token_hash=$1 AND a.revoked_at IS NULL AND a.expires_at>now() LIMIT 1`,[tokenHash]);
   if(!result.rowCount)return json({error:"لینک پنل مشتری معتبر نیست یا منقضی شده است."},404);const lead=result.rows[0];
-  const [orders,reservations]=await Promise.all([pool.query("SELECT order_number,items,total_amount,currency,status,created_at FROM public.business_orders WHERE crm_lead_id=$1 ORDER BY created_at DESC LIMIT 50",[lead.lead_id]),pool.query("SELECT service_name,starts_at,ends_at,status,notes,channel FROM public.business_reservations WHERE workspace_id=(SELECT workspace_id FROM public.crm_leads WHERE id=$1) AND channel=$2 AND external_customer_id=$3 ORDER BY starts_at DESC LIMIT 50",[lead.lead_id,lead.channel,lead.external_customer_id])]);
+  const [orders,reservations]=await Promise.all([pool.query("SELECT order_number,items,total_amount,currency,status,created_at FROM public.business_orders WHERE crm_lead_id=$1 ORDER BY created_at DESC LIMIT 50",[lead.lead_id]),pool.query("SELECT service_name,starts_at,ends_at,status,notes,channel FROM public.business_reservations WHERE workspace_id=(SELECT workspace_id FROM public.crm_leads WHERE id=$1) AND crm_lead_id=$1 ORDER BY starts_at DESC LIMIT 50",[lead.lead_id])]);
   return json({customer:{name:lead.customer_name},business:{name:lead.business_name,timezone:lead.timezone},orders:orders.rows,reservations:reservations.rows,expiresAt:lead.expires_at});
  }
  return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
@@ -2544,7 +2544,7 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
     UNION SELECT 1 FROM public.workspace_members m WHERE m.workspace_id=$1 AND m.user_id=$2 AND m.role IN ('owner','admin','operator') LIMIT 1`,[workspace.id,assigned]);
   if(!member.rowCount)return json({error:"مسئول انتخاب‌شده عضو فعال همین فضای کاری نیست."},400);
  }
- const previous=await pool.query(`SELECT stage,assigned_to_user_id,phone,email,company_name,display_name_override,next_action,next_followup_at,estimated_value
+ const previous=await pool.query(`SELECT stage,assigned_to_user_id,phone,email,company_name,display_name_override,notes,next_action,next_followup_at,estimated_value
   FROM public.crm_leads WHERE id=$1 AND workspace_id=$2 AND merged_into_lead_id IS NULL`,[id,workspace.id]);
  if(!previous.rowCount)return json({error:"پرونده مشتری پیدا نشد."},404);
  const before=previous.rows[0];
@@ -2558,7 +2558,7 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
  const events=[];
  if(before.stage!==stage)events.push({type:"stage_changed",title:"تغییر مرحله فروش",body:"مرحله از "+before.stage+" به "+stage+" تغییر کرد.",metadata:{from:before.stage,to:stage}});
  if((before.assigned_to_user_id||null)!==assigned)events.push({type:"assigned",title:"تغییر مسئول پرونده",body:assigned?"مسئول پرونده تغییر کرد.":"مسئول پرونده برداشته شد.",metadata:{from:before.assigned_to_user_id||null,to:assigned}});
- if(before.phone!==phone||before.email!==email||before.company_name!==company||before.display_name_override!==(displayName||null)||before.next_action!==nextAction||String(before.next_followup_at||"")!==String(followup||"")||String(before.estimated_value||"")!==String(value||""))events.push({type:"profile_updated",title:"به‌روزرسانی اطلاعات مشتری",body:"اطلاعات پرونده مشتری و اقدام بعدی به‌روزرسانی شد.",metadata:{fields:["profile","next_action","followup","estimated_value"]}});
+ if(before.phone!==phone||before.email!==email||before.company_name!==company||before.display_name_override!==(displayName||null)||before.notes!==notes||before.next_action!==nextAction||String(before.next_followup_at||"")!==String(followup||"")||String(before.estimated_value||"")!==String(value||""))events.push({type:"profile_updated",title:"به‌روزرسانی اطلاعات مشتری",body:"اطلاعات پرونده مشتری، یادداشت و اقدام بعدی به‌روزرسانی شد.",metadata:{fields:["profile","notes","next_action","followup","estimated_value"]}});
  for(const event of events)await pool.query(`INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata)
   VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)`,[workspace.id,id,session.user.id,event.type,event.title,event.body,JSON.stringify(event.metadata)]);
  return json({success:true,lead:saved.rows[0]});
@@ -2665,10 +2665,12 @@ async function crmLeadDetailApi(request:Request,auth:ReturnType<typeof createAut
    if(locked.rowCount!==2)throw Object.assign(new Error("یکی از پرونده‌ها پیدا نشد یا قبلاً ادغام شده است."),{status:404});
    const source=locked.rows.find((x:any)=>x.id===sourceId);
    if(!source||(!source.contact_id&&!source.visitor_id&&!source.storefront_customer_id))throw Object.assign(new Error("پرونده مبدأ شناسه قابل انتقال ندارد."),{status:409});
-   const moved=await client.query("UPDATE public.crm_customer_identities SET crm_lead_id=$3 WHERE workspace_id=$1 AND crm_lead_id=$2 RETURNING id",[workspace.id,sourceId,leadId]);
+   const moved=await client.query("UPDATE public.crm_customer_identities SET crm_lead_id=$3,verification_method=$4,verification_evidence=$5,verified_by_user_id=$6,verified_at=now() WHERE workspace_id=$1 AND crm_lead_id=$2 RETURNING id",[workspace.id,sourceId,leadId,method,reason,session.user.id]);
    await client.query("UPDATE public.business_orders SET crm_lead_id=$3,updated_at=now() WHERE workspace_id=$1 AND crm_lead_id=$2",[workspace.id,sourceId,leadId]);
    await client.query("UPDATE public.business_reservations SET crm_lead_id=$3,updated_at=now() WHERE workspace_id=$1 AND crm_lead_id=$2",[workspace.id,sourceId,leadId]);
    await client.query("UPDATE public.public_storefront_requests SET crm_lead_id=$3,updated_at=now() WHERE workspace_id=$1 AND crm_lead_id=$2",[workspace.id,sourceId,leadId]);
+   await client.query("UPDATE public.customer_portal_access SET revoked_at=now() WHERE crm_lead_id=$1 AND EXISTS(SELECT 1 FROM public.customer_portal_access target WHERE target.crm_lead_id=$2 AND target.revoked_at IS NULL)",[sourceId,leadId]);
+   await client.query("UPDATE public.customer_portal_access SET crm_lead_id=$2 WHERE crm_lead_id=$1 AND NOT EXISTS(SELECT 1 FROM public.customer_portal_access target WHERE target.crm_lead_id=$2)",[sourceId,leadId]);
    await client.query(`UPDATE public.crm_leads target SET
     display_name_override=COALESCE(NULLIF(target.display_name_override,''),NULLIF(source.display_name_override,'')),
     phone=COALESCE(NULLIF(target.phone,''),source.phone),email=COALESCE(NULLIF(target.email,''),source.email),
