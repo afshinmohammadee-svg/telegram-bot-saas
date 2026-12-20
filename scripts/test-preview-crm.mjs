@@ -21,7 +21,7 @@ async function signIn(email,password){
  const body=await response.json().catch(()=>({}));
  assert.equal(response.status,200,"Sign-in failed: "+JSON.stringify(body));
  const setCookies=typeof response.headers.getSetCookie==="function"?response.headers.getSetCookie():[response.headers.get("set-cookie")].filter(Boolean);
- const cookie=setCookies.flatMap(value=>value.split(/,(?=\\s*[^;,\\s]+=)/g)).map(value=>value.split(";")[0].trim()).filter(Boolean).join("; ");
+ const cookie=setCookies.flatMap(value=>value.split(/,(?=\s*[^;,\s]+=)/g)).map(value=>value.split(";")[0].trim()).filter(Boolean).join("; ");
  assert.ok(cookie,"No session cookie returned.");
  return cookie;
 }
