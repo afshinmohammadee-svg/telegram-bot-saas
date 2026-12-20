@@ -2,7 +2,7 @@
 
 > **سند مرجع پیشرفت پروژه** — این فایل مرجع زنده کارهای بعدی است. پس از هر تغییر، وضعیت فقط بر اساس شواهد واقعی کد، تست، CI و Preview به‌روزرسانی می‌شود.
 
-- آخرین به‌روزرسانی: ۱۷ دسامبر ۲۰۲۶
+- آخرین به‌روزرسانی: ۲۰ دسامبر ۲۰۲۶
 - مخزن: `afshinmohammadee-svg/telegram-bot-saas`
 - شاخه مجاز: `redesign/role-separated-panels`
 - Pull Request مرجع: [PR #10](https://github.com/afshinmohammadee-svg/telegram-bot-saas/pull/10) — باز و Draft؛ ادغام نشود.
@@ -909,3 +909,71 @@
 - PR #10 همچنان باز و Draft است؛ Merge نشده است.
 - فقط Cloudflare Preview و Neon Preview در محدوده‌اند؛ Production Worker، Neon Main و شاخه `main` تغییر نکرده‌اند.
 - تحلیل/پیاده‌سازی ربات مرکزی و انتخاب دوگانه ربات مرکزی/اختصاصی تا پذیرش فاز ۱ آغاز نمی‌شود.
+
+
+---
+
+## الحاقیه اجرایی ـ کاهش مصرف Hyperdrive و راه‌اندازی شمارنده مصرف ـ ۱۹ و ۲۰ دسامبر ۲۰۲۶
+
+### تشخیص مسئله و اصلاحات مصرف
+
+- [x] الگوی پرهزینه اجرای درخواست‌های دیتابیس در Worker بررسی شد: هر Query منطقی در لایه request-scoped با چند دستور SQL برای تراکنش و تنظیم context امنیتی اجرا می‌شود. این لایه برای RLS و جداسازی Workspace ضروری است؛ حذف ساده تنظیمات امنیتی یا انتقال context بین درخواست‌ها مجاز نیست.
+- [x] در Inbox، polling از ۳۰ به ۶۰ ثانیه کاهش یافت و refresh جزئیات به گفت‌وگوی انتخاب‌شده محدود شد.
+- [x] دو عملیات همگام‌سازی CRM از مسیر GET صندوق ورودی خارج شد تا هر polling بدون تغییر داده، دو INSERT تکراری اجرا نکند.
+- [x] خواندن داشبورد در مسیر overview به یک Query تجمیع‌شده تبدیل شد.
+- [x] خواندن سفارش‌ها و داده ماژول‌های کسب‌وکار ادغام شد و binding مربوط به Workspace در lookup ماژول‌ها اصلاح شد.
+- [x] خواندن اطلاعات حساب، entitlement و تنظیمات AI در مسیرهای webhook کانال و Instagram تا حد امکان در Queryهای ترکیبی انجام شد؛ context و محدودیت‌های پلن در مسیر ادغام‌شده حفظ شدند.
+- [x] عملیات ثبت پیام خروجی و به‌روزرسانی زمان آخرین پیام در مسیر پاسخ کانال ادغام شد.
+- [x] بهینه‌سازی‌ها بدون حذف RLS، تنظیم نقش دیتابیس، search_path یا context امنیتی درخواست انجام شدند.
+- Commitهای شاخص: [b2ba03e](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/b2ba03efab4454d57303088cbe9bb540f86862a7)، [c5b301c](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/c5b301c3d76fd3cbd063461aabfc7bf83d2c9a90)، [b9aeedd](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/b9aeedd62ef7e99096cf36acc2e9408ca973d387)، [c1aa943](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/c1aa9439590683cc5b88fbaffb9c4a232ccb8cde).
+
+### شمارنده و داشبورد مصرف
+
+- [x] یک دیتابیس D1 مجزا برای Preview metrics ایجاد/متصل شد؛ شمارنده‌ها در جدول `db_request_metrics` به تفکیک مسیر، روش و بازه یک‌دقیقه‌ای ذخیره می‌شوند و برای ثبت آن‌ها Query اضافه‌ای به Neon/Hyperdrive زده نمی‌شود.
+- [x] binding محیط Preview برای ذخیره آمار تنظیم شد؛ این داده‌ها مستقل از دیتابیس عملیاتی Workspaceها هستند.
+- [x] endpoint مدیریتی `/api/admin/db-metrics` برای نمایش خلاصه بازه‌ای، مسیرهای پرمصرف، تعداد درخواست، Query منطقی، Hyperdrive statements، خطا و زمان پاسخ اضافه شد.
+- [x] دسترسی endpoint به Super Admin محدود است؛ درخواست بدون نشست باید 401 و مالک عادی Workspace باید 403 بگیرد. نقش از نشست معتبر خوانده می‌شود تا Query جداگانه برای بررسی نقش ایجاد نشود.
+- [x] داشبورد Super Admin هزینه متوسط Hyperdrive به‌ازای هر درخواست و هر Query منطقی و سهم هر مسیر از کل مصرف را نمایش می‌دهد.
+- [x] endpoint آمار نیز در شمارنده ثبت می‌شود تا هزینه مشاهده داشبورد پنهان نماند؛ refresh دستی است و polling خودکار برای داشبورد ایجاد نشده است.
+- Commitهای شاخص: [b17e298](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/b17e298f393ff781f184bf601e8e575af63630c2)، [0c0bb21](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/0c0bb217d57e1291686bbd3d28ed15209e021d59)، [2842790](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/284279050b13efb333b5ccb542021c0d2b2fc20a)، [ab0419d](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/ab0419d1c8a8922c579bd8b7c3894771f9cdd4)، [a6ddedf](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/a6ddedf802d4550dedb83062b9bf7b8e61b9e16b).
+
+### شواهد تست و انتشار
+
+- [x] CI/Preview workflow شماره [50589516088](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/50589516088) برای HEAD فعلی با نتیجه نهایی `success` کامل شد.
+- [x] نصب وابستگی‌ها، اعتبارسنجی migration runner، Build، Wrangler dry-run و Deploy به Cloudflare Preview موفق شدند.
+- [x] Smoke test، رزرو عمومی و جلوگیری از رزرو تکراری، داده و پوشش صنفی Business Assistant، خدمات/گزارش هفتگی/رزرو دستی و تست مجوزهای Inbox موفق شدند.
+- [x] اسکریپت Preview مسیر آمار را برای حالت بدون نشست (401) و مالک Workspace (403) بررسی کرد؛ اجرای آزمون مجوزهای Inbox نیز با پیام موفقیت پایان یافت.
+- [x] خواندن مستقیم D1 نشان داد شمارنده برای endpoint آمار هم رویداد ثبت کرده و جدول تجمیع مسیرها قابل Query است.
+- [x] مرحله ارسال پیام Telegram در CI به‌صورت skipped پایان یافت؛ هیچ پیام واقعی ارسال نشد.
+- [x] مقصد انتشار فقط [Cloudflare Preview](https://hirapp.loc.cc) است؛ Production و Neon Main تغییر نکردند.
+
+### محدودیت اندازه‌گیری و کار باقی‌مانده
+
+- [~] شمارنده عملیاتی است، اما داده ثبت‌شده پس از انتشار هنوز برای نتیجه‌گیری درباره مصرف روزانه یا مقایسه قبل/بعد کافی نیست. باید دست‌کم یک بازه ترافیک عادی ۲۴ ساعته جمع شود.
+- [ ] پس از جمع‌شدن داده، ۱۰ مسیر پرمصرف بر اساس تعداد کل Hyperdrive statements و همچنین هزینه به‌ازای هر درخواست رتبه‌بندی شوند؛ مسیر پرترافیک و مسیر ناکارآمد از هم تفکیک شوند.
+- [ ] برای هر مسیر پرهزینه، قبل/بعد تغییر با بازه زمانی و حجم درخواست قابل مقایسه ثبت شود؛ صرف کاهش تعداد Query منطقی کافی نیست و نباید هزینه RLS یا امنیت Workspace حذف شود.
+- [ ] اگر نرخ خطا یا زمان پاسخ پس از بهینه‌سازی افزایش یافته باشد، پیش از ادامه تغییرات علت بررسی شود.
+- [ ] تست عملی مشاهده داشبورد با حساب Super Admin و بررسی فیلترهای بازه زمانی در رابط واقعی انجام شود.
+
+### وضعیت محیط و شاخه
+
+- شاخه: `redesign/role-separated-panels`
+- HEAD هنگام ثبت: [a6ddedf](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/a6ddedf802d4550dedb83062b9bf7b8e61b9e16b).
+- PR #10 باز و Draft می‌ماند؛ Merge انجام نشده است.
+- فقط Cloudflare Preview و D1 metrics مربوط به Preview استفاده شده‌اند؛ `main`، Worker Production، Neon Main و Migrationهای Production تغییر نکرده‌اند.
+- ارسال پیام واقعی به کانال‌ها بدون تأیید صریح ممنوع است.
+
+---
+
+## برنامه ادامه کار ـ پس از استقرار شمارنده ـ ۲۰ دسامبر ۲۰۲۶
+
+ترتیب ادامه کار بر اساس وابستگی‌های نقشه راه و وضعیت واقعی شاخه:
+
+1. **بستن پذیرش فاز ۱ با آزمون‌های قابل اجرا:** تکمیل آزمون‌های مالک/اپراتور در UI و API، ذخیره کاتالوگ و بازیابی پس از refresh، حالت‌های مجاز/غیرمجاز Orders و بررسی ریسپانسیو موبایل. مواردی که به مشاهده و تأیید مالک روی دستگاه واقعی نیاز دارند باز می‌مانند و نباید به‌جای او تأیید شوند.
+2. **تکمیل ممیزی فاز ۱ در کد:** مرور داشبورد، Wizard، ناوبری، وضعیت‌های loading/empty/error/success، RTL و مسیرهای تکراری؛ اصلاح موارد قابل اثبات در کد و ثبت جداگانه موارد نیازمند پذیرش دستی.
+3. **پس از بسته‌شدن معیارهای فاز ۱، آغاز فاز ۲ Inbox:** ابتدا مدل واحد legacy و channel و ماتریس مجوز `inbox.read`، `inbox.reply`، `inbox.assign` و `inbox.manage`؛ سپس idempotency پیام خروجی، یادداشت داخلی، audit، وضعیت ارسال و کنترل `ai_paused`. پیش‌نویس PR #11 مستقیم ادغام نشود.
+4. **فاز ۳ دستیار هوشمند:** دانش ساختاریافته Workspace، retrieval قابل ردیابی، پاسخ بدون حدس، handoff و سنجش کیفیت/هزینه AI.
+5. **فاز ۴ و ۵:** تکمیل CRM و سپس اتوماسیون، با کنترل هویت مشتری، مجوز و idempotency.
+6. **فاز ۶ و ۷:** گزارش مدیریتی و پس از تثبیت entitlement، تجاری‌سازی و آمادگی رشد.
+
+**نقطه شروع اجرایی بعدی:** ممیزی و بستن موارد قابل‌آزمون فاز ۱؛ هم‌زمان داده شمارنده ۲۴ ساعته جمع شود. ورود به فاز ۲ نباید معیار پذیرش دستی فاز ۱ را دور بزند.
