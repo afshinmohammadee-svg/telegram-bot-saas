@@ -1634,11 +1634,11 @@
  --portal-hero-start:#193b55;--portal-hero-mid:#287fa8;--portal-hero-end:#55a5c7;
  --portal-success:#34785b;--portal-success-soft:#edf7f0;--portal-info:#287fa8;--portal-info-soft:#e3f2f9;
 }.portal-theme-clinic{
- --portal-bg:#f1f7f6;--portal-surface:#fff;--portal-surface-soft:#eaf4f2;
- --portal-sidebar-bg:#1d4141;--portal-sidebar-text:#f2fbf9;--portal-sidebar-muted:#a9c8c2;
- --portal-text:#24403e;--portal-muted:#718e89;--portal-border:#dcebe7;
- --portal-accent:#268477;--portal-accent-strong:#17675d;--portal-accent-soft:#e2f3ef;
- --portal-hero-start:#1d4141;--portal-hero-mid:#268477;--portal-hero-end:#55a99b;
+ --portal-bg:#f2f7fb;--portal-surface:#fff;--portal-surface-soft:#eaf3fa;
+ --portal-sidebar-bg:#183b59;--portal-sidebar-text:#f3f9ff;--portal-sidebar-muted:#a8c6dc;
+ --portal-text:#203b52;--portal-muted:#718da4;--portal-border:#dce9f2;
+ --portal-accent:#287aa8;--portal-accent-strong:#1d5b80;--portal-accent-soft:#e4f2fa;
+ --portal-hero-start:#183b59;--portal-hero-mid:#287aa8;--portal-hero-end:#5aa4ca;
  --portal-success:#34785b;--portal-success-soft:#edf7f0;--portal-info:#357c91;--portal-info-soft:#eaf4f7;
 }.portal-theme-education{
  --portal-bg:#f5f4fa;--portal-surface:#fff;--portal-surface-soft:#efedf8;
