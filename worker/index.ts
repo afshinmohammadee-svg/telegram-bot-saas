@@ -5175,7 +5175,7 @@ export default {
       if (url.pathname === "/api/customer-portal" && ["GET","POST"].includes(request.method)) { const { auth, pool } = runtime(); return await customerPortalApi(request, auth, pool); }
       if (url.pathname === "/api/business-modules" && ["GET","PUT"].includes(request.method)) { const { auth, pool } = runtime(); return await businessModulesApi(request, auth, pool); }
 
-      const crmLeadDetailMatch=url.pathname.match(/^\\/api\\/crm\\/leads\\/([0-9a-f-]{36})$/i);
+      const crmLeadDetailMatch=url.pathname.match(/^\/api\/crm\/leads\/([0-9a-f-]{36})$/i);
       if(crmLeadDetailMatch&&["GET","POST"].includes(request.method)){
         const {auth,pool}=runtime();
         return await crmLeadDetailApi(request,auth,pool,crmLeadDetailMatch[1]);
