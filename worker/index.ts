@@ -1244,9 +1244,9 @@ async function reserveAiRequest(pool:Pool,workspaceId:string,conversationId:stri
       SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))
     ), current_usage AS MATERIALIZED (
       SELECT
-        COALESCE((SELECT model_requests FROM public.workspace_ai_usage_daily WHERE workspace_id=$1 AND usage_date=current_date),0)::bigint AS daily_requests,
-        COALESCE((SELECT sum(model_requests) FROM public.workspace_ai_usage_daily WHERE workspace_id=$1 AND usage_date>=date_trunc('month',current_date::timestamp)::date),0)::bigint AS monthly_requests,
-        (SELECT count(*) FROM public.workspace_ai_usage_events WHERE workspace_id=$1 AND event_type='model_request' AND created_at>=now()-interval '1 minute')::bigint AS minute_requests
+        COALESCE((SELECT model_requests FROM public.workspace_ai_usage_daily WHERE workspace_id=$1::uuid AND usage_date=current_date),0)::bigint AS daily_requests,
+        COALESCE((SELECT sum(model_requests) FROM public.workspace_ai_usage_daily WHERE workspace_id=$1::uuid AND usage_date>=date_trunc('month',current_date::timestamp)::date),0)::bigint AS monthly_requests,
+        (SELECT count(*) FROM public.workspace_ai_usage_events WHERE workspace_id=$1::uuid AND event_type='model_request' AND created_at>=now()-interval '1 minute')::bigint AS minute_requests
       FROM request_lock
     ), eligible AS MATERIALIZED (
       SELECT 1 FROM current_usage
@@ -1255,7 +1255,7 @@ async function reserveAiRequest(pool:Pool,workspaceId:string,conversationId:stri
         AND ($4::bigint IS NULL OR minute_requests<$4::bigint)
     ), daily_reservation AS (
       INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters)
-      SELECT $1,current_date,1,$7 FROM eligible
+      SELECT $1::uuid,current_date,1,$7 FROM eligible
       ON CONFLICT(workspace_id,usage_date) DO UPDATE SET
         model_requests=public.workspace_ai_usage_daily.model_requests+1,
         input_characters=public.workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,
@@ -1263,7 +1263,7 @@ async function reserveAiRequest(pool:Pool,workspaceId:string,conversationId:stri
       RETURNING workspace_id
     ), event_reservation AS (
       INSERT INTO public.workspace_ai_usage_events(workspace_id,conversation_id,channel,event_type,input_characters,reason_code)
-      SELECT $1,$5,$6,'model_request',$7,'quota_reserved'
+      SELECT $1::uuid,$5,$6,'model_request',$7,'quota_reserved'
       FROM daily_reservation
       RETURNING id
     )
