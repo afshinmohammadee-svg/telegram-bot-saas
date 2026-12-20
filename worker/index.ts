@@ -1930,8 +1930,17 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
       await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'reservation.phone_blocked',$2::jsonb)",[session.user.id,JSON.stringify({workspaceId,phone,reason,expiresAt})]);
       return json({success:true,block:result.rows[0]});
     }
-    const customerName=typeof body.customerName==="string"?body.customerName.trim().slice(0,120):"",customerPhone=typeof body.customerPhone==="string"?body.customerPhone.trim().slice(0,40):"",serviceId=typeof body.serviceId==="string"?body.serviceId:"",date=typeof body.date==="string"?body.date:"",time=typeof body.time==="string"?body.time:"",notes=typeof body.notes==="string"?body.notes.trim().slice(0,1000):"";
+    let customerName=typeof body.customerName==="string"?body.customerName.trim().slice(0,120):"",customerPhone=typeof body.customerPhone==="string"?body.customerPhone.trim().slice(0,40):"";
+    const crmLeadId=typeof body.crmLeadId==="string"?body.crmLeadId.trim():"",serviceId=typeof body.serviceId==="string"?body.serviceId:"",date=typeof body.date==="string"?body.date:"",time=typeof body.time==="string"?body.time:"",notes=typeof body.notes==="string"?body.notes.trim().slice(0,1000):"";
     if(customerName.length<2||!/^\+?[0-9۰-۹٠-٩ ()-]{7,24}$/.test(customerPhone)||!serviceId||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return json({error:"نام، شماره تماس، خدمت، تاریخ و ساعت را درست وارد کن."},400);
+    if(crmLeadId){
+      if(!/^[0-9a-f-]{36}$/i.test(crmLeadId))return json({error:"شناسه پرونده CRM معتبر نیست."},400);
+      if(!hasWorkspacePermission(workspace,"crm.write"))return json({error:"مجوز اتصال رزرو به پرونده CRM برای شما فعال نیست."},403);
+      const linkedLead=await pool.query("SELECT COALESCE(NULLIF(display_name_override,''),NULLIF(source_display_name,''),'مشتری') AS display_name,phone FROM public.crm_leads WHERE id=$1 AND workspace_id=$2 AND merged_into_lead_id IS NULL",[crmLeadId,workspaceId]);
+      if(!linkedLead.rowCount)return json({error:"پرونده مشتری پیدا نشد یا قبلاً ادغام شده است."},404);
+      customerName=String(linkedLead.rows[0].display_name||customerName);
+      customerPhone=String(linkedLead.rows[0].phone||customerPhone);
+    }
     const reservationEntitlement=await workspaceEntitlements(pool,workspaceId);
     const monthlyReservationLimit=configuredEntitlementLimit(reservationEntitlement,"reservations_monthly");
     const profile=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
@@ -1950,10 +1959,12 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
       const selectedResources=await findAvailableBookingResources(client,workspaceId,resourceGroups,start,end,false);
       if(!selectedResources){await client.query("ROLLBACK");return json({error:"در این ساعت پرسنل یا ایستگاه کاری آزاد پیدا نشد؛ ساعت دیگری انتخاب کن."},409);}
       const primary=selectedResources[0];
-      const result=await client.query(`INSERT INTO public.business_reservations(workspace_id,channel,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes)
-        VALUES($1,'web',$2,$3,$4,$5,$6,$7,'confirmed',$8,$9,$10,$11,$12,$13) RETURNING id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,created_at`,
-        [workspaceId,customerName,customerPhone,serviceId,String(service.name||"خدمت"),start.toISOString(),end.toISOString(),("ثبت توسط مدیر/اپراتور"+(notes?" — "+notes:"")).slice(0,2000),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0]);
-      saved=result.rows[0];await client.query("COMMIT");
+      const result=await client.query(`INSERT INTO public.business_reservations(workspace_id,crm_lead_id,channel,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes)
+        VALUES($1,$2,'web',$3,$4,$5,$6,$7,$8,'confirmed',$9,$10,$11,$12,$13,$14) RETURNING id,crm_lead_id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,created_at`,
+        [workspaceId,crmLeadId||null,customerName,customerPhone,serviceId,String(service.name||"خدمت"),start.toISOString(),end.toISOString(),("ثبت توسط مدیر/اپراتور"+(notes?" — "+notes:"")).slice(0,2000),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0]);
+      saved=result.rows[0];
+      if(crmLeadId)await client.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'reservation_created','ثبت نوبت دستی',$4,$5::jsonb)",[workspaceId,crmLeadId,session.user.id,"نوبت "+service.name+" توسط مدیر/اپراتور ثبت شد.",JSON.stringify({reservationId:saved.id,channel:"web",source:"manual"})]);
+      await client.query("COMMIT");
     }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
     return json({success:true,reservation:saved,message:"نوبت مشتری ثبت و تأیید شد."},201);
   }
