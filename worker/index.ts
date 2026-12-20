@@ -2486,9 +2486,27 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
         OR (i.visitor_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.conversations cv WHERE cv.visitor_id=i.visitor_id))
       )) AS conversations,
     (SELECT count(*)::int FROM public.crm_customer_identities i WHERE i.crm_lead_id=l.id) AS identity_count,
-    (SELECT count(*)::int FROM public.business_orders o WHERE o.crm_lead_id=l.id) AS orders_count,
-    (SELECT count(*)::int FROM public.business_reservations r WHERE r.crm_lead_id=l.id) AS reservations_count,
-    (SELECT count(*)::int FROM public.public_storefront_requests r WHERE r.crm_lead_id=l.id) AS requests_count,
+    (SELECT count(*)::int FROM public.business_orders o WHERE o.workspace_id=l.workspace_id AND (
+      o.crm_lead_id=l.id OR EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=o.workspace_id AND i.crm_lead_id=l.id AND (
+       (i.storefront_customer_id IS NOT NULL AND o.customer_id=i.storefront_customer_id)
+       OR (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.id=o.conversation_id AND cc.contact_id=i.contact_id))
+       OR (i.visitor_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.conversations cv WHERE cv.id=o.conversation_id AND cv.visitor_id=i.visitor_id))
+      ))
+    )) AS orders_count,
+    (SELECT count(*)::int FROM public.business_reservations r WHERE r.workspace_id=l.workspace_id AND (
+      r.crm_lead_id=l.id OR EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=r.workspace_id AND i.crm_lead_id=l.id AND (
+       (i.storefront_customer_id IS NOT NULL AND r.customer_id=i.storefront_customer_id)
+       OR (i.channel=r.channel AND i.external_customer_id=r.external_customer_id)
+       OR (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.id=r.conversation_id AND cc.contact_id=i.contact_id))
+       OR (i.visitor_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.conversations cv WHERE cv.id=r.conversation_id AND cv.visitor_id=i.visitor_id))
+      ))
+    )) AS reservations_count,
+    (SELECT count(*)::int FROM public.public_storefront_requests r WHERE r.workspace_id=l.workspace_id AND (
+      r.crm_lead_id=l.id OR EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=r.workspace_id AND i.crm_lead_id=l.id AND (
+       (i.storefront_customer_id IS NOT NULL AND r.customer_id=i.storefront_customer_id)
+       OR (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.id=r.conversation_id AND cc.contact_id=i.contact_id))
+      ))
+    )) AS requests_count,
     l.stage,l.notes,l.phone,l.email,l.company_name,l.source_label,l.assigned_to_user_id,
     assigned.name AS assigned_to_name,l.next_action,l.next_followup_at,l.estimated_value,l.updated_at
    FROM public.crm_leads l
@@ -2582,12 +2600,30 @@ async function crmLeadDetailApi(request:Request,auth:ReturnType<typeof createAut
     JOIN public.bots b ON b.id=cv.bot_id LEFT JOIN public.bot_visitors v ON v.id=i.visitor_id
     WHERE i.crm_lead_id=$1 AND i.workspace_id=$2 AND i.visitor_id IS NOT NULL
    ) history ORDER BY last_message_at DESC NULLS LAST LIMIT 100`,[leadId,workspace.id]),
-   pool.query(`SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at
-    FROM public.business_orders WHERE workspace_id=$1 AND crm_lead_id=$2 ORDER BY created_at DESC LIMIT 100`,[workspace.id,leadId]),
-   pool.query(`SELECT id,service_name,customer_name,customer_phone,channel,starts_at,ends_at,status,notes,created_at,updated_at
-    FROM public.business_reservations WHERE workspace_id=$1 AND crm_lead_id=$2 ORDER BY starts_at DESC LIMIT 100`,[workspace.id,leadId]),
-   pool.query(`SELECT id,request_number,request_type,item_name,customer_name,customer_phone,customer_note,preferred_at,status,created_at,updated_at
-    FROM public.public_storefront_requests WHERE workspace_id=$1 AND crm_lead_id=$2 ORDER BY created_at DESC LIMIT 100`,[workspace.id,leadId]),
+   pool.query(`SELECT o.id,o.order_number,o.customer_name,o.customer_phone,o.channel,o.items,o.total_amount,o.currency,o.status,o.notes,o.created_at,o.updated_at
+    FROM public.business_orders o WHERE o.workspace_id=$1 AND (
+     o.crm_lead_id=$2 OR EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=o.workspace_id AND i.crm_lead_id=$2 AND (
+      (i.storefront_customer_id IS NOT NULL AND o.customer_id=i.storefront_customer_id)
+      OR (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.id=o.conversation_id AND cc.contact_id=i.contact_id))
+      OR (i.visitor_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.conversations cv WHERE cv.id=o.conversation_id AND cv.visitor_id=i.visitor_id))
+     ))
+    ) ORDER BY o.created_at DESC LIMIT 100`,[workspace.id,leadId]),
+   pool.query(`SELECT r.id,r.service_name,r.customer_name,r.customer_phone,r.channel,r.starts_at,r.ends_at,r.status,r.notes,r.created_at,r.updated_at
+    FROM public.business_reservations r WHERE r.workspace_id=$1 AND (
+     r.crm_lead_id=$2 OR EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=r.workspace_id AND i.crm_lead_id=$2 AND (
+      (i.storefront_customer_id IS NOT NULL AND r.customer_id=i.storefront_customer_id)
+      OR (i.channel=r.channel AND i.external_customer_id=r.external_customer_id)
+      OR (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.id=r.conversation_id AND cc.contact_id=i.contact_id))
+      OR (i.visitor_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.conversations cv WHERE cv.id=r.conversation_id AND cv.visitor_id=i.visitor_id))
+     ))
+    ) ORDER BY r.starts_at DESC LIMIT 100`,[workspace.id,leadId]),
+   pool.query(`SELECT r.id,r.request_number,r.request_type,r.item_name,r.customer_name,r.customer_phone,r.customer_note,r.preferred_at,r.status,r.created_at,r.updated_at
+    FROM public.public_storefront_requests r WHERE r.workspace_id=$1 AND (
+     r.crm_lead_id=$2 OR EXISTS(SELECT 1 FROM public.crm_customer_identities i WHERE i.workspace_id=r.workspace_id AND i.crm_lead_id=$2 AND (
+      (i.storefront_customer_id IS NOT NULL AND r.customer_id=i.storefront_customer_id)
+      OR (i.contact_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.channel_conversations cc WHERE cc.id=r.conversation_id AND cc.contact_id=i.contact_id))
+     ))
+    ) ORDER BY r.created_at DESC LIMIT 100`,[workspace.id,leadId]),
    pool.query(`SELECT a.id,a.activity_type,a.title,a.body,a.metadata,a.created_at,u.name AS actor_name
     FROM public.crm_activities a LEFT JOIN public."user" u ON u.id=a.actor_user_id
     WHERE a.workspace_id=$1 AND (a.crm_lead_id=$2 OR a.crm_lead_id IN(
