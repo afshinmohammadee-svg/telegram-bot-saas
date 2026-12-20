@@ -4,13 +4,13 @@ import {PanelEmpty,PanelError,PanelLoading} from "./PanelStates";
 
 type Lead={
  id:string;display_name:string;display_name_override?:string|null;username:string|null;channel:string;last_seen_at:string|null;
- conversations:number;identity_count:number;orders_count:number;reservations_count:number;stage:string;notes:string;
+ conversations:number;identity_count:number;orders_count:number;reservations_count:number;requests_count:number;stage:string;notes:string;
  phone:string;email:string;company_name:string;source_label:string;assigned_to_user_id:string|null;assigned_to_name:string|null;
  next_action:string;next_followup_at:string|null;estimated_value:string|null;updated_at:string;
 };
 type Assignee={id:string;name:string;role:string};
 type Detail={
- lead:Lead;identities:any[];conversations:any[];orders:any[];reservations:any[];activities:any[];
+ lead:Lead;identities:any[];conversations:any[];orders:any[];reservations:any[];requests:any[];activities:any[];
  assignees:Assignee[];canManage:boolean;canMerge:boolean;
 };
 const stages=[{value:"new",label:"جدید"},{value:"contacted",label:"تماس گرفته‌شده"},{value:"qualified",label:"واجد شرایط"},{value:"proposal",label:"پیشنهاد ارائه‌شده"},{value:"won",label:"تبدیل‌شده"},{value:"lost",label:"ازدست‌رفته"}];
@@ -98,7 +98,7 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
    const r=await fetch("/api/crm/leads/"+encodeURIComponent(detail.lead.id),{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({action:"merge",sourceLeadId:mergeSource,verificationMethod:mergeMethod,reason:mergeReason,confirmed:true})});
    const d=await r.json();if(!r.ok)throw new Error(d.error||"ادغام پرونده انجام نشد.");
-   setMergeSource("");setMergeReason("");setNotice("پرونده‌ها با ثبت دلیل تطبیق ادغام شدند.");await load();
+   setMergeSource("");setMergeReason("");setNotice("پرونده‌ها با ثبت دلیل تطبیق ادغام شدند.");await load();const refreshed=await fetch("/api/crm/leads/"+encodeURIComponent(detail.lead.id),{credentials:"same-origin"});const fresh=await refreshed.json();if(refreshed.ok)setDetail(fresh);
   }catch(e){setError(e instanceof Error?e.message:"ادغام انجام نشد.")}finally{setMergeBusy(false)}
  }
 
@@ -114,7 +114,7 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
     {loading?<PanelLoading label="در حال دریافت مشتریان…" rows={4}/>:error?null:filtered.length?filtered.map(x=>
      <button type="button" className={selected===x.id?"crm-lead active":"crm-lead"} key={x.id} onClick={()=>setSelected(x.id)}>
       <span className="portal-data-avatar tone-blue"><Users size={17}/></span>
-      <span className="crm-lead-main"><b>{x.display_name||"مشتری"}</b><small>{channelNames[x.channel]||x.channel} · {Number(x.conversations||0).toLocaleString("fa-IR")} گفتگو · {Number(x.orders_count||0).toLocaleString("fa-IR")} سفارش{x.next_followup_at?" · پیگیری: "+dateLabel(x.next_followup_at):""}</small></span>
+      <span className="crm-lead-main"><b>{x.display_name||"مشتری"}</b><small>{channelNames[x.channel]||x.channel} · {Number(x.conversations||0).toLocaleString("fa-IR")} گفتگو · {Number(x.orders_count||0).toLocaleString("fa-IR")} سفارش · {Number(x.requests_count||0).toLocaleString("fa-IR")} درخواست{x.next_followup_at?" · پیگیری: "+dateLabel(x.next_followup_at):""}</small></span>
       <em>{stages.find(s=>s.value===x.stage)?.label||"جدید"}</em></button>
     ):<PanelEmpty icon={<Users size={25}/>} title={leads.length===0?"هنوز مشتری‌ای ثبت نشده است":"مشتری‌ای با این فیلتر پیدا نشد"} description={leads.length===0?"پس از دریافت پیام در کانال‌های متصل، مشتری به‌صورت خودکار اینجا ثبت می‌شود.":"فیلتر مرحله یا عبارت جست‌وجو را تغییر بده تا نتایج بیشتری ببینی."}/>}
    </div>
@@ -126,6 +126,7 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
       <div><b>{Number(detail.orders.length).toLocaleString("fa-IR")}</b><span>سفارش</span></div>
       <div><b>{Number(detail.reservations.length).toLocaleString("fa-IR")}</b><span>رزرو</span></div>
       <div><b>{Number(detail.identities.length).toLocaleString("fa-IR")}</b><span>شناسه کانال</span></div>
+      <div><b>{Number(detail.requests.length).toLocaleString("fa-IR")}</b><span>درخواست</span></div>
      </div>
      {canManage&&<><h4 className="crm-section-title">اطلاعات مشتری و پیگیری فروش</h4>
       <div className="business-form-grid crm-detail-fields">
@@ -157,6 +158,7 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
       <section><h4><MessageCircle size={15}/> گفتگوها ({detail.conversations.length})</h4>{detail.conversations.length?detail.conversations.map(x=><article key={x.kind+x.id}><b>{channelNames[x.channel]||x.channel} · {x.account_name||"کانال"}</b><small>{dateLabel(x.last_message_at)} · {x.status==="open"?"باز":x.status}</small><p>{x.last_message||"بدون متن پیام"}</p></article>):<p className="crm-muted">گفتگویی برای این پرونده ثبت نشده است.</p>}</section>
       <section><h4><ShoppingBag size={15}/> سفارش‌ها ({detail.orders.length})</h4>{detail.orders.length?detail.orders.map(x=><article key={x.id}><b>{x.order_number} · {orderNames[x.status]||x.status}</b><small>{dateLabel(x.created_at)} · {Number(x.total_amount||0).toLocaleString("fa-IR")} {x.currency==="IRR"?"ریال":x.currency}</small><p>{(x.items||[]).map((item:any)=>item.name+" × "+item.quantity).join("، ")}</p></article>):<p className="crm-muted">سفارشی به این پرونده متصل نیست.</p>}</section>
       <section><h4><CalendarDays size={15}/> رزروها ({detail.reservations.length})</h4>{detail.reservations.length?detail.reservations.map(x=><article key={x.id}><b>{x.service_name} · {reservationNames[x.status]||x.status}</b><small>{dateLabel(x.starts_at)} تا {dateLabel(x.ends_at)}</small><p>{x.customer_name||"مشتری"}{x.customer_phone?" · "+x.customer_phone:""}</p></article>):<p className="crm-muted">رزروی به این پرونده متصل نیست.</p>}</section>
+      <section><h4><ClipboardList size={15}/> درخواست‌ها ({detail.requests.length})</h4>{detail.requests.length?detail.requests.map(x=><article key={x.id}><b>{x.request_number} · {x.item_name}</b><small>{x.request_type} · {x.status==="new"?"جدید":x.status==="confirmed"?"تأییدشده":x.status==="completed"?"تکمیل‌شده":"لغوشده"} · {dateLabel(x.created_at)}</small><p>{x.customer_note||"بدون توضیح"}{x.preferred_at?" · زمان پیشنهادی: "+dateLabel(x.preferred_at):""}</p></article>):<p className="crm-muted">درخواستی به این پرونده متصل نیست.</p>}</section>
      </div>
      <section className="crm-activity-section"><h4><History size={15}/> تاریخچه پرونده</h4>{detail.activities.length?detail.activities.map(x=><article key={x.id}><b>{x.title}</b><small>{dateLabel(x.created_at)}{x.actor_name?" · "+x.actor_name:""}</small>{x.body&&<p>{x.body}</p>}</article>):<p className="crm-muted">هنوز رویدادی در تاریخچه ثبت نشده است.</p>}</section>
     </>:<div className="portal-empty-inline"><Filter size={24}/><b>یک مشتری را انتخاب کن</b></div>}

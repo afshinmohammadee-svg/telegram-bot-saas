@@ -2821,7 +2821,7 @@ p,small,label{letter-spacing:-.006em}
 
 
 /* CRM customer profile workspace */
-.crm-profile-stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.crm-profile-stats{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:12px 0}
 .crm-profile-stats>div{border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:9px;text-align:center}
 .crm-profile-stats>div b,.crm-profile-stats>div span{display:block}
 .crm-profile-stats>div b{font-size:17px;color:var(--text)}
