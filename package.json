@@ -15,7 +15,8 @@
     "test:preview:telegram-send": "node scripts/test-preview-telegram-send.mjs",
     "test:preview:business-assistant": "node scripts/test-preview-business-assistant.mjs",
     "test:preview:booking": "node scripts/test-preview-booking.mjs",
-    "test:preview:reservations": "node scripts/test-preview-reservations.mjs"
+    "test:preview:reservations": "node scripts/test-preview-reservations.mjs",
+    "test:preview:crm": "node scripts/test-preview-crm.mjs"
   },
   "dependencies": {
     "@radix-ui/react-switch": "^1.2.6",

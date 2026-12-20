@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+const baseUrl=process.env.PREVIEW_BASE_URL;
+const ownerEmail=process.env.PREVIEW_OWNER_EMAIL;
+const ownerPassword=process.env.PREVIEW_OWNER_PASSWORD;
+const operatorEmail=process.env.PREVIEW_OPERATOR_EMAIL;
+const operatorPassword=process.env.PREVIEW_OPERATOR_PASSWORD;
+if(!baseUrl||!ownerEmail||!ownerPassword||!operatorEmail||!operatorPassword){
+ throw new Error("Set PREVIEW_BASE_URL and both PREVIEW_OWNER_* and PREVIEW_OPERATOR_* credentials.");
+}
+const base=new URL(baseUrl);
+if(base.protocol!=="https:"||!base.hostname.includes("cloudflare-preview")||!base.hostname.endsWith(".workers.dev")){
+ throw new Error("Safety check: CRM acceptance tests may run only against Cloudflare Preview.");
+}
+async function signIn(email,password){
+ const response=await fetch(new URL("/api/auth/sign-in/email",base),{
+  method:"POST",headers:{"content-type":"application/json",origin:base.origin},
+  body:JSON.stringify({email,password,rememberMe:true}),signal:AbortSignal.timeout(60000)
+ });
+ const body=await response.json().catch(()=>({}));
+ assert.equal(response.status,200,"Sign-in failed: "+JSON.stringify(body));
+ const setCookies=typeof response.headers.getSetCookie==="function"?response.headers.getSetCookie():[response.headers.get("set-cookie")].filter(Boolean);
+ const cookie=setCookies.flatMap(value=>value.split(/,(?=\\s*[^;,\\s]+=)/g)).map(value=>value.split(";")[0].trim()).filter(Boolean).join("; ");
+ assert.ok(cookie,"No session cookie returned.");
+ return cookie;
+}
+async function api(path,cookie,options={}){
+ const response=await fetch(new URL(path,base),{
+  method:options.method||"GET",
+  headers:{cookie,origin:base.origin,...(options.body?{"content-type":"application/json"}:{})},
+  ...(options.body?{body:JSON.stringify(options.body)}:{}),
+  signal:AbortSignal.timeout(60000)
+ });
+ const body=await response.json().catch(()=>({}));
+ return {status:response.status,body};
+}
+const owner=await signIn(ownerEmail,ownerPassword);
+const ownerList=await api("/api/crm/leads",owner);
+assert.equal(ownerList.status,200,"Owner CRM list failed: "+JSON.stringify(ownerList.body));
+assert.equal(ownerList.body.canManage,true,"Workspace owner must manage CRM.");
+assert.equal(ownerList.body.canMerge,true,"Only owner should receive CRM merge capability.");
+assert.ok(Array.isArray(ownerList.body.leads),"CRM list must return leads.");
+assert.ok(Array.isArray(ownerList.body.assignees),"CRM list must return assignable Workspace members.");
+assert.ok(ownerList.body.leads.length>0,"Preview acceptance data should include at least one CRM profile.");
+const requiredFields=["channel","source_label","identity_count","orders_count","reservations_count","requests_count","assigned_to_user_id","next_action","stage"];
+for(const lead of ownerList.body.leads){
+ for(const field of requiredFields)assert.ok(Object.hasOwn(lead,field),"CRM list row missing "+field);
+ assert.ok(["new","contacted","qualified","proposal","won","lost"].includes(lead.stage),"CRM stage must be valid.");
+}
+const lead=ownerList.body.leads[0];
+const detail=await api("/api/crm/leads/"+lead.id,owner);
+assert.equal(detail.status,200,"Owner CRM detail failed: "+JSON.stringify(detail.body));
+for(const key of ["lead","identities","conversations","orders","reservations","requests","activities","assignees"]){
+ assert.ok(Object.hasOwn(detail.body,key),"CRM detail must return "+key);
+ if(key!=="lead")assert.ok(Array.isArray(detail.body[key]),"CRM detail "+key+" must be an array.");
+}
+assert.equal(detail.body.lead.id,lead.id);
+assert.ok(detail.body.identities.length>0,"Every active CRM profile must expose at least one source identity.");
+for(const identity of detail.body.identities){
+ assert.ok(["telegram","instagram","bale","rubika","web"].includes(identity.channel),"Unknown CRM identity channel.");
+ assert.ok(["primary","customer_confirmed","owner_verified"].includes(identity.verification_method),"Identity verification method is missing.");
+}
+const invalidProfile=await api("/api/crm/leads",owner,{method:"PUT",body:{id:lead.id,stage:"new",email:"not-an-email"}});
+assert.equal(invalidProfile.status,400,"CRM must reject invalid email before writing.");
+const emptyNote=await api("/api/crm/leads/"+lead.id,owner,{method:"POST",body:{action:"note",text:"   "}});
+assert.equal(emptyNote.status,400,"CRM must reject an empty internal note.");
+const unsafeMerge=await api("/api/crm/leads/"+lead.id,owner,{method:"POST",body:{
+ action:"merge",sourceLeadId:lead.id,verificationMethod:"owner_verified",reason:"invalid self-merge test",confirmed:true
+}});
+assert.equal(unsafeMerge.status,400,"CRM must reject self-merges.");
+const missingLead=await api("/api/crm/leads/"+randomUUID(),owner);
+assert.equal(missingLead.status,404,"CRM detail must not expose profiles outside the active Workspace.");
+
+const operator=await signIn(operatorEmail,operatorPassword);
+const operatorList=await api("/api/crm/leads",operator);
+assert.equal(operatorList.status,200,"Configured operator must be able to read CRM.");
+assert.equal(operatorList.body.canMerge,false,"Operators must never receive owner-only merge capability.");
+if(operatorList.body.leads.length){
+ const operatorLead=operatorList.body.leads[0];
+ const operatorDetail=await api("/api/crm/leads/"+operatorLead.id,operator);
+ assert.equal(operatorDetail.status,200,"Operator CRM detail read failed.");
+ const operatorMerge=await api("/api/crm/leads/"+operatorLead.id,operator,{method:"POST",body:{
+  action:"merge",sourceLeadId:lead.id,verificationMethod:"customer_confirmed",reason:"permission boundary test",confirmed:true
+ }});
+ assert.equal(operatorMerge.status,403,"Only the Workspace owner may merge customer identities.");
+}
+console.log("Preview CRM acceptance tests passed: owner profile/detail, identity provenance, linked history payloads, validation, Workspace isolation, and operator read/merge permissions.");

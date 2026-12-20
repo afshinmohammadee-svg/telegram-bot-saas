@@ -144,6 +144,20 @@ jobs:
             echo "Skipping authenticated Inbox tests: configure the four PREVIEW_* GitHub environment secrets."
           fi
 
+      - name: Test authenticated CRM customer profiles and history
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository && env.CLOUDFLARE_API_TOKEN != '' }}
+        env:
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+          PREVIEW_OPERATOR_EMAIL: ${{ secrets.PREVIEW_OPERATOR_EMAIL }}
+          PREVIEW_OPERATOR_PASSWORD: ${{ secrets.PREVIEW_OPERATOR_PASSWORD }}
+        run: |
+          if [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ] && [ -n "$PREVIEW_OPERATOR_EMAIL" ] && [ -n "$PREVIEW_OPERATOR_PASSWORD" ]; then
+            npm run test:preview:crm
+          else
+            echo "Skipping authenticated CRM tests: configure the four PREVIEW_* GitHub environment secrets."
+          fi
       - name: Send one safe Telegram reply to the designated owner test chat
         # Live messaging is opt-in; never send a Telegram message during routine Preview CI.
         if: ${{ false }}
