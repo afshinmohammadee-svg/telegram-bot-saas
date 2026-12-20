@@ -69,6 +69,14 @@ const unsafeMerge=await api("/api/crm/leads/"+lead.id,owner,{method:"POST",body:
  action:"merge",sourceLeadId:lead.id,verificationMethod:"owner_verified",reason:"invalid self-merge test",confirmed:true
 }});
 assert.equal(unsafeMerge.status,400,"CRM must reject self-merges.");
+const businessData=await api("/api/business-data",owner);
+assert.equal(businessData.status,200,"Owner business data is required to validate CRM-linked manual bookings.");
+const manualService=businessData.body.businessData?.catalogItems?.find(item=>item.type==="service"&&item.available!==false);
+assert.ok(manualService,"Preview must have an active service for manual reservation validation.");
+const validReservationLead=await api("/api/business-reservations",owner,{method:"POST",body:{
+ crmLeadId:lead.id,customerName:"نام آزمایشی",customerPhone:"09120000000",serviceId:manualService.id,date:"2000-01-01",time:"12:00",notes:""
+}});
+assert.equal(validReservationLead.status,409,"A valid CRM customer link must pass identity validation and reject a past booking before inserting it.");
 const invalidReservationLead=await api("/api/business-reservations",owner,{method:"POST",body:{
  crmLeadId:randomUUID(),customerName:"آزمون اتصال CRM",customerPhone:"09120000000",serviceId:"missing-service",date:"2099-01-01",time:"12:00",notes:""
 }});
