@@ -5,6 +5,14 @@ import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi,
 
 interface Env {
   HYPERDRIVE: { connectionString: string };
+  DB_METRICS?: {
+    prepare(sql:string): {
+      bind(...values:(string|number|null)[]): {
+        run():Promise<unknown>;
+        all<T=Record<string,unknown>>():Promise<{results:T[]}>;
+      };
+    };
+  };
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;
   APP_URL: string;
@@ -418,6 +426,40 @@ async function publicPlansApi(pool:Pool){
       FROM public.plan_prices pp WHERE pp.plan_id=p.id AND pp.is_active=true AND pp.effective_from<=now() AND (pp.effective_until IS NULL OR pp.effective_until>now())) AS prices
     FROM public.license_plans p WHERE p.is_active=true AND p.code<>'tester' ORDER BY p.duration_days,p.name`);
   return json({plans:result.rows});
+}
+
+async function adminDbMetricsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,db:NonNullable<Env["DB_METRICS"]>){
+  const session=await getSessionWithRetry(request,auth);
+  if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  const role=await pool.query('SELECT role FROM public."user" WHERE id=$1',[session.user.id]);
+  if(role.rows[0]?.role!=="super_admin")return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  const requested=Number(new URL(request.url).searchParams.get("hours")||24);
+  const hours=[1,6,24,168,720].includes(requested)?requested:24;
+  const fromMinute=Math.floor((Date.now()-hours*60*60*1000)/60000);
+  const [summaryResult,routesResult]=await Promise.all([
+    db.prepare(`SELECT
+      COALESCE(SUM(requests),0) AS requests,
+      COALESCE(SUM(logical_queries),0) AS logical_queries,
+      COALESCE(SUM(hyperdrive_statements),0) AS hyperdrive_statements,
+      COALESCE(SUM(failures),0) AS failures,
+      COALESCE(ROUND(SUM(duration_ms_total)*1.0/NULLIF(SUM(requests),0),1),0) AS avg_duration_ms,
+      COALESCE(MAX(duration_ms_max),0) AS max_duration_ms,
+      COALESCE(MAX(updated_at),0) AS updated_at
+    FROM db_request_metrics WHERE minute>=?`).bind(fromMinute).all(),
+    db.prepare(`SELECT route,method,
+      SUM(requests) AS requests,
+      SUM(logical_queries) AS logical_queries,
+      SUM(hyperdrive_statements) AS hyperdrive_statements,
+      SUM(failures) AS failures,
+      COALESCE(ROUND(SUM(duration_ms_total)*1.0/NULLIF(SUM(requests),0),1),0) AS avg_duration_ms,
+      MAX(duration_ms_max) AS max_duration_ms
+    FROM db_request_metrics WHERE minute>=?
+    GROUP BY route,method
+    ORDER BY SUM(hyperdrive_statements) DESC,SUM(logical_queries) DESC
+    LIMIT 100`).bind(fromMinute).all()
+  ]);
+  const summary=(summaryResult.results?.[0]||{}) as Record<string,number>;
+  return json({hours,summary,routes:routesResult.results||[],storage:"cloudflare-d1",updatedAt:summary.updated_at||0});
 }
 
 async function adminStats(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
@@ -4739,6 +4781,12 @@ export default {
         const pool = dbPool();
         return await publicPlansApi(pool);
       }
+      if (url.pathname === "/api/admin/db-metrics" && request.method === "GET") {
+        if(!env.DB_METRICS)return json({error:"ذخیره‌ساز شمارنده‌ها در این محیط پیکربندی نشده است."},503);
+        const {auth,pool}=runtime();
+        return await adminDbMetricsApi(request,auth,pool,env.DB_METRICS);
+      }
+
       if (url.pathname === "/api/admin/stats" && request.method === "GET") {
         const { auth, pool } = runtime();
         return await adminStats(request, auth, pool);
@@ -4887,6 +4935,29 @@ export default {
       if (requestPool) {
         const context = requestRlsContexts.get(requestPool);
         const metrics = context ? requestDbMetrics.get(context) : undefined;
+        if(metrics && metrics.hyperdriveStatements>0 && metrics.route!=="/api/admin/db-metrics" && env.DB_METRICS){
+          const now=Date.now(),minute=Math.floor(now/60000),duration=Math.max(0,now-metrics.startedAt);
+          const write=env.DB_METRICS.prepare(`INSERT INTO db_request_metrics
+            (minute,route,method,requests,logical_queries,hyperdrive_statements,failures,duration_ms_total,duration_ms_max,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(minute,route,method) DO UPDATE SET
+              requests=requests+excluded.requests,
+              logical_queries=logical_queries+excluded.logical_queries,
+              hyperdrive_statements=hyperdrive_statements+excluded.hyperdrive_statements,
+              failures=failures+excluded.failures,
+              duration_ms_total=duration_ms_total+excluded.duration_ms_total,
+              duration_ms_max=MAX(duration_ms_max,excluded.duration_ms_max),
+              updated_at=excluded.updated_at`)
+            .bind(minute,metrics.route,metrics.method,1,metrics.logicalQueries,metrics.hyperdriveStatements,metrics.failures,duration,duration,now)
+            .run()
+            .catch(error=>console.error("DB metrics write failed",error instanceof Error?error.message:String(error)));
+          _ctx.waitUntil(write);
+          if(Math.random()<0.001){
+            const cleanup=env.DB_METRICS.prepare("DELETE FROM db_request_metrics WHERE minute<?").bind(minute-30*24*60).run()
+              .catch(error=>console.error("DB metrics retention cleanup failed",error instanceof Error?error.message:String(error)));
+            _ctx.waitUntil(cleanup);
+          }
+        }
         if (metrics && metrics.hyperdriveStatements > 0 &&
           (Math.random() < 0.1 || metrics.hyperdriveStatements >= 40 || Date.now() - metrics.startedAt >= 1000 || metrics.failures > 0)) {
           console.log("db request metrics", { route:metrics.route, method:metrics.method, logicalQueries:metrics.logicalQueries, hyperdriveStatements:metrics.hyperdriveStatements, failures:metrics.failures, durationMs:Date.now()-metrics.startedAt });
