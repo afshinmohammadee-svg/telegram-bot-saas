@@ -2141,7 +2141,7 @@
   color:var(--portal-text);font:600 11px 'Vazirmatn',sans-serif;cursor:pointer;white-space:nowrap;
   transition:background .18s ease,border-color .18s ease,color .18s ease;
 }
-.portal-theme-toggle:hover{border-color:var(--portal-accent);background:var(--portal-accent-soft);color:var(--portal-accent-strong)}
+.portal-theme-toggle svg{flex:0 0 auto}.portal-theme-toggle:hover{border-color:var(--portal-accent);background:var(--portal-accent-soft);color:var(--portal-accent-strong)}
 .portal-theme-toggle:focus-visible{outline:2px solid var(--portal-accent);outline-offset:2px}
 .portal-dark .portal-top,.portal-dark .portal-side,.portal-dark .portal-mobile-bottom-nav,
 .portal-dark .portal-mobile-more-sheet,.portal-dark .portal-panel,.portal-dark .portal-stat,
