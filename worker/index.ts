@@ -1508,7 +1508,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         COALESCE((
           SELECT json_agg(to_jsonb(latest_messages) ORDER BY latest_messages.created_at ASC)
           FROM (
-            SELECT id::text AS id,direction,sender_type,text_body,attachments,delivery_status,error_message,occurred_at,created_at,
+            SELECT id::text AS id,direction,sender_type,text_body,attachments,metadata,delivery_status,error_message,occurred_at,created_at,
               metadata->>'idempotency_key' AS idempotency_key
             FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 300
           ) latest_messages
@@ -2543,11 +2543,11 @@ async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl="",e
   // This helper runs on every inbound message, so three independent reads here
   // multiplied Hyperdrive usage across all connected channels.
   const result=await pool.query(`SELECT b.business_name,b.template_key,b.config->'businessData' AS business_data,
-      w.slug,bp.configuration AS vertical_configuration
+      b.updated_at AS business_data_updated_at,w.slug,bp.configuration AS vertical_configuration,bp.updated_at AS vertical_updated_at
     FROM public.bots b
     LEFT JOIN public.workspaces w ON w.id=$1
     LEFT JOIN LATERAL (
-      SELECT configuration FROM public.business_profiles
+      SELECT configuration,updated_at FROM public.business_profiles
       WHERE workspace_id=$1 AND is_active=true
         AND profile_type=COALESCE(b.template_key,'general')
       ORDER BY updated_at DESC LIMIT 1
@@ -2562,7 +2562,7 @@ async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl="",e
   const slug=String(row.slug||"");
   const storefrontUrl=slug&&appUrl?new URL("/s/"+slug,appUrl).toString():"";
   const canOrder=hasWorkspaceFeature(entitlement,"orders");
-  return {...data,storefrontUrl,canOrder,businessInfo:{...info,name:info.name||row.business_name||""},verticalModule:row.vertical_configuration||{},verticalModuleType:templateKey};
+  return {...data,storefrontUrl,canOrder,businessDataUpdatedAt:row.business_data_updated_at?new Date(row.business_data_updated_at).toISOString():"",verticalUpdatedAt:row.vertical_updated_at?new Date(row.vertical_updated_at).toISOString():"",businessInfo:{...info,name:info.name||row.business_name||""},verticalModule:row.vertical_configuration||{},verticalModuleType:templateKey};
 }
 type RetrievedBusinessKnowledge={context:string;sources:{title:string;category:string;sourceLabel:string;updatedAt:string}[];confidence:number};
 function normalizeKnowledgeText(value:string){
@@ -2878,6 +2878,19 @@ function runBusinessAssistantSelfTests(actualData:any){
  checks.push({name:"booking:resource-exception-override",passed:Boolean(resourceOverrideHours&&resourceOverrideHours.open==="12:00"&&resourceOverrideHours.close==="14:00"),details:"استثنای اختصاصی منبع بر ساعت استثنایی عمومی اولویت دارد."});
  const resourceClosedHours=bookingHoursForDate({hours:[{day:exceptionDay,enabled:true,open:"09:00",close:"17:00"}],booking:{exceptions:[{date:exceptionDate,closed:false,open:"10:00",close:"16:00"}]}},{hours:[],exceptions:[{date:exceptionDate,closed:true}]},exceptionDate);
  checks.push({name:"booking:resource-exception-closed",passed:resourceClosedHours===null,details:"تعطیلی اختصاصی یک منبع، حتی در روز باز مجموعه، رزرو آن منبع را مسدود می‌کند."});
+  const provenanceTime="2026-12-20T12:00:00.000Z";
+  const provenanceData={businessDataUpdatedAt:provenanceTime,verticalUpdatedAt:provenanceTime,businessInfo:{name:"پروفایل منبع آزمایشی"},catalogItems:[{type:"product",name:"کالای provenance",available:true}],verticalModuleType:"shop",verticalModule:{records:[{name:"رکورد صنفی provenance"}]}};
+  const provenanceSources=retrieveBusinessKnowledge(provenanceData,"کالای provenance").sources;
+  checks.push({name:"workspace:source-provenance-timestamps",passed:provenanceSources.some(x=>x.category==="profile"&&x.updatedAt===provenanceTime)&&provenanceSources.some(x=>x.category==="catalog"&&x.updatedAt===provenanceTime)&&provenanceSources.some(x=>x.category==="vertical"&&x.updatedAt===provenanceTime),details:"پروفایل، کاتالوگ و داده صنفی زمان به‌روزرسانی منبع را حمل می‌کنند."});
+  const workspaceA=retrieveBusinessKnowledge({knowledgeItems:[{title:"کد محرمانه",content:"رمز فضای کاری آلفا ۷۳۹۱",enabled:true}]},"کد محرمانه");
+  const workspaceB=retrieveBusinessKnowledge({knowledgeItems:[{title:"کد محرمانه",content:"رمز فضای کاری بتا ۲۸۴۶",enabled:true}]},"کد محرمانه");
+  checks.push({name:"workspace:knowledge-isolation-fixtures",passed:workspaceA.context.includes("آلفا")&&!workspaceA.context.includes("بتا")&&workspaceB.context.includes("بتا")&&!workspaceB.context.includes("آلفا"),details:"بازیابی هر فضای کاری فقط داده ورودی همان فضا را برمی‌گرداند."});
+  const noMatch=retrieveBusinessKnowledge({knowledgeItems:[{title:"کد محرمانه",content:"رمز فضای کاری آلفا ۷۳۹۱",enabled:true}]},"پروتکل آندرومدا ZQ9137");
+  checks.push({name:"ai:retrieval:unknown-question-low-confidence",passed:noMatch.confidence===0,details:"پرسش بدون هم‌پوشانی با دانش ثبت‌شده، اطمینان صفر می‌گیرد."});
+  const knownCost=estimateWorkersAiCostUsd("@cf/meta/llama-3.3-70b-instruct-fp8-fast",1000000,1000000);
+  const unknownCost=estimateWorkersAiCostUsd("@cf/meta/llama-3.1-8b-instruct-fast",1000000,1000000);
+  checks.push({name:"ai:pricing:published-model-rates",passed:knownCost!==null&&Math.abs(knownCost-2.546)<0.000001,details:"هزینه مدل دارای نرخ رسمی دقیق از توکن ورودی و خروجی محاسبه می‌شود."});
+  checks.push({name:"ai:pricing:unknown-rate-is-not-guessed",passed:unknownCost===null,details:"برای مدل بدون نرخ رسمی دقیق، هزینه حدس زده نمی‌شود."});
  return {passed:checks.filter(x=>x.passed).length,failed:checks.filter(x=>!x.passed).length,total:checks.length,checks,workspace:{industry:actualData?.verticalModuleType||"general",businessName:actualData?.businessInfo?.name||"",profileFields:profileValues.length,catalogItems:items.length,activeProducts:active.length,services:items.filter((x:any)=>x?.type==="service"&&x.available!==false).length,knowledgeItems:knowledgeItems.length,menuItems:menuItems.length,hours:hours.length,bookingEnabled:Boolean(booking.enabled),industryFields:fields,industryRecords:records},actualCatalog:items.map((x:any)=>({name:x.name,type:x.type,price:x.price,priceUnit:x.priceUnit,available:x.available})),actualIndustryRecords:(Array.isArray(module.records)?module.records:[]).map((x:any)=>({name:x?.name,type:actualData?.verticalModuleType||"general",price:x?.price,deposit:x?.deposit,rent:x?.rent,available:x?.available})),actualMenuItems:(Array.isArray(actualData?.menuItems)?actualData.menuItems:[]).map((x:any)=>({title:x?.title,enabled:x?.enabled,price:x?.price,priceUnit:x?.priceUnit}))};
 }
 
@@ -2889,7 +2902,7 @@ function retrieveBusinessKnowledge(data:any,userText:string):RetrievedBusinessKn
     ["نام کسب‌وکار",info.name],["معرفی",info.intro],["تلفن",info.phone],["واتساپ",info.whatsapp],
     ["ایمیل",info.email],["نشانی",info.address],["وب‌سایت",info.website],["اینستاگرام",info.instagram]
   ].filter(([,v])=>typeof v==="string"&&String(v).trim()).map(([k,v])=>k+": "+String(v).trim());
-  if(profile.length)chunks.push({title:"اطلاعات پایه کسب‌وکار",category:"profile",sourceLabel:"پروفایل کسب‌وکار",updatedAt:"",content:profile.join("\n"),always:true});
+  if(profile.length)chunks.push({title:"اطلاعات پایه کسب‌وکار",category:"profile",sourceLabel:"پروفایل کسب‌وکار",updatedAt:String(data.businessDataUpdatedAt||""),content:profile.join("\n"),always:true});
   for(const item of Array.isArray(data.knowledgeItems)?data.knowledgeItems:[]){
     if(item?.enabled===false||!item?.title||!item?.content)continue;
     chunks.push({title:String(item.title),category:String(item.category||"faq"),sourceLabel:String(item.sourceLabel||"ثبت‌شده توسط مدیر"),updatedAt:String(item.updatedAt||""),content:String(item.content).slice(0,5000)});
@@ -2899,18 +2912,18 @@ function retrieveBusinessKnowledge(data:any,userText:string):RetrievedBusinessKn
     const content=[item.type==="service"?"خدمت":"محصول",item.name,item.category,item.subcategory,
       item.available===false?"فعلاً ارائه نمی‌شود":"قابل ارائه",item.price?("قیمت: "+item.price+" "+(item.priceUnit||"")):"",
       item.duration?("مدت: "+item.duration):"",item.capacity?("موجودی/ظرفیت: "+item.capacity):"",item.description].filter(Boolean).join("؛ ");
-    chunks.push({title:item.name,category:"catalog",sourceLabel:"کاتالوگ محصولات و خدمات",updatedAt:"",content});
+    chunks.push({title:item.name,category:"catalog",sourceLabel:"کاتالوگ محصولات و خدمات",updatedAt:String(data.businessDataUpdatedAt||""),content});
   }
   for(const item of Array.isArray(data.menuItems)?data.menuItems:[]){
     if(item?.enabled===false||!item?.title)continue;
-    chunks.push({title:item.title,category:"menu",sourceLabel:"منوی کسب‌وکار",updatedAt:"",content:[item.parent,item.title,item.description].filter(Boolean).join("؛ ")});
+    chunks.push({title:item.title,category:"menu",sourceLabel:"منوی کسب‌وکار",updatedAt:String(data.businessDataUpdatedAt||""),content:[item.parent,item.title,item.description].filter(Boolean).join("؛ ")});
   }
   const hours=(data.hours||[]).filter((x:any)=>x?.day).map((x:any)=>x.day+": "+(x.enabled?(x.open+" تا "+x.close):"تعطیل"));
-  if(hours.length)chunks.push({title:"ساعات کاری",category:"hours",sourceLabel:"تنظیمات ساعات کاری",updatedAt:"",content:hours.join("\n")});
+  if(hours.length)chunks.push({title:"ساعات کاری",category:"hours",sourceLabel:"تنظیمات ساعات کاری",updatedAt:String(data.businessDataUpdatedAt||""),content:hours.join("\n")});
   const booking=data.booking||{};
-  if(booking.enabled||booking.notes)chunks.push({title:"رزرو و نوبت‌دهی",category:"booking",sourceLabel:"تنظیمات رزرو",updatedAt:"",content:"رزرو: "+(booking.enabled?"فعال":"غیرفعال")+"؛ مدت هر نوبت: "+(booking.slotMinutes||"ثبت نشده")+" دقیقه؛ امکان درخواست تا "+(booking.advanceDays||"ثبت نشده")+" روز آینده؛ توضیحات: "+(booking.notes||"ثبت نشده")});
+  if(booking.enabled||booking.notes)chunks.push({title:"رزرو و نوبت‌دهی",category:"booking",sourceLabel:"تنظیمات رزرو",updatedAt:String(data.businessDataUpdatedAt||""),content:"رزرو: "+(booking.enabled?"فعال":"غیرفعال")+"؛ مدت هر نوبت: "+(booking.slotMinutes||"ثبت نشده")+" دقیقه؛ امکان درخواست تا "+(booking.advanceDays||"ثبت نشده")+" روز آینده؛ توضیحات: "+(booking.notes||"ثبت نشده")});
   const industryContext=buildIndustryKnowledgeContext(data);
-  if(industryContext)chunks.push({title:"اطلاعات تخصصی صنف",category:"vertical",sourceLabel:"پروفایل و رکوردهای تخصصی همین کسب‌وکار",updatedAt:"",content:industryContext,always:true});
+  if(industryContext)chunks.push({title:"اطلاعات تخصصی صنف",category:"vertical",sourceLabel:"پروفایل و رکوردهای تخصصی همین کسب‌وکار",updatedAt:String(data.verticalUpdatedAt||data.businessDataUpdatedAt||""),content:industryContext,always:true});
   const catalogListRequest=isCatalogListRequest(userText);
   const tokens=Array.from(new Set(normalizeKnowledgeText(userText).split(/\s+/).filter(x=>x.length>1&&!new Set(["برای","از","به","با","که","این","آن","را","رو","در","است","هست","می","من","شما","چطور","چگونه","چی","چه","آیا","لطفا","لطفاً"]).has(x))));
   const ranked=chunks.map((chunk,index)=>{
@@ -2958,7 +2971,7 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
     if(!workspace.owner){
       const result=await pool.query("SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,auto_reply_group_messages FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
       const settings=result.rows[0]||defaultSettings;
-      return json({settings:{...settings,system_prompt:""},canManage:false,usage:null,limits:null,quotaUsage:null});
+      return json({settings:{...settings,model:normalizeWorkersAiModel(settings.model),system_prompt:""},canManage:false,usage:null,limits:null,quotaUsage:null});
     }
     const result=await pool.query(`WITH active_plan AS MATERIALIZED (
           SELECT s.plan_id
@@ -2977,7 +2990,7 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
             COALESCE(SUM(output_characters),0)::bigint AS output_characters,
             COALESCE(SUM(prompt_tokens),0)::bigint AS prompt_tokens,
             COALESCE(SUM(completion_tokens),0)::bigint AS completion_tokens,
-            (SELECT count(*)::int FROM public.workspace_ai_usage_events e WHERE e.workspace_id=$1 AND e.event_type='handoff' AND e.created_at>=now()-interval '7 days') AS handoffs
+            (SELECT count(*)::int FROM public.workspace_ai_decisions d WHERE d.workspace_id=$1 AND d.decision='handoff' AND d.channel<>'internal_test' AND d.created_at>=now()-interval '7 days') AS handoffs
           FROM public.workspace_ai_usage_daily WHERE workspace_id=$1 AND usage_date>=current_date-6
         ), quota_usage AS (
           SELECT COALESCE((SELECT model_requests FROM public.workspace_ai_usage_daily WHERE workspace_id=$1 AND usage_date=current_date),0)::int AS daily_requests,
@@ -2991,8 +3004,27 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
            FROM public.plan_entitlements e
            WHERE e.plan_id=(SELECT plan_id FROM active_plan) AND e.enabled=true AND e.quantity_limit IS NOT NULL) AS entitlement_limits`,[workspaceId]);
     const row=result.rows[0]||{};
+    const decisionUsage=await pool.query(`SELECT model,count(*)::int AS requests,
+        count(*) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL)::int AS usage_reported_requests,
+        count(*) FILTER (WHERE prompt_tokens IS NULL OR completion_tokens IS NULL)::int AS usage_missing_requests,
+        COALESCE(sum(prompt_tokens) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL),0)::bigint AS prompt_tokens,
+        COALESCE(sum(completion_tokens) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL),0)::bigint AS completion_tokens
+      FROM public.workspace_ai_decisions
+      WHERE workspace_id=$1 AND created_at>=now()-interval '7 days' AND decision IN ('reply','no_reply','error')
+      GROUP BY model`,[workspaceId]);
+    let estimatedCostUsd=0,pricedModelRequests=0,unpricedModelRequests=0,trackedModelRequests=0;
+    for(const item of decisionUsage.rows){
+      const requests=Number(item.requests||0),reported=Number(item.usage_reported_requests||0),missing=Number(item.usage_missing_requests||0);
+      trackedModelRequests+=requests;
+      const modelCost=estimateWorkersAiCostUsd(String(item.model||""),Number(item.prompt_tokens||0),Number(item.completion_tokens||0));
+      if(modelCost===null){unpricedModelRequests+=requests;continue;}
+      estimatedCostUsd+=modelCost;pricedModelRequests+=reported;unpricedModelRequests+=missing;
+    }
+    const baseUsage=row.usage||{inbound_messages:0,model_requests:0,input_characters:0,output_characters:0,prompt_tokens:0,completion_tokens:0,handoffs:0};
+    const usage={...baseUsage,estimated_cost_usd:Number(estimatedCostUsd.toFixed(8)),priced_model_requests:pricedModelRequests,unpriced_model_requests:unpricedModelRequests,tracked_model_requests:trackedModelRequests};
+    const settings=row.settings||defaultSettings;
     const entitlement={limits:row.entitlement_limits&&typeof row.entitlement_limits==="object"?row.entitlement_limits:{}};
-    return json({settings:row.settings||defaultSettings,canManage:true,usage:row.usage||{inbound_messages:0,model_requests:0,input_characters:0,output_characters:0,prompt_tokens:0,completion_tokens:0,handoffs:0},limits:aiEntitlementLimits(entitlement),quotaUsage:row.quota_usage||{daily_requests:0,monthly_requests:0,requests_last_minute:0}});
+    return json({settings:{...settings,model:normalizeWorkersAiModel(settings.model)},canManage:true,usage,limits:aiEntitlementLimits(entitlement),quotaUsage:row.quota_usage||{daily_requests:0,monthly_requests:0,requests_last_minute:0}});
   }
   if(!workspace.owner)return json({error:"فقط مالک فضای کاری می‌تواند تنظیمات دستیار را تغییر دهد."},403);
   let body:Record<string,unknown>;
@@ -3040,9 +3072,8 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
   const inputLimit=configuredEntitlementLimit(entitlement,"ai_input_characters_max");
   if(inputLimit!==null&&prompt.length>inputLimit)return json({error:"متن آزمایش از سقف طول ورودی پلن بیشتر است.",limit:inputLimit},413);
   const config=await pool.query("SELECT model,system_prompt,confidence_threshold,fallback_behavior FROM public.workspace_ai_settings WHERE workspace_id=$1",[workspaceId]);
-  const testableModels=["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen3.8-27b"];
   const requestedModel=typeof body.model==="string"?body.model:config.rows[0]?.model;
-  const model=requestedModel==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(typeof requestedModel==="string"&&testableModels.includes(requestedModel)?requestedModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  const model=normalizeWorkersAiModel(requestedModel);
   const system=typeof body.systemPrompt==="string"?body.systemPrompt.slice(0,5000):(config.rows[0]?.system_prompt||"") as string;
   try{
     const sources=await retrieveInsuranceSources(prompt);
@@ -3069,9 +3100,12 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     const generatedAnswer=appendVerifiedSources(safePersianAnswer(modelText),sources);
     const outputLimit=configuredEntitlementLimit(entitlement,"ai_output_characters_max");
     const answer=outputLimit===null?generatedAnswer:generatedAnswer.slice(0,outputLimit);
-    await recordAiTokenUsage(pool,workspaceId,usageEventId,readAiTokenUsage(result),answer.length);
-    return json({success:true,answer,model,confidence:Number(confidence.toFixed(3)),confidenceThreshold,decision:"answer",modelCalled:true,sources:sources.map(({title,url})=>({title,url})),knowledgeSources:businessKnowledge.sources});
-  }catch(error){console.error("Workers AI test failed",{model,error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)});return json({error:"اجرای مدل هوش مصنوعی ناموفق بود. لطفاً کمی بعد دوباره آزمایش کن؛ جزئیات خطا برای بررسی فنی ثبت شد."},502)}
+    const usage=readAiTokenUsage(result);
+    await recordAiTokenUsage(pool,workspaceId,usageEventId,usage,answer.length);
+    await recordAiDecision(pool,workspaceId,null,"internal_test","reply","test_answer",model,usage);
+    const estimatedCostUsd=usage.available?estimateWorkersAiCostUsd(model,usage.promptTokens,usage.completionTokens):null;
+    return json({success:true,answer,model,confidence:Number(confidence.toFixed(3)),confidenceThreshold,decision:"answer",modelCalled:true,usageReported:usage.available,estimatedCostUsd,sources:sources.map(({title,url})=>({title,url})),knowledgeSources:businessKnowledge.sources});
+  }catch(error){await recordAiDecision(pool,workspaceId,null,"internal_test","error","test_model_error",model,null);console.error("Workers AI test failed",{model,error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)});return json({error:"اجرای مدل هوش مصنوعی ناموفق بود. لطفاً کمی بعد دوباره آزمایش کن؛ جزئیات خطا برای بررسی فنی ثبت شد."},502)}
 }
 
 function knowledgeCoverage(texts:string[],userText:string){
@@ -3088,32 +3122,55 @@ function isConversationalGreeting(value:string){
   const greetingWords=new Set(["سلام","درود","وقت","بخیر","خسته","نباشید","ممنون","متشکرم","مرسی","سپاس","خداحافظ","خوبی","چطوری","از","شما","خیلی","راهنمایی","هم"]);
   return tokens.length>0&&tokens.length<=6&&tokens.every(token=>greetingWords.has(token));
 }
+const DEFAULT_WORKERS_AI_MODEL="@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const WORKERS_AI_MODELS=new Set(["@cf/meta/llama-3.3-70b-instruct-fp8-fast","@cf/meta/llama-3.1-8b-instruct-fast","@cf/qwen/qwen3.8-27b","@cf/qwen/qwen1.5-14b-chat-awq"]);
+/* USD per 1M tokens; only exact Cloudflare model IDs with published rates are priced. */
+const WORKERS_AI_PRICING_USD_PER_MILLION:Record<string,{input:number;output:number}>={
+  "@cf/meta/llama-3.3-70b-instruct-fp8-fast":{input:0.293,output:2.253},
+  "@cf/qwen/qwen3.8-27b":{input:0.45,output:3.2}
+};
+function normalizeWorkersAiModel(value:unknown){
+  const model=typeof value==="string"?value:"";
+  if(model==="@cf/meta/llama-3.1-8b-instruct")return "@cf/meta/llama-3.1-8b-instruct-fast";
+  return WORKERS_AI_MODELS.has(model)?model:DEFAULT_WORKERS_AI_MODEL;
+}
+function estimateWorkersAiCostUsd(model:string,promptTokens:number,completionTokens:number):number|null{
+  const price=WORKERS_AI_PRICING_USD_PER_MILLION[model];
+  if(!price||!Number.isFinite(promptTokens)||!Number.isFinite(completionTokens))return null;
+  return (Math.max(0,promptTokens)*price.input+Math.max(0,completionTokens)*price.output)/1_000_000;
+}
 function readAiTokenUsage(result:unknown){
   const usage=(result&&typeof result==="object"?(result as {usage?:{prompt_tokens?:unknown;completion_tokens?:unknown}}).usage:undefined)||{};
+  const hasPrompt=Object.prototype.hasOwnProperty.call(usage,"prompt_tokens"),hasCompletion=Object.prototype.hasOwnProperty.call(usage,"completion_tokens");
   const prompt=Number(usage.prompt_tokens),completion=Number(usage.completion_tokens);
-  return {promptTokens:Number.isFinite(prompt)?Math.max(0,Math.floor(prompt)):0,completionTokens:Number.isFinite(completion)?Math.max(0,Math.floor(completion)):0};
+  const available=hasPrompt&&hasCompletion&&Number.isFinite(prompt)&&Number.isFinite(completion);
+  return {promptTokens:available?Math.max(0,Math.floor(prompt)):0,completionTokens:available?Math.max(0,Math.floor(completion)):0,available};
 }
-async function recordAiTokenUsage(pool:Pool,workspaceId:string,usageEventId:string|null,usage:{promptTokens:number;completionTokens:number},outputCharacters:number){
+async function recordAiTokenUsage(pool:Pool,workspaceId:string,usageEventId:string|null,usage:{promptTokens:number;completionTokens:number;available:boolean},outputCharacters:number){
   try{
     await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,output_characters,prompt_tokens,completion_tokens)
-      VALUES($1,current_date,$2,$3,$4) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET
+      VALUES($1,current_date,$2,CASE WHEN $3::boolean THEN $4 ELSE 0 END,CASE WHEN $3::boolean THEN $5 ELSE 0 END)
+      ON CONFLICT(workspace_id,usage_date) DO UPDATE SET
         output_characters=public.workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,
         prompt_tokens=public.workspace_ai_usage_daily.prompt_tokens+EXCLUDED.prompt_tokens,
         completion_tokens=public.workspace_ai_usage_daily.completion_tokens+EXCLUDED.completion_tokens,
         updated_at=now()`,
-      [workspaceId,Math.max(0,Math.floor(outputCharacters)),usage.promptTokens,usage.completionTokens]);
+      [workspaceId,Math.max(0,Math.floor(outputCharacters)),usage.available,usage.promptTokens,usage.completionTokens]);
   }catch(error){console.warn("AI token daily usage logging failed",error instanceof Error?error.message:String(error));}
   if(usageEventId)try{
-    await pool.query("UPDATE public.workspace_ai_usage_events SET output_characters=$2,prompt_tokens=$3,completion_tokens=$4,reason_code='completed' WHERE id=$1",
-      [usageEventId,Math.max(0,Math.floor(outputCharacters)),usage.promptTokens,usage.completionTokens]);
+    await pool.query("UPDATE public.workspace_ai_usage_events SET output_characters=$2,prompt_tokens=$3,completion_tokens=$4,reason_code=$5 WHERE id=$1",
+      [usageEventId,Math.max(0,Math.floor(outputCharacters)),usage.promptTokens,usage.completionTokens,usage.available?"completed":"completed_usage_unavailable"]);
   }catch(error){console.warn("AI token usage event update failed",error instanceof Error?error.message:String(error));}
 }
-async function recordAiHandoff(pool:Pool,workspaceId:string,conversationId:string,channel:string,model:string,reason:string,inputCharacters:number){
+async function recordAiDecision(pool:Pool,workspaceId:string,conversationId:string|null,channel:string,decision:"reply"|"handoff"|"rules_fallback"|"no_reply"|"error",reasonCode:string,model:string,usage:{promptTokens:number;completionTokens:number;available:boolean}|null){
+  try{
+    await pool.query("INSERT INTO public.workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model,prompt_tokens,completion_tokens) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+      [workspaceId,conversationId,channel,decision,reasonCode,model,usage?.available?usage.promptTokens:null,usage?.available?usage.completionTokens:null]);
+  }catch(error){console.warn("AI decision logging failed",error instanceof Error?error.message:String(error));}
+}
+async function recordAiHandoff(pool:Pool,workspaceId:string,conversationId:string,channel:string,model:string,reason:string){
   await pool.query("UPDATE public.channel_conversations SET status=$4,ai_paused=false,handoff_requested_at=now(),handoff_reason=$2,updated_at=now() WHERE id=$1 AND workspace_id=$3",[conversationId,reason,workspaceId,"pending"]);
-  try{await pool.query("INSERT INTO public.workspace_ai_decisions(workspace_id,conversation_id,channel,decision,reason_code,model) VALUES($1,$2,$3,$4,$5,$6)",[workspaceId,conversationId,channel,"handoff","low_knowledge_confidence",model]);}
-  catch(error){console.warn("AI handoff decision logging failed",error instanceof Error?error.message:String(error));}
-  try{await pool.query("INSERT INTO public.workspace_ai_usage_events(workspace_id,conversation_id,channel,event_type,input_characters,output_characters,reason_code) VALUES($1,$2,$3,$4,$5,0,$6)",[workspaceId,conversationId,channel,"handoff",inputCharacters,"low_knowledge_confidence"]);}
-  catch(error){console.warn("AI handoff usage logging failed",error instanceof Error?error.message:String(error));}
+  await recordAiDecision(pool,workspaceId,conversationId,channel,"handoff","low_knowledge_confidence",model,null);
 }
 
 const BUSINESS_AI_POLICY = `تو دستیار هوشمند کسب‌وکار هستی و باید به زبان فارسی روان پاسخ بدهی.
@@ -3716,10 +3773,12 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const ai={rows:aiSettings?[aiSettings]:[]};
       const aiEntitlement=channelEntitlement;
       let answer=resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
+      let aiTrace:Record<string,unknown>|null=null;
+      let aiModel=DEFAULT_WORKERS_AI_MODEL;
       if(!answer&&ai.rows[0]?.enabled&&hasWorkspaceFeature(aiEntitlement,"aiReplies")){
         try{
           const credentials=await decryptCredential(env,channelAccount.credentials_ciphertext);
-          const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+          const model=normalizeWorkersAiModel(ai.rows[0].model);aiModel=model;
           const sources=await retrieveInsuranceSources(incomingText);
           const businessKnowledge=retrieveBusinessKnowledge(businessData,incomingText);
           const catalogContext=buildCatalogKnowledgeContext(businessData);
@@ -3729,9 +3788,12 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
           const fallback=ai.rows[0]?.fallback_behavior==="safe_reply"?"safe_reply":"handoff";
           if(!isConversationalGreeting(incomingText)&&confidence<threshold&&fallback==="handoff"){
             const reason="اطلاعات ثبت‌شده برای پاسخ مطمئن کافی نبود؛ میزان تطابق منابع "+Math.round(confidence*100)+"٪ است.";
-            await recordAiHandoff(pool,workspaceId,conversationId,"instagram",model,reason,incomingText.length);
+            aiTrace={decision:"handoff",model,confidence,confidenceThreshold:threshold,sources:[...businessKnowledge.sources.map((source:any)=>({...source,type:"workspace"})),...sources.map((source:any)=>({title:source.title,url:source.url,type:"external"}))]};
+            await recordAiHandoff(pool,workspaceId,conversationId,"instagram",model,reason);
             answer="برای اینکه اطلاعات نادرست ندهم، پیام شما را به کارشناس ارجاع دادم. پس از بررسی، پاسخ‌تان را همین‌جا دریافت می‌کنید.";
           }else if(!isConversationalGreeting(incomingText)&&confidence<threshold&&fallback==="safe_reply"){
+            aiTrace={decision:"safe_reply",model,confidence,confidenceThreshold:threshold,sources:[...businessKnowledge.sources.map((source:any)=>({...source,type:"workspace"})),...sources.map((source:any)=>({title:source.title,url:source.url,type:"external"}))]};
+            await recordAiDecision(pool,workspaceId,conversationId,"instagram","rules_fallback","low_knowledge_confidence_safe_reply",model,null);
             answer="برای پاسخ دقیق، اطلاعات کافی در دسترس ندارم. لطفاً جزئیات بیشتری بفرست.";
           }else{
             const inputLimit=configuredEntitlementLimit(aiEntitlement,"ai_input_characters_max");
@@ -3748,13 +3810,17 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
                 const outputLimit=configuredEntitlementLimit(aiEntitlement,"ai_output_characters_max");
                 const generatedAnswer=appendVerifiedSources(safePersianAnswer(generatedText),sources);
                 answer=outputLimit===null?generatedAnswer:generatedAnswer.slice(0,outputLimit);
-                await recordAiTokenUsage(pool,workspaceId,usageEventId,readAiTokenUsage(generated),answer.length);
+                const usage=readAiTokenUsage(generated);
+                await recordAiTokenUsage(pool,workspaceId,usageEventId,usage,answer.length);
+                await recordAiDecision(pool,workspaceId,conversationId,"instagram",answer?"reply":"no_reply",answer?"confidence_passed":"empty_model_output",model,usage);
+                aiTrace={decision:answer?"reply":"no_reply",model,confidence,confidenceThreshold:threshold,usageReported:usage.available,estimatedCostUsd:usage.available?estimateWorkersAiCostUsd(model,usage.promptTokens,usage.completionTokens):null,sources:[...businessKnowledge.sources.map((source:any)=>({...source,type:"workspace"})),...sources.map((source:any)=>({title:source.title,url:source.url,type:"external"}))]};
               }
             }
           }
-        }catch(error){console.error("Instagram AI reply failed",error)}
+        }catch(error){aiTrace={decision:"error",model:aiModel};await recordAiDecision(pool,workspaceId,conversationId,"instagram","error","workers_ai_error",aiModel,null);console.error("Instagram AI reply failed",error)}
       }
       if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های زیر را انتخاب کن.";
+      const assistantMessageMetadata=aiTrace?{ai:aiTrace}:{response_source:"business_rules"};
       const replyOptions=bookingReply?.options?.length?bookingReply.options:orderReply?.options?.length?orderReply.options:catalogReply?.options?.length?catalogReply.options:menuReply?.options?.length?menuReply.options:businessMenuEntries(businessData).slice(0,13).map((item:any)=>String(item.title));
       const usedTitles=new Set<string>(),quickReplyMap:Record<string,string>={};
       const quickReplies=replyOptions.slice(0,13).map((label:string)=>{
@@ -3771,7 +3837,10 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
         const messagePayload={recipient:{id:senderId},message:{text:formatChannelAnswer(answer),...(quickReplies.length?{quick_replies:quickReplies}:{})}};
         const sent=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credentials.accountId)+"/messages?access_token="+encodeURIComponent(credentials.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(messagePayload)});
         const sentData=await sent.json() as {message_id?:string;error?:{message?:string}};
-        if(sent.ok&&sentData.message_id)await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer)]);
+        if(sent.ok&&sentData.message_id){
+          await pool.query("INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,metadata,occurred_at,sent_at,delivery_status) VALUES($1,$2,'outbound','assistant',$3,$4::jsonb,now(),now(),'sent') ON CONFLICT(conversation_id,external_message_id) DO NOTHING",[conversationId,sentData.message_id,formatChannelAnswer(answer),JSON.stringify(assistantMessageMetadata)]);
+          if(aiTrace?.decision==="reply")await pool.query("UPDATE public.workspace_ai_usage_daily SET inbound_messages=inbound_messages+1,updated_at=now() WHERE workspace_id=$1 AND usage_date=current_date",[workspaceId]);
+        }
         else console.error("Instagram reply delivery failed",sentData.error?.message||"unknown Meta API error");
       }catch(error){console.error("Instagram reply delivery failed",error)}
             await completeChannelWebhookEvent(pool,activeEventId);
@@ -4386,7 +4455,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const industryFactReply=!catalogReply&&!orderReply&&!bookingReply?buildIndustryFactReply(businessData,commandText):null;
   const catalogListFallback=!catalogReply&&!orderReply&&!bookingReply&&isCatalogListRequest(commandText)&&!catalogFactReply&&!industryFactReply?"هنوز محصول فعالی در کاتالوگ این کسب‌وکار ثبت نشده است.":null;
   let answer=resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||catalogFactReply?.answer||industryFactReply?.answer||catalogListFallback||menuReply?.answer||"";
-  let usedAi=false;
+  let aiTrace:Record<string,unknown>|null=null;
+  let aiModel=DEFAULT_WORKERS_AI_MODEL;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
   if(menuReply?.answer&&!catalogFactReply&&!industryFactReply&&!catalogListFallback)answer=menuReply.answer;
 
@@ -4429,7 +4499,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     }
     if(!freeGroupReply||freeGroupQuotaReserved)try{
       const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
-      const model=ai.rows[0].model==="@cf/meta/llama-3.1-8b-instruct"?"@cf/meta/llama-3.1-8b-instruct-fast":(ai.rows[0].model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+          const model=normalizeWorkersAiModel(ai.rows[0].model);aiModel=model;
       const sources=await retrieveInsuranceSources(message.text);
       const businessKnowledge=retrieveBusinessKnowledge(businessData,message.text);
       const catalogContext=buildCatalogKnowledgeContext(businessData);
@@ -4439,9 +4509,12 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       const fallback=ai.rows[0]?.fallback_behavior==="safe_reply"?"safe_reply":"handoff";
       if(!isGroupConversation&&!isConversationalGreeting(message.text)&&confidence<threshold&&fallback==="handoff"){
         const reason="اطلاعات ثبت‌شده برای پاسخ مطمئن کافی نبود؛ میزان تطابق منابع "+Math.round(confidence*100)+"٪ است.";
-        await recordAiHandoff(pool,workspaceId,conversationId,channel,model,reason,message.text.length);
+        aiTrace={decision:"handoff",model,confidence,confidenceThreshold:threshold,sources:[...businessKnowledge.sources.map((source:any)=>({...source,type:"workspace"})),...sources.map((source:any)=>({title:source.title,url:source.url,type:"external"}))]};
+        await recordAiHandoff(pool,workspaceId,conversationId,channel,model,reason);
         answer="برای اینکه اطلاعات نادرست ندهم، پیام شما را به کارشناس ارجاع دادم. پس از بررسی، پاسخ‌تان را همین‌جا دریافت می‌کنید.";
       }else if(!isConversationalGreeting(message.text)&&confidence<threshold&&fallback==="safe_reply"){
+        aiTrace={decision:"safe_reply",model,confidence,confidenceThreshold:threshold,sources:[...businessKnowledge.sources.map((source:any)=>({...source,type:"workspace"})),...sources.map((source:any)=>({title:source.title,url:source.url,type:"external"}))]};
+        await recordAiDecision(pool,workspaceId,conversationId,channel,"rules_fallback","low_knowledge_confidence_safe_reply",model,null);
         answer="برای پاسخ دقیق، اطلاعات کافی در دسترس ندارم. لطفاً جزئیات بیشتری بفرست یا از گزینه‌های منو استفاده کن.";
       }else{
         const inputLimit=hasAiEntitlement?configuredEntitlementLimit(aiEntitlement,"ai_input_characters_max"):null;
@@ -4461,14 +4534,17 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             const generatedAnswer=appendVerifiedSources(safePersianAnswer(modelText),sources);
             const outputLimit=hasAiEntitlement?configuredEntitlementLimit(aiEntitlement,"ai_output_characters_max"):null;
             answer=outputLimit===null?generatedAnswer:generatedAnswer.slice(0,outputLimit);
-            await recordAiTokenUsage(pool,workspaceId,usageEventId,readAiTokenUsage(result),answer.length);
-            usedAi=Boolean(answer);
+            const usage=readAiTokenUsage(result);
+            await recordAiTokenUsage(pool,workspaceId,usageEventId,usage,answer.length);
+            await recordAiDecision(pool,workspaceId,conversationId,channel,answer?"reply":"no_reply",answer?"confidence_passed":"empty_model_output",model,usage);
+            aiTrace={decision:answer?"reply":"no_reply",model,confidence,confidenceThreshold:threshold,usageReported:usage.available,estimatedCostUsd:usage.available?estimateWorkersAiCostUsd(model,usage.promptTokens,usage.completionTokens):null,sources:[...businessKnowledge.sources.map((source:any)=>({...source,type:"workspace"})),...sources.map((source:any)=>({title:source.title,url:source.url,type:"external"}))]};
           }
         }
       }
-    }catch(error){console.error("Channel AI reply failed",{channel,model:ai.rows[0]?.model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)})}
+    }catch(error){aiTrace={decision:"error",model:aiModel};await recordAiDecision(pool,workspaceId,conversationId,channel,"error","workers_ai_error",aiModel,null);console.error("Channel AI reply failed",{channel,model:aiModel,error:error instanceof Error?{name:error.name,message:error.message,stack:error.stack}:String(error)})}
   }
   if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
+  const assistantMessageMetadata=aiTrace?{ai:aiTrace}:{response_source:"business_rules"};
   const activeReply=orderReply||bookingReply;
   // One keyboard contract for all channels: flow options stay exact; root menus never show Back.
   const replyLabels=activeReply?.options?.length?activeReply.options:(catalogReply?.options?.length?catalogReply.options:menuReply?.options||menuLabels);
@@ -4517,17 +4593,12 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     }
     if(sentData.ok&&sentData.result){
       await pool.query(`WITH inserted AS (
-        INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,sent_at,delivery_status)
-        VALUES($1,$2,'outbound','assistant',$3,to_timestamp($4),now(),'sent')
+        INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,metadata,occurred_at,sent_at,delivery_status)
+        VALUES($1,$2,'outbound','assistant',$3,$4::jsonb,to_timestamp($5),now(),'sent')
         ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING id
       )
-      UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1`,[conversationId,String(sentData.result.message_id),formattedAnswer,Number(sentData.result.date)]);
-      if(usedAi&&freeGroupReply){
-        await pool.query(`UPDATE public.workspace_ai_usage_daily SET inbound_messages=inbound_messages+1,output_characters=output_characters+$2,updated_at=now() WHERE workspace_id=$1 AND usage_date=current_date`,[workspaceId,answer.length]);
-      }else if(usedAi){
-        await pool.query(`INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,inbound_messages,model_requests,input_characters,output_characters)
-          VALUES($1,current_date,1,1,$2,$3) ON CONFLICT(workspace_id,usage_date) DO UPDATE SET inbound_messages=workspace_ai_usage_daily.inbound_messages+1,model_requests=workspace_ai_usage_daily.model_requests+1,input_characters=workspace_ai_usage_daily.input_characters+EXCLUDED.input_characters,output_characters=workspace_ai_usage_daily.output_characters+EXCLUDED.output_characters,updated_at=now()`,[workspaceId,message.text.length,answer.length]);
-      }
+      UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1`,[conversationId,String(sentData.result.message_id),formattedAnswer,JSON.stringify(assistantMessageMetadata),Number(sentData.result.date)]);
+      if(aiTrace?.decision==="reply")await pool.query("UPDATE public.workspace_ai_usage_daily SET inbound_messages=inbound_messages+1,updated_at=now() WHERE workspace_id=$1 AND usage_date=current_date",[workspaceId]);
     }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
     if(sentData.ok&&isMainMenuCommand&&typeof businessData?.botBanner==="string"&&businessData.botBanner){
       try{

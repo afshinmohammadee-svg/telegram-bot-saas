@@ -12,7 +12,7 @@ type InboxConversation={
 };
 type InboxMessage={
   id:string;direction:string;sender_type:string;text_body?:string|null;delivery_status:string;
-  error_message?:string|null;occurred_at?:string|null;created_at:string;idempotency_key?:string|null;
+  error_message?:string|null;occurred_at?:string|null;created_at:string;idempotency_key?:string|null;metadata?:Record<string,any>;
 };
 type Assignee={id:string;name:string;role:string};
 type InboxNote={id:string;text:string;authorId:string;authorName:string;createdAt:string};
@@ -254,6 +254,9 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
           :detail?.messages?.length?detail.messages.map(message=><article key={message.id} className={"inbox-message "+(message.direction==="outbound"?"inbox-message-out":"inbox-message-in")}>
             <div className="inbox-message-meta"><b>{message.sender_type==="operator"?"اپراتور":message.sender_type==="assistant"?"دستیار هوشمند":message.sender_type==="system"?"سامانه":"مشتری"}</b><time>{timeLabel(message.occurred_at||message.created_at)}</time></div>
             <p>{message.text_body||"پیام بدون متن"}</p>
+            {message.metadata?.ai?.sources?.length>0&&<small className="inbox-ai-sources">منابع پاسخ: {message.metadata.ai.sources.map((source:any)=>source.title).filter(Boolean).join("، ")}</small>}
+            {message.metadata?.ai?.decision==="handoff"&&<small className="inbox-ai-sources">این پاسخ به‌دلیل کمبود اطلاعات به اپراتور ارجاع شده است.</small>}
+            {message.metadata?.response_source==="business_rules"&&<small className="inbox-ai-sources">پاسخ خودکار بر اساس اطلاعات ثبت‌شده کسب‌وکار</small>}
             {message.delivery_status==="failed"&&<><small className="inbox-delivery-error">ارسال ناموفق: {message.error_message||"خطای نامشخص"}</small>{canReply&&(selected.kind!=="legacy"||detail?.conversation.reply_account_available===true)&&<button type="button" className="inbox-retry-button" disabled={sending} onClick={()=>void retryFailedMessage(message)}><RefreshCw size={12}/>{sending?"در حال تلاش…":"ارسال مجدد"}</button>}</>}
             {message.delivery_status==="queued"&&<small className="inbox-delivery-pending">در صف ارسال</small>}
             {message.delivery_status==="sent"&&message.direction==="outbound"&&<small className="inbox-delivery-sent"><CheckCheck size={12}/> ارسال‌شده</small>}

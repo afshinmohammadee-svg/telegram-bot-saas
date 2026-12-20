@@ -28,6 +28,21 @@ else for(const item of suite.diagnostics.actualCatalog||[])if(item.type!=="servi
 const industryPrompts={insurance:"فهرست بیمه‌ها رو بده",realestate:"لیست فایل‌های ملکی رو بده",beauty:"لیست خدمات رو بده",shop:"لیست محصولات رو بده",clinic:"لیست خدمات رو بده",education:"لیست دوره‌ها رو بده",restaurant:"لیست غذاها رو بده",general:"لیست خدمات رو بده"};
 const industryPrompt=industryPrompts[actual.industry]||industryPrompts.general;
 const industryReply=await testApi({prompt:industryPrompt});
+const liveModel=await testApi({prompt:"سلام",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast"});
+assert.equal(liveModel.modelCalled,true,"A real Workers AI inference was not executed: "+JSON.stringify(liveModel));
+assert.equal(liveModel.decision,"answer","Live model did not return an answer decision.");
+assert.ok(String(liveModel.answer||"").trim().length>0,"Live Workers AI response is empty.");
+assert.equal(liveModel.usageReported,true,"Workers AI did not return token usage; cost cannot be measured.");
+assert.ok(Number.isFinite(Number(liveModel.estimatedCostUsd))&&Number(liveModel.estimatedCostUsd)>0,"Exact-model cost estimate is missing or zero.");
+const unknownReply=await testApi({prompt:"پروتکل آندرومدا ZQ9137 برای انتقال به سیاره زحل چیست؟",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast"});
+assert.equal(unknownReply.modelCalled,false,"Unknown question should not trigger an unsupported model answer.");
+assert.ok(["handoff","safe_reply"].includes(unknownReply.decision),"Unknown question did not use the configured safe fallback.");
+const refreshedUsageResponse=await fetch(new URL("/api/ai/settings",base),{headers:{cookie,origin:base.origin}});
+const refreshedUsage=await refreshedUsageResponse.json().catch(()=>({}));
+assert.equal(refreshedUsageResponse.status,200,"AI usage refresh failed.");
+assert.ok(Number(refreshedUsage.usage?.priced_model_requests)>=1,"The live model call was not included in priced usage.");
+assert.ok(Number(refreshedUsage.usage?.estimated_cost_usd)>0,"Seven-day estimated AI cost was not updated.");
+assert.ok(Number.isFinite(Number(refreshedUsage.usage?.unpriced_model_requests)),"Unpriced model usage counter is missing.");
 const catalog=suite.diagnostics.actualCatalog||[],records=suite.diagnostics.actualIndustryRecords||[],menu=suite.diagnostics.actualMenuItems||[];
 const activeRows=rows=>rows.filter(x=>{if(!x||String(x.id||"").startsWith("qa-manual-")||x.available===false||x.enabled===false)return false;const name=String(x.name||x.title||"").trim();return Boolean(name)&&!/^qa(?:[-_\s]|$)/i.test(name);});
 let expectedRows;
@@ -39,4 +54,4 @@ else if(actual.industry==="shop"&&activeRows(catalog.filter(x=>x.type!=="service
 else expectedRows=activeRows(records);
 for(const item of expectedRows){const name=String(item.name||item.title);assert.ok(industryReply.answer.includes(name),"Industry list omitted saved "+actual.industry+" record: "+name);}
 for(const item of expectedRows){for(const key of ["price","deposit","rent"]){const value=String(item[key]??"").trim();if(value)assert.ok(industryReply.answer.includes(value),"Industry list omitted saved "+key+" for "+(item.name||item.title));}}
-console.log(JSON.stringify({message:"Preview Business Assistant tests passed.",diagnostics:suite.diagnostics,actualListAnswer:list.answer,industryPrompt,industryReply:industryReply.answer,expectedIndustryRecords:expectedRows.map(x=>x.name||x.title)},null,2));
+console.log(JSON.stringify({message:"Preview Business Assistant tests passed, including live Workers AI, no-guess fallback and token-cost accounting.",diagnostics:suite.diagnostics,actualListAnswer:list.answer,industryPrompt,industryReply:industryReply.answer,liveModel:{model:liveModel.model,answer:liveModel.answer,usageReported:liveModel.usageReported,estimatedCostUsd:liveModel.estimatedCostUsd},unknownFallback:{decision:unknownReply.decision,confidence:unknownReply.confidence},usage:refreshedUsage.usage,expectedIndustryRecords:expectedRows.map(x=>x.name||x.title)},null,2));
