@@ -1963,7 +1963,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   if(body.action==="review_deposit"){
     const id=typeof body.id==="string"?body.id:"",decision=body.decision==="approved"?"approved":body.decision==="rejected"?"rejected":"",reviewNote=typeof body.note==="string"?body.note.trim().slice(0,500):"";
     if(!/^[0-9a-f-]{36}$/i.test(id)||!decision)return json({error:"شناسه نوبت یا نتیجه بررسی معتبر نیست."},400);
-    const current=await pool.query("SELECT id,status,deposit_status,confirmation_mode,deposit_amount_minor,customer_name,customer_phone,service_name,starts_at FROM public.business_reservations WHERE id=$1 AND workspace_id=$2 LIMIT 1",[id,workspaceId]);
+    const current=await pool.query("SELECT id,status,deposit_status,confirmation_mode,deposit_amount_minor,customer_name,customer_phone,service_name,starts_at,crm_lead_id FROM public.business_reservations WHERE id=$1 AND workspace_id=$2 LIMIT 1",[id,workspaceId]);
     if(!current.rowCount)return json({error:"نوبت پیدا نشد."},404);
     if(current.rows[0].deposit_status!=="submitted")return json({error:"فقط رسیدهای ارسال‌شده قابل بررسی هستند."},409);
     if(decision==="approved"&&current.rows[0].status!=="requested")return json({error:"این نوبت دیگر در وضعیت قابل تأیید نیست."},409);
@@ -1971,13 +1971,14 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     const updated=await pool.query("UPDATE public.business_reservations SET deposit_status=$3,deposit_reviewed_at=now(),deposit_reviewed_by=$4,deposit_review_note=$5,status=$6,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status='submitted' RETURNING id,status,deposit_status,deposit_reviewed_at,deposit_reviewed_by,deposit_review_note",[id,workspaceId,decision,session.user.id,reviewNote,nextStatus]);
     if(!updated.rowCount)return json({error:"رسید هم‌زمان بررسی شده است؛ فهرست را تازه‌سازی کن."},409);
     await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,$4,$5::jsonb)",[workspaceId,id,session.user.id,decision==="approved"?"deposit_approved":"deposit_rejected",JSON.stringify({note:reviewNote,previousStatus:current.rows[0].status,nextStatus})]);
+    if(current.rows[0].crm_lead_id&&hasWorkspacePermission(workspace,"crm.write"))await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'reservation_status_changed','بررسی بیعانه رزرو',$4,$5::jsonb)",[workspaceId,current.rows[0].crm_lead_id,session.user.id,"وضعیت بیعانه "+decision+" شد.",JSON.stringify({reservationId:id,depositStatus:decision,status:nextStatus})]);
     const message=decision==="approved"?(current.rows[0].confirmation_mode==="deposit"?"بیعانه نوبت شما تأیید شد و نوبت قطعی شد.":"بیعانه نوبت شما تأیید شد؛ برای قطعی‌شدن نوبت، تأیید نهایی مجموعه را دریافت کن."):"رسید بیعانه نوبت شما تأیید نشد."+(reviewNote?" توضیح: "+reviewNote:"")+" لطفاً با مجموعه تماس بگیر.";
     try{await notifyCustomerByPhone(pool,env,workspaceId,String(current.rows[0].customer_phone||""),message)}catch(error){console.error("Deposit review customer notification failed",error)}
     return json({success:true,reservation:updated.rows[0]});
   }
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
-  const current=await pool.query(`SELECT r.id,r.status,r.deposit_status,r.channel,r.conversation_id,r.external_customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,ca.credentials_ciphertext,ca.external_account_id,(SELECT b.config->'businessData'->'businessInfo'->>'timezone' FROM public.bots b WHERE b.workspace_id=r.workspace_id ORDER BY b.updated_at DESC LIMIT 1) AS timezone
+  const current=await pool.query(`SELECT r.id,r.status,r.deposit_status,r.channel,r.conversation_id,r.external_customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,r.crm_lead_id,ca.credentials_ciphertext,ca.external_account_id,(SELECT b.config->'businessData'->'businessInfo'->>'timezone' FROM public.bots b WHERE b.workspace_id=r.workspace_id ORDER BY b.updated_at DESC LIMIT 1) AS timezone
     FROM public.business_reservations r LEFT JOIN public.channel_accounts ca ON ca.id=COALESCE(r.channel_account_id,(SELECT cc.channel_account_id FROM public.channel_conversations cc WHERE cc.id=r.conversation_id))
     WHERE r.id=$1 AND r.workspace_id=$2 LIMIT 1`,[id,workspaceId]);
   if(!current.rowCount)return json({error:"درخواست رزرو پیدا نشد."},404);
@@ -1988,6 +1989,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   const updated=await pool.query("UPDATE public.business_reservations SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND status=$4 RETURNING id,status",[id,workspaceId,status,reservation.status]);
   if(!updated.rowCount)return json({error:"وضعیت رزرو هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کن."},409);
   await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,'status_changed',$4::jsonb)",[workspaceId,id,session.user.id,JSON.stringify({from:reservation.status,to:status})]);
+  if(reservation.crm_lead_id&&hasWorkspacePermission(workspace,"crm.write"))await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'reservation_status_changed','تغییر وضعیت رزرو',$4,$5::jsonb)",[workspaceId,reservation.crm_lead_id,session.user.id,"وضعیت رزرو به "+status+" تغییر کرد.",JSON.stringify({reservationId:id,from:reservation.status,to:status})]);
   let notificationSent=false;
   if(["confirmed","cancelled"].includes(status)){
     const message="وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\nخدمت: "+reservation.service_name+"\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at));
@@ -2064,9 +2066,11 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
   const monthlyLimit=configuredEntitlementLimit(entitlement,"orders_monthly");
   const saved=await insertBusinessOrderWithQuota(pool,{workspaceId:workspace.id,crmLeadId:leadId,orderNumber:number,customerName:name,customerPhone:phone,channel,items,totalAmount:total,notes,monthlyLimit});
   if(!saved)return json({error:monthlyLimit===null?"ثبت سفارش انجام نشد.":"سهمیه سفارش ماهانه پلن تکمیل شده است.",limit:monthlyLimit},429);
+  if(leadId&&hasWorkspacePermission(workspace,"crm.write"))await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'order_created','ثبت سفارش جدید',$4,$5::jsonb)",
+   [workspace.id,leadId,session.user.id,"سفارش "+saved.order_number+" ثبت شد.",JSON.stringify({orderId:saved.id,orderNumber:saved.order_number,totalAmount:saved.total_amount})]);
   return json({success:true,order:saved});
  }
- if(request.method==="PUT"){const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"",notes=typeof body.notes==="string"?body.notes.trim():null;if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","confirmed","processing","ready","completed","cancelled"].includes(status)||(notes!==null&&notes.length>3000))return json({error:"شناسه یا وضعیت سفارش معتبر نیست."},400);const before=await pool.query("SELECT status FROM public.business_orders WHERE id=$1 AND workspace_id=$2",[id,workspace.id]);if(!before.rowCount)return json({error:"سفارش پیدا نشد."},404);const changed=before.rows[0].status!==status;const saved=await pool.query("UPDATE public.business_orders SET status=$3,notes=COALESCE($4,notes),updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,notes,updated_at",[id,workspace.id,status,notes]);if(!saved.rowCount)return json({error:"سفارش پیدا نشد."},404);if(changed&&["confirmed","cancelled","processing","ready","completed"].includes(status)){try{await sendCustomerStatus(pool,env,workspace.id,"order",id,status);}catch(error){console.error("Order notification failed after status was saved",error);}}return json({success:true,order:saved.rows[0]});}
+ if(request.method==="PUT"){const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"",notes=typeof body.notes==="string"?body.notes.trim():null;if(!/^[0-9a-f-]{36}$/i.test(id)||!["new","confirmed","processing","ready","completed","cancelled"].includes(status)||(notes!==null&&notes.length>3000))return json({error:"شناسه یا وضعیت سفارش معتبر نیست."},400);const before=await pool.query("SELECT status,crm_lead_id FROM public.business_orders WHERE id=$1 AND workspace_id=$2",[id,workspace.id]);if(!before.rowCount)return json({error:"سفارش پیدا نشد."},404);const changed=before.rows[0].status!==status;const saved=await pool.query("UPDATE public.business_orders SET status=$3,notes=COALESCE($4,notes),updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,notes,updated_at",[id,workspace.id,status,notes]);if(!saved.rowCount)return json({error:"سفارش پیدا نشد."},404);if(changed&&before.rows[0].crm_lead_id&&hasWorkspacePermission(workspace,"crm.write"))await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'order_status_changed','تغییر وضعیت سفارش',$4,$5::jsonb)",[workspace.id,before.rows[0].crm_lead_id,session.user.id,"وضعیت سفارش به "+status+" تغییر کرد.",JSON.stringify({orderId:id,from:before.rows[0].status,to:status})]);if(changed&&["confirmed","cancelled","processing","ready","completed"].includes(status)){try{await sendCustomerStatus(pool,env,workspace.id,"order",id,status);}catch(error){console.error("Order notification failed after status was saved",error);}}return json({success:true,order:saved.rows[0]});}
  return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
 }
 function storefrontBase64Url(bytes:Uint8Array){
@@ -2362,9 +2366,13 @@ async function storefrontRequestsApi(request:Request,auth:ReturnType<typeof crea
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
  const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
  if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"شناسه یا وضعیت درخواست معتبر نیست."},400);
- const current=await pool.query("SELECT request_number,request_type,item_name,customer_name,customer_phone,conversation_id,status FROM public.public_storefront_requests WHERE id=$1 AND workspace_id=$2",[id,workspace.id]);
+ const current=await pool.query("SELECT request_number,request_type,item_name,customer_name,customer_phone,conversation_id,crm_lead_id,status FROM public.public_storefront_requests WHERE id=$1 AND workspace_id=$2",[id,workspace.id]);
  if(!current.rowCount)return json({error:"درخواست پیدا نشد."},404);
  const saved=await pool.query("UPDATE public.public_storefront_requests SET status=$3,updated_at=now() WHERE id=$1 AND workspace_id=$2 RETURNING id,status,updated_at",[id,workspace.id,status]);
+ if(current.rows[0].status!==status&&current.rows[0].crm_lead_id&&hasWorkspacePermission(workspace,"crm.write")){
+  await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'profile_updated','تغییر وضعیت درخواست صفحه عمومی',$4,$5::jsonb)",
+   [workspace.id,current.rows[0].crm_lead_id,session.user.id,"وضعیت درخواست "+current.rows[0].request_number+" به "+status+" تغییر کرد.",JSON.stringify({requestId:id,requestNumber:current.rows[0].request_number,status})]);
+ }
  if(current.rows[0].status!==status){const message="وضعیت درخواست شما به‌روزرسانی شد 🌷\nکد پیگیری: "+current.rows[0].request_number+"\nمورد: "+current.rows[0].item_name+"\nوضعیت: "+({confirmed:"تأیید شد",cancelled:"لغو شد",completed:"تکمیل شد"} as Record<string,string>)[status];await notifyManagementWorkspace(pool,env,workspace.id,"به‌روزرسانی درخواست صفحه عمومی\nکد: "+current.rows[0].request_number+"\nمشتری: "+current.rows[0].customer_name+"\nمورد: "+current.rows[0].item_name+"\nوضعیت جدید: "+status);if(current.rows[0].conversation_id)await notifyCustomerConversation(pool,env,workspace.id,String(current.rows[0].conversation_id),message);else await notifyCustomerByPhone(pool,env,workspace.id,String(current.rows[0].customer_phone),message);}
  return json({success:true,request:saved.rows[0]});
 }
@@ -2617,7 +2625,7 @@ async function crmLeadDetailApi(request:Request,auth:ReturnType<typeof createAut
   const client=await pool.connect();
   try{
    await client.query("BEGIN");
-   const locked=await client.query("SELECT id,contact_id,visitor_id FROM public.crm_leads WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND merged_into_lead_id IS NULL FOR UPDATE",[workspace.id,[leadId,sourceId]]);
+   const locked=await client.query("SELECT id,contact_id,visitor_id,storefront_customer_id FROM public.crm_leads WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND merged_into_lead_id IS NULL FOR UPDATE",[workspace.id,[leadId,sourceId]]);
    if(locked.rowCount!==2)throw Object.assign(new Error("یکی از پرونده‌ها پیدا نشد یا قبلاً ادغام شده است."),{status:404});
    const source=locked.rows.find((x:any)=>x.id===sourceId);
    if(!source||(!source.contact_id&&!source.visitor_id&&!source.storefront_customer_id))throw Object.assign(new Error("پرونده مبدأ شناسه قابل انتقال ندارد."),{status:409});
