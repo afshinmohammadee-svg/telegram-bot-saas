@@ -47,10 +47,10 @@ jobs:
           retention-days: 3
       - run: npx wrangler deploy --dry-run
       - name: Deploy preview to Cloudflare
-        if: ${{ github.event_name == 'push' && env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository)) && env.CLOUDFLARE_API_TOKEN != '' }}
         run: npx wrangler deploy
       - name: Smoke test preview
-        if: ${{ github.event_name == 'push' && env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository)) && env.CLOUDFLARE_API_TOKEN != '' }}
         env:
           PREVIEW_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
         run: |
@@ -91,7 +91,7 @@ jobs:
 
 
       - name: Test public salon booking and duplicate-slot protection
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_BOOKING_SLUG: preview-beauty-qa-69332542
@@ -104,7 +104,7 @@ jobs:
           fi
 
       - name: Test authenticated Business Assistant data and industry coverage
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
@@ -117,7 +117,7 @@ jobs:
           fi
 
       - name: Test authenticated services, weekly report and manual booking
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
@@ -130,7 +130,7 @@ jobs:
           fi
 
       - name: Test authenticated Inbox permissions
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
