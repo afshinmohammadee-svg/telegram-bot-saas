@@ -2818,3 +2818,37 @@ body{font-size:14px;line-height:1.82;letter-spacing:-.012em}
 h1,h2,h3,h4{font-weight:750;letter-spacing:-.03em;line-height:1.48}
 button,input,select,textarea{font-weight:600;letter-spacing:-.012em}
 p,small,label{letter-spacing:-.006em}
+
+
+/* CRM customer profile workspace */
+.crm-profile-stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.crm-profile-stats>div{border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:9px;text-align:center}
+.crm-profile-stats>div b,.crm-profile-stats>div span{display:block}
+.crm-profile-stats>div b{font-size:17px;color:var(--text)}
+.crm-profile-stats>div span{font-size:10px;color:var(--muted);margin-top:3px}
+.crm-section-title{display:flex;align-items:center;gap:7px;margin:18px 0 10px;font-size:13px;color:var(--text)}
+.crm-detail-fields label>span{display:flex;align-items:center;gap:5px}
+.crm-identity-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.crm-identity-list>div{display:grid;gap:4px;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);min-width:0}
+.crm-identity-list>div span,.crm-identity-list>div small{font-size:10px;color:var(--muted)}
+.crm-identity-list>div b{font-size:12px;overflow-wrap:anywhere}
+.crm-merge-box,.crm-note-composer{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:11px;background:var(--panel2);display:grid;gap:9px}
+.crm-merge-box> b,.crm-note-composer h4{display:flex;align-items:center;gap:7px;font-size:12px;margin:0}
+.crm-merge-box>p{font-size:11px;color:var(--muted);line-height:1.9;margin:0}
+.crm-note-composer textarea{width:100%;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;padding:9px;font:inherit;resize:vertical}
+.crm-related-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+.crm-related-grid>section,.crm-activity-section{border:1px solid var(--line);border-radius:10px;padding:11px;min-width:0}
+.crm-related-grid>section>h4,.crm-activity-section>h4{display:flex;align-items:center;gap:7px;font-size:12px;margin:0 0 8px}
+.crm-related-grid article,.crm-activity-section article{padding:9px 0;border-top:1px solid var(--line);min-width:0}
+.crm-related-grid article b,.crm-related-grid article small,.crm-activity-section article b,.crm-activity-section article small{display:block}
+.crm-related-grid article b,.crm-activity-section article b{font-size:11px}
+.crm-related-grid article small,.crm-activity-section article small{font-size:10px;color:var(--muted);margin-top:4px}
+.crm-related-grid article p,.crm-activity-section article p{font-size:11px;color:var(--muted);line-height:1.8;margin:5px 0 0;overflow-wrap:anywhere}
+.crm-muted{font-size:11px;color:var(--muted);line-height:1.8}
+.crm-activity-section{margin-top:10px}
+.crm-portal-tools{margin-top:14px}
+@media(max-width:620px){
+ .crm-profile-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .crm-identity-list,.crm-related-grid{grid-template-columns:1fr}
+ .crm-merge-box .business-form-grid{grid-template-columns:1fr}
+}
