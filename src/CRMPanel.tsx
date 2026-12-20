@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from "react";
-import {Users,Search,RefreshCw,Save,CalendarClock,MessageCircle,Filter,Mail,Phone,Building2,UserRound,Link2,ClipboardList,ShoppingBag,CalendarDays,History,StickyNote,Merge,CheckCircle2} from "lucide-react";
+import {Users,Search,RefreshCw,Save,CalendarClock,MessageCircle,Filter,Mail,Phone,Building2,UserRound,Link2,ClipboardList,ShoppingBag,CalendarDays,History,StickyNote,Merge} from "lucide-react";
 import {PanelEmpty,PanelError,PanelLoading} from "./PanelStates";
 
 type Lead={
@@ -27,7 +27,6 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
  const [draft,setDraft]=useState({displayName:"",phone:"",email:"",companyName:"",stage:"new",assignedToUserId:"",nextAction:"",notes:"",nextFollowupAt:"",estimatedValue:""});
  const [portalLink,setPortalLink]=useState(""),[portalBusy,setPortalBusy]=useState(false),[note,setNote]=useState(""),[noteBusy,setNoteBusy]=useState(false);
  const [mergeSource,setMergeSource]=useState(""),[mergeMethod,setMergeMethod]=useState("customer_confirmed"),[mergeReason,setMergeReason]=useState(""),[mergeBusy,setMergeBusy]=useState(false);
- const current=leads.find(x=>x.id===selected)||null;
 
  const load=async()=>{
   setLoading(true);setError("");
