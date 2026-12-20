@@ -2107,3 +2107,86 @@
 .portal .tone-green{background:var(--portal-success-soft)!important;color:var(--portal-success)!important}
 .portal .business-status-on{background:var(--portal-success-soft)!important;color:var(--portal-success)!important}
 .portal .business-savebar span.is-saved{color:var(--portal-success)!important}
+
+
+/* User-selectable dark appearance; industry accent tokens remain unchanged. */
+.portal.portal-dark{
+  color-scheme:dark;
+  --portal-bg:#101827;
+  --portal-surface:#182438;
+  --portal-surface-soft:#202f45;
+  --portal-sidebar-bg:#0d1728;
+  --portal-sidebar-text:#edf3fb;
+  --portal-sidebar-muted:#a6b5c9;
+  --portal-text:#edf2fa;
+  --portal-muted:#b0bdd0;
+  --portal-border:#34445b;
+  --portal-accent-strong:color-mix(in srgb,var(--portal-accent) 70%,white);
+  --portal-accent-soft:color-mix(in srgb,var(--portal-accent) 23%,#172337);
+  --portal-hero-start:color-mix(in srgb,var(--portal-sidebar-bg) 80%,var(--portal-accent));
+  --portal-hero-mid:color-mix(in srgb,var(--portal-accent) 70%,#172337);
+  --portal-hero-end:color-mix(in srgb,var(--portal-accent) 48%,#26364d);
+  --portal-success:#79c49a;
+  --portal-success-soft:#183b32;
+  --portal-info:#8fc7f0;
+  --portal-info-soft:#19364d;
+  --portal-danger:#f09a9e;
+  --portal-danger-soft:#482a35;
+  background:var(--portal-bg)!important;
+  color:var(--portal-text)!important;
+}
+.portal-theme-toggle{
+  min-height:38px;padding:0 11px;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  border:1px solid var(--portal-border);border-radius:10px;background:var(--portal-surface-soft);
+  color:var(--portal-text);font:600 11px 'Vazirmatn',sans-serif;cursor:pointer;white-space:nowrap;
+  transition:background .18s ease,border-color .18s ease,color .18s ease;
+}
+.portal-theme-toggle:hover{border-color:var(--portal-accent);background:var(--portal-accent-soft);color:var(--portal-accent-strong)}
+.portal-theme-toggle:focus-visible{outline:2px solid var(--portal-accent);outline-offset:2px}
+.portal-dark .portal-top,.portal-dark .portal-side,.portal-dark .portal-mobile-bottom-nav,
+.portal-dark .portal-mobile-more-sheet,.portal-dark .portal-panel,.portal-dark .portal-stat,
+.portal-dark .portal-workbench,.portal-dark .portal-setup-compact,.portal-dark .portal-card,
+.portal-dark .portal-modal,.portal-dark .portal-preview-dialog,.portal-dark .portal-plan-card,
+.portal-dark .portal-template,.portal-dark .portal-settings,.portal-dark .portal-table-wrap,
+.portal-dark .portal-empty-panel,.portal-dark .portal-catalog-modal{
+  background-color:var(--portal-surface)!important;border-color:var(--portal-border)!important;color:var(--portal-text)!important;
+}
+.portal-dark .portal-body{background:var(--portal-bg)!important;color:var(--portal-text)!important}
+.portal-dark .portal-heading h1,.portal-dark .portal-heading h2,.portal-dark .portal-heading h3,
+.portal-dark .portal-panel h2,.portal-dark .portal-panel h3,.portal-dark .portal-stat b,
+.portal-dark .portal-account b,.portal-dark .portal-modal h2,.portal-dark .portal-modal h3,
+.portal-dark .portal-table th,.portal-dark .portal-table td,.portal-dark .portal-label,
+.portal-dark .portal-fields label,.portal-dark .portal-catalog-modal-grid>label{
+  color:var(--portal-text)!important;
+}
+.portal-dark .portal-heading p,.portal-dark .portal-panel p,.portal-dark .portal-stat small,
+.portal-dark .portal-stat em,.portal-dark .portal-account small,.portal-dark .portal-crumb,
+.portal-dark .portal-label small,.portal-dark .portal-modal p,.portal-dark .portal-table small,
+.portal-dark .portal-version,.portal-dark .portal-side-label,.portal-dark .portal-nav-group-title{
+  color:var(--portal-muted)!important;
+}
+.portal-dark .portal input:not([type=checkbox]):not([type=radio]),
+.portal-dark .portal select,.portal-dark .portal textarea,
+.portal-dark .portal-fields input,.portal-dark .portal-fields select,.portal-dark .portal-fields textarea,
+.portal-dark .portal-modal input,.portal-dark .portal-modal select,.portal-dark .portal-modal textarea{
+  background:var(--portal-surface-soft)!important;border-color:var(--portal-border)!important;color:var(--portal-text)!important;color-scheme:dark;
+}
+.portal-dark .portal input::placeholder,.portal-dark .portal textarea::placeholder{color:var(--portal-muted)!important;opacity:.8}
+.portal-dark .portal button:not(.portal-primary):not(.portal-theme-toggle),
+.portal-dark .portal a{color:inherit}
+.portal-dark .portal-nav{color:var(--portal-sidebar-muted)!important}
+.portal-dark .portal-nav.active{background:var(--portal-accent-soft)!important;color:var(--portal-accent-strong)!important}
+.portal-dark .portal-wizard-catalog-card,.portal-dark .portal-wizard-staff-card,
+.portal-dark .portal-wizard-workstation,.portal-dark .portal-wizard-hour,
+.portal-dark .portal-wizard-resource-empty,.portal-dark .portal-wizard-not-applicable,
+.portal-dark .portal-mobile-more-sheet>div>button{
+  background:var(--portal-surface-soft)!important;border-color:var(--portal-border)!important;color:var(--portal-text)!important;
+}
+.portal-dark .portal-notice{background:var(--portal-accent-soft)!important;border-color:var(--portal-border)!important;color:var(--portal-text)!important}
+.portal-dark .portal-catalog-modal-backdrop,.portal-dark .portal-preview-overlay{background:rgba(2,8,18,.78)!important}
+.portal-dark .portal-salon .portal-side{background:var(--portal-sidebar-bg)!important}
+@media(max-width:720px){
+  .portal-theme-toggle{width:38px;min-width:38px;padding:0}
+  .portal-theme-toggle span{display:none}
+  .portal-top-left{gap:7px}
+}
