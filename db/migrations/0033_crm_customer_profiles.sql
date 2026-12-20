@@ -19,10 +19,8 @@ ALTER TABLE public.crm_leads
   ADD CONSTRAINT crm_leads_not_merged_into_self CHECK (merged_into_lead_id IS NULL OR merged_into_lead_id<>id);
 
 UPDATE public.crm_leads l
-SET source_channel=COALESCE(c.channel,'telegram'),
-    source_label=COALESCE(c.channel,'telegram')
-FROM (SELECT 1) seed
-LEFT JOIN public.channel_contacts c ON c.id=l.contact_id
+SET source_channel=COALESCE((SELECT c.channel FROM public.channel_contacts c WHERE c.id=l.contact_id),'telegram'),
+    source_label=COALESCE((SELECT c.channel FROM public.channel_contacts c WHERE c.id=l.contact_id),'telegram')
 WHERE l.source_channel='unknown';
 
 CREATE TABLE IF NOT EXISTS public.crm_customer_identities (
