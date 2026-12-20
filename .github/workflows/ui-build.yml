@@ -90,6 +90,20 @@ jobs:
           echo "Preview smoke tests passed: SPA, auth, protected owner/admin APIs, workspace APIs, AI, webhook and unknown-route handling."
 
 
+      - name: Test authenticated CRM customer profiles and history
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository && env.CLOUDFLARE_API_TOKEN != '' }}
+        env:
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+          PREVIEW_OPERATOR_EMAIL: ${{ secrets.PREVIEW_OPERATOR_EMAIL }}
+          PREVIEW_OPERATOR_PASSWORD: ${{ secrets.PREVIEW_OPERATOR_PASSWORD }}
+        run: |
+          if [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ] && [ -n "$PREVIEW_OPERATOR_EMAIL" ] && [ -n "$PREVIEW_OPERATOR_PASSWORD" ]; then
+            npm run test:preview:crm
+          else
+            echo "Skipping authenticated CRM tests: configure the four PREVIEW_* GitHub environment secrets."
+          fi
       - name: Test public salon booking and duplicate-slot protection
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository }}
         env:
@@ -129,20 +143,6 @@ jobs:
             echo "Skipping reservation acceptance tests: configure PREVIEW_OWNER_EMAIL and PREVIEW_OWNER_PASSWORD."
           fi
 
-      - name: Test authenticated CRM customer profiles and history
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository && env.CLOUDFLARE_API_TOKEN != '' }}
-        env:
-          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
-          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
-          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
-          PREVIEW_OPERATOR_EMAIL: ${{ secrets.PREVIEW_OPERATOR_EMAIL }}
-          PREVIEW_OPERATOR_PASSWORD: ${{ secrets.PREVIEW_OPERATOR_PASSWORD }}
-        run: |
-          if [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ] && [ -n "$PREVIEW_OPERATOR_EMAIL" ] && [ -n "$PREVIEW_OPERATOR_PASSWORD" ]; then
-            npm run test:preview:crm
-          else
-            echo "Skipping authenticated CRM tests: configure the four PREVIEW_* GitHub environment secrets."
-          fi
       - name: Test authenticated Inbox permissions
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository }}
         env:
