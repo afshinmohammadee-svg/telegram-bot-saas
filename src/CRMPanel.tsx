@@ -69,7 +69,7 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
  }
  async function save(){
   if(!detail||saving)return;
-  if(draft.estimatedValue.trim()&&(!/^\\d+(?:\\.\\d{1,2})?$/.test(draft.estimatedValue.trim())||Number(draft.estimatedValue)<0)){setError("مبلغ برآوردی را به‌صورت عدد معتبر وارد کن.");return}
+  if(draft.estimatedValue.trim()&&(!/^\d+(?:\.\d{1,2})?$/.test(draft.estimatedValue.trim())||Number(draft.estimatedValue)<0)){setError("مبلغ برآوردی را به‌صورت عدد معتبر وارد کن.");return}
   if(draft.nextFollowupAt&&Number.isNaN(new Date(draft.nextFollowupAt).getTime())){setError("تاریخ پیگیری معتبر نیست.");return}
   setSaving(true);setNotice("");setError("");
   try{
