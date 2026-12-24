@@ -30,15 +30,17 @@ function ThreeHeroScene(){
   for(let i=0;i<count;i++){const radius=2.8+Math.random()*3.8,theta=Math.random()*Math.PI*2,phi=Math.acos(2*Math.random()-1);positions[i*3]=radius*Math.sin(phi)*Math.cos(theta);positions[i*3+1]=radius*Math.sin(phi)*Math.sin(theta);positions[i*3+2]=radius*Math.cos(phi);}
   const particleGeo=new THREE.BufferGeometry();particleGeo.setAttribute("position",new THREE.BufferAttribute(positions,3));
   const particles=new THREE.Points(particleGeo,new THREE.PointsMaterial({color:0x91e8ff,size:.018,transparent:true,opacity:.72,sizeAttenuation:true}));scene.add(particles);
-  let pointerX=0,pointerY=0,frame=0,disposed=false;
+  let pointerX=0,pointerY=0,frame=0,disposed=false,scrollProgress=0;
   const onPointer=(event:PointerEvent)=>{const rect=element.getBoundingClientRect();pointerX=((event.clientX-rect.left)/rect.width-.5)*2;pointerY=((event.clientY-rect.top)/rect.height-.5)*2;};
+  const onScroll=()=>{const max=Math.max(1,document.documentElement.scrollHeight-window.innerHeight);scrollProgress=Math.max(0,Math.min(1,window.scrollY/max));};
+  onScroll();window.addEventListener("scroll",onScroll,{passive:true});
   element.addEventListener("pointermove",onPointer);
   const resize=()=>{if(!element.clientWidth||!element.clientHeight)return;camera.aspect=element.clientWidth/element.clientHeight;camera.updateProjectionMatrix();renderer.setSize(element.clientWidth,element.clientHeight);};
   const observer=new ResizeObserver(resize);observer.observe(element);
   const reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const animate=()=>{if(disposed)return;frame=requestAnimationFrame(animate);if(!reduce){group.rotation.y+=.0028;group.rotation.x+=.0012;ring.rotation.z+=.0015;ring2.rotation.y-=.0011;particles.rotation.y-=.00025;group.rotation.y+=(pointerX*.12-group.rotation.y*.0)*.001;camera.position.x+=(pointerX*.3-camera.position.x)*.018;camera.position.y+=(-pointerY*.22-camera.position.y)*.018;}renderer.render(scene,camera);};
+  const animate=()=>{if(disposed)return;frame=requestAnimationFrame(animate);if(!reduce){const p=scrollProgress;group.rotation.y+=(.0028+(p*Math.PI*1.35)-group.rotation.y)*.018;group.rotation.x+=(.0012+(p*.72)-group.rotation.x)*.018;group.rotation.z+=(Math.sin(p*Math.PI*2)*.22-group.rotation.z)*.018;group.scale.setScalar(1+p*.34);ring.rotation.z+=.0015+p*.003;ring2.rotation.y-=.0011+p*.002;particles.rotation.y-=.00025+p*.0008;camera.position.z+=(8.5-p*1.5-camera.position.z)*.018;camera.position.x+=(pointerX*.3+Math.sin(p*Math.PI*2)*.42-camera.position.x)*.018;camera.position.y+=(-pointerY*.22+Math.sin(p*Math.PI)*.34-camera.position.y)*.018;core.material.color.lerp(new THREE.Color(p<.34?0x42d9ff:p<.68?0x8c83ff:0x50e0c0),.035);ringMat.opacity=.7-p*.22;}renderer.render(scene,camera);};
   animate();
-  return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();element.removeEventListener("pointermove",onPointer);scene.traverse(object=>{if(object instanceof THREE.Mesh||object instanceof THREE.Points){object.geometry.dispose();const material=object.material;if(Array.isArray(material))material.forEach(m=>m.dispose());else material.dispose();}});renderer.dispose();renderer.domElement.remove();};
+  return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener("scroll",onScroll);element.removeEventListener("pointermove",onPointer);scene.traverse(object=>{if(object instanceof THREE.Mesh||object instanceof THREE.Points){object.geometry.dispose();const material=object.material;if(Array.isArray(material))material.forEach(m=>m.dispose());else material.dispose();}});renderer.dispose();renderer.domElement.remove();};
  },[]);
  return <div className="hira-three-scene" ref={host} aria-hidden="true"><div className="hira-scene-fallback"/></div>;
 }
