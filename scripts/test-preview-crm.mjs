@@ -64,7 +64,7 @@ assert.equal(ownerList.body.canMerge,true,"Only owner should receive CRM merge c
 assert.ok(Array.isArray(ownerList.body.leads),"CRM list must return leads.");
 assert.ok(Array.isArray(ownerList.body.assignees),"CRM list must return assignable Workspace members.");
 assert.ok(ownerList.body.leads.length>0,"Preview acceptance data should include at least one CRM profile.");
-const requiredFields=["channel","source_label","identity_count","orders_count","reservations_count","requests_count","assigned_to_user_id","next_action","stage"];
+const requiredFields=["channel","source_label","identity_count","orders_count","reservations_count","requests_count","assigned_to_user_id","assigned_to_name","next_action","next_followup_at","estimated_value","stage"];
 for(const lead of ownerList.body.leads){
  for(const field of requiredFields)assert.ok(Object.hasOwn(lead,field),"CRM list row missing "+field);
  assert.ok(["new","contacted","qualified","proposal","won","lost"].includes(lead.stage),"CRM stage must be valid.");
@@ -77,6 +77,18 @@ for(const key of ["lead","identities","conversations","orders","reservations","r
  if(key!=="lead")assert.ok(Array.isArray(detail.body[key]),"CRM detail "+key+" must be an array.");
 }
 assert.equal(detail.body.lead.id,lead.id);
+const orderCapabilities=await api("/api/business-orders",owner);
+if(orderCapabilities.status===200&&orderCapabilities.body.canCreate===true&&orderCapabilities.body.canOrder===true){
+ const emptyOrder=await api("/api/business-orders",owner,{method:"POST",body:{
+  customerName:"آزمون اعتبارسنجی",customerPhone:"",channel:"manual",items:[],notes:""
+ }});
+ assert.equal(emptyOrder.status,400,"Order API must reject an empty multi-item order before writing.");
+ const foreignCustomerOrder=await api("/api/business-orders",owner,{method:"POST",body:{
+  customerName:"آزمون جداسازی CRM",customerPhone:"",channel:"manual",
+  items:[{name:"قلم آزمایشی",quantity:1,unitPrice:1000}],crmLeadId:randomUUID(),notes:""
+ }});
+ assert.equal(foreignCustomerOrder.status,404,"Order API must reject a CRM profile outside the active Workspace before writing.");
+}
 assert.ok(detail.body.identities.length>0,"Every active CRM profile must expose at least one source identity.");
 for(const identity of detail.body.identities){
  assert.ok(["telegram","instagram","bale","rubika","web"].includes(identity.channel),"Unknown CRM identity channel.");
