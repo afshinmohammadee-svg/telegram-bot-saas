@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import * as THREE from "three";
-import {ArrowLeft,ArrowUpLeft,Bot,Check,ChevronLeft,Clock3,MessageCircle,ShieldCheck,Sparkles,Users,Zap,Menu,X,Workflow,ChartNoAxesCombined,CalendarDays,Store} from "lucide-react";
+import {ArrowLeft,ArrowUpLeft,Bot,Check,ChevronLeft,Clock3,MessageCircle,ShieldCheck,Sparkles,Users,Menu,X,Workflow,BarChart3,CalendarDays,Store} from "lucide-react";
 import "./LandingPage.css";
 
 function ThreeHeroScene(){
