@@ -339,3 +339,86 @@
 @keyframes hira-curtain-lift{from{transform:translateY(0)}to{transform:translateY(-102%)}}
 @media(max-width:680px){.hira-nav nav a{padding:13px 10px}.hira-nav nav a:after{right:10px;left:10px}.hira-page-curtain{gap:17px}.curtain-brand-mark{width:54px;height:54px;border-radius:17px}}
 @media(prefers-reduced-motion:reduce){.hira-nav nav a,.hira-nav nav a:before,.hira-nav nav a:after,.hira-brand,.hira-nav-actions button{transition:none!important}.hira-page-curtain{display:none}}
+
+
+/* Revenue impact calculator and pricing */
+.hira-calculator{max-width:1280px;margin:0 auto;padding:112px clamp(22px,7vw,100px) 100px;position:relative;isolation:isolate}
+.hira-calculator:before{content:"";position:absolute;inset:10% 12%;z-index:-1;pointer-events:none;background:radial-gradient(ellipse,rgba(49,126,180,.14),transparent 68%);filter:blur(22px)}
+.hira-calc-heading{text-align:center;margin:0 auto 48px;max-width:760px}
+.hira-calc-heading .hira-section-kicker{justify-content:center}
+.hira-calc-heading h2{font-size:clamp(30px,3.8vw,48px);line-height:1.55;letter-spacing:-.05em;margin:15px 0}
+.hira-calc-heading h2 em{font-style:normal;color:transparent;background:linear-gradient(95deg,#66e3f7,#8ba7ff 60%,#b49aff);background-clip:text;-webkit-background-clip:text}
+.hira-calc-heading p{font-size:12px;line-height:2;color:#96a9c2;margin:0}
+.hira-calc-layout{display:grid;grid-template-columns:.92fr 1.08fr;gap:18px;align-items:stretch}
+.hira-calc-inputs,.hira-calc-results{border:1px solid rgba(139,181,222,.16);border-radius:22px;background:linear-gradient(145deg,rgba(18,34,57,.94),rgba(10,20,37,.96));padding:27px;box-shadow:0 24px 70px rgba(0,0,0,.18)}
+.hira-calc-input-title{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}
+.hira-calc-input-title b{font-size:14px}.hira-calc-input-title small{font-size:9px;color:#8198b5}
+.hira-calc-field{display:block;margin:0 0 15px}
+.hira-calc-field>span{display:block;font-size:10px;color:#b5c5d9;margin-bottom:7px}
+.hira-calc-field>div{height:46px;display:flex;align-items:center;gap:10px;border:1px solid rgba(139,180,221,.17);border-radius:11px;background:rgba(5,14,28,.58);padding:0 13px;transition:border-color .2s,box-shadow .2s}
+.hira-calc-field>div:focus-within{border-color:rgba(91,218,244,.58);box-shadow:0 0 0 3px rgba(81,216,244,.08)}
+.hira-calc-field input{width:100%;min-width:0;background:transparent;border:0;outline:0;color:#f2f7ff;font:700 13px "Estedad",sans-serif;direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
+.hira-calc-field input::-webkit-inner-spin-button,.hira-calc-field input::-webkit-outer-spin-button{opacity:.45}
+.hira-calc-field small{font-size:9px;color:#7f96b3;white-space:nowrap}
+.hira-calc-note{display:flex;align-items:flex-start;gap:9px;padding:12px;border-radius:11px;background:rgba(80,185,210,.07);color:#89a9c3;font-size:9px;line-height:1.9;margin-top:19px}
+.hira-calc-note svg{flex-shrink:0;color:#70dce9;margin-top:2px}
+.hira-calc-results{background:radial-gradient(ellipse at 80% 0%,rgba(54,147,180,.16),transparent 50%),linear-gradient(145deg,rgba(17,39,62,.97),rgba(10,19,36,.98));display:flex;flex-direction:column}
+.hira-calc-result-top{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#8ceafa;font-size:11px}
+.hira-calc-result-top span{display:flex;align-items:center;gap:8px;font-weight:750}
+.hira-calc-result-top small{font-size:9px;color:#7d94ae}
+.hira-calc-main-result{padding:27px 0 23px;border-bottom:1px solid rgba(146,183,220,.13);display:grid;gap:9px}
+.hira-calc-main-result small,.hira-calc-result-grid small{font-size:10px;color:#9aadc5}
+.hira-calc-main-result>b{font-size:clamp(26px,3.3vw,42px);line-height:1.35;letter-spacing:-.04em;color:#fff;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hira-calc-main-result>b i,.hira-calc-result-grid b i{font-style:normal;font-size:11px;color:#8ca5c0;letter-spacing:0}
+.hira-calc-main-result>span{font-size:10px;color:#73dcca}
+.hira-calc-result-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:22px 0}
+.hira-calc-result-grid>div{display:grid;gap:8px}
+.hira-calc-result-grid b{font-size:17px;color:#eaf5ff;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.hira-calc-result-grid>div:last-child b{color:#71e1c4}
+.hira-calc-year{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:16px;border:1px solid rgba(94,219,192,.18);border-radius:14px;background:rgba(65,190,160,.07);margin-top:auto}
+.hira-calc-year>div{display:grid;gap:5px}.hira-calc-year span{font-size:9px;color:#9db7c7}.hira-calc-year b{font-size:13px;color:#7ce6c8}.hira-calc-year>svg{color:#69ddbd;flex-shrink:0}
+.hira-calc-equation{font-size:9px;line-height:1.8;color:#7189a7;margin:15px 0 0}
+.hira-pricing{padding:100px clamp(22px,7vw,100px) 95px;background:linear-gradient(180deg,rgba(18,34,57,.28),rgba(8,13,27,.12));border-block:1px solid rgba(134,177,224,.09)}
+.hira-pricing .hira-section-heading{margin-bottom:42px}
+.hira-pricing-grid{max-width:900px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:17px;align-items:stretch}
+.hira-plan-card{position:relative;padding:29px;border:1px solid rgba(139,179,220,.16);border-radius:20px;background:linear-gradient(145deg,rgba(19,35,58,.92),rgba(11,21,39,.95));overflow:hidden;transition:transform .35s,border-color .3s,box-shadow .3s}
+.hira-plan-card:hover{transform:translateY(-6px);border-color:rgba(88,215,243,.38);box-shadow:0 20px 55px rgba(0,0,0,.2)}
+.hira-plan-card.featured{border-color:rgba(91,216,241,.38);background:radial-gradient(ellipse at 80% 0%,rgba(55,155,190,.16),transparent 50%),linear-gradient(145deg,rgba(20,43,66,.98),rgba(10,20,37,.98));box-shadow:0 18px 55px rgba(27,128,165,.1)}
+.hira-plan-ribbon{position:absolute;left:0;top:0;padding:8px 15px;border-radius:0 0 12px 0;background:linear-gradient(100deg,#67d9eb,#7faaff);color:#061522;font-size:9px;font-weight:850}
+.hira-plan-label{font-size:10px;color:#83dff0;margin-bottom:10px}
+.hira-plan-card h3{font-size:23px;margin:0 0 8px;letter-spacing:-.04em}
+.hira-plan-card>p{min-height:44px;font-size:10px;line-height:2;color:#92a7c0;margin:0}
+.hira-plan-price{display:grid;gap:5px;padding:22px 0;margin:13px 0 15px;border-block:1px solid rgba(140,179,220,.13)}
+.hira-plan-price>b{font-size:25px;color:#f4f9ff;letter-spacing:-.04em}
+.hira-plan-price>b i{font-style:normal;font-size:11px;color:#91a9c4}
+.hira-plan-price>small{font-size:9px;color:#7f96b3}
+.hira-plan-card ul{list-style:none;padding:0;margin:0 0 24px;display:grid;gap:13px}
+.hira-plan-card li{display:flex;align-items:center;gap:9px;color:#b8c8dc;font-size:10px}
+.hira-plan-card li svg{color:#70dfc2;flex-shrink:0}
+.hira-plan-button{width:100%;height:45px;border-radius:11px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:11px;font-weight:800;cursor:pointer;transition:transform .2s,filter .2s}
+.hira-plan-button:hover{transform:translateY(-2px);filter:brightness(1.08)}
+.hira-plan-button.secondary{border:1px solid rgba(131,178,219,.28);background:rgba(102,143,183,.1);color:#d8eaff}
+.hira-plan-button.primary{border:0;background:linear-gradient(105deg,#86edfa,#70bdf2);color:#061522;box-shadow:0 9px 28px rgba(69,185,220,.18)}
+.hira-pricing-footnote{max-width:900px;margin:20px auto 0;text-align:center;color:#7187a2;font-size:9px;line-height:1.9}
+.hira-nav nav a{position:relative;transition:color .22s,transform .22s}
+.hira-nav nav a:hover{transform:translateY(-2px)}
+@media(max-width:900px){.hira-calc-layout{grid-template-columns:1fr 1fr}.hira-calc-inputs,.hira-calc-results{padding:21px}.hira-pricing{padding-inline:30px}}
+@media(max-width:680px){
+ .hira-nav nav{max-height:calc(100vh - 100px);overflow:auto}
+ .hira-nav nav a{font-size:11px}
+ .hira-calculator{padding:75px 18px 70px}
+ .hira-calc-heading{margin-bottom:28px}
+ .hira-calc-heading h2{font-size:29px}
+ .hira-calc-heading p{font-size:10px}
+ .hira-calc-layout{grid-template-columns:1fr;gap:12px}
+ .hira-calc-inputs,.hira-calc-results{padding:19px;border-radius:17px}
+ .hira-calc-input-title{align-items:flex-start;flex-direction:column;gap:4px}
+ .hira-calc-result-top small{font-size:8px}
+ .hira-calc-main-result>b{font-size:29px}
+ .hira-calc-result-grid b{font-size:14px}
+ .hira-pricing{padding:72px 18px}
+ .hira-pricing-grid{grid-template-columns:1fr;max-width:430px}
+ .hira-plan-card{padding:23px}
+ .hira-plan-card>p{min-height:0}
+}
+@media(prefers-reduced-motion:reduce){.hira-plan-card,.hira-plan-button{transition:none}}
