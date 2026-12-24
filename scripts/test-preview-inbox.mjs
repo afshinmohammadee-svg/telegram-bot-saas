@@ -20,16 +20,30 @@ if (base.protocol !== "https:" || !base.hostname.includes("cloudflare-preview") 
 }
 
 async function signIn(email, password) {
-  const response = await fetch(new URL("/api/auth/sign-in/email", base), {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      origin: base.origin,
-    },
-    body: JSON.stringify({ email, password, rememberMe: true }),
-  });
-  const body = await response.json().catch(() => ({}));
-  assert.equal(response.status, 200, `Sign-in failed for ${email}: HTTP ${response.status} ${JSON.stringify(body)}`);
+  let response;
+  let body = {};
+  let lastError;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      response = await fetch(new URL("/api/auth/sign-in/email", base), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: base.origin,
+        },
+        body: JSON.stringify({ email, password, rememberMe: true }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      body = await response.json().catch(() => ({}));
+      if (response.status === 200 || ![502, 503, 504].includes(response.status) || attempt === 3) break;
+      lastError = new Error("Transient sign-in response: HTTP " + response.status + " " + JSON.stringify(body));
+    } catch (error) {
+      lastError = error;
+      if (attempt === 3) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+  }
+  assert.equal(response?.status, 200, `Sign-in failed for ${email}: HTTP ${response?.status || "no response"} ${JSON.stringify(body)}${lastError ? " (" + lastError.message + ")" : ""}`);
 
   let setCookies = typeof response.headers.getSetCookie === "function"
     ? response.headers.getSetCookie()
@@ -71,6 +85,8 @@ async function expectStatus(response, expected, label) {
   return body;
 }
 
+const unauthenticatedNotifications = await api("/api/notifications");
+await expectStatus(unauthenticatedNotifications, 401, "Unauthenticated notifications access");
 const unauthenticated = await api("/api/inbox");
 await expectStatus(unauthenticated, 401, "Unauthenticated Inbox access");
 
