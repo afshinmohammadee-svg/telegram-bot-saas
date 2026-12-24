@@ -380,7 +380,7 @@
 .hira-calc-equation{font-size:9px;line-height:1.8;color:#7189a7;margin:15px 0 0}
 .hira-pricing{padding:100px clamp(22px,7vw,100px) 95px;background:linear-gradient(180deg,rgba(18,34,57,.28),rgba(8,13,27,.12));border-block:1px solid rgba(134,177,224,.09)}
 .hira-pricing .hira-section-heading{margin-bottom:42px}
-.hira-pricing-grid{max-width:900px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:17px;align-items:stretch}
+.hira-pricing-grid{max-width:1280px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:stretch}
 .hira-plan-card{position:relative;padding:29px;border:1px solid rgba(139,179,220,.16);border-radius:20px;background:linear-gradient(145deg,rgba(19,35,58,.92),rgba(11,21,39,.95));overflow:hidden;transition:transform .35s,border-color .3s,box-shadow .3s}
 .hira-plan-card:hover{transform:translateY(-6px);border-color:rgba(88,215,243,.38);box-shadow:0 20px 55px rgba(0,0,0,.2)}
 .hira-plan-card.featured{border-color:rgba(91,216,241,.38);background:radial-gradient(ellipse at 80% 0%,rgba(55,155,190,.16),transparent 50%),linear-gradient(145deg,rgba(20,43,66,.98),rgba(10,20,37,.98));box-shadow:0 18px 55px rgba(27,128,165,.1)}
@@ -402,7 +402,7 @@
 .hira-pricing-footnote{max-width:900px;margin:20px auto 0;text-align:center;color:#7187a2;font-size:9px;line-height:1.9}
 .hira-nav nav a{position:relative;transition:color .22s,transform .22s}
 .hira-nav nav a:hover{transform:translateY(-2px)}
-@media(max-width:900px){.hira-calc-layout{grid-template-columns:1fr 1fr}.hira-calc-inputs,.hira-calc-results{padding:21px}.hira-pricing{padding-inline:30px}}
+@media(max-width:1100px){.hira-pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:760px}}\n@media(max-width:900px){.hira-calc-layout{grid-template-columns:1fr 1fr}.hira-calc-inputs,.hira-calc-results{padding:21px}.hira-pricing{padding-inline:30px}}
 @media(max-width:680px){
  .hira-nav nav{max-height:calc(100vh - 100px);overflow:auto}
  .hira-nav nav a{font-size:11px}
