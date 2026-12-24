@@ -55,8 +55,8 @@ BEGIN
       AND w.status = 'active'
       AND COALESCE(assignee.user_id, w.owner_user_id) IS NOT NULL
     ORDER BY l.next_followup_at, l.id
-    FOR UPDATE OF l SKIP LOCKED
     LIMIT p_batch_size
+    FOR UPDATE OF l SKIP LOCKED
   LOOP
     reminder_key := 'crm-followup:' || lead_row.lead_id::text || ':' ||
       to_char(lead_row.next_followup_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISS.US') || ':' ||
