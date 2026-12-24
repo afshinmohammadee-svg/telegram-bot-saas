@@ -45,6 +45,69 @@ function ThreeHeroScene(){
  return <div className="hira-three-scene" ref={host} aria-hidden="true"><div className="hira-scene-fallback"/></div>;
 }
 
+
+const storyScenes=[
+ {tag:"۰۱ / ارتباط با مشتری",title:"همه گفتگوها، در یک نمای زنده",text:"پیام‌های ورودی از کانال‌های مختلف را کنار هم ببین؛ بدون جابه‌جایی بین پنل‌ها، هیچ مشتری‌ای منتظر نمی‌ماند.",metric:"۳ کانال متصل",caption:"یک صندوق ورودی واحد"},
+ {tag:"۰۲ / دستیار هوشمند",title:"پاسخ دقیق؛ با نظارت و کنترل شما",text:"دستیار بر اساس اطلاعات کسب‌وکار پاسخ می‌دهد، منبع را می‌شناسد و هرجا نیاز باشد گفتگو را به اپراتور می‌سپارد.",metric:"۲۴/۷ پاسخ‌گویی",caption:"هوش مصنوعی در کنار تیم شما"},
+ {tag:"۰۳ / عملیات و پیگیری",title:"از درخواست تا انجام کار، یک مسیر روشن",text:"رزروها، درخواست‌ها و پیگیری‌ها را در یک جریان منظم مدیریت کن؛ وضعیت هر کار همیشه مشخص است.",metric:"۰ مورد فراموش‌شده",caption:"پیگیری شفاف تا نتیجه"}
+];
+function ScrollStorySection(){
+ const [activeScene,setActiveScene]=useState(0);
+ useEffect(()=>{
+  const steps=Array.from(document.querySelectorAll<HTMLElement>(".hira-story-step"));
+  if(!steps.length)return;
+  const observer=new IntersectionObserver(entries=>{
+   entries.forEach(entry=>{
+    if(entry.isIntersecting)setActiveScene(Number((entry.target as HTMLElement).dataset.storyStep)||0);
+   });
+  },{rootMargin:"-42% 0px -42% 0px",threshold:0});
+  steps.forEach(step=>observer.observe(step));
+  return()=>observer.disconnect();
+ },[]);
+ return <section className="hira-story" id="story">
+  <div className="hira-story-heading"><span className="hira-section-kicker">یک مسیر، از پیام تا نتیجه</span><h2>کسب‌وکارت را <em>در حال حرکت ببین</em></h2><p>با اسکرول، قدم‌به‌قدم وارد بخش‌های مختلف تجربه هیرا شو.</p></div>
+  <div className="hira-story-layout">
+   <div className="hira-story-steps">
+    {storyScenes.map((scene,index)=><article className={"hira-story-step"+(activeScene===index?" is-active":"")} data-story-step={index} key={scene.tag}>
+     <span className="hira-story-tag">{scene.tag}</span><h3>{scene.title}</h3><p>{scene.text}</p><div className="hira-story-metric"><b>{scene.metric}</b><small>{scene.caption}</small></div>
+    </article>)}
+   </div>
+   <div className="hira-story-sticky">
+    <div className="hira-story-aura"/>
+    <div className="hira-story-window">
+     <div className="hira-story-windowbar"><span className="hira-story-lights"><i/><i/><i/></span><b>HIRA / WORKSPACE</b><span>فضای کاری من</span></div>
+     <div className="hira-story-screen">
+      <aside className="hira-story-sidebar"><span className="hira-story-logo"><Bot size={17}/></span><i className={activeScene===0?"selected":""}><MessageCircle size={16}/></i><i className={activeScene===1?"selected":""}><Sparkles size={16}/></i><i className={activeScene===2?"selected":""}><CalendarDays size={16}/></i><i><BarChart3 size={16}/></i></aside>
+      <div className="hira-story-app">
+       <div className="hira-story-app-head"><div><small>داشبورد هیرا</small><b>{activeScene===0?"صندوق ورودی":activeScene===1?"دستیار هوشمند":"درخواست‌ها و رزروها"}</b></div><span className="hira-story-avatar">ه</span></div>
+       {activeScene===0?<div className="hira-story-inbox">
+        <div className="hira-story-search">جستجو در گفتگوها...</div>
+        <div className="hira-story-chat selected"><span className="chat-avatar aqua">م</span><div><b>مریم احمدی</b><small>سلام، برای تمدید بیمه راهنمایی می‌خواستم.</small></div><em>الان</em></div>
+        <div className="hira-story-chat"><span className="chat-avatar purple">ع</span><div><b>علی رضایی</b><small>ممنون، اطلاعات کامل بود.</small></div><em>۲د</em></div>
+        <div className="hira-story-chat"><span className="chat-avatar gold">س</span><div><b>سارا محمدی</b><small>امکان ثبت نوبت برای فردا هست؟</small></div><em>۵د</em></div>
+        <div className="hira-story-channel-row"><span>تلگرام</span><span>بله</span><span>وب‌چت</span><b>۳ کانال فعال</b></div>
+       </div>:activeScene===1?<div className="hira-story-ai">
+        <div className="ai-status"><Sparkles size={15}/> دستیار هوشمند فعال <i/></div>
+        <div className="ai-bubble user">شرایط تمدید بیمه من چیه؟</div>
+        <div className="ai-bubble answer"><b>پاسخ هیرا</b><p>برای تمدید، کافیه شماره بیمه‌نامه و کد ملی رو ارسال کنید. همکاران ما شرایط و مبلغ به‌روز رو بررسی می‌کنن.</p><small><Check size={12}/> پاسخ بر اساس اطلاعات کسب‌وکار</small></div>
+        <div className="ai-confidence"><span>اطمینان پاسخ</span><b>۹۶٪</b><i><em/></i></div>
+        <div className="ai-handoff"><Users size={14}/> امکان ارجاع به اپراتور</div>
+       </div>:<div className="hira-story-booking">
+        <div className="booking-summary"><span><CalendarDays size={16}/> درخواست‌های امروز</span><b>۱۲ <small>درخواست</small></b></div>
+        <div className="booking-row"><span className="booking-time">۱۰:۳۰</span><div><b>مشاوره تمدید بیمه</b><small>مریم احمدی</small></div><em>تأیید شد</em></div>
+        <div className="booking-row"><span className="booking-time">۱۲:۰۰</span><div><b>پیگیری درخواست</b><small>علی رضایی</small></div><em className="pending">در انتظار</em></div>
+        <div className="booking-row"><span className="booking-time">۱۴:۱۵</span><div><b>ثبت سفارش جدید</b><small>سارا محمدی</small></div><em>تکمیل شد</em></div>
+        <div className="booking-footer"><span>وضعیت همه کارها به‌روز است</span><Check size={14}/></div>
+       </div>}
+      </div>
+     </div>
+    </div>
+    <div className="hira-story-float"><span><ShieldCheck size={16}/></span><div><b>همه‌چیز تحت کنترل</b><small>به‌روزرسانی لحظه‌ای</small></div></div>
+   </div>
+  </div>
+ </section>;
+}
+
 const features=[
  {icon:MessageCircle,title:"صندوق ورودی یکپارچه",text:"گفتگوهای کانال‌های مختلف را یک‌جا ببین، پاسخ بده و پیگیری کن."},
  {icon:Sparkles,title:"دستیار هوشمند کسب‌وکار",text:"پاسخ‌گویی بر پایه اطلاعات واقعی مجموعه؛ با ارجاع امن به اپراتور."},
@@ -121,7 +184,7 @@ export default function LandingPage(){
    </div></div>
    <div className="hira-hero-bottom"><span>یک تجربه یکپارچه برای رشد پایدار</span><div><i/><i/><i/><i/></div><span>از گفتگو تا وفاداری مشتری</span></div>
   </section>
-  <section className="hira-platform" id="platform"><div className="hira-section-heading"><span className="hira-section-kicker">یک ابزار، چندین امکان</span><h2>مدیریت کسب‌وکار، <em>بدون پراکندگی</em></h2><p>به‌جای چند ابزار جداگانه، کارهای مهم روزانه را در یک فضای منظم انجام بده.</p></div>
+  <ScrollStorySection/>\n  <section className="hira-platform" id="platform"><div className="hira-section-heading"><span className="hira-section-kicker">یک ابزار، چندین امکان</span><h2>مدیریت کسب‌وکار، <em>بدون پراکندگی</em></h2><p>به‌جای چند ابزار جداگانه، کارهای مهم روزانه را در یک فضای منظم انجام بده.</p></div>
    <div className="hira-feature-grid">{features.map((item,index)=><article className="hira-feature-card" key={item.title}><span className="hira-feature-icon"><item.icon size={21}/></span><small>۰{index+1}</small><h3>{item.title}</h3><p>{item.text}</p><span className="hira-feature-arrow"><ArrowLeft size={16}/></span></article>)}</div>
   </section>
   <section className="hira-industries" id="industries"><div className="hira-industries-inner"><div className="hira-section-heading align-right"><span className="hira-section-kicker">برای مدل‌های مختلف کسب‌وکار</span><h2>با روش کار <em>شما هماهنگ می‌شود</em></h2><p>از ابتدا بر اساس نوع فعالیت، تجربه و راهنمای متناسب دریافت کن.</p></div><div className="hira-industry-grid">{industries.map(item=><div className="hira-industry" key={item.name}><span><item.icon size={20}/></span><div><b>{item.name}</b><small>{item.desc}</small></div><ArrowLeft size={16}/></div>)}</div></div></section>
