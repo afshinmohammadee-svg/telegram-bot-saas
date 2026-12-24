@@ -39,3 +39,5 @@
 .hira-hero-copy,.hira-hero-bottom{z-index:2}
 @media(max-width:680px){.hira-three-scene{opacity:.42}.hira-reveal{transform:translate3d(0,20px,0)}}
 @media(prefers-reduced-motion:reduce){.hira-reveal{opacity:1;transform:none;filter:none;transition:none}.hira-three-scene{position:absolute!important;inset:0!important;height:100%}}
+
+.hira-landing{overflow-x:clip;overflow-y:visible}
