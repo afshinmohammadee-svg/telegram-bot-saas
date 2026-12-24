@@ -5045,11 +5045,11 @@ async function notificationsApi(request: Request, auth: ReturnType<typeof create
   const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const result = await pool.query(
-    \`SELECT id, kind, title, body, scheduled_for, sent_at, created_at
+    `SELECT id, kind, title, body, scheduled_for, sent_at, created_at
      FROM public.notifications
      WHERE user_id = $1 AND kind = 'crm_followup_due'
      ORDER BY created_at DESC
-     LIMIT 20\`,
+     LIMIT 20`,
     [session.user.id],
   );
   return json({ notifications: result.rows });
