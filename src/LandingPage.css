@@ -422,3 +422,22 @@
  .hira-plan-card>p{min-height:0}
 }
 @media(prefers-reduced-motion:reduce){.hira-plan-card,.hira-plan-button{transition:none}}
+
+
+/* Interactive calculator sliders */
+.hira-calc-field{margin:0 0 20px}
+.hira-range-value{height:auto!important;min-height:0!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;display:flex;align-items:center!important;justify-content:flex-start!important}
+.hira-range-value output{font-size:13px;font-weight:800;color:#f2f8ff;font-variant-numeric:tabular-nums;direction:rtl}
+.hira-range-value output small{font-size:9px;color:#7f96b3;font-weight:500}
+.hira-calc-field input.hira-calc-range{appearance:none;-webkit-appearance:none;display:block;width:100%;height:7px;margin:12px 0 7px;border:0;border-radius:99px;outline:0;direction:rtl;cursor:pointer;background:linear-gradient(to left,#62d9e9 0%,#8c9dff var(--hira-range-progress),rgba(112,145,180,.2) var(--hira-range-progress),rgba(112,145,180,.2) 100%);box-shadow:0 0 14px rgba(90,210,236,.08);transition:filter .2s}
+.hira-calc-field input.hira-calc-range:hover{filter:brightness(1.2)}
+.hira-calc-field input.hira-calc-range:focus-visible{box-shadow:0 0 0 4px rgba(91,218,244,.14),0 0 18px rgba(91,218,244,.2)}
+.hira-calc-field input.hira-calc-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:19px;height:19px;border-radius:50%;border:3px solid #dffaff;background:#48c9df;box-shadow:0 0 0 4px rgba(72,201,223,.15),0 0 18px rgba(72,201,223,.55);transition:transform .18s,box-shadow .18s}
+.hira-calc-field input.hira-calc-range:active::-webkit-slider-thumb{transform:scale(1.22);box-shadow:0 0 0 7px rgba(72,201,223,.17),0 0 25px rgba(72,201,223,.8)}
+.hira-calc-field input.hira-calc-range::-moz-range-thumb{width:13px;height:13px;border-radius:50%;border:3px solid #dffaff;background:#48c9df;box-shadow:0 0 0 4px rgba(72,201,223,.15),0 0 18px rgba(72,201,223,.55)}
+.hira-range-limits{display:flex;justify-content:space-between;color:#7189a7;font-size:8px;direction:ltr}
+.hira-calc-results{animation:hira-calc-refresh .42s cubic-bezier(.2,.8,.2,1) both}
+.hira-calc-main-result>b,.hira-calc-result-grid b,.hira-calc-year b{animation:hira-value-pop .42s cubic-bezier(.2,.8,.2,1) both}
+@keyframes hira-calc-refresh{0%{box-shadow:0 24px 70px rgba(0,0,0,.18),inset 0 0 0 1px rgba(98,217,233,0);filter:brightness(1)}35%{box-shadow:0 24px 70px rgba(0,0,0,.18),inset 0 0 0 1px rgba(98,217,233,.34),0 0 35px rgba(72,201,223,.13);filter:brightness(1.12)}100%{box-shadow:0 24px 70px rgba(0,0,0,.18);filter:brightness(1)}}
+@keyframes hira-value-pop{0%{transform:translateY(7px) scale(.985);opacity:.55;filter:blur(2px)}65%{transform:translateY(-2px) scale(1.015);opacity:1;filter:blur(0)}100%{transform:translateY(0) scale(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){.hira-calc-results,.hira-calc-main-result>b,.hira-calc-result-grid b,.hira-calc-year b{animation:none!important}.hira-calc-field input.hira-calc-range,.hira-calc-field input.hira-calc-range::-webkit-slider-thumb{transition:none!important}}
