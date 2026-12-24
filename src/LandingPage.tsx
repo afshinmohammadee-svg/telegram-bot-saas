@@ -183,9 +183,6 @@ export default function LandingPage(){
     <div className="hira-trust-row"><span><Check size={15}/> راه‌اندازی بدون کدنویسی</span><span><Check size={15}/> مناسب تیم‌های کوچک و بزرگ</span></div>
    </div>
    <div className="hira-hero-visual"><HeroWorkspaceVisual/>
-    <div className="hira-float-card card-inbox"><span className="float-icon cyan"><MessageCircle size={17}/></span><div><b>گفتگوهای مشتریان</b><small>همه کانال‌ها، یک‌جا</small></div><i className="float-live"/></div>
-    <div className="hira-float-card card-ai"><span className="float-icon violet"><Sparkles size={17}/></span><div><b>دستیار هوشمند</b><small>پاسخ‌گویی ۲۴ ساعته</small></div><span className="float-check"><Check size={13}/></span></div>
-    <div className="hira-float-card card-booking"><span className="float-icon amber"><Clock3 size={17}/></span><div><b>درخواست جدید</b><small>رزرو و پیگیری منظم</small></div><span className="float-number">+۳</span></div>
    </div></div>
    <div className="hira-hero-bottom"><span>یک تجربه یکپارچه برای رشد پایدار</span><div><i/><i/><i/><i/></div><span>از گفتگو تا وفاداری مشتری</span></div>
   </section>
