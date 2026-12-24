@@ -288,7 +288,13 @@ BEGIN
       lease_token = NULL, lease_expires_at = NULL,
       last_error = error_message, updated_at = now()
   WHERE id = p_job_id
+    AND status = 'processing'
+    AND lease_token = p_lease_token
   RETURNING status, available_at INTO final_status, retry_at;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status','lease_lost');
+  END IF;
 
   INSERT INTO public.automation_runs
     (workspace_id, trigger_event, status, trigger_payload, result, finished_at)
