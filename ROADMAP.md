@@ -292,7 +292,9 @@
 - [x] ساختار فعلی `followup_jobs` زمان اجرا و وضعیت پایه دارد، اما برای lease/claim اتمیک، شمارنده تلاش، زمان retry، خطای ساخت‌یافته، idempotency و کنترل توقف کافی نیست.
 - [x] ساختار فعلی `automation_runs` وضعیت و payload/result را ثبت می‌کند، اما کلید یکتای رویداد و سازوکار جلوگیری از اجرای تکراری در آن دیده نمی‌شود.
 - [x] ممیزی migrationهای امنیتی نشان داد RLS برای این جدول‌ها در migration `0011_row_level_security.sql` فعال شده است: `automation_rules` با دسترسی مدیریتی Workspace و `automation_runs`/`followup_jobs` با دسترسی عملیاتی Workspace؛ `notifications` و `notification_deliveries` نیز سیاست مستقل دارند. تابع `app_is_workspace_automation` در migration `0013_workspace_operator_permissions.sql` تعریف شده است.
-- [!] تطبیق سیاست‌های تعریف‌شده با وضعیت واقعی Neon Preview و مجوزهای role اجرایی Worker هنوز باید قبل از فعال‌سازی scheduler انجام شود؛ وجود migration به‌تنهایی اجرای درست RLS در محیط زنده را ثابت نمی‌کند.
+- [x] وضعیت زنده Neon Preview با query فقط‌خواندنی بررسی شد: RLS روی هر پنج جدول فعال و policyهای مورد انتظار حاضرند؛ role `app_preview_runtime` مجوزهای CRUD دارد اما `BYPASSRLS` ندارد و فقط role مالک دیتابیس این ویژگی را دارد.
+- [x] تابع `app_is_workspace_automation` در Preview نیز بررسی شد: دسترسی آن blanket نیست و به webhook معتبر یا context عملیاتی Workspace متکی است؛ `app_can_operate_workspace` نیز به هویت owner/admin/operator یا کانال معتبر نیاز دارد.
+- [!] scheduler نباید با role مالک یا خاموش‌کردن RLS اجرا شود. پیش از اجرا باید روش امن و محدود برای ایجاد context زمان‌بندی‌شده‌ی Workspace طراحی و با نقش `app_preview_runtime` تست شود.
 - [ ] طراحی اجرایی باید بر پایه PostgreSQL + Cron Trigger باشد: claim با تراکنش و `FOR UPDATE SKIP LOCKED`، lease منقضی‌شونده، idempotency key، retry/backoff محدود، ثبت audit و dead-letter/failed state.
 - [ ] نسخه اول فقط وظیفه داخلی، یادآوری داخل پنل و اجرای dry-run را فعال کند؛ ارسال بیرونی Telegram/Bale/Rubika/Instagram تا تأیید صریح مالک غیرفعال بماند.
 - [ ] هر Automation باید pause/disable، سقف اجرا و ساعات مجاز، مجوز Workspace، و در اقدام حساس تأیید انسانی داشته باشد.
