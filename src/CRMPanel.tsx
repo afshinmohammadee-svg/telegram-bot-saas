@@ -113,7 +113,7 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
     {loading?<PanelLoading label="در حال دریافت مشتریان…" rows={4}/>:error?null:filtered.length?filtered.map(x=>
      <button type="button" className={selected===x.id?"crm-lead active":"crm-lead"} key={x.id} onClick={()=>setSelected(x.id)}>
       <span className="portal-data-avatar tone-blue"><Users size={17}/></span>
-      <span className="crm-lead-main"><b>{x.display_name||"مشتری"}</b><small>{channelNames[x.channel]||x.channel} · {Number(x.conversations||0).toLocaleString("fa-IR")} گفتگو · {Number(x.orders_count||0).toLocaleString("fa-IR")} سفارش · {Number(x.requests_count||0).toLocaleString("fa-IR")} درخواست{x.next_followup_at?" · پیگیری: "+dateLabel(x.next_followup_at):""}</small></span>
+      <span className="crm-lead-main"><b>{x.display_name||"مشتری"}</b><small>{channelNames[x.channel]||x.channel} · {Number(x.conversations||0).toLocaleString("fa-IR")} گفتگو · {Number(x.orders_count||0).toLocaleString("fa-IR")} سفارش · {Number(x.requests_count||0).toLocaleString("fa-IR")} درخواست</small><small>{x.assigned_to_name?"مسئول: "+x.assigned_to_name:"بدون مسئول"}{x.next_action?" · اقدام بعدی: "+x.next_action:""}{x.next_followup_at?" · "+(new Date(x.next_followup_at).getTime()<Date.now()?"پیگیری معوق: ":"موعد پیگیری: ")+dateLabel(x.next_followup_at):""}</small></span>
       <em>{stages.find(s=>s.value===x.stage)?.label||"جدید"}</em></button>
     ):<PanelEmpty icon={<Users size={25}/>} title={leads.length===0?"هنوز مشتری‌ای ثبت نشده است":"مشتری‌ای با این فیلتر پیدا نشد"} description={leads.length===0?"پس از دریافت پیام در کانال‌های متصل، مشتری به‌صورت خودکار اینجا ثبت می‌شود.":"فیلتر مرحله یا عبارت جست‌وجو را تغییر بده تا نتایج بیشتری ببینی."}/>}
    </div>
