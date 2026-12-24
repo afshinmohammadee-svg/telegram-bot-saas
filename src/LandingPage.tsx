@@ -203,7 +203,7 @@ export default function LandingPage(){
   return()=>document.removeEventListener("click",handleCurtainNavigation);
  },[]);
  const go=(mode:"login"|"signup"="signup")=>{window.location.href=mode==="signup"?"/login?mode=signup":"/login"};
- return <main className="hira-landing" dir="rtl">\n  <div className="hira-scroll-progress" ref={progressRef} aria-hidden="true"/><div className="hira-page-curtain" ref={curtainRef} aria-hidden="true"><span className="curtain-brand-mark"><Bot size={25}/></span><span className="curtain-brand-line"/></div> aria-hidden="true"/>\n  <ScrollAtmosphere/>
+ return <main className="hira-landing" dir="rtl">\n  <div className="hira-scroll-progress" ref={progressRef} aria-hidden="true"/><div className="hira-page-curtain" ref={curtainRef} aria-hidden="true"><span className="curtain-brand-mark"><Bot size={25}/></span><span className="curtain-brand-line"/></div>\n  <ScrollAtmosphere/>
   <header className={"hira-nav"+(scrolled?" is-scrolled":"")}><a className="hira-brand" href="/" aria-label="هیرا همراه"><span className="hira-brand-mark"><Bot size={23}/></span><span><b>هیرا همراه</b><small>مدیریت هوشمند کسب‌وکار</small></span></a>
    <nav className={menuOpen?"is-open":""}><a href="#platform" onClick={()=>setMenuOpen(false)}>امکانات</a><a href="#industries" onClick={()=>setMenuOpen(false)}>برای کسب‌وکارها</a><a href="#how" onClick={()=>setMenuOpen(false)}>نحوه کار</a></nav>
    <div className="hira-nav-actions"><button className="hira-login" onClick={()=>go("login")}>ورود</button><button className="hira-nav-cta" onClick={()=>go("signup")}>شروع رایگان <ArrowUpLeft size={16}/></button></div>
