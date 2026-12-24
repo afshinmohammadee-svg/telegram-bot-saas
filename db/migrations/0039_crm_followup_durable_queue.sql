@@ -50,29 +50,44 @@ BEGIN
   END IF;
 
   -- Enqueue one immutable job per lead + due timestamp + valid recipient.
+  WITH due_candidates AS (
+    SELECT l.workspace_id, l.id AS lead_id, l.next_followup_at,
+      COALESCE(assignee.user_id, w.owner_user_id) AS recipient_user_id,
+      ROW_NUMBER() OVER (
+        PARTITION BY l.workspace_id
+        ORDER BY l.next_followup_at, l.id
+      ) AS workspace_rank
+    FROM public.crm_leads l
+    JOIN public.workspaces w ON w.id = l.workspace_id
+    LEFT JOIN LATERAL (
+      SELECT m.user_id
+      FROM public.workspace_members m
+      WHERE m.workspace_id = l.workspace_id
+        AND m.user_id = l.assigned_to_user_id
+        AND m.role IN ('owner','admin','operator')
+      LIMIT 1
+    ) assignee ON true
+    WHERE l.next_followup_at IS NOT NULL
+      AND l.next_followup_at <= now()
+      AND l.stage NOT IN ('won','lost')
+      AND l.merged_into_lead_id IS NULL
+      AND w.status = 'active'
+      AND COALESCE(assignee.user_id, w.owner_user_id) IS NOT NULL
+  ),
+  bounded_due AS (
+    SELECT workspace_id, lead_id, next_followup_at, recipient_user_id
+    FROM due_candidates
+    WHERE workspace_rank <= p_batch_size
+    ORDER BY next_followup_at, lead_id
+    LIMIT p_batch_size * 2
+  )
   INSERT INTO public.crm_followup_reminder_jobs
     (workspace_id, crm_lead_id, recipient_user_id, due_at, idempotency_key)
-  SELECT l.workspace_id, l.id, COALESCE(assignee.user_id, w.owner_user_id),
-    l.next_followup_at,
-    'crm-followup:' || l.id::text || ':' ||
-      to_char(l.next_followup_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISS.US') || ':' ||
-      COALESCE(assignee.user_id, w.owner_user_id)
-  FROM public.crm_leads l
-  JOIN public.workspaces w ON w.id = l.workspace_id
-  LEFT JOIN LATERAL (
-    SELECT m.user_id
-    FROM public.workspace_members m
-    WHERE m.workspace_id = l.workspace_id
-      AND m.user_id = l.assigned_to_user_id
-      AND m.role IN ('owner','admin','operator')
-    LIMIT 1
-  ) assignee ON true
-  WHERE l.next_followup_at IS NOT NULL
-    AND l.next_followup_at <= now()
-    AND l.stage NOT IN ('won','lost')
-    AND l.merged_into_lead_id IS NULL
-    AND w.status = 'active'
-    AND COALESCE(assignee.user_id, w.owner_user_id) IS NOT NULL
+  SELECT workspace_id, lead_id, recipient_user_id, next_followup_at,
+    'crm-followup:' || lead_id::text || ':' ||
+      to_char(next_followup_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISS.US') || ':' ||
+      recipient_user_id
+  FROM bounded_due
   ON CONFLICT (idempotency_key) DO NOTHING;
 
   -- A changed due date, reassignment, closed lead, or inactive workspace
