@@ -5048,12 +5048,8 @@ async function notificationsApi(request: Request, auth: ReturnType<typeof create
   if (request.method === "GET") {
     const result = await pool.query(
       `SELECT n.id, n.kind, n.title, n.body, n.scheduled_for, n.sent_at, n.created_at,
-        n.read_at, n.completed_at, n.dismissed_at,
-        ar.trigger_payload->>'lead_id' AS lead_id
+        n.read_at, n.completed_at, n.dismissed_at, n.related_entity_id AS lead_id
        FROM public.notifications n
-       LEFT JOIN public.automation_runs ar
-         ON ar.trigger_event = 'crm.followup.due'
-        AND ar.result->>'notification_id' = n.id::text
        WHERE n.user_id = $1 AND n.kind = 'crm_followup_due'
          AND n.completed_at IS NULL AND n.dismissed_at IS NULL
        ORDER BY n.created_at DESC
@@ -5090,14 +5086,11 @@ async function notificationsApi(request: Request, auth: ReturnType<typeof create
     await client.query("BEGIN");
     const locked = await client.query(
       `SELECT n.id, n.read_at, n.completed_at, n.dismissed_at,
-        ar.workspace_id, ar.trigger_payload->>'lead_id' AS lead_id,
-        ar.trigger_payload->>'due_at' AS due_at
+        n.related_workspace_id AS workspace_id, n.related_entity_id AS lead_id,
+        n.related_due_at AS due_at
        FROM public.notifications n
-       LEFT JOIN public.automation_runs ar
-         ON ar.trigger_event = 'crm.followup.due'
-        AND ar.result->>'notification_id' = n.id::text
        WHERE n.id = $1 AND n.user_id = $2 AND n.kind = 'crm_followup_due'
-       FOR UPDATE OF n`,
+       FOR UPDATE`,
       [notificationId, userId],
     );
     if (!locked.rowCount) {
