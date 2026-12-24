@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useRef,useState,type CSSProperties} from "react";
 import {ArrowLeft,ArrowUpLeft,Bot,Check,ChevronLeft,MessageCircle,ShieldCheck,Sparkles,Users,Menu,X,Workflow,BarChart3,CalendarDays,Store,Calculator,TrendingUp,Wallet} from "lucide-react";
 import "./LandingPage.css";
 
@@ -136,7 +136,7 @@ function ValueCalculator(){
  const lostRevenue=lostCustomers*averageValue;
  const lostProfit=lostRevenue*profitMargin/100;
  const recoverableProfit=lostProfit*recoveryRate/100;
- const rangeField=(label:string,value:number,setter:(value:number)=>void,suffix:string,min:number,max:number,step:number,format?:(n:number)=>string)=> <label className="hira-calc-field"><span>{label}</span><div className="hira-range-value"><output>{format?format(value):value.toLocaleString("fa-IR")} <small>{suffix}</small></output></div><input className="hira-calc-range" type="range" min={min} max={max} step={step} value={value} style={{"--hira-range-progress":((value-min)/(max-min)*100)+"%"} as React.CSSProperties} onChange={event=>setter(Number(event.target.value))}/><div className="hira-range-limits"><small>{format?format(min):min.toLocaleString("fa-IR")}</small><small>{format?format(max):max.toLocaleString("fa-IR")} {suffix}</small></div></label>
+ const rangeField=(label:string,value:number,setter:(value:number)=>void,suffix:string,min:number,max:number,step:number,format?:(n:number)=>string)=> <label className="hira-calc-field"><span>{label}</span><div className="hira-range-value"><output>{format?format(value):value.toLocaleString("fa-IR")} <small>{suffix}</small></output></div><input className="hira-calc-range" type="range" min={min} max={max} step={step} value={value} style={{"--hira-range-progress":((value-min)/(max-min)*100)+"%"} as CSSProperties} onChange={event=>setter(Number(event.target.value))}/><div className="hira-range-limits"><small>{format?format(min):min.toLocaleString("fa-IR")}</small><small>{format?format(max):max.toLocaleString("fa-IR")} {suffix}</small></div></label>
  return <section className="hira-calculator" id="calculator">
   <div className="hira-calc-heading"><span className="hira-section-kicker"><Calculator size={15}/> هزینه‌ای که در پیام‌های بی‌پاسخ پنهان می‌ماند</span><h2>هر پیام بی‌پاسخ،<br/><em>شاید یک مشتری ازدست‌رفته باشد.</em></h2><p>با چند عدد ساده ببین فرصت مالی پیام‌هایی که به‌موقع پاسخ نگرفته‌اند چقدر است.</p></div>
   <div className="hira-calc-layout">
