@@ -136,17 +136,17 @@ function ValueCalculator(){
  const lostRevenue=lostCustomers*averageValue;
  const lostProfit=lostRevenue*profitMargin/100;
  const recoverableProfit=lostProfit*recoveryRate/100;
- const field=(label:string,value:number,setter:(value:number)=>void,suffix:string,min=0,max=100000000)=> <label className="hira-calc-field"><span>{label}</span><div><input type="number" min={min} max={max} value={value} onChange={event=>setter(Math.min(max,Math.max(min,Number(event.target.value)||0)))}/><small>{suffix}</small></div></label>;
+ const rangeField=(label:string,value:number,setter:(value:number)=>void,suffix:string,min:number,max:number,step:number,format?:(n:number)=>string)=> <label className="hira-calc-field"><span>{label}</span><div className="hira-range-value"><output>{format?format(value):value.toLocaleString("fa-IR")} <small>{suffix}</small></output></div><input className="hira-calc-range" type="range" min={min} max={max} step={step} value={value} style={{"--hira-range-progress":((value-min)/(max-min)*100)+"%"} as React.CSSProperties} onChange={event=>setter(Number(event.target.value))}/><div className="hira-range-limits"><small>{format?format(min):min.toLocaleString("fa-IR")}</small><small>{format?format(max):max.toLocaleString("fa-IR")} {suffix}</small></div></label>
  return <section className="hira-calculator" id="calculator">
   <div className="hira-calc-heading"><span className="hira-section-kicker"><Calculator size={15}/> هزینه‌ای که در پیام‌های بی‌پاسخ پنهان می‌ماند</span><h2>هر پیام بی‌پاسخ،<br/><em>شاید یک مشتری ازدست‌رفته باشد.</em></h2><p>با چند عدد ساده ببین فرصت مالی پیام‌هایی که به‌موقع پاسخ نگرفته‌اند چقدر است.</p></div>
   <div className="hira-calc-layout">
    <div className="hira-calc-inputs">
     <div className="hira-calc-input-title"><b>اعداد کسب‌وکار شما</b><small>مقادیر نمونه‌اند؛ آن‌ها را تغییر بده.</small></div>
-    {field("میانگین مبلغ هر خدمت یا سفارش",averageValue,setAverageValue,"تومان",0,100000000000)}
-    {field("تعداد پیام‌های بی‌پاسخ در ماه",missedMessages,setMissedMessages,"پیام",0,1000000)}
-    {field("چند درصد این پیام‌ها مشتری می‌شدند؟",conversionRate,setConversionRate,"درصد",0,100)}
-    {field("حاشیه سود تقریبی کسب‌وکار",profitMargin,setProfitMargin,"درصد",0,100)}
-    {field("چند درصد فرصت را می‌توان حفظ کرد؟",recoveryRate,setRecoveryRate,"درصد",0,100)}
+    {rangeField("میانگین مبلغ هر خدمت یا سفارش",averageValue,setAverageValue,"تومان",100000,20000000,100000,n=>n.toLocaleString("fa-IR"))}
+    {rangeField("تعداد پیام‌های بی‌پاسخ در ماه",missedMessages,setMissedMessages,"پیام",0,500,5)}
+    {rangeField("چند درصد این پیام‌ها مشتری می‌شدند؟",conversionRate,setConversionRate,"درصد",0,100,1)}
+    {rangeField("حاشیه سود تقریبی کسب‌وکار",profitMargin,setProfitMargin,"درصد",0,100,1)}
+    {rangeField("چند درصد فرصت را می‌توان حفظ کرد؟",recoveryRate,setRecoveryRate,"درصد",0,100,1)}
     <div className="hira-calc-note"><ShieldCheck size={16}/> نرخ تبدیل و بازیابی، فرض‌های قابل ویرایش شما هستند؛ این محاسبه تضمین فروش یا نتیجه عملکرد نرم‌افزار نیست.</div>
    </div>
    <div className="hira-calc-results">
