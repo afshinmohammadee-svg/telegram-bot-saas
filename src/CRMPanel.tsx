@@ -21,7 +21,7 @@ const localDate=(value:string|null)=>{if(!value)return "";const d=new Date(value
 const dateLabel=(value:string|null)=>value?new Date(value).toLocaleString("fa-IR"):"ثبت نشده";
 
 export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
- const [leads,setLeads]=useState<Lead[]>([]),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState(""),[error,setError]=useState(""),[query,setQuery]=useState(""),[stageFilter,setStageFilter]=useState("all"),[selected,setSelected]=useState("");
+ const [leads,setLeads]=useState<Lead[]>([]),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState(""),[error,setError]=useState(""),[query,setQuery]=useState(""),[stageFilter,setStageFilter]=useState("all"),[attentionFilter,setAttentionFilter]=useState("all"),[selected,setSelected]=useState("");
  const [canManage,setCanManage]=useState(false),[canCreatePortalLink,setCanCreatePortalLink]=useState(false),[canMerge,setCanMerge]=useState(false),[assignees,setAssignees]=useState<Assignee[]>([]);
  const [detail,setDetail]=useState<Detail|null>(null),[detailLoading,setDetailLoading]=useState(false);
  const [draft,setDraft]=useState({displayName:"",phone:"",email:"",companyName:"",stage:"new",assignedToUserId:"",nextAction:"",notes:"",nextFollowupAt:"",estimatedValue:""});
@@ -58,9 +58,16 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
    stage:lead.stage||"new",assignedToUserId:lead.assigned_to_user_id||"",nextAction:lead.next_action||"",notes:lead.notes||"",
    nextFollowupAt:localDate(lead.next_followup_at),estimatedValue:lead.estimated_value||""});
  },[detail?.lead?.id,detail?.lead?.updated_at]);
+ const isOpenLead=(x:Lead)=>!["won","lost"].includes(x.stage);
+ const isOverdue=(x:Lead)=>Boolean(x.next_followup_at&&Number.isFinite(new Date(x.next_followup_at).getTime())&&new Date(x.next_followup_at).getTime()<Date.now()&&isOpenLead(x));
+ const overdueCount=useMemo(()=>leads.filter(isOverdue).length,[leads]);
+ const unassignedCount=useMemo(()=>leads.filter(x=>!x.assigned_to_user_id&&isOpenLead(x)).length,[leads]);
  const filtered=useMemo(()=>leads.filter(x=>(stageFilter==="all"||x.stage===stageFilter)&&
+  (attentionFilter==="all"||(attentionFilter==="overdue"?isOverdue(x):!x.assigned_to_user_id&&isOpenLead(x)))&&
   ((x.display_name||"").toLowerCase().includes(query.toLowerCase())||(x.username||"").toLowerCase().includes(query.toLowerCase())||
-   (x.phone||"").includes(query)||(channelNames[x.channel]||x.channel).includes(query))),[leads,query,stageFilter]);
+   (x.phone||"").includes(query)||(x.email||"").toLowerCase().includes(query.toLowerCase())||
+   (x.next_action||"").toLowerCase().includes(query.toLowerCase())||(x.assigned_to_name||"").toLowerCase().includes(query.toLowerCase())||
+   (channelNames[x.channel]||x.channel).includes(query))),[leads,query,stageFilter,attentionFilter]);
 
  async function createPortalLink(){
   if(!detail)return;setPortalBusy(true);setError("");setPortalLink("");
@@ -110,6 +117,11 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
    <div className="crm-list">
     <div className="crm-filters"><label><Search size={15}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="جست‌وجوی مشتری…"/></label>
      <select value={stageFilter} onChange={e=>setStageFilter(e.target.value)}><option value="all">همه مراحل</option>{stages.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></div>
+    <div className="crm-quick-filters" aria-label="فیلترهای پیگیری">
+     <button type="button" className={attentionFilter==="overdue"?"active":""} onClick={()=>setAttentionFilter(x=>x==="overdue"?"all":"overdue")}><CalendarClock size={13}/> پیگیری معوق <b>{overdueCount.toLocaleString("fa-IR")}</b></button>
+     <button type="button" className={attentionFilter==="unassigned"?"active":""} onClick={()=>setAttentionFilter(x=>x==="unassigned"?"all":"unassigned")}><UserRound size={13}/> بدون مسئول <b>{unassignedCount.toLocaleString("fa-IR")}</b></button>
+     {attentionFilter!=="all"&&<button type="button" className="crm-quick-reset" onClick={()=>setAttentionFilter("all")}>پاک‌کردن فیلتر</button>}
+    </div>
     {loading?<PanelLoading label="در حال دریافت مشتریان…" rows={4}/>:error?null:filtered.length?filtered.map(x=>
      <button type="button" className={selected===x.id?"crm-lead active":"crm-lead"} key={x.id} onClick={()=>setSelected(x.id)}>
       <span className="portal-data-avatar tone-blue"><Users size={17}/></span>
