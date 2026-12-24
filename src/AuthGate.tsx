@@ -6,10 +6,11 @@ import App from "./App";
 import SuperAdminPanel from "./SuperAdminPanel";
 import CustomerPortalPage from "./CustomerPortalPage";
 import PublicStorefrontPage from "./PublicStorefrontPage";
+import LandingPage from "./LandingPage";
 type AuthUser={id:string;name:string;email:string;role?:string};
 export default function AuthGate(){
  const {data:session,isPending,refetch}=authClient.useSession();
- const [mode,setMode]=useState<"login"|"signup">("login");
+ const [mode,setMode]=useState<"login"|"signup">(()=>new URLSearchParams(window.location.search).get("mode")==="signup"?"signup":"login");
  const [name,setName]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");
  const [error,setError]=useState("");const [success,setSuccess]=useState("");const [busy,setBusy]=useState(false);const [showPassword,setShowPassword]=useState(false);
  const user=session?.user as AuthUser|undefined;
@@ -45,6 +46,7 @@ export default function AuthGate(){
  if(window.location.pathname==="/customer")return <CustomerPortalPage/>;
  if(window.location.pathname.startsWith("/s/"))return <PublicStorefrontPage/>;
  if(isPending)return <div className="auth-screen auth-screen-animated" dir="rtl"><div className="auth-card"><Bot/><p>در حال بررسی نشست امن…</p></div></div>;
+ if(!user&&window.location.pathname==="/")return <LandingPage/>;
  if(!user)return <div className="auth-screen auth-screen-animated" dir="rtl"><form className="auth-card auth-card-vivid auth-card-enter" onSubmit={submit}>
   <div className="auth-brand"><span><Bot size={25}/></span><div><b>هیرا همراه</b><small>دستیار هوشمند کسب‌وکار</small></div></div>
   <div className="auth-welcome-icon">{mode==="signup"?<UserPlus size={24}/>:<Sparkles size={24}/>}</div>
