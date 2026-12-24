@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {ArrowLeft,CalendarClock,CheckCircle2,Clock3,CreditCard,MessageCircle,PlugZap,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
+import {ArrowLeft,BellRing,CalendarClock,CheckCircle2,Clock3,CreditCard,MessageCircle,PlugZap,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
 
 type Props={overview:any;loading:boolean;error:boolean;onRetry:()=>void;onNavigate:(page:string)=>void;isSalon?:boolean;timezone?:string};
 function dateLabel(value:any){
@@ -16,29 +16,31 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
   const [reservations,setReservations]=useState<any[]>([]);
   const [integrations,setIntegrations]=useState<any[]>([]);
   const [leads,setLeads]=useState<any[]>([]);
-  const [visible,setVisible]=useState({orders:false,reservations:false,integrations:false,crm:false});
-  const [resourceErrors,setResourceErrors]=useState({orders:false,reservations:false,integrations:false,crm:false});
+  const [notifications,setNotifications]=useState<any[]>([]);
+  const [visible,setVisible]=useState({orders:false,reservations:false,integrations:false,crm:false,notifications:false});
+  const [resourceErrors,setResourceErrors]=useState({orders:false,reservations:false,integrations:false,crm:false,notifications:false});
   const [extraLoading,setExtraLoading]=useState(true);
   const loadRequestRef=useRef(0);
 
   async function loadExtra(isActive:()=>boolean=()=>true){
     const requestId=++loadRequestRef.current;
     setExtraLoading(true);
-    setResourceErrors({orders:false,reservations:false,integrations:false,crm:false});
+    setResourceErrors({orders:false,reservations:false,integrations:false,crm:false,notifications:false});
     const read=async(path:string)=>{
       try{const response=await fetch(path,{credentials:"same-origin"});if(!response.ok)return {ok:false,status:response.status,data:null};return {ok:true,status:response.status,data:await response.json()};}
       catch{return {ok:false,status:0,data:null};}
     };
     try{
-      const [o,r,i,c]=await Promise.all([read("/api/business-orders"),read("/api/business-reservations"),read("/api/integrations"),read("/api/crm/leads")]);
+      const [o,r,i,c,n]=await Promise.all([read("/api/business-orders"),read("/api/business-reservations"),read("/api/integrations"),read("/api/crm/leads"),read("/api/notifications")]);
       if(!isActive()||requestId!==loadRequestRef.current)return;
       const available=(result:{ok:boolean;status:number})=>result.ok||![403,404].includes(result.status);
-      setVisible({orders:available(o),reservations:available(r),integrations:available(i),crm:available(c)});
-      setResourceErrors({orders:!o.ok&&available(o),reservations:!r.ok&&available(r),integrations:!i.ok&&available(i),crm:!c.ok&&available(c)});
+      setVisible({orders:available(o),reservations:available(r),integrations:available(i),crm:available(c),notifications:available(n)});
+      setResourceErrors({orders:!o.ok&&available(o),reservations:!r.ok&&available(r),integrations:!i.ok&&available(i),crm:!c.ok&&available(c),notifications:!n.ok&&available(n)});
       setOrders(o.ok&&Array.isArray(o.data?.orders)?o.data.orders:[]);
       setReservations(r.ok&&Array.isArray(r.data?.reservations)?r.data.reservations:[]);
       setIntegrations(i.ok&&Array.isArray(i.data?.integrations)?i.data.integrations:[]);
       setLeads(c.ok&&Array.isArray(c.data?.leads)?c.data.leads:[]);
+      setNotifications(n.ok&&Array.isArray(n.data?.notifications)?n.data.notifications:[]);
     }finally{if(isActive()&&requestId===loadRequestRef.current)setExtraLoading(false);}
   }
   useEffect(()=>{let active=true;void loadExtra(()=>active);return()=>{active=false};},[]);
@@ -54,19 +56,20 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
   const completedThisMonth=reservations.filter(x=>x.starts_at&&dateKey(x.starts_at).startsWith(monthKey)&&x.status==="completed");
   const channelIssues=integrations.filter(x=>x.status!=="active");
   const overdue=leads.filter(x=>x.next_followup_at&&new Date(x.next_followup_at).getTime()<=Date.now()&&!["won","lost"].includes(String(x.stage)));
+  const followupNotifications=notifications.filter(x=>x.kind==="crm_followup_due");
   const rows:{key:string;title:string;detail:string;time:string;page:string;icon:any}[]=[
     ...requests.slice(0,2).map((x:any)=>({key:"request-"+x.id,title:x.customer||"مشتری",detail:x.handoff_reason||"درخواست ارجاع‌شده",time:dateLabel(x.handoff_requested_at||x.last_message_at),page:"requests",icon:UserRound})),
     ...conversations.slice(0,2).map((x:any)=>({key:"conversation-"+x.id,title:x.customer||"مشتری",detail:x.last_message||"گفت‌وگوی باز",time:dateLabel(x.last_message_at),page:"messages",icon:MessageCircle})),
     ...(visible.reservations?pendingReservations.slice(0,2).map((x:any)=>({key:"reservation-"+x.id,title:x.customer_name||"مشتری",detail:x.service_name||"رزرو در انتظار تأیید",time:dateLabel(x.starts_at),page:"orders",icon:CalendarClock})):[]),
     ...(visible.reservations?depositReviewReservations.slice(0,2).map((x:any)=>({key:"deposit-"+x.id,title:x.customer_name||"مشتری",detail:"رسید بیعانه در انتظار بررسی · "+(x.service_name||"نوبت"),time:dateLabel(x.deposit_submitted_at||x.starts_at),page:"orders",icon:CreditCard})):[]),
     ...(!isSalon&&visible.orders?openOrders.slice(0,2).map((x:any)=>({key:"order-"+x.id,title:x.order_number||x.customer_name||"سفارش",detail:(x.customer_name||"مشتری")+" · "+(orderStatusLabel[x.status]||x.status||"در انتظار"),time:dateLabel(x.created_at),page:"orders",icon:ShoppingBag})):[]),
-    ...(visible.crm?overdue.slice(0,2).map((x:any)=>({key:"lead-"+x.id,title:x.display_name||"مشتری",detail:x.notes||"پیگیری سررسیدشده",time:dateLabel(x.next_followup_at),page:"customers",icon:Clock3})):[]),
+    ...(visible.crm&&visible.notifications&&followupNotifications.length?followupNotifications.slice(0,2).map((x:any)=>({key:"followup-notification-"+x.id,title:x.title||"یادآوری پیگیری",detail:x.body||"موعد پیگیری مشتری رسیده است.",time:dateLabel(x.created_at),page:"customers",icon:BellRing})):visible.crm?overdue.slice(0,2).map((x:any)=>({key:"lead-"+x.id,title:x.display_name||"مشتری",detail:x.notes||"پیگیری سررسیدشده",time:dateLabel(x.next_followup_at),page:"customers",icon:Clock3})):[]),
     ...(visible.integrations?channelIssues.slice(0,2).map((x:any)=>({key:"channel-"+x.id,title:channelLabel[x.channel]||x.channel||"کانال",detail:"اتصال نیازمند بررسی",time:"",page:"integrations",icon:PlugZap})):[])
   ];
   const visibleReservations=visible.reservations?pendingReservations.length:0;
   const visibleDepositReviews=visible.reservations?depositReviewReservations.length:0;
   const visibleOrders=visible.orders?openOrders.length:0;
-  const visibleFollowups=visible.crm?overdue.length:0;
+  const visibleFollowups=visible.crm?Math.max(overdue.length,visible.notifications?followupNotifications.length:0):0;
   const visibleChannelIssues=visible.integrations?channelIssues.length:0;
   const total=requests.length+conversations.length+visibleReservations+visibleDepositReviews+visibleOrders+visibleFollowups+visibleChannelIssues;
   const busy=loading||extraLoading;
@@ -85,7 +88,7 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
       </div>:<div className="portal-workbench-summary">
         <span><b>{(requests.length+conversations.length).toLocaleString("fa-IR")}</b><small>گفت‌وگو و درخواست</small></span>
         <span><b>{(visibleReservations+visibleOrders).toLocaleString("fa-IR")}</b><small>رزرو و سفارش باز</small></span>
-        <span><b>{(visibleFollowups+visibleChannelIssues).toLocaleString("fa-IR")}</b><small>پیگیری و اتصال</small></span>
+        <span><b>{(visibleFollowups+visibleChannelIssues).toLocaleString("fa-IR")}</b><small>پیگیری، اعلان و اتصال</small></span>
       </div>}
       {rows.length>0&&<div className="portal-workbench-list">{rows.slice(0,6).map(row=><button type="button" className="portal-workbench-row" key={row.key} onClick={()=>onNavigate(row.page)}><span className="portal-workbench-row-icon"><row.icon size={17}/></span><span className="portal-workbench-row-copy"><b>{row.title}</b><small>{row.detail}</small></span>{row.time&&<time>{row.time}</time>}<ArrowLeft size={15}/></button>)}</div>}
       {failures&&<p className="portal-workbench-warning">بعضی اطلاعات دریافت نشدند. <button onClick={()=>void loadExtra()}>تلاش دوباره</button></p>}

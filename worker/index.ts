@@ -5040,7 +5040,39 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
   }
 }
 
+async function notificationsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  if (request.method !== "GET") return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
+  const session = await getSessionWithRetry(request, auth);
+  if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const result = await pool.query(
+    \`SELECT id, kind, title, body, scheduled_for, sent_at, created_at
+     FROM public.notifications
+     WHERE user_id = $1 AND kind = 'crm_followup_due'
+     ORDER BY created_at DESC
+     LIMIT 20\`,
+    [session.user.id],
+  );
+  return json({ notifications: result.rows });
+}
+
 export default {
+  async scheduled(_controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
+    if (env.DEPLOY_ENV !== "preview") return;
+    const task = (async () => {
+      const pool = createRequestPool(env, "SCHEDULED", "scheduled:crm-followups");
+      try {
+        const result = await pool.query("SELECT public.app_process_due_crm_followups($1)::int AS processed", [50]);
+        const processed = Number(result.rows[0]?.processed || 0);
+        if (processed > 0) console.log("CRM follow-up reminders processed", { processed });
+      } catch (error) {
+        console.error("CRM follow-up scheduler failed", error instanceof Error ? error.message : String(error));
+      } finally {
+        try { await pool.end(); }
+        catch (error) { console.error("CRM scheduler pool cleanup failed", error instanceof Error ? error.message : String(error)); }
+      }
+    })();
+    ctx.waitUntil(task);
+  },
   async fetch(request: Request, env: Env, _ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     let requestPool: Pool | undefined;
@@ -5068,6 +5100,10 @@ export default {
       if (url.pathname === "/api/account/bootstrap" && request.method === "POST") {
         const { auth, pool } = runtime();
         return await accountApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/notifications" && request.method === "GET") {
+        const { auth, pool } = runtime();
+        return await notificationsApi(request, auth, pool);
       }
       if (url.pathname === "/api/overview" && request.method === "GET") {
         const { auth, pool } = runtime();

@@ -79,6 +79,8 @@ const ownerCookie = await signIn(ownerEmail, ownerPassword);
 await expectStatus(await api("/api/admin/db-metrics", ownerCookie), 403, "Workspace owner database metrics access");
 const ownerOverview = await expectStatus(await api("/api/overview", ownerCookie), 200, "Owner dashboard overview");
 assert.ok(ownerOverview.counts && Array.isArray(ownerOverview.conversations) && Array.isArray(ownerOverview.customers) && Array.isArray(ownerOverview.requests), "Dashboard overview must return its consolidated datasets");
+const ownerNotifications = await expectStatus(await api("/api/notifications", ownerCookie), 200, "Owner in-app notifications access");
+assert.ok(Array.isArray(ownerNotifications.notifications), "Owner notifications must be returned as an array");
 const ownerInbox = await expectStatus(await api("/api/inbox", ownerCookie), 200, "Owner Inbox access");
 assert.equal(ownerInbox.canReply, true, "Owner must be allowed to reply");
 assert.equal(ownerInbox.canAssign, true, "Owner must be allowed to assign conversations");
@@ -131,6 +133,8 @@ const ownerAssign = await api(`/api/inbox/channel/${missingId}`, ownerCookie, {
 await expectStatus(ownerAssign, 404, "Owner assignment permission (nonexistent conversation; no data is written)");
 
 const operatorCookie = await signIn(operatorEmail, operatorPassword);
+const operatorNotifications = await expectStatus(await api("/api/notifications", operatorCookie), 200, "Operator in-app notifications access");
+assert.ok(Array.isArray(operatorNotifications.notifications), "Operator notifications must be returned as an array");
 const operatorInbox = await expectStatus(await api("/api/inbox", operatorCookie), 200, "Operator Inbox access");
 assert.equal(operatorInbox.workspaceRole, "operator", "Second account must be a Workspace operator");
 assert.equal(operatorInbox.canReply, operatorCanReply, "Operator reply permission does not match expected configuration");

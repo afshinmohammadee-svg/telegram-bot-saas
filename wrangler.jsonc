@@ -50,7 +50,7 @@
   "previews": {
     "vars": {
       "APP_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
-    "PUBLIC_APP_URL": "https://hirapp.loc.cc",
+      "PUBLIC_APP_URL": "https://hirapp.loc.cc",
       "BETTER_AUTH_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
       "DEPLOY_ENV": "preview"
     },
@@ -63,5 +63,10 @@
     "ai": {
       "binding": "AI"
     }
+  },
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
   }
 }
