@@ -146,7 +146,7 @@ function ValueCalculator(){
     {rangeField("تعداد پیام‌های بی‌پاسخ در ماه",missedMessages,setMissedMessages,"پیام",0,500,5)}
     {rangeField("چند درصد این پیام‌ها مشتری می‌شدند؟",conversionRate,setConversionRate,"درصد",0,100,1)}
     {rangeField("حاشیه سود تقریبی کسب‌وکار",profitMargin,setProfitMargin,"درصد",0,100,1)}
-    {rangeField("چند درصد فرصت را می‌توان حفظ کرد؟",recoveryRate,setRecoveryRate,"درصد",0,100,1)}
+    {rangeField("از مشتریان احتمالی، چند درصد با پاسخ‌گویی به‌موقع جذب می‌شوند؟",recoveryRate,setRecoveryRate,"درصد",0,100,1)}
     <div className="hira-calc-note"><ShieldCheck size={16}/> نرخ تبدیل و بازیابی، فرض‌های قابل ویرایش شما هستند؛ این محاسبه تضمین فروش یا نتیجه عملکرد نرم‌افزار نیست.</div>
    </div>
    <div className="hira-calc-results" key={`${averageValue}-${missedMessages}-${conversionRate}-${profitMargin}-${recoveryRate}`}>
