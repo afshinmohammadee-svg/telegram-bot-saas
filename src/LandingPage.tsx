@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {ArrowLeft,ArrowUpLeft,Bot,Check,ChevronLeft,MessageCircle,ShieldCheck,Sparkles,Users,Menu,X,Workflow,BarChart3,CalendarDays,Store} from "lucide-react";
+import {ArrowLeft,ArrowUpLeft,Bot,Check,ChevronLeft,MessageCircle,ShieldCheck,Sparkles,Users,Menu,X,Workflow,BarChart3,CalendarDays,Store,Calculator,TrendingUp,Wallet} from "lucide-react";
 import "./LandingPage.css";
 
 function HeroWorkspaceVisual(){
@@ -123,6 +123,42 @@ const features=[
 ];
 const industries=[{icon:ShieldCheck,name:"نمایندگی بیمه",desc:"استعلام، تمدید و پیگیری"},{icon:Store,name:"فروشگاه",desc:"محصول، سفارش و پشتیبانی"},{icon:CalendarDays,name:"سالن و کلینیک",desc:"خدمات و نوبت‌دهی"},{icon:Users,name:"خدمات و آموزش",desc:"مشاوره و ثبت درخواست"}];
 
+function formatToman(value:number){
+ return new Intl.NumberFormat("fa-IR",{maximumFractionDigits:0}).format(Math.max(0,Math.round(value)));
+}
+function ValueCalculator(){
+ const [averageValue,setAverageValue]=useState(2500000);
+ const [missedMessages,setMissedMessages]=useState(40);
+ const [conversionRate,setConversionRate]=useState(25);
+ const [profitMargin,setProfitMargin]=useState(35);
+ const [recoveryRate,setRecoveryRate]=useState(50);
+ const lostCustomers=missedMessages*conversionRate/100;
+ const lostRevenue=lostCustomers*averageValue;
+ const lostProfit=lostRevenue*profitMargin/100;
+ const recoverableProfit=lostProfit*recoveryRate/100;
+ const field=(label:string,value:number,setter:(value:number)=>void,suffix:string,min=0,max=100000000)=> <label className="hira-calc-field"><span>{label}</span><div><input type="number" min={min} max={max} value={value} onChange={event=>setter(Math.min(max,Math.max(min,Number(event.target.value)||0)))}/><small>{suffix}</small></div></label>;
+ return <section className="hira-calculator" id="calculator">
+  <div className="hira-calc-heading"><span className="hira-section-kicker"><Calculator size={15}/> هزینه‌ای که در پیام‌های بی‌پاسخ پنهان می‌ماند</span><h2>هر پیام بی‌پاسخ،<br/><em>شاید یک مشتری ازدست‌رفته باشد.</em></h2><p>با چند عدد ساده ببین فرصت مالی پیام‌هایی که به‌موقع پاسخ نگرفته‌اند چقدر است.</p></div>
+  <div className="hira-calc-layout">
+   <div className="hira-calc-inputs">
+    <div className="hira-calc-input-title"><b>اعداد کسب‌وکار شما</b><small>مقادیر نمونه‌اند؛ آن‌ها را تغییر بده.</small></div>
+    {field("میانگین مبلغ هر خدمت یا سفارش",averageValue,setAverageValue,"تومان",0,100000000000)}
+    {field("تعداد پیام‌های بی‌پاسخ در ماه",missedMessages,setMissedMessages,"پیام",0,1000000)}
+    {field("چند درصد این پیام‌ها مشتری می‌شدند؟",conversionRate,setConversionRate,"درصد",0,100)}
+    {field("حاشیه سود تقریبی کسب‌وکار",profitMargin,setProfitMargin,"درصد",0,100)}
+    {field("چند درصد فرصت را می‌توان حفظ کرد؟",recoveryRate,setRecoveryRate,"درصد",0,100)}
+    <div className="hira-calc-note"><ShieldCheck size={16}/> نرخ تبدیل و بازیابی، فرض‌های قابل ویرایش شما هستند؛ این محاسبه تضمین فروش یا نتیجه عملکرد نرم‌افزار نیست.</div>
+   </div>
+   <div className="hira-calc-results">
+    <div className="hira-calc-result-top"><span><TrendingUp size={17}/> برآورد فرصت مالی ماهانه</span><small>بر اساس ورودی‌های شما</small></div>
+    <div className="hira-calc-main-result"><small>فروش بالقوه ازدست‌رفته</small><b>{formatToman(lostRevenue)} <i>تومان</i></b><span>حدود {formatToman(lostCustomers)} مشتری بالقوه</span></div>
+    <div className="hira-calc-result-grid"><div><small>سود تخمینی ازدست‌رفته</small><b>{formatToman(lostProfit)} <i>تومان</i></b></div><div><small>سود قابل حفظ با فرض شما</small><b>{formatToman(recoverableProfit)} <i>تومان</i></b></div></div>
+    <div className="hira-calc-year"><div><span>اگر این وضعیت یک سال ادامه پیدا کند</span><b>{formatToman(lostProfit*12)} تومان سود بالقوه</b></div><Wallet size={23}/></div>
+    <p className="hira-calc-equation">فرمول: پیام بی‌پاسخ × نرخ تبدیل × مبلغ متوسط خدمت × حاشیه سود</p>
+   </div>
+  </div>
+ </section>;
+}
 export default function LandingPage(){
  const [menuOpen,setMenuOpen]=useState(false);
  const [scrolled,setScrolled]=useState(false);
@@ -206,7 +242,7 @@ export default function LandingPage(){
  const go=(mode:"login"|"signup"="signup")=>{window.location.href=mode==="signup"?"/login?mode=signup":"/login"};
  return <main className="hira-landing" dir="rtl">\n  <div className="hira-scroll-progress" ref={progressRef} aria-hidden="true"/><div className="hira-page-curtain" ref={curtainRef} aria-hidden="true"><span className="curtain-brand-mark"><Bot size={25}/></span><span className="curtain-brand-line"/></div>\n  <ScrollAtmosphere/>
   <header className={"hira-nav"+(scrolled?" is-scrolled":"")}><a className="hira-brand" href="/" aria-label="هیرا همراه"><span className="hira-brand-mark"><Bot size={23}/></span><span><b>هیرا همراه</b><small>مدیریت هوشمند کسب‌وکار</small></span></a>
-   <nav className={menuOpen?"is-open":""}><a href="#platform" onClick={()=>setMenuOpen(false)}>امکانات</a><a href="#industries" onClick={()=>setMenuOpen(false)}>برای کسب‌وکارها</a><a href="#how" onClick={()=>setMenuOpen(false)}>نحوه کار</a></nav>
+   <nav className={menuOpen?"is-open":""}><a href="#platform" onClick={()=>setMenuOpen(false)}>امکانات</a><a href="#industries" onClick={()=>setMenuOpen(false)}>برای کسب‌وکارها</a><a href="#how" onClick={()=>setMenuOpen(false)}>نحوه کار</a><a href="#calculator" onClick={()=>setMenuOpen(false)}>محاسبه سود</a><a href="#plans" onClick={()=>setMenuOpen(false)}>پلن‌ها</a></nav>
    <div className="hira-nav-actions"><button className="hira-login" onClick={()=>go("login")}>ورود</button><button className="hira-nav-cta" onClick={()=>go("signup")}>شروع رایگان <ArrowUpLeft size={16}/></button></div>
    <button className="hira-menu-toggle" onClick={()=>setMenuOpen(v=>!v)} aria-label={menuOpen?"بستن منو":"باز کردن منو"}>{menuOpen?<X/>:<Menu/>}</button>
   </header>
@@ -227,6 +263,25 @@ export default function LandingPage(){
   </section>
   <section className="hira-industries" id="industries"><div className="hira-industries-inner"><div className="hira-section-heading align-right"><span className="hira-section-kicker">برای مدل‌های مختلف کسب‌وکار</span><h2>با روش کار <em>شما هماهنگ می‌شود</em></h2><p>از ابتدا بر اساس نوع فعالیت، تجربه و راهنمای متناسب دریافت کن.</p></div><div className="hira-industry-grid">{industries.map(item=><div className="hira-industry" key={item.name}><span><item.icon size={20}/></span><div><b>{item.name}</b><small>{item.desc}</small></div><ArrowLeft size={16}/></div>)}</div></div></section>
   <section className="hira-how" id="how"><div className="hira-how-copy"><span className="hira-section-kicker">شروعی ساده و سریع</span><h2>از راه‌اندازی تا<br/><em>مدیریت هوشمند</em></h2><p>بدون درگیری با تنظیمات پیچیده، فضای کاری خودت را بساز و قدم‌به‌قدم امکانات موردنیاز را فعال کن.</p><button className="hira-primary-cta" onClick={()=>go("signup")}>ساخت فضای کاری <ArrowLeft size={18}/></button></div><div className="hira-steps"><div><b>۰۱</b><span><strong>نوع کسب‌وکار را انتخاب کن</strong><small>قالب و امکانات متناسب با فعالیتت</small></span></div><div><b>۰۲</b><span><strong>اطلاعات و خدمات را وارد کن</strong><small>مشخصات، ساعات کاری و فهرست خدمات</small></span></div><div><b>۰۳</b><span><strong>کانال ارتباطی را متصل کن</strong><small>گفتگوها را از یک نقطه مدیریت کن</small></span></div></div></section>
+  <ValueCalculator/>
+  <section className="hira-pricing" id="plans">
+   <div className="hira-section-heading"><span className="hira-section-kicker">شروع متناسب با اندازه کسب‌وکار شما</span><h2>از شروع رایگان تا <em>استفاده حرفه‌ای</em></h2><p>اول ارزش هیرا را در کار روزمره‌ات تجربه کن؛ هر زمان نیاز داشتی سطح استفاده‌ات را ارتقا بده.</p></div>
+   <div className="hira-pricing-grid">
+    <article className="hira-plan-card">
+     <div className="hira-plan-label">برای شروع و آشنایی</div><h3>رایگان ماهانه</h3><p>برای کسب‌وکارهایی که می‌خواهند ارتباط با مشتری را منظم کنند.</p>
+     <div className="hira-plan-price"><b>رایگان</b><small>بدون هزینه اشتراک</small></div>
+     <ul><li><Check size={15}/> یک ربات و یک اپراتور</li><li><Check size={15}/> تا ۳ منو و ۱۰۰ بازدیدکننده</li><li><Check size={15}/> ۱۵ سفارش و ۱۵ رزرو در ماه</li><li><Check size={15}/> تا ۱۰ پاسخ هوشمند در روز</li><li><Check size={15}/> اتصال تلگرام</li></ul>
+     <button className="hira-plan-button secondary" onClick={()=>go("signup")}>شروع رایگان <ArrowLeft size={16}/></button>
+    </article>
+    <article className="hira-plan-card featured">
+     <div className="hira-plan-ribbon">برای استفاده بلندمدت</div><div className="hira-plan-label">پلن ثبت‌شده فعلی</div><h3>شش‌ماهه</h3><p>برای کسب‌وکارهایی که پاسخ‌گویی هوشمند و مدیریت گفتگوها را جدی‌تر دنبال می‌کنند.</p>
+     <div className="hira-plan-price"><b>۱,۰۰۰,۰۰۰ <i>تومان</i></b><small>پرداخت یک‌باره · اعتبار ۱۸۰ روز</small></div>
+     <ul><li><Check size={15}/> مدیریت گفتگوها</li><li><Check size={15}/> دستیار هوشمند و پاسخ خودکار</li><li><Check size={15}/> ابزار ساخت و مدیریت منو</li><li><Check size={15}/> یک ربات</li><li><Check size={15}/> مناسب دوره شش‌ماهه</li></ul>
+     <button className="hira-plan-button primary" onClick={()=>go("signup")}>شروع با هیرا <ArrowLeft size={16}/></button>
+    </article>
+   </div>
+   <p className="hira-pricing-footnote">سهمیه‌ها و امکانات هر پلن مطابق تنظیمات حساب و شرایط فعال‌سازی اعمال می‌شوند؛ پیش از پرداخت، جزئیات نهایی را بررسی کنید.</p>
+  </section>
   <section className="hira-final-cta"><div className="hira-cta-glow"/><span className="hira-section-kicker">قدم بعدی، ساده‌تر از چیزی است که فکر می‌کنی</span><h2>برای ارتباط بهتر با مشتری‌ها<br/><em>آماده‌ای؟</em></h2><p>فضای کاری خودت را بساز و مدیریت هوشمند را شروع کن.</p><button className="hira-primary-cta" onClick={()=>go("signup")}>شروع رایگان <ArrowLeft size={18}/></button><small>بدون نیاز به کارت بانکی برای شروع آزمایشی</small></section>
   <footer className="hira-footer"><a className="hira-brand" href="#"><span className="hira-brand-mark"><Bot size={21}/></span><span><b>هیرا همراه</b><small>همراه هوشمند کسب‌وکار شما</small></span></a><span>© هیرا همراه · همه حقوق محفوظ است</span><a href="/login">ورود به پنل <ArrowUpLeft size={14}/></a></footer>
  </main>;
