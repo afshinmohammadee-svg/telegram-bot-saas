@@ -87,6 +87,10 @@ async function expectStatus(response, expected, label) {
 
 const unauthenticatedNotifications = await api("/api/notifications");
 await expectStatus(unauthenticatedNotifications, 401, "Unauthenticated notifications access");
+await expectStatus(await api("/api/notifications", null, {
+  method: "POST",
+  body: JSON.stringify({ id: randomUUID(), action: "read" }),
+}), 401, "Unauthenticated notification action");
 const unauthenticated = await api("/api/inbox");
 await expectStatus(unauthenticated, 401, "Unauthenticated Inbox access");
 
@@ -97,6 +101,23 @@ const ownerOverview = await expectStatus(await api("/api/overview", ownerCookie)
 assert.ok(ownerOverview.counts && Array.isArray(ownerOverview.conversations) && Array.isArray(ownerOverview.customers) && Array.isArray(ownerOverview.requests), "Dashboard overview must return its consolidated datasets");
 const ownerNotifications = await expectStatus(await api("/api/notifications", ownerCookie), 200, "Owner in-app notifications access");
 assert.ok(Array.isArray(ownerNotifications.notifications), "Owner notifications must be returned as an array");
+for (const notification of ownerNotifications.notifications) {
+  for (const field of ["read_at", "completed_at", "dismissed_at", "lead_id"]) {
+    assert.ok(Object.hasOwn(notification, field), "CRM reminder must expose " + field);
+  }
+}
+await expectStatus(await api("/api/notifications", ownerCookie, {
+  method: "POST",
+  body: JSON.stringify({ id: missingId, action: "retry" }),
+}), 400, "Owner invalid notification action");
+await expectStatus(await api("/api/notifications", ownerCookie, {
+  method: "POST",
+  body: JSON.stringify({ id: missingId, action: "read" }),
+}), 404, "Owner read of nonexistent notification");
+await expectStatus(await api("/api/notifications", ownerCookie, {
+  method: "POST",
+  body: JSON.stringify({ id: missingId, action: "done" }),
+}), 404, "Owner completion of nonexistent notification");
 const ownerInbox = await expectStatus(await api("/api/inbox", ownerCookie), 200, "Owner Inbox access");
 assert.equal(ownerInbox.canReply, true, "Owner must be allowed to reply");
 assert.equal(ownerInbox.canAssign, true, "Owner must be allowed to assign conversations");
@@ -151,6 +172,20 @@ await expectStatus(ownerAssign, 404, "Owner assignment permission (nonexistent c
 const operatorCookie = await signIn(operatorEmail, operatorPassword);
 const operatorNotifications = await expectStatus(await api("/api/notifications", operatorCookie), 200, "Operator in-app notifications access");
 assert.ok(Array.isArray(operatorNotifications.notifications), "Operator notifications must be returned as an array");
+await expectStatus(await api("/api/notifications", operatorCookie, {
+  method: "POST",
+  body: JSON.stringify({ id: missingId, action: "retry" }),
+}), 400, "Operator invalid notification action");
+await expectStatus(await api("/api/notifications", operatorCookie, {
+  method: "POST",
+  body: JSON.stringify({ id: missingId, action: "read" }),
+}), 404, "Operator read of nonexistent notification");
+for (const notification of ownerNotifications.notifications) {
+  await expectStatus(await api("/api/notifications", operatorCookie, {
+    method: "POST",
+    body: JSON.stringify({ id: notification.id, action: "done" }),
+  }), 404, "Operator must not resolve another user's notification");
+}
 const operatorInbox = await expectStatus(await api("/api/inbox", operatorCookie), 200, "Operator Inbox access");
 assert.equal(operatorInbox.workspaceRole, "operator", "Second account must be a Workspace operator");
 assert.equal(operatorInbox.canReply, operatorCanReply, "Operator reply permission does not match expected configuration");
