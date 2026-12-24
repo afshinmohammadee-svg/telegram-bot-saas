@@ -5044,6 +5044,10 @@ async function notificationsApi(request: Request, auth: ReturnType<typeof create
   const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const userId = session.user.id;
+  // Notifications are user-scoped, but completion/cancellation also checks a
+  // workspace permission inside a checked-out transaction. Bind the verified
+  // session to every request-scoped query/client explicitly.
+  setRequestDbContext(pool, { userId, isSuperAdmin: session.user.role === "super_admin" });
 
   if (request.method === "GET") {
     const result = await pool.query(
@@ -5177,7 +5181,7 @@ export default {
           "SELECT to_regprocedure('public.app_process_due_crm_followups(integer)') IS NOT NULL AS ready",
         );
         if (readiness.rows[0]?.ready !== true) {
-          console.warn("CRM follow-up scheduler paused: migration 0037 is not applied yet.");
+          console.warn("CRM follow-up scheduler paused: migration 0038 is not applied yet.");
           return;
         }
         const result = await pool.query("SELECT public.app_process_due_crm_followups($1)::int AS processed", [50]);
