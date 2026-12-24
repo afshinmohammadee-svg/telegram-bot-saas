@@ -355,7 +355,7 @@
 .hira-calc-input-title b{font-size:14px}.hira-calc-input-title small{font-size:9px;color:#8198b5}
 .hira-calc-field{display:block;margin:0 0 15px}
 .hira-calc-field>span{display:block;font-size:10px;color:#b5c5d9;margin-bottom:7px}
-.hira-calc-field>div{height:46px;display:flex;align-items:center;gap:10px;border:1px solid rgba(139,180,221,.17);border-radius:11px;background:rgba(5,14,28,.58);padding:0 13px;transition:border-color .2s,box-shadow .2s}
+.hira-calc-field>.hira-range-value{height:46px;display:flex;align-items:center;gap:10px;border:1px solid rgba(139,180,221,.17);border-radius:11px;background:rgba(5,14,28,.58);padding:0 13px;transition:border-color .2s,box-shadow .2s}
 .hira-calc-field>div:focus-within{border-color:rgba(91,218,244,.58);box-shadow:0 0 0 3px rgba(81,216,244,.08)}
 .hira-calc-field input{width:100%;min-width:0;background:transparent;border:0;outline:0;color:#f2f7ff;font:700 13px "Estedad",sans-serif;direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
 .hira-calc-field input::-webkit-inner-spin-button,.hira-calc-field input::-webkit-outer-spin-button{opacity:.45}
