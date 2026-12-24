@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type CSSProperties} from "react";
-import {ArrowLeft,ArrowUpLeft,Bot,Check,ChevronLeft,MessageCircle,ShieldCheck,Sparkles,Users,Menu,X,Workflow,BarChart3,CalendarDays,Store,Calculator,TrendingUp,Wallet} from "lucide-react";
+import {ArrowLeft,ArrowUp,ArrowUpLeft,Bot,Check,ChevronLeft,MessageCircle,ShieldCheck,Sparkles,Users,Menu,X,Workflow,BarChart3,CalendarDays,Store,Calculator,TrendingUp,Wallet} from "lucide-react";
 import "./LandingPage.css";
 
 function HeroWorkspaceVisual(){
@@ -162,7 +162,8 @@ function ValueCalculator(){
 export default function LandingPage(){
  const [menuOpen,setMenuOpen]=useState(false);
  const [scrolled,setScrolled]=useState(false);
- useEffect(()=>{const onScroll=()=>setScrolled(window.scrollY>24);onScroll();window.addEventListener("scroll",onScroll,{passive:true});return()=>window.removeEventListener("scroll",onScroll)},[]);
+ const [showGoTop,setShowGoTop]=useState(false);
+ useEffect(()=>{const onScroll=()=>{setScrolled(window.scrollY>24);setShowGoTop(window.scrollY>420)};onScroll();window.addEventListener("scroll",onScroll,{passive:true});return()=>window.removeEventListener("scroll",onScroll)},[]);
  useEffect(()=>{
   const root=document.querySelector(".hira-landing");if(!root)return;
   const selectors=[
@@ -242,10 +243,11 @@ export default function LandingPage(){
  const go=(mode:"login"|"signup"="signup")=>{window.location.href=mode==="signup"?"/login?mode=signup":"/login"};
  return <main className="hira-landing" dir="rtl">\n  <div className="hira-scroll-progress" ref={progressRef} aria-hidden="true"/><div className="hira-page-curtain" ref={curtainRef} aria-hidden="true"><span className="curtain-brand-mark"><Bot size={25}/></span><span className="curtain-brand-line"/></div>\n  <ScrollAtmosphere/>
   <header className={"hira-nav"+(scrolled?" is-scrolled":"")}><a className="hira-brand" href="/" aria-label="هیرا همراه"><span className="hira-brand-mark"><Bot size={23}/></span><span><b>هیرا همراه</b><small>مدیریت هوشمند کسب‌وکار</small></span></a>
-   <nav className={menuOpen?"is-open":""}><a href="#platform" onClick={()=>setMenuOpen(false)}>امکانات</a><a href="#industries" onClick={()=>setMenuOpen(false)}>برای کسب‌وکارها</a><a href="#how" onClick={()=>setMenuOpen(false)}>نحوه کار</a><a href="#calculator" onClick={()=>setMenuOpen(false)}>محاسبه سود</a><a href="#plans" onClick={()=>setMenuOpen(false)}>پلن‌ها</a></nav>
+   <nav className={menuOpen?"is-open":""}><a href="#platform" onClick={()=>setMenuOpen(false)}>امکانات</a><a href="#industries" onClick={()=>setMenuOpen(false)}>برای کسب‌وکارها</a><a href="#how" onClick={()=>setMenuOpen(false)}>نحوه کار</a><a href="#calculator" onClick={()=>setMenuOpen(false)}>محاسبه سود</a><a href="#plans" onClick={()=>setMenuOpen(false)}>پلن‌ها</a><a className="hira-mobile-auth" href="/login" onClick={()=>setMenuOpen(false)}>ورود به حساب</a><a className="hira-mobile-auth signup" href="/login?mode=signup" onClick={()=>setMenuOpen(false)}>شروع رایگان <ArrowUpLeft size={15}/></a></nav>
    <div className="hira-nav-actions"><button className="hira-login" onClick={()=>go("login")}>ورود</button><button className="hira-nav-cta" onClick={()=>go("signup")}>شروع رایگان <ArrowUpLeft size={16}/></button></div>
-   <button className="hira-menu-toggle" onClick={()=>setMenuOpen(v=>!v)} aria-label={menuOpen?"بستن منو":"باز کردن منو"}>{menuOpen?<X/>:<Menu/>}</button>
+   <button className="hira-menu-toggle" onClick={()=>setMenuOpen(v=>!v)} aria-label={menuOpen?"بستن منو":"باز کردن منو"} aria-expanded={menuOpen}>{menuOpen?<X/>:<Menu/>}</button>
   </header>
+  <button className={"hira-go-top"+(showGoTop?" is-visible":"")} onClick={()=>window.scrollTo({top:0,behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})} aria-label="بازگشت به بالای صفحه" title="بازگشت به بالا"><ArrowUp size={19}/></button>
   <section className="hira-hero">
    <div className="hira-hero-grid"><div className="hira-hero-copy">
     <div className="hira-eyebrow"><span className="hira-live-dot"/> مرکز فرماندهی هوشمند کسب‌وکار شما</div>
