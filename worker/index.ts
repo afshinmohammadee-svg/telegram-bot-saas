@@ -5178,15 +5178,33 @@ export default {
       const pool = createRequestPool(env, "SCHEDULED", "scheduled:crm-followups");
       try {
         const readiness = await pool.query(
-          "SELECT to_regprocedure('public.app_process_due_crm_followups(integer)') IS NOT NULL AS ready",
+          "SELECT to_regprocedure('public.app_claim_due_crm_followup_jobs(integer)') IS NOT NULL AS claim_ready, " +
+          "to_regprocedure('public.app_process_crm_followup_reminder_job(uuid,uuid)') IS NOT NULL AS process_ready",
         );
-        if (readiness.rows[0]?.ready !== true) {
-          console.warn("CRM follow-up scheduler paused: migration 0038 is not applied yet.");
+        if (readiness.rows[0]?.claim_ready !== true || readiness.rows[0]?.process_ready !== true) {
+          console.warn("CRM follow-up scheduler paused: durable reminder queue migration 0039 is not applied yet.");
           return;
         }
-        const result = await pool.query("SELECT public.app_process_due_crm_followups($1)::int AS processed", [50]);
-        const processed = Number(result.rows[0]?.processed || 0);
-        if (processed > 0) console.log("CRM follow-up reminders processed", { processed });
+        const claimed = await pool.query(
+          "SELECT job_id, lease_token FROM public.app_claim_due_crm_followup_jobs($1)",
+          [20],
+        );
+        const outcomes = { completed: 0, pending: 0, failed: 0, cancelled: 0, lease_lost: 0 };
+        for (const job of claimed.rows) {
+          const processed = await pool.query(
+            "SELECT public.app_process_crm_followup_reminder_job($1::uuid, $2::uuid) AS outcome",
+            [job.job_id, job.lease_token],
+          );
+          const status = String(processed.rows[0]?.outcome?.status || "lease_lost");
+          if (Object.hasOwn(outcomes, status)) outcomes[status as keyof typeof outcomes] += 1;
+          else outcomes.lease_lost += 1;
+        }
+        if (claimed.rowCount || outcomes.failed) {
+          console.log("CRM follow-up reminder queue cycle", {
+            claimed: claimed.rowCount || 0,
+            ...outcomes,
+          });
+        }
       } catch (error) {
         console.error("CRM follow-up scheduler failed", error instanceof Error ? error.message : String(error));
       } finally {
