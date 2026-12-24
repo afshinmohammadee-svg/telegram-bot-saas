@@ -99,6 +99,7 @@ const ownerCookie = await signIn(ownerEmail, ownerPassword);
 await expectStatus(await api("/api/admin/db-metrics", ownerCookie), 403, "Workspace owner database metrics access");
 const ownerOverview = await expectStatus(await api("/api/overview", ownerCookie), 200, "Owner dashboard overview");
 assert.ok(ownerOverview.counts && Array.isArray(ownerOverview.conversations) && Array.isArray(ownerOverview.customers) && Array.isArray(ownerOverview.requests), "Dashboard overview must return its consolidated datasets");
+const missingId = randomUUID();
 const ownerNotifications = await expectStatus(await api("/api/notifications", ownerCookie), 200, "Owner in-app notifications access");
 assert.ok(Array.isArray(ownerNotifications.notifications), "Owner notifications must be returned as an array");
 for (const notification of ownerNotifications.notifications) {
@@ -150,7 +151,6 @@ for (const field of ["prompt_tokens", "completion_tokens", "model_requests", "ha
   assert.ok(Number.isFinite(Number(ownerAiSettings.usage?.[field])), `AI usage field ${field} must be available to the owner`);
 }
 
-const missingId = randomUUID();
 const ownerNote = await api(`/api/inbox/channel/${missingId}`, ownerCookie, {
   method: "POST",
   body: JSON.stringify({ action: "note", text: "Preview permission smoke test" }),
