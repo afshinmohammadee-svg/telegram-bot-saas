@@ -5041,18 +5041,137 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
 }
 
 async function notificationsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
-  if (request.method !== "GET") return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
   const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
-  const result = await pool.query(
-    `SELECT id, kind, title, body, scheduled_for, sent_at, created_at
-     FROM public.notifications
-     WHERE user_id = $1 AND kind = 'crm_followup_due'
-     ORDER BY created_at DESC
-     LIMIT 20`,
-    [session.user.id],
-  );
-  return json({ notifications: result.rows });
+  const userId = session.user.id;
+
+  if (request.method === "GET") {
+    const result = await pool.query(
+      `SELECT n.id, n.kind, n.title, n.body, n.scheduled_for, n.sent_at, n.created_at,
+        n.read_at, n.completed_at, n.dismissed_at,
+        ar.trigger_payload->>'lead_id' AS lead_id
+       FROM public.notifications n
+       LEFT JOIN public.automation_runs ar
+         ON ar.trigger_event = 'crm.followup.due'
+        AND ar.result->>'notification_id' = n.id::text
+       WHERE n.user_id = $1 AND n.kind = 'crm_followup_due'
+         AND n.completed_at IS NULL AND n.dismissed_at IS NULL
+       ORDER BY n.created_at DESC
+       LIMIT 20`,
+      [userId],
+    );
+    return json({ notifications: result.rows });
+  }
+
+  if (request.method !== "POST") return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; }
+  catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
+
+  const notificationId = typeof body.id === "string" ? body.id : "";
+  const action = typeof body.action === "string" ? body.action : "";
+  if (!/^[0-9a-f-]{36}$/i.test(notificationId) || !["read", "done", "cancel"].includes(action)) {
+    return json({ error: "شناسه یادآوری یا نوع عملیات معتبر نیست." }, 400);
+  }
+
+  if (action === "read") {
+    const saved = await pool.query(
+      `UPDATE public.notifications SET read_at = COALESCE(read_at, now())
+       WHERE id = $1 AND user_id = $2 AND kind = 'crm_followup_due'
+       RETURNING id, read_at`,
+      [notificationId, userId],
+    );
+    if (!saved.rowCount) return json({ error: "یادآوری پیدا نشد." }, 404);
+    return json({ success: true, notification: saved.rows[0] });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const locked = await client.query(
+      `SELECT n.id, n.read_at, n.completed_at, n.dismissed_at,
+        ar.workspace_id, ar.trigger_payload->>'lead_id' AS lead_id,
+        ar.trigger_payload->>'due_at' AS due_at
+       FROM public.notifications n
+       LEFT JOIN public.automation_runs ar
+         ON ar.trigger_event = 'crm.followup.due'
+        AND ar.result->>'notification_id' = n.id::text
+       WHERE n.id = $1 AND n.user_id = $2 AND n.kind = 'crm_followup_due'
+       FOR UPDATE OF n`,
+      [notificationId, userId],
+    );
+    if (!locked.rowCount) {
+      await client.query("ROLLBACK");
+      return json({ error: "یادآوری پیدا نشد." }, 404);
+    }
+    const reminder = locked.rows[0];
+    if (reminder.completed_at || reminder.dismissed_at) {
+      await client.query("COMMIT");
+      return json({ success: true, alreadyResolved: true });
+    }
+    if (!reminder.workspace_id || !reminder.lead_id || !reminder.due_at) {
+      await client.query("ROLLBACK");
+      return json({ error: "اطلاعات پیگیری این یادآوری کامل نیست." }, 409);
+    }
+
+    const permission = await client.query(
+      "SELECT public.app_has_workspace_permission($1::uuid, 'crm.write') AS allowed",
+      [reminder.workspace_id],
+    );
+    if (permission.rows[0]?.allowed !== true) {
+      await client.query("ROLLBACK");
+      return json({ error: "مجوز مدیریت پیگیری‌های CRM برای شما فعال نیست." }, 403);
+    }
+
+    const lead = await client.query(
+      `UPDATE public.crm_leads
+       SET next_followup_at = NULL, updated_at = now()
+       WHERE id = $1 AND workspace_id = $2 AND merged_into_lead_id IS NULL
+         AND next_followup_at = $3::timestamptz
+       RETURNING id`,
+      [reminder.lead_id, reminder.workspace_id, reminder.due_at],
+    );
+    if (!lead.rowCount) {
+      // The lead may have been rescheduled or closed since this reminder was created.
+      // Resolve only this stale reminder; never clear a newer follow-up date.
+      await client.query(
+        "UPDATE public.notifications SET read_at = COALESCE(read_at, now()), dismissed_at = now() WHERE id = $1",
+        [notificationId],
+      );
+      await client.query("COMMIT");
+      return json({ success: true, stale: true, message: "موعد پیگیری تغییر کرده بود؛ یادآوری قدیمی بسته شد." });
+    }
+
+    const completed = action === "done";
+    await client.query(
+      `INSERT INTO public.crm_activities
+        (workspace_id, crm_lead_id, actor_user_id, activity_type, title, body, metadata)
+       VALUES ($1, $2, $3, 'followup_changed', $4, $5, $6::jsonb)`,
+      [
+        reminder.workspace_id,
+        reminder.lead_id,
+        userId,
+        completed ? "تکمیل پیگیری مشتری" : "لغو پیگیری مشتری",
+        completed ? "پیگیری سررسیدشده به‌عنوان انجام‌شده ثبت شد." : "پیگیری سررسیدشده توسط کاربر لغو شد.",
+        JSON.stringify({ action, notificationId, dueAt: reminder.due_at }),
+      ],
+    );
+    await client.query(
+      `UPDATE public.notifications
+       SET read_at = COALESCE(read_at, now()),
+           completed_at = CASE WHEN $2::boolean THEN now() ELSE completed_at END,
+           dismissed_at = CASE WHEN $2::boolean THEN dismissed_at ELSE now() END
+       WHERE id = $1`,
+      [notificationId, completed],
+    );
+    await client.query("COMMIT");
+    return json({ success: true, action, leadId: reminder.lead_id });
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch {}
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export default {
