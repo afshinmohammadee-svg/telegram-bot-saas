@@ -177,7 +177,7 @@ export default function LandingPage(){
    const destination=document.getElementById(decodeURIComponent(link.hash.slice(1)));
    if(!destination)return;
    event.preventDefault();
-   if(curtainBusyRef.current)return;
+   if(curtainBusyRef.current)return;\n   if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){destination.scrollIntoView({behavior:"auto",block:"start"});window.history.replaceState(null,"",link.hash);return;}
    curtainBusyRef.current=true;
    setMenuOpen(false);
    const curtain=curtainRef.current;
