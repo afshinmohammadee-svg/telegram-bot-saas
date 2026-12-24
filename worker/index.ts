@@ -5061,6 +5061,13 @@ export default {
     const task = (async () => {
       const pool = createRequestPool(env, "SCHEDULED", "scheduled:crm-followups");
       try {
+        const readiness = await pool.query(
+          "SELECT to_regprocedure('public.app_process_due_crm_followups(integer)') IS NOT NULL AS ready",
+        );
+        if (readiness.rows[0]?.ready !== true) {
+          console.warn("CRM follow-up scheduler paused: migration 0037 is not applied yet.");
+          return;
+        }
         const result = await pool.query("SELECT public.app_process_due_crm_followups($1)::int AS processed", [50]);
         const processed = Number(result.rows[0]?.processed || 0);
         if (processed > 0) console.log("CRM follow-up reminders processed", { processed });
