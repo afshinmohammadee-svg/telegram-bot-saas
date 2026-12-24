@@ -1510,7 +1510,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
           FROM (
             SELECT id::text AS id,direction,sender_type,text_body,attachments,metadata,delivery_status,error_message,occurred_at,created_at,
               metadata->>'idempotency_key' AS idempotency_key
-            FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 300
+            FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 50
           ) latest_messages
         ),'[]'::json) AS messages
         FROM public.channel_conversations cc
