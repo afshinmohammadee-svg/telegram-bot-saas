@@ -273,11 +273,23 @@ export default function LandingPage(){
      <ul><li><Check size={15}/> یک ربات و یک اپراتور</li><li><Check size={15}/> تا ۳ منو و ۱۰۰ بازدیدکننده</li><li><Check size={15}/> ۱۵ سفارش و ۱۵ رزرو در ماه</li><li><Check size={15}/> تا ۱۰ پاسخ هوشمند در روز</li><li><Check size={15}/> اتصال تلگرام</li></ul>
      <button className="hira-plan-button secondary" onClick={()=>go("signup")}>شروع رایگان <ArrowLeft size={16}/></button>
     </article>
+    <article className="hira-plan-card">
+     <div className="hira-plan-label">برای شروع حرفه‌ای</div><h3>سه‌ماهه</h3><p>برای تجربه امکانات حرفه‌ای هیرا در یک دوره کوتاه و منعطف.</p>
+     <div className="hira-plan-price"><b>۵۰۰,۰۰۰ <i>تومان</i></b><small>پرداخت یک‌باره · اعتبار ۹۰ روز</small></div>
+     <ul><li><Check size={15}/> مدیریت گفتگوها</li><li><Check size={15}/> دستیار هوشمند و پاسخ خودکار</li><li><Check size={15}/> ابزار ساخت و مدیریت منو</li><li><Check size={15}/> یک ربات</li><li><Check size={15}/> اعتبار سه‌ماهه</li></ul>
+     <button className="hira-plan-button secondary" onClick={()=>go("signup")}>انتخاب پلن سه‌ماهه <ArrowLeft size={16}/></button>
+    </article>
+    <article className="hira-plan-card">
+     <div className="hira-plan-label">برای استفاده بلندمدت</div><h3>شش‌ماهه</h3><p>برای کسب‌وکارهایی که پاسخ‌گویی هوشمند را پیوسته دنبال می‌کنند.</p>
+     <div className="hira-plan-price"><b>۹۰۰,۰۰۰ <i>تومان</i></b><small>پرداخت یک‌باره · اعتبار ۱۸۰ روز</small></div>
+     <ul><li><Check size={15}/> مدیریت گفتگوها</li><li><Check size={15}/> دستیار هوشمند و پاسخ خودکار</li><li><Check size={15}/> ابزار ساخت و مدیریت منو</li><li><Check size={15}/> یک ربات</li><li><Check size={15}/> اعتبار شش‌ماهه</li></ul>
+     <button className="hira-plan-button secondary" onClick={()=>go("signup")}>انتخاب پلن شش‌ماهه <ArrowLeft size={16}/></button>
+    </article>
     <article className="hira-plan-card featured">
-     <div className="hira-plan-ribbon">برای استفاده بلندمدت</div><div className="hira-plan-label">پلن ثبت‌شده فعلی</div><h3>شش‌ماهه</h3><p>برای کسب‌وکارهایی که پاسخ‌گویی هوشمند و مدیریت گفتگوها را جدی‌تر دنبال می‌کنند.</p>
-     <div className="hira-plan-price"><b>۱,۰۰۰,۰۰۰ <i>تومان</i></b><small>پرداخت یک‌باره · اعتبار ۱۸۰ روز</small></div>
-     <ul><li><Check size={15}/> مدیریت گفتگوها</li><li><Check size={15}/> دستیار هوشمند و پاسخ خودکار</li><li><Check size={15}/> ابزار ساخت و مدیریت منو</li><li><Check size={15}/> یک ربات</li><li><Check size={15}/> مناسب دوره شش‌ماهه</li></ul>
-     <button className="hira-plan-button primary" onClick={()=>go("signup")}>شروع با هیرا <ArrowLeft size={16}/></button>
+     <div className="hira-plan-ribbon">به‌صرفه‌ترین انتخاب</div><div className="hira-plan-label">برای رشد و همراهی یک‌ساله</div><h3>یک‌ساله</h3><p>برای کسب‌وکارهایی که می‌خواهند یک سال کامل روی ارتباط با مشتری متمرکز بمانند.</p>
+     <div className="hira-plan-price"><b>۱,۵۰۰,۰۰۰ <i>تومان</i></b><small>پرداخت یک‌باره · اعتبار ۳۶۵ روز</small></div>
+     <ul><li><Check size={15}/> مدیریت گفتگوها</li><li><Check size={15}/> دستیار هوشمند و پاسخ خودکار</li><li><Check size={15}/> ابزار ساخت و مدیریت منو</li><li><Check size={15}/> یک ربات</li><li><Check size={15}/> اعتبار یک‌ساله</li></ul>
+     <button className="hira-plan-button primary" onClick={()=>go("signup")}>انتخاب پلن یک‌ساله <ArrowLeft size={16}/></button>
     </article>
    </div>
    <p className="hira-pricing-footnote">سهمیه‌ها و امکانات هر پلن مطابق تنظیمات حساب و شرایط فعال‌سازی اعمال می‌شوند؛ پیش از پرداخت، جزئیات نهایی را بررسی کنید.</p>
