@@ -59,8 +59,48 @@ export default function LandingPage(){
  const [menuOpen,setMenuOpen]=useState(false);
  const [scrolled,setScrolled]=useState(false);
  useEffect(()=>{const onScroll=()=>setScrolled(window.scrollY>24);onScroll();window.addEventListener("scroll",onScroll,{passive:true});return()=>window.removeEventListener("scroll",onScroll)},[]);
+ useEffect(()=>{
+  const root=document.querySelector(".hira-landing");if(!root)return;
+  const selectors=[
+   ".hira-hero-copy > *",".hira-hero-visual .hira-float-card",".hira-hero-bottom > *",
+   ".hira-section-heading > *",".hira-feature-card",".hira-industry",
+   ".hira-how-copy > *",".hira-steps > div",".hira-final-cta > *"
+  ];
+  const targets=Array.from(root.querySelectorAll<HTMLElement>(selectors.join(",")));
+  targets.forEach((node,index)=>{
+   node.classList.add("hira-motion-item");
+   node.style.setProperty("--hira-motion-delay",`${Math.min(index%6,5)*85}ms`);
+  });
+  const observer=new IntersectionObserver(entries=>{
+   entries.forEach(entry=>{
+    if(entry.isIntersecting){
+     entry.target.classList.add("is-in-view");
+     observer.unobserve(entry.target);
+    }
+   });
+  },{threshold:.14,rootMargin:"0px 0px -7% 0px"});
+  targets.forEach(node=>observer.observe(node));
+  const heroTargets=root.querySelectorAll<HTMLElement>(".hira-hero-copy > *, .hira-hero-visual .hira-float-card, .hira-hero-bottom > *");
+  heroTargets.forEach(node=>node.classList.add("is-in-view"));
+  return()=>observer.disconnect();
+ },[]);
+ const progressRef=useRef<HTMLDivElement|null>(null);
+ useEffect(()=>{
+  const bar=progressRef.current;if(!bar)return;
+  let frame=0;
+  const update=()=>{
+   cancelAnimationFrame(frame);
+   frame=requestAnimationFrame(()=>{
+    const max=document.documentElement.scrollHeight-window.innerHeight;
+    const progress=max>0?Math.min(1,Math.max(0,window.scrollY/max)):0;
+    bar.style.transform=`scaleX(${progress})`;
+   });
+  };
+  update();window.addEventListener("scroll",update,{passive:true});window.addEventListener("resize",update);
+  return()=>{cancelAnimationFrame(frame);window.removeEventListener("scroll",update);window.removeEventListener("resize",update)};
+ },[]);
  const go=(mode:"login"|"signup"="signup")=>{window.location.href=mode==="signup"?"/login?mode=signup":"/login"};
- return <main className="hira-landing" dir="rtl">
+ return <main className="hira-landing" dir="rtl">\n  <div className="hira-scroll-progress" ref={progressRef} aria-hidden="true"/>
   <header className={"hira-nav"+(scrolled?" is-scrolled":"")}><a className="hira-brand" href="/" aria-label="هیرا همراه"><span className="hira-brand-mark"><Bot size={23}/></span><span><b>هیرا همراه</b><small>مدیریت هوشمند کسب‌وکار</small></span></a>
    <nav className={menuOpen?"is-open":""}><a href="#platform" onClick={()=>setMenuOpen(false)}>امکانات</a><a href="#industries" onClick={()=>setMenuOpen(false)}>برای کسب‌وکارها</a><a href="#how" onClick={()=>setMenuOpen(false)}>نحوه کار</a></nav>
    <div className="hira-nav-actions"><button className="hira-login" onClick={()=>go("login")}>ورود</button><button className="hira-nav-cta" onClick={()=>go("signup")}>شروع رایگان <ArrowUpLeft size={16}/></button></div>
