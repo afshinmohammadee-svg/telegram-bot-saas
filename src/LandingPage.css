@@ -651,3 +651,68 @@
  .hira-menu-toggle,.hira-menu-toggle:before,.hira-menu-toggle svg,.hira-nav nav,.hira-nav nav a{transition:none!important}
  .hira-nav nav a{opacity:1;transform:none}
 }
+
+
+/* Full-screen circular mobile navigation takeover */
+@media(max-width:680px){
+ .hira-nav{z-index:80;isolation:isolate}
+ .hira-nav nav,.hira-nav nav.is-open{
+  position:fixed!important;inset:0!important;top:0!important;right:0!important;bottom:0!important;left:0!important;
+  width:100vw!important;height:100dvh!important;max-height:none!important;
+  display:flex!important;flex-direction:column;justify-content:center;align-items:stretch;
+  gap:clamp(8px,2.1vh,18px);padding:112px 12vw 70px!important;
+  overflow-y:auto!important;overscroll-behavior:contain;
+  border:0!important;border-radius:0!important;
+  background:
+   radial-gradient(ellipse at 82% 18%,rgba(73,198,231,.19),transparent 42%),
+   radial-gradient(ellipse at 18% 82%,rgba(130,105,255,.18),transparent 43%),
+   linear-gradient(145deg,rgba(8,19,37,.99),rgba(5,11,25,.995))!important;
+  box-shadow:none!important;backdrop-filter:blur(30px) saturate(145%);
+  clip-path:circle(0 at 28px 35px);
+  opacity:1!important;visibility:hidden!important;pointer-events:none!important;
+  transform:none!important;transform-origin:top left!important;
+  transition:clip-path .78s cubic-bezier(.76,0,.18,1),visibility .78s!important;
+  z-index:79
+ }
+ .hira-nav nav.is-open{
+  clip-path:circle(150vmax at 28px 35px);
+  visibility:visible!important;pointer-events:auto!important
+ }
+ .hira-nav nav:before{
+  content:"EXPLORE  /  هیرا همراه"!important;display:block!important;
+  padding:0 0 18px!important;margin:0 0 14px!important;
+  color:rgba(147,204,229,.62)!important;font-size:10px!important;
+  letter-spacing:.2em!important;direction:ltr;text-align:right;
+  border:0!important
+ }
+ .hira-nav nav:after{
+  content:"یک تجربه یکپارچه برای مدیریت ارتباط با مشتری" !important;
+  display:block!important;margin-top:24px!important;padding-top:18px!important;
+  color:rgba(168,190,214,.55)!important;font-size:10px!important;
+  border-top:1px solid rgba(164,205,228,.15)!important;
+  direction:rtl;text-align:right
+ }
+ .hira-nav nav a{
+  min-height:clamp(48px,8vh,68px)!important;padding:10px 0!important;
+  border:0!important;border-bottom:1px solid rgba(163,202,226,.13)!important;
+  border-radius:0!important;background:transparent!important;
+  color:#e7f5ff!important;font-size:clamp(19px,5.6vw,27px)!important;
+  font-weight:750!important;letter-spacing:-.04em;
+  opacity:0!important;transform:translateY(22px)!important;
+  transition:opacity .42s ease,transform .6s cubic-bezier(.16,1,.3,1),color .2s!important;
+  transition-delay:0ms!important
+ }
+ .hira-nav nav.is-open a{opacity:1!important;transform:translateY(0)!important}
+ .hira-nav nav.is-open a:nth-of-type(1){transition-delay:.22s!important}
+ .hira-nav nav.is-open a:nth-of-type(2){transition-delay:.29s!important}
+ .hira-nav nav.is-open a:nth-of-type(3){transition-delay:.36s!important}
+ .hira-nav nav.is-open a:nth-of-type(4){transition-delay:.43s!important}
+ .hira-nav nav.is-open a:nth-of-type(5){transition-delay:.50s!important}
+ .hira-nav nav a:before{display:none!important}
+ .hira-nav nav a:after{content:"↙"!important;display:block!important;position:absolute;left:0;right:auto;top:50%;opacity:.48!important;transform:translateY(-50%)!important;color:#7adcf1!important;font-size:18px!important}
+ .hira-menu-toggle{z-index:82}
+ .hira-menu-toggle[aria-expanded="true"]{transform:rotate(90deg);background:linear-gradient(145deg,#245b72,#182443);box-shadow:0 0 24px rgba(73,207,235,.25)}
+}
+@media(prefers-reduced-motion:reduce){
+ .hira-nav nav,.hira-nav nav.is-open{clip-path:none!important;transition:none!important}
+}
