@@ -149,7 +149,7 @@ function ValueCalculator(){
     {rangeField("چند درصد فرصت را می‌توان حفظ کرد؟",recoveryRate,setRecoveryRate,"درصد",0,100,1)}
     <div className="hira-calc-note"><ShieldCheck size={16}/> نرخ تبدیل و بازیابی، فرض‌های قابل ویرایش شما هستند؛ این محاسبه تضمین فروش یا نتیجه عملکرد نرم‌افزار نیست.</div>
    </div>
-   <div className="hira-calc-results">
+   <div className="hira-calc-results" key={`${averageValue}-${missedMessages}-${conversionRate}-${profitMargin}-${recoveryRate}`}>
     <div className="hira-calc-result-top"><span><TrendingUp size={17}/> برآورد فرصت مالی ماهانه</span><small>بر اساس ورودی‌های شما</small></div>
     <div className="hira-calc-main-result"><small>فروش بالقوه ازدست‌رفته</small><b>{formatToman(lostRevenue)} <i>تومان</i></b><span>حدود {formatToman(lostCustomers)} مشتری بالقوه</span></div>
     <div className="hira-calc-result-grid"><div><small>سود تخمینی ازدست‌رفته</small><b>{formatToman(lostProfit)} <i>تومان</i></b></div><div><small>سود قابل حفظ با فرض شما</small><b>{formatToman(recoverableProfit)} <i>تومان</i></b></div></div>
