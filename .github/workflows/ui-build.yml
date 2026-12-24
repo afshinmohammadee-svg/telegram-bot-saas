@@ -8,6 +8,7 @@ on:
     paths:
       - "src/**"
       - "worker/**"
+      - "scripts/**"
       - "migrations/**"
       - "db/migrations/**"
       - "wrangler.jsonc"
