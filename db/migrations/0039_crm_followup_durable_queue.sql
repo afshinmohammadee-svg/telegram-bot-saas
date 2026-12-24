@@ -81,7 +81,8 @@ BEGIN
   SET status = 'cancelled', lease_token = NULL, lease_expires_at = NULL,
       last_error = 'Superseded by a changed CRM follow-up or workspace state',
       updated_at = now()
-  WHERE j.status IN ('pending','processing')
+  WHERE (j.status = 'pending'
+      OR (j.status = 'processing' AND j.lease_expires_at <= now()))
     AND NOT EXISTS (
       SELECT 1
       FROM public.crm_leads l
@@ -181,7 +182,8 @@ BEGIN
       LIMIT 1
     ) assignee ON true
     WHERE l.id = job_row.crm_lead_id
-      AND l.workspace_id = job_row.workspace_id;
+      AND l.workspace_id = job_row.workspace_id
+    FOR UPDATE OF l;
 
     IF NOT FOUND
       OR lead_row.next_followup_at IS DISTINCT FROM job_row.due_at
