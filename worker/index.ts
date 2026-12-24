@@ -2532,8 +2532,9 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
     COALESCE(os.orders_count,0) AS orders_count,COALESCE(rs.reservations_count,0) AS reservations_count,
     COALESCE(qs.requests_count,0) AS requests_count,
     l.stage,l.notes,l.phone,l.email,l.company_name,l.source_label,l.assigned_to_user_id,
-    l.next_action,l.next_followup_at,l.estimated_value,l.updated_at
+    l.next_action,l.next_followup_at,l.estimated_value,l.updated_at,COALESCE(u.name,'') AS assigned_to_name
    FROM public.crm_leads l
+   LEFT JOIN public."user" u ON u.id=l.assigned_to_user_id
    LEFT JOIN identity_summary ins ON ins.workspace_id=l.workspace_id AND ins.crm_lead_id=l.id
    LEFT JOIN conversation_summary cs ON cs.crm_lead_id=l.id
    LEFT JOIN order_summary os ON os.crm_lead_id=l.id
