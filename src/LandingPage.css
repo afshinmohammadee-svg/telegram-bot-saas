@@ -547,7 +547,11 @@
  .hira-three-scene{position:fixed!important;inset:-5vh 0 auto!important;width:100vw;height:100vh!important;z-index:0!important;opacity:.19!important;filter:saturate(.88) blur(.35px);transform:scale(1.06);transform-origin:50% 20%;pointer-events:none}
  .hira-three-scene canvas{width:100%;height:100%;display:block}
  .hira-hero{background:linear-gradient(180deg,rgba(8,15,30,.68),rgba(8,13,27,.76) 90%)}
- .hira-hero-visual{position:relative;z-index:1}
+ .hira-hero-grid{display:block;position:relative;min-height:570px}
+ .hira-hero-copy{position:relative;z-index:2;padding:10px 0 34px}
+ .hira-hero-visual{position:absolute;z-index:0;top:-34px;right:-18%;width:136%;height:520px;margin:0;opacity:.2;filter:saturate(.82) blur(.45px);pointer-events:none;mask-image:linear-gradient(180deg,transparent 0%,black 12%,black 66%,transparent 100%)}
+ .hira-workspace-art{transform:scale(1.08);transform-origin:50% 28%}
+ .hira-hero-bottom{position:relative;z-index:2}
 }
 @media(min-width:681px){
  .hira-three-scene{opacity:.24!important;filter:saturate(.9) blur(.25px)}
