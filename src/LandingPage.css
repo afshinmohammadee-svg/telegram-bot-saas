@@ -314,3 +314,28 @@
  .hira-art-window,.hira-art-bars span,.hira-art-ribbon,.hira-art-float{animation:none!important}
  .atmosphere-wash,.atmosphere-beam{transition:none!important}
 }
+
+/* Navigation hover + cinematic curtain transition for in-page links */
+.hira-nav nav{gap:clamp(16px,2.4vw,36px)}
+.hira-nav nav a{position:relative;isolation:isolate;display:inline-flex;align-items:center;padding:12px 15px;border-radius:10px;color:#b5c3d8;transition:color .28s ease,transform .28s cubic-bezier(.2,.8,.2,1),background .28s ease,box-shadow .28s ease}
+.hira-nav nav a:before{content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;background:linear-gradient(135deg,rgba(86,218,244,.13),rgba(145,125,255,.1));opacity:0;transform:scale(.88);transition:opacity .28s ease,transform .35s cubic-bezier(.2,.8,.2,1)}
+.hira-nav nav a:after{content:"";position:absolute;right:15px;left:15px;bottom:5px;height:2px;border-radius:5px;background:linear-gradient(90deg,#9c8cff,#5de0f4);transform:scaleX(0);transform-origin:right;box-shadow:0 0 12px rgba(89,216,245,.5);transition:transform .34s cubic-bezier(.16,1,.3,1)}
+.hira-nav nav a:hover,.hira-nav nav a:focus-visible{color:#eafaff;transform:translateY(-2px);outline:none}
+.hira-nav nav a:hover:before,.hira-nav nav a:focus-visible:before{opacity:1;transform:scale(1)}
+.hira-nav nav a:hover:after,.hira-nav nav a:focus-visible:after{transform:scaleX(1)}
+.hira-nav nav a:active{transform:translateY(0) scale(.97)}
+.hira-brand{transition:transform .3s ease,filter .3s ease}.hira-brand:hover{transform:translateY(-1px);filter:drop-shadow(0 5px 15px rgba(82,211,243,.18))}
+.hira-nav-actions button{transition:transform .25s ease,background .25s ease,box-shadow .25s ease}.hira-nav-actions button:hover{transform:translateY(-2px)}
+.hira-login:hover{color:#83e9fb;background:rgba(83,211,241,.08);border-radius:9px}
+.hira-nav-cta:hover{background:rgba(81,216,244,.19);box-shadow:0 8px 26px rgba(65,193,235,.16)}
+.hira-page-curtain{position:fixed;inset:0;z-index:100;pointer-events:none;overflow:hidden;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:22px;color:#dffaff;background:radial-gradient(ellipse at 50% 45%,rgba(76,190,224,.22),transparent 42%),linear-gradient(135deg,#0b1428 0%,#111b36 48%,#10152b 100%);transform:translateY(-102%);will-change:transform}
+.hira-page-curtain:before,.hira-page-curtain:after{content:"";position:absolute;left:-12%;width:124%;height:1px;background:linear-gradient(90deg,transparent,rgba(113,225,247,.7),rgba(170,147,255,.6),transparent);box-shadow:0 0 22px rgba(91,211,244,.25)}
+.hira-page-curtain:before{top:22%}.hira-page-curtain:after{bottom:22%;opacity:.55}
+.curtain-brand-mark{width:64px;height:64px;display:grid;place-items:center;border-radius:20px;color:#061523;background:linear-gradient(145deg,#9bf2ff,#63bce9);box-shadow:0 0 0 10px rgba(94,213,241,.07),0 15px 55px rgba(69,195,231,.3)}
+.curtain-brand-line{width:72px;height:2px;border-radius:5px;background:linear-gradient(90deg,transparent,#72e5f5,#a18cff,transparent);transform:scaleX(.3);opacity:.5}
+.hira-page-curtain.is-closing{animation:hira-curtain-drop .42s cubic-bezier(.7,0,.2,1) forwards}
+.hira-page-curtain.is-opening{animation:hira-curtain-lift .5s cubic-bezier(.76,0,.24,1) forwards}
+@keyframes hira-curtain-drop{from{transform:translateY(-102%)}to{transform:translateY(0)}}
+@keyframes hira-curtain-lift{from{transform:translateY(0)}to{transform:translateY(-102%)}}
+@media(max-width:680px){.hira-nav nav a{padding:13px 10px}.hira-nav nav a:after{right:10px;left:10px}.hira-page-curtain{gap:17px}.curtain-brand-mark{width:54px;height:54px;border-radius:17px}}
+@media(prefers-reduced-motion:reduce){.hira-nav nav a,.hira-nav nav a:before,.hira-nav nav a:after,.hira-brand,.hira-nav-actions button{transition:none!important}.hira-page-curtain{display:none}}
