@@ -560,3 +560,94 @@
  .hira-nav nav,.hira-nav nav a{transition:none!important}
  .hira-nav nav a{opacity:1;transform:none}
 }
+
+
+/* A more expressive mobile navigation: floating glass dock with editorial numbering */
+@media(max-width:680px){
+ .hira-menu-toggle{
+  position:relative;isolation:isolate;overflow:visible;
+  width:40px;height:40px;flex-basis:40px;border-radius:14px;
+  border:1px solid rgba(115,224,246,.3);
+  background:radial-gradient(circle at 25% 15%,rgba(113,225,247,.22),transparent 58%),linear-gradient(145deg,#193c56,#101c34 72%);
+  box-shadow:0 7px 22px rgba(0,0,0,.25),inset 0 1px rgba(255,255,255,.13),0 0 0 1px rgba(92,207,234,.05);
+  transition:transform .45s cubic-bezier(.2,1.4,.4,1),border-color .3s,box-shadow .3s,background .3s
+ }
+ .hira-menu-toggle:before{
+  content:"";position:absolute;inset:-4px;border:1px solid rgba(102,219,241,.0);
+  border-radius:17px;transform:scale(.88);opacity:0;z-index:-1;
+  transition:transform .4s cubic-bezier(.2,1.4,.4,1),opacity .3s,border-color .3s
+ }
+ .hira-menu-toggle[aria-expanded="true"]{
+  transform:rotate(90deg);border-color:rgba(120,231,247,.7);
+  background:linear-gradient(145deg,#245b72,#182443);
+  box-shadow:0 0 25px rgba(73,207,235,.22),inset 0 1px rgba(255,255,255,.14)
+ }
+ .hira-menu-toggle[aria-expanded="true"]:before{opacity:1;transform:scale(1);border-color:rgba(102,219,241,.28)}
+ .hira-menu-toggle svg{width:18px;height:18px;stroke-width:1.9;transition:transform .32s cubic-bezier(.2,1.4,.4,1)}
+ .hira-nav nav,.hira-nav nav.is-open{
+  top:calc(100% + 13px);left:14px;right:auto;width:min(274px,calc(100vw - 28px));
+  display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:13px;
+  max-height:0;overflow:hidden;opacity:0;visibility:hidden;pointer-events:none;
+  transform:translate(-12px,-12px) rotate(-2deg) scale(.92);transform-origin:top left;
+  border:1px solid rgba(111,211,239,.23);border-radius:21px;
+  background:
+   radial-gradient(ellipse at 0% 0%,rgba(64,195,225,.17),transparent 48%),
+   radial-gradient(ellipse at 100% 100%,rgba(133,113,255,.12),transparent 48%),
+   linear-gradient(145deg,rgba(18,37,62,.985),rgba(7,16,32,.99));
+  box-shadow:0 24px 70px rgba(0,0,0,.52),0 0 35px rgba(55,184,218,.08),inset 0 1px rgba(255,255,255,.08);
+  backdrop-filter:blur(26px) saturate(145%);
+  transition:opacity .2s ease,transform .48s cubic-bezier(.16,1,.3,1),visibility .2s,max-height .4s ease;
+  counter-reset:mobile-nav
+ }
+ .hira-nav nav:before{
+  content:"پیمایش سریع";display:flex;align-items:center;gap:8px;
+  padding:2px 9px 10px;margin-bottom:3px;
+  color:#85a9c5;font-size:9px;font-weight:800;letter-spacing:.08em;
+  border-bottom:1px solid rgba(155,197,225,.12)
+ }
+ .hira-nav nav:after{
+  content:"HIRA  /  NAVIGATION";display:block;padding:9px 9px 1px;
+  color:rgba(131,164,193,.42);font-size:7px;letter-spacing:.19em;font-weight:800;
+  direction:ltr;text-align:left;border-top:1px solid rgba(155,197,225,.1);margin-top:3px
+ }
+ .hira-nav nav.is-open{
+  max-height:min(410px,calc(100dvh - 100px));overflow:auto;
+  opacity:1;visibility:visible;pointer-events:auto;
+  transform:translate(0,0) rotate(0) scale(1)
+ }
+ .hira-nav nav a{
+  counter-increment:mobile-nav;position:relative;isolation:isolate;
+  min-height:46px;display:flex;align-items:center;padding:8px 12px 8px 44px;
+  border:1px solid transparent;border-radius:13px;
+  color:#c6d9eb;font-size:11px;font-weight:650;letter-spacing:-.01em;
+  opacity:0;transform:translateX(-16px) scale(.96);
+  transition:opacity .34s ease,transform .48s cubic-bezier(.16,1,.3,1),background .25s,border-color .25s,color .25s,box-shadow .25s
+ }
+ .hira-nav nav a:before{
+  content:counter(mobile-nav,decimal-leading-zero);position:absolute;left:11px;top:50%;
+  transform:translateY(-50%);width:23px;height:23px;display:grid;place-items:center;
+  border-radius:8px;color:#75d8ee;font:800 8px/1 ui-monospace,monospace;
+  background:linear-gradient(145deg,rgba(88,209,235,.14),rgba(131,123,255,.1));
+  border:1px solid rgba(107,209,235,.18);box-shadow:inset 0 1px rgba(255,255,255,.06)
+ }
+ .hira-nav nav a:after{
+  content:"↙";position:absolute;right:13px;top:50%;transform:translateY(-50%) translateX(4px);
+  color:#6bd7eb;font-size:12px;opacity:0;transition:opacity .22s,transform .22s
+ }
+ .hira-nav nav.is-open a{opacity:1;transform:translateX(0) scale(1)}
+ .hira-nav nav.is-open a:nth-of-type(1){transition-delay:45ms}
+ .hira-nav nav.is-open a:nth-of-type(2){transition-delay:90ms}
+ .hira-nav nav.is-open a:nth-of-type(3){transition-delay:135ms}
+ .hira-nav nav.is-open a:nth-of-type(4){transition-delay:180ms}
+ .hira-nav nav.is-open a:nth-of-type(5){transition-delay:225ms}
+ .hira-nav nav a:hover,.hira-nav nav a:focus-visible{
+  color:#f0fcff;border-color:rgba(102,215,239,.2);
+  background:linear-gradient(100deg,rgba(73,195,224,.13),rgba(123,112,237,.09));
+  box-shadow:inset 0 1px rgba(255,255,255,.04),0 5px 16px rgba(0,0,0,.12);outline:none
+ }
+ .hira-nav nav a:hover:after,.hira-nav nav a:focus-visible:after{opacity:1;transform:translateY(-50%) translateX(0)}
+}
+@media(prefers-reduced-motion:reduce){
+ .hira-menu-toggle,.hira-menu-toggle:before,.hira-menu-toggle svg,.hira-nav nav,.hira-nav nav a{transition:none!important}
+ .hira-nav nav a{opacity:1;transform:none}
+}
