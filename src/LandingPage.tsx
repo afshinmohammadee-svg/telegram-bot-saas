@@ -1,50 +1,55 @@
 import {useEffect,useRef,useState} from "react";
-import * as THREE from "three";
 import {ArrowLeft,ArrowUpLeft,Bot,Check,ChevronLeft,Clock3,MessageCircle,ShieldCheck,Sparkles,Users,Menu,X,Workflow,BarChart3,CalendarDays,Store} from "lucide-react";
 import "./LandingPage.css";
 
-function ThreeHeroScene(){
- const host=useRef<HTMLDivElement|null>(null);
- useEffect(()=>{
-  const element=host.current;if(!element)return;
-  let renderer:THREE.WebGLRenderer;
-  try{renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:"low-power"});}catch{return;}
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.65));
-  renderer.setSize(element.clientWidth,element.clientHeight);
-  renderer.setClearColor(0x000000,0);
-  element.appendChild(renderer.domElement);
-  const scene=new THREE.Scene();
-  const camera=new THREE.PerspectiveCamera(34,element.clientWidth/element.clientHeight,.1,100);
-  camera.position.set(0,0,8.5);
-  const group=new THREE.Group();scene.add(group);
-  const core=new THREE.Mesh(new THREE.IcosahedronGeometry(1.48,5),new THREE.MeshPhysicalMaterial({color:0x42d9ff,metalness:.28,roughness:.19,transmission:.22,thickness:1.2,clearcoat:1,clearcoatRoughness:.1,emissive:0x073a65,emissiveIntensity:.42}));
-  group.add(core);
-  const wire=new THREE.Mesh(new THREE.IcosahedronGeometry(1.58,2),new THREE.MeshBasicMaterial({color:0x8cecff,wireframe:true,transparent:true,opacity:.18}));group.add(wire);
-  const ringMat=new THREE.MeshBasicMaterial({color:0x65dfff,transparent:true,opacity:.7});
-  const ring=new THREE.Mesh(new THREE.TorusGeometry(2.12,.012,8,180),ringMat);ring.rotation.set(.95,.28,.18);group.add(ring);
-  const ring2=new THREE.Mesh(new THREE.TorusGeometry(2.38,.008,8,180),new THREE.MeshBasicMaterial({color:0x9878ff,transparent:true,opacity:.48}));ring2.rotation.set(1.35,-.52,.62);group.add(ring2);
-  const glow=new THREE.PointLight(0x54dfff,26,12);glow.position.set(2.5,2.4,3);scene.add(glow);
-  const violet=new THREE.PointLight(0x765bff,19,10);violet.position.set(-3,-1,2);scene.add(violet);
-  scene.add(new THREE.AmbientLight(0x9ecfff,1.5));
-  const count=750,positions=new Float32Array(count*3);
-  for(let i=0;i<count;i++){const radius=2.8+Math.random()*3.8,theta=Math.random()*Math.PI*2,phi=Math.acos(2*Math.random()-1);positions[i*3]=radius*Math.sin(phi)*Math.cos(theta);positions[i*3+1]=radius*Math.sin(phi)*Math.sin(theta);positions[i*3+2]=radius*Math.cos(phi);}
-  const particleGeo=new THREE.BufferGeometry();particleGeo.setAttribute("position",new THREE.BufferAttribute(positions,3));
-  const particles=new THREE.Points(particleGeo,new THREE.PointsMaterial({color:0x91e8ff,size:.018,transparent:true,opacity:.72,sizeAttenuation:true}));scene.add(particles);
-  let pointerX=0,pointerY=0,frame=0,disposed=false,scrollProgress=0;
-  const onPointer=(event:PointerEvent)=>{const rect=element.getBoundingClientRect();pointerX=((event.clientX-rect.left)/rect.width-.5)*2;pointerY=((event.clientY-rect.top)/rect.height-.5)*2;};
-  const onScroll=()=>{const max=Math.max(1,document.documentElement.scrollHeight-window.innerHeight);scrollProgress=Math.max(0,Math.min(1,window.scrollY/max));};
-  onScroll();window.addEventListener("scroll",onScroll,{passive:true});
-  element.addEventListener("pointermove",onPointer);
-  const resize=()=>{if(!element.clientWidth||!element.clientHeight)return;camera.aspect=element.clientWidth/element.clientHeight;camera.updateProjectionMatrix();renderer.setSize(element.clientWidth,element.clientHeight);};
-  const observer=new ResizeObserver(resize);observer.observe(element);
-  const reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const animate=()=>{if(disposed)return;frame=requestAnimationFrame(animate);if(!reduce){const p=scrollProgress;group.rotation.y+=(.0028+(p*Math.PI*1.35)-group.rotation.y)*.018;group.rotation.x+=(.0012+(p*.72)-group.rotation.x)*.018;group.rotation.z+=(Math.sin(p*Math.PI*2)*.22-group.rotation.z)*.018;group.scale.setScalar(1+p*.34);ring.rotation.z+=.0015+p*.003;ring2.rotation.y-=.0011+p*.002;particles.rotation.y-=.00025+p*.0008;camera.position.z+=(8.5-p*1.5-camera.position.z)*.018;camera.position.x+=(pointerX*.3+Math.sin(p*Math.PI*2)*.42-camera.position.x)*.018;camera.position.y+=(-pointerY*.22+Math.sin(p*Math.PI)*.34-camera.position.y)*.018;core.material.color.lerp(new THREE.Color(p<.34?0x42d9ff:p<.68?0x8c83ff:0x50e0c0),.035);ringMat.opacity=.7-p*.22;}renderer.render(scene,camera);};
-  animate();
-  return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener("scroll",onScroll);element.removeEventListener("pointermove",onPointer);scene.traverse(object=>{if(object instanceof THREE.Mesh||object instanceof THREE.Points){object.geometry.dispose();const material=object.material;if(Array.isArray(material))material.forEach(m=>m.dispose());else material.dispose();}});renderer.dispose();renderer.domElement.remove();};
- },[]);
- return <div className="hira-three-scene" ref={host} aria-hidden="true"><div className="hira-scene-fallback"/></div>;
+function HeroWorkspaceVisual(){
+ return <div className="hira-workspace-art" aria-hidden="true">
+  <div className="hira-art-grid"/>
+  <div className="hira-art-ribbon ribbon-one"/>
+  <div className="hira-art-ribbon ribbon-two"/>
+  <div className="hira-art-window">
+   <div className="hira-art-topbar"><span className="hira-art-brand"><Bot size={15}/> هیرا همراه</span><span className="hira-art-search">جستجو در فضای کاری</span><span className="hira-art-profile">ه</span></div>
+   <div className="hira-art-body">
+    <aside className="hira-art-rail"><i className="active"><MessageCircle size={15}/></i><i><Users size={15}/></i><i><CalendarDays size={15}/></i><i><BarChart3 size={15}/></i></aside>
+    <div className="hira-art-dashboard">
+     <div className="hira-art-greeting"><div><small>نمای کلی کسب‌وکار</small><b>سلام، روزت پرانرژی ✨</b></div><span>امروز</span></div>
+     <div className="hira-art-stats"><div><small>گفتگوهای فعال</small><b>۱۲۸</b><em>↑ ۱۸٪</em></div><div><small>درخواست‌های امروز</small><b>۳۶</b><em>↑ ۱۲٪</em></div><div><small>پاسخ خودکار</small><b>۹۴٪</b><em>+۶٪</em></div></div>
+     <div className="hira-art-lower">
+      <div className="hira-art-chart"><div className="hira-art-card-title"><b>روند ارتباط با مشتری</b><small>۷ روز اخیر</small></div><div className="hira-art-chart-lines"><i/><i/><i/></div><div className="hira-art-bars">{[32,48,39,68,54,83,62,94,72,86,58,77].map((h,i)=><span key={i} style={{height:h+"%"}}/>)}</div></div>
+      <div className="hira-art-inbox"><div className="hira-art-card-title"><b>گفتگوهای اخیر</b><small>همه</small></div><div><i className="aqua">م</i><span><b>مریم احمدی</b><small>پیام جدید دریافت شد</small></span><em/></div><div><i className="violet">ع</i><span><b>علی رضایی</b><small>پاسخ دستیار ارسال شد</small></span><em/></div><div><i className="gold">س</i><span><b>سارا محمدی</b><small>درخواست ثبت شد</small></span><em/></div></div>
+     </div>
+    </div>
+   </div>
+  </div>
+  <div className="hira-art-float art-float-ai"><span><Sparkles size={16}/></span><div><b>دستیار هوشمند</b><small>در حال پاسخ‌گویی</small></div><i/></div>
+  <div className="hira-art-float art-float-booking"><span><CalendarDays size={16}/></span><div><b>درخواست جدید</b><small>با موفقیت ثبت شد</small></div><Check size={14}/></div>
+  <div className="hira-art-node node-one"/><div className="hira-art-node node-two"/><div className="hira-art-node node-three"/>
+ </div>;
 }
-
+function ScrollAtmosphere(){
+ const [scene,setScene]=useState("hero");
+ useEffect(()=>{
+  const selectors=[
+   [".hira-hero","hero"],[".hira-story-step[data-story-step='0']","inbox"],
+   [".hira-story-step[data-story-step='1']","assistant"],[".hira-story-step[data-story-step='2']","workflow"],
+   [".hira-platform","platform"],[".hira-industries","industries"],
+   [".hira-how","how"],[".hira-final-cta","final"]
+  ];
+  const nodes:HTMLElement[]=[];
+  selectors.forEach(([selector,name])=>{
+   document.querySelectorAll<HTMLElement>(selector).forEach(node=>{node.dataset.atmosphere=name;nodes.push(node);});
+  });
+  const observer=new IntersectionObserver(entries=>{
+   entries.forEach(entry=>{if(entry.isIntersecting)setScene((entry.target as HTMLElement).dataset.atmosphere||"hero");});
+  },{rootMargin:"-43% 0px -43% 0px",threshold:0});
+  nodes.forEach(node=>observer.observe(node));
+  return()=>observer.disconnect();
+ },[]);
+ return <div className="hira-atmosphere" data-scene={scene} aria-hidden="true">
+  <span className="atmosphere-wash wash-a"/><span className="atmosphere-wash wash-b"/><span className="atmosphere-wash wash-c"/>
+  <span className="atmosphere-grid"/><span className="atmosphere-beam"/>
+ </div>;
+}
 
 const storyScenes=[
  {tag:"۰۱ / ارتباط با مشتری",title:"همه گفتگوها، در یک نمای زنده",text:"پیام‌های ورودی از کانال‌های مختلف را کنار هم ببین؛ بدون جابه‌جایی بین پنل‌ها، هیچ مشتری‌ای منتظر نمی‌ماند.",metric:"۳ کانال متصل",caption:"یک صندوق ورودی واحد"},
@@ -163,7 +168,7 @@ export default function LandingPage(){
   return()=>{cancelAnimationFrame(frame);window.removeEventListener("scroll",update);window.removeEventListener("resize",update)};
  },[]);
  const go=(mode:"login"|"signup"="signup")=>{window.location.href=mode==="signup"?"/login?mode=signup":"/login"};
- return <main className="hira-landing" dir="rtl">\n  <div className="hira-scroll-progress" ref={progressRef} aria-hidden="true"/>
+ return <main className="hira-landing" dir="rtl">\n  <div className="hira-scroll-progress" ref={progressRef} aria-hidden="true"/>\n  <ScrollAtmosphere/>
   <header className={"hira-nav"+(scrolled?" is-scrolled":"")}><a className="hira-brand" href="/" aria-label="هیرا همراه"><span className="hira-brand-mark"><Bot size={23}/></span><span><b>هیرا همراه</b><small>مدیریت هوشمند کسب‌وکار</small></span></a>
    <nav className={menuOpen?"is-open":""}><a href="#platform" onClick={()=>setMenuOpen(false)}>امکانات</a><a href="#industries" onClick={()=>setMenuOpen(false)}>برای کسب‌وکارها</a><a href="#how" onClick={()=>setMenuOpen(false)}>نحوه کار</a></nav>
    <div className="hira-nav-actions"><button className="hira-login" onClick={()=>go("login")}>ورود</button><button className="hira-nav-cta" onClick={()=>go("signup")}>شروع رایگان <ArrowUpLeft size={16}/></button></div>
@@ -177,7 +182,7 @@ export default function LandingPage(){
     <div className="hira-hero-actions"><button className="hira-primary-cta" onClick={()=>go("signup")}>رایگان شروع کن <ArrowLeft size={18}/></button><a className="hira-secondary-cta" href="#platform">امکانات را ببین <ChevronLeft size={17}/></a></div>
     <div className="hira-trust-row"><span><Check size={15}/> راه‌اندازی بدون کدنویسی</span><span><Check size={15}/> مناسب تیم‌های کوچک و بزرگ</span></div>
    </div>
-   <div className="hira-hero-visual"><div className="hira-orbit orbit-a"/><div className="hira-orbit orbit-b"/><ThreeHeroScene/>
+   <div className="hira-hero-visual"><HeroWorkspaceVisual/>
     <div className="hira-float-card card-inbox"><span className="float-icon cyan"><MessageCircle size={17}/></span><div><b>گفتگوهای مشتریان</b><small>همه کانال‌ها، یک‌جا</small></div><i className="float-live"/></div>
     <div className="hira-float-card card-ai"><span className="float-icon violet"><Sparkles size={17}/></span><div><b>دستیار هوشمند</b><small>پاسخ‌گویی ۲۴ ساعته</small></div><span className="float-check"><Check size={13}/></span></div>
     <div className="hira-float-card card-booking"><span className="float-icon amber"><Clock3 size={17}/></span><div><b>درخواست جدید</b><small>رزرو و پیگیری منظم</small></div><span className="float-number">+۳</span></div>
