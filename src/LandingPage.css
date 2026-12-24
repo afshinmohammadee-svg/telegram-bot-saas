@@ -41,3 +41,71 @@
 @media(prefers-reduced-motion:reduce){.hira-reveal{opacity:1;transform:none;filter:none;transition:none}.hira-three-scene{position:absolute!important;inset:0!important;height:100%}}
 
 .hira-landing{overflow-x:clip;overflow-y:visible}
+
+
+/* Real scroll choreography: content enters as the reader reaches each scene */
+.hira-scroll-progress{
+ position:fixed;inset:0 0 auto auto;width:100%;height:3px;z-index:60;
+ transform:scaleX(0);transform-origin:right center;
+ background:linear-gradient(90deg,#a18aff 0%,#62dff5 52%,#66edc4 100%);
+ box-shadow:0 0 16px rgba(83,218,244,.45);pointer-events:none;
+}
+.hira-motion-item{
+ opacity:0;transform:translate3d(0,64px,0) rotateX(8deg) scale(.965);
+ transform-origin:50% 100%;filter:blur(8px);
+ transition:opacity .85s cubic-bezier(.16,1,.3,1),transform .95s cubic-bezier(.16,1,.3,1),filter .85s ease;
+ transition-delay:var(--hira-motion-delay,0ms);
+ will-change:opacity,transform,filter;
+}
+.hira-motion-item.is-in-view{
+ opacity:1;transform:translate3d(0,0,0) rotateX(0) scale(1);filter:blur(0);
+}
+.hira-section-heading > .hira-motion-item:nth-child(2){transition-delay:100ms}
+.hira-section-heading > .hira-motion-item:nth-child(3){transition-delay:190ms}
+.hira-feature-grid{perspective:1200px}
+.hira-feature-card{
+ transform-style:preserve-3d;backface-visibility:hidden;
+ transition:transform .65s cubic-bezier(.2,.8,.2,1),border-color .3s,background .3s,box-shadow .3s;
+}
+.hira-feature-card.is-in-view:hover{
+ transform:translateY(-9px) rotateX(2deg) rotateY(-2deg);
+ border-color:rgba(86,215,244,.48);
+ box-shadow:0 22px 60px rgba(0,0,0,.24),0 0 28px rgba(70,199,235,.08);
+}
+.hira-feature-icon{transition:transform .55s cubic-bezier(.2,.8,.2,1),background .3s,box-shadow .3s}
+.hira-feature-card.is-in-view:hover .hira-feature-icon{transform:translateY(-3px) rotate(-8deg) scale(1.09);box-shadow:0 8px 24px rgba(74,204,238,.15)}
+.hira-industry{transition:transform .65s cubic-bezier(.2,.8,.2,1),border-color .3s,background .3s}
+.hira-industry.is-in-view:hover{transform:translate3d(-7px,-3px,0);border-color:rgba(95,218,245,.38);background:rgba(20,43,69,.85)}
+.hira-industry>span{transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.hira-industry.is-in-view:hover>span{transform:rotate(-9deg) scale(1.1)}
+.hira-steps>div{transition:transform .65s cubic-bezier(.2,.8,.2,1),border-color .3s,background .3s}
+.hira-steps>div.is-in-view:hover{transform:translateX(-8px);border-color:rgba(91,215,243,.38);background:rgba(20,42,68,.86)}
+.hira-steps>div>b{transition:transform .45s,color .3s}
+.hira-steps>div.is-in-view:hover>b{transform:scale(1.18);color:#a1f2ff}
+.hira-hero-visual .hira-float-card{animation:hira-float-card 6s ease-in-out infinite}
+.hira-hero-visual .card-ai{animation-delay:-2s}
+.hira-hero-visual .card-booking{animation-delay:-4s}
+@keyframes hira-float-card{0%,100%{translate:0 0}50%{translate:0 -10px}}
+.hira-section-heading h2,.hira-how h2,.hira-final-cta h2{text-wrap:balance}
+.hira-platform,.hira-industries,.hira-how,.hira-final-cta{isolation:isolate}
+.hira-platform:before,.hira-industries:before,.hira-how:before{
+ content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;opacity:.5;
+ background:radial-gradient(ellipse at 50% 0%,rgba(75,171,218,.08),transparent 58%);
+}
+.hira-feature-card:after{
+ content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;
+ background:linear-gradient(135deg,rgba(113,225,249,.07),transparent 46%);
+ transition:opacity .35s;
+}
+.hira-feature-card:hover:after{opacity:1}
+@media(max-width:680px){
+ .hira-motion-item{transform:translate3d(0,34px,0) scale(.98);filter:blur(5px);transition-duration:.65s}
+ .hira-hero-visual .hira-float-card{animation-duration:7s}
+ .hira-feature-card.is-in-view:hover{transform:translateY(-4px)}
+ .hira-steps>div.is-in-view:hover{transform:translateX(-3px)}
+}
+@media(prefers-reduced-motion:reduce){
+ .hira-motion-item{opacity:1;transform:none;filter:none;transition:none;will-change:auto}
+ .hira-hero-visual .hira-float-card{animation:none}
+ .hira-scroll-progress{display:none}
+}
