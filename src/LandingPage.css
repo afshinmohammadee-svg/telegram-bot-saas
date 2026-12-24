@@ -435,7 +435,7 @@
 .hira-calc-field input.hira-calc-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:19px;height:19px;border-radius:50%;border:3px solid #dffaff;background:#48c9df;box-shadow:0 0 0 4px rgba(72,201,223,.15),0 0 18px rgba(72,201,223,.55);transition:transform .18s,box-shadow .18s}
 .hira-calc-field input.hira-calc-range:active::-webkit-slider-thumb{transform:scale(1.22);box-shadow:0 0 0 7px rgba(72,201,223,.17),0 0 25px rgba(72,201,223,.8)}
 .hira-calc-field input.hira-calc-range::-moz-range-thumb{width:13px;height:13px;border-radius:50%;border:3px solid #dffaff;background:#48c9df;box-shadow:0 0 0 4px rgba(72,201,223,.15),0 0 18px rgba(72,201,223,.55)}
-.hira-range-limits{display:flex;justify-content:space-between;color:#7189a7;font-size:8px;direction:ltr}
+.hira-range-limits{display:flex;justify-content:space-between;color:#7189a7;font-size:8px;direction:rtl}
 .hira-calc-results{animation:hira-calc-refresh .42s cubic-bezier(.2,.8,.2,1) both}
 .hira-calc-main-result>b,.hira-calc-result-grid b,.hira-calc-year b{animation:hira-value-pop .42s cubic-bezier(.2,.8,.2,1) both}
 @keyframes hira-calc-refresh{0%{box-shadow:0 24px 70px rgba(0,0,0,.18),inset 0 0 0 1px rgba(98,217,233,0);filter:brightness(1)}35%{box-shadow:0 24px 70px rgba(0,0,0,.18),inset 0 0 0 1px rgba(98,217,233,.34),0 0 35px rgba(72,201,223,.13);filter:brightness(1.12)}100%{box-shadow:0 24px 70px rgba(0,0,0,.18);filter:brightness(1)}}
@@ -521,10 +521,10 @@
  .hira-menu-toggle:active{transform:scale(.92)}
  .hira-menu-toggle svg{width:19px;height:19px}
  .hira-nav nav,.hira-nav nav.is-open{
-  position:absolute;top:calc(100% + 9px);right:14px;left:auto;width:min(228px,calc(100vw - 28px));
+  position:absolute;top:calc(100% + 9px);left:14px;right:auto;width:min(228px,calc(100vw - 28px));
   display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:7px;
   max-height:0;overflow:hidden;opacity:0;visibility:hidden;pointer-events:none;
-  transform:translateY(-9px) scale(.97);transform-origin:top right;
+  transform:translateY(-9px) scale(.97);transform-origin:top left;
   border:1px solid rgba(129,185,220,.2);border-radius:15px;
   background:linear-gradient(155deg,rgba(18,35,58,.97),rgba(8,17,33,.98));
   box-shadow:0 18px 48px rgba(0,0,0,.42),inset 0 1px rgba(255,255,255,.045);
