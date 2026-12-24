@@ -167,8 +167,43 @@ export default function LandingPage(){
   update();window.addEventListener("scroll",update,{passive:true});window.addEventListener("resize",update);
   return()=>{cancelAnimationFrame(frame);window.removeEventListener("scroll",update);window.removeEventListener("resize",update)};
  },[]);
+ const curtainRef=useRef<HTMLDivElement|null>(null);
+ const curtainBusyRef=useRef(false);
+ useEffect(()=>{
+  const handleCurtainNavigation=(event:MouseEvent)=>{
+   const target=event.target as HTMLElement|null;
+   const link=target?.closest<HTMLAnchorElement>('a[href^="#"]');
+   if(!link||!link.hash||link.hash==="#")return;
+   const destination=document.getElementById(decodeURIComponent(link.hash.slice(1)));
+   if(!destination)return;
+   event.preventDefault();
+   if(curtainBusyRef.current)return;
+   curtainBusyRef.current=true;
+   setMenuOpen(false);
+   const curtain=curtainRef.current;
+   if(!curtain){destination.scrollIntoView({behavior:"smooth",block:"start"});curtainBusyRef.current=false;return;}
+   curtain.classList.remove("is-opening");
+   curtain.classList.add("is-closing");
+   window.setTimeout(()=>{
+    const navOffset=window.matchMedia("(max-width: 680px)").matches?76:86;
+    const top=destination.getBoundingClientRect().top+window.scrollY-navOffset;
+    window.scrollTo({top,behavior:"auto"});
+    window.history.replaceState(null,"",link.hash);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+     curtain.classList.remove("is-closing");
+     curtain.classList.add("is-opening");
+     window.setTimeout(()=>{
+      curtain.classList.remove("is-opening");
+      curtainBusyRef.current=false;
+     },520);
+    }));
+   },420);
+  };
+  document.addEventListener("click",handleCurtainNavigation);
+  return()=>document.removeEventListener("click",handleCurtainNavigation);
+ },[]);
  const go=(mode:"login"|"signup"="signup")=>{window.location.href=mode==="signup"?"/login?mode=signup":"/login"};
- return <main className="hira-landing" dir="rtl">\n  <div className="hira-scroll-progress" ref={progressRef} aria-hidden="true"/>\n  <ScrollAtmosphere/>
+ return <main className="hira-landing" dir="rtl">\n  <div className="hira-scroll-progress" ref={progressRef} aria-hidden="true"/><div className="hira-page-curtain" ref={curtainRef} aria-hidden="true"><span className="curtain-brand-mark"><Bot size={25}/></span><span className="curtain-brand-line"/></div> aria-hidden="true"/>\n  <ScrollAtmosphere/>
   <header className={"hira-nav"+(scrolled?" is-scrolled":"")}><a className="hira-brand" href="/" aria-label="هیرا همراه"><span className="hira-brand-mark"><Bot size={23}/></span><span><b>هیرا همراه</b><small>مدیریت هوشمند کسب‌وکار</small></span></a>
    <nav className={menuOpen?"is-open":""}><a href="#platform" onClick={()=>setMenuOpen(false)}>امکانات</a><a href="#industries" onClick={()=>setMenuOpen(false)}>برای کسب‌وکارها</a><a href="#how" onClick={()=>setMenuOpen(false)}>نحوه کار</a></nav>
    <div className="hira-nav-actions"><button className="hira-login" onClick={()=>go("login")}>ورود</button><button className="hira-nav-cta" onClick={()=>go("signup")}>شروع رایگان <ArrowUpLeft size={16}/></button></div>
