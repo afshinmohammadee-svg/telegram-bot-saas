@@ -284,6 +284,20 @@
 
 ## مرحله ۵ — اتوماسیون و پیگیری
 
+### یافته ممیزی معماری — ۲۴ دسامبر ۲۰۲۶
+
+- [x] بررسی Worker و تنظیمات Wrangler انجام شد: در Worker فعلی handler زمان‌بندی‌شده `scheduled()` و در `wrangler.jsonc` هیچ Cron Trigger یا Queue binding تعریف نشده است.
+- [x] بررسی schema پایه نشان داد جدول‌های قدیمی `automation_rules`، `automation_runs`، `followup_jobs`، `notifications` و `notification_deliveries` از قبل وجود دارند؛ بنابراین نباید جدول یا موتور موازی بدون بررسی ساخته شود.
+- [x] کد فعلی Worker برای جدول‌های `automation_rules`، `automation_runs` و `followup_jobs` مصرف‌کننده عملیاتی ندارد؛ این جداول فعلاً به معنی فعال‌بودن اتوماسیون نیستند.
+- [x] ساختار فعلی `followup_jobs` زمان اجرا و وضعیت پایه دارد، اما برای lease/claim اتمیک، شمارنده تلاش، زمان retry، خطای ساخت‌یافته، idempotency و کنترل توقف کافی نیست.
+- [x] ساختار فعلی `automation_runs` وضعیت و payload/result را ثبت می‌کند، اما کلید یکتای رویداد و سازوکار جلوگیری از اجرای تکراری در آن دیده نمی‌شود.
+- [!] پیش از migration باید وضعیت واقعی RLS و GRANT این جدول‌ها در Neon Preview بررسی شود؛ snapshot schema به‌تنهایی برای تأیید سیاست امنیتی محیط زنده کافی نیست.
+- [ ] طراحی اجرایی باید بر پایه PostgreSQL + Cron Trigger باشد: claim با تراکنش و `FOR UPDATE SKIP LOCKED`، lease منقضی‌شونده، idempotency key، retry/backoff محدود، ثبت audit و dead-letter/failed state.
+- [ ] نسخه اول فقط وظیفه داخلی، یادآوری داخل پنل و اجرای dry-run را فعال کند؛ ارسال بیرونی Telegram/Bale/Rubika/Instagram تا تأیید صریح مالک غیرفعال بماند.
+- [ ] هر Automation باید pause/disable، سقف اجرا و ساعات مجاز، مجوز Workspace، و در اقدام حساس تأیید انسانی داشته باشد.
+
+**تصمیم معماری:** از جدول‌های موجود پس از ممیزی و ایمن‌سازی استفاده می‌کنیم؛ موتور زمان‌بندی بر مبنای تایمر حافظه‌ای Worker ساخته نمی‌شود. Cron فقط نقش بیدارکننده دارد و منبع حقیقت، وضعیت job و claim اتمیک در دیتابیس خواهد بود.
+
 - [ ] طراحی مدل محدود و قابل فهم trigger / condition / action.
 - [ ] شروع با triggerهای مشخص و قابل پیش‌بینی.
 - [ ] ایجاد وظیفه پیگیری پس از رویدادهای تعریف‌شده.
