@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {ArrowLeft,BellRing,CalendarClock,CheckCircle2,Clock3,CreditCard,MessageCircle,PlugZap,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
+import {ArrowLeft,BellRing,CalendarClock,Check,CheckCircle2,Clock3,CreditCard,MessageCircle,PlugZap,RefreshCw,ShoppingBag,UserRound,X} from "lucide-react";
 
 type Props={overview:any;loading:boolean;error:boolean;onRetry:()=>void;onNavigate:(page:string)=>void;isSalon?:boolean;timezone?:string};
 function dateLabel(value:any){
@@ -20,6 +20,8 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
   const [visible,setVisible]=useState({orders:false,reservations:false,integrations:false,crm:false,notifications:false});
   const [resourceErrors,setResourceErrors]=useState({orders:false,reservations:false,integrations:false,crm:false,notifications:false});
   const [extraLoading,setExtraLoading]=useState(true);
+  const [notificationBusy,setNotificationBusy]=useState<string|null>(null);
+  const [notificationActionError,setNotificationActionError]=useState("");
   const loadRequestRef=useRef(0);
 
   async function loadExtra(isActive:()=>boolean=()=>true){
@@ -45,6 +47,25 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
   }
   useEffect(()=>{let active=true;void loadExtra(()=>active);return()=>{active=false};},[]);
 
+  async function updateReminder(id:string,action:"read"|"done"|"cancel"){
+    if(notificationBusy)return;
+    if(action==="cancel"&&!window.confirm("موعد پیگیری این مشتری لغو شود؟ این کار یادآوری را می‌بندد و تاریخ پیگیری را از پرونده حذف می‌کند."))return;
+    setNotificationBusy(id);setNotificationActionError("");
+    try{
+      const response=await fetch("/api/notifications",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({id,action})});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(result?.error||"ثبت تغییر یادآوری انجام نشد.");
+      if(action==="read"){
+        setNotifications(current=>current.map(item=>item.id===id?{...item,read_at:item.read_at||new Date().toISOString()}:item));
+      }else{
+        setNotifications(current=>current.filter(item=>item.id!==id));
+        if(result?.leadId&&!result?.stale)setLeads(current=>current.map(item=>item.id===result.leadId?{...item,next_followup_at:null}:item));
+        if(result?.stale)void loadExtra();
+      }
+    }catch(error){setNotificationActionError(error instanceof Error?error.message:"ثبت تغییر یادآوری انجام نشد.");}
+    finally{setNotificationBusy(null);}
+  }
+
   const requests=Array.isArray(overview?.requests)?overview.requests:[];
   const conversations=(Array.isArray(overview?.conversations)?overview.conversations:[]).filter((x:any)=>x.status==="open");
   const openOrders=orders.filter(x=>!["completed","cancelled"].includes(String(x.status||"")));
@@ -57,13 +78,13 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
   const channelIssues=integrations.filter(x=>x.status!=="active");
   const overdue=leads.filter(x=>x.next_followup_at&&new Date(x.next_followup_at).getTime()<=Date.now()&&!["won","lost"].includes(String(x.stage)));
   const followupNotifications=notifications.filter(x=>x.kind==="crm_followup_due");
-  const rows:{key:string;title:string;detail:string;time:string;page:string;icon:any}[]=[
+  const rows:{key:string;title:string;detail:string;time:string;page:string;icon:any;notificationId?:string;readAt?:string|null}[]=[
     ...requests.slice(0,2).map((x:any)=>({key:"request-"+x.id,title:x.customer||"مشتری",detail:x.handoff_reason||"درخواست ارجاع‌شده",time:dateLabel(x.handoff_requested_at||x.last_message_at),page:"requests",icon:UserRound})),
     ...conversations.slice(0,2).map((x:any)=>({key:"conversation-"+x.id,title:x.customer||"مشتری",detail:x.last_message||"گفت‌وگوی باز",time:dateLabel(x.last_message_at),page:"messages",icon:MessageCircle})),
     ...(visible.reservations?pendingReservations.slice(0,2).map((x:any)=>({key:"reservation-"+x.id,title:x.customer_name||"مشتری",detail:x.service_name||"رزرو در انتظار تأیید",time:dateLabel(x.starts_at),page:"orders",icon:CalendarClock})):[]),
     ...(visible.reservations?depositReviewReservations.slice(0,2).map((x:any)=>({key:"deposit-"+x.id,title:x.customer_name||"مشتری",detail:"رسید بیعانه در انتظار بررسی · "+(x.service_name||"نوبت"),time:dateLabel(x.deposit_submitted_at||x.starts_at),page:"orders",icon:CreditCard})):[]),
     ...(!isSalon&&visible.orders?openOrders.slice(0,2).map((x:any)=>({key:"order-"+x.id,title:x.order_number||x.customer_name||"سفارش",detail:(x.customer_name||"مشتری")+" · "+(orderStatusLabel[x.status]||x.status||"در انتظار"),time:dateLabel(x.created_at),page:"orders",icon:ShoppingBag})):[]),
-    ...(visible.crm&&visible.notifications&&followupNotifications.length?followupNotifications.slice(0,2).map((x:any)=>({key:"followup-notification-"+x.id,title:x.title||"یادآوری پیگیری",detail:x.body||"موعد پیگیری مشتری رسیده است.",time:dateLabel(x.created_at),page:"customers",icon:BellRing})):visible.crm?overdue.slice(0,2).map((x:any)=>({key:"lead-"+x.id,title:x.display_name||"مشتری",detail:x.notes||"پیگیری سررسیدشده",time:dateLabel(x.next_followup_at),page:"customers",icon:Clock3})):[]),
+    ...(visible.crm&&visible.notifications&&followupNotifications.length?followupNotifications.slice(0,2).map((x:any)=>({key:"followup-notification-"+x.id,title:x.title||"یادآوری پیگیری",detail:x.body||"موعد پیگیری مشتری رسیده است.",time:dateLabel(x.created_at),page:"customers",icon:BellRing,notificationId:String(x.id),readAt:x.read_at||null})):visible.crm?overdue.slice(0,2).map((x:any)=>({key:"lead-"+x.id,title:x.display_name||"مشتری",detail:x.notes||"پیگیری سررسیدشده",time:dateLabel(x.next_followup_at),page:"customers",icon:Clock3})):[]),
     ...(visible.integrations?channelIssues.slice(0,2).map((x:any)=>({key:"channel-"+x.id,title:channelLabel[x.channel]||x.channel||"کانال",detail:"اتصال نیازمند بررسی",time:"",page:"integrations",icon:PlugZap})):[])
   ];
   const visibleReservations=visible.reservations?pendingReservations.length:0;
@@ -90,7 +111,17 @@ export default function DashboardActionCenter({overview,loading,error,onRetry,on
         <span><b>{(visibleReservations+visibleOrders).toLocaleString("fa-IR")}</b><small>رزرو و سفارش باز</small></span>
         <span><b>{(visibleFollowups+visibleChannelIssues).toLocaleString("fa-IR")}</b><small>پیگیری، اعلان و اتصال</small></span>
       </div>}
-      {rows.length>0&&<div className="portal-workbench-list">{rows.slice(0,6).map(row=><button type="button" className="portal-workbench-row" key={row.key} onClick={()=>onNavigate(row.page)}><span className="portal-workbench-row-icon"><row.icon size={17}/></span><span className="portal-workbench-row-copy"><b>{row.title}</b><small>{row.detail}</small></span>{row.time&&<time>{row.time}</time>}<ArrowLeft size={15}/></button>)}</div>}
+      {rows.length>0&&<div className="portal-workbench-list">{rows.slice(0,6).map(row=>row.notificationId?<div className="portal-workbench-row-wrap" key={row.key}>
+        <button type="button" className="portal-workbench-row portal-workbench-row-open" onClick={()=>onNavigate(row.page)}>
+          <span className="portal-workbench-row-icon"><row.icon size={17}/></span><span className="portal-workbench-row-copy"><b>{row.title}</b><small>{row.detail}</small></span>{row.time&&<time>{row.time}</time>}<ArrowLeft size={15}/>
+        </button>
+        <div className="portal-workbench-row-actions" aria-label="عملیات یادآوری">
+          {!row.readAt&&<button type="button" title="علامت‌گذاری به‌عنوان خوانده‌شده" aria-label="علامت‌گذاری به‌عنوان خوانده‌شده" disabled={notificationBusy===row.notificationId} onClick={()=>void updateReminder(row.notificationId!,"read")}><Check size={15}/></button>}
+          <button type="button" title="ثبت انجام پیگیری" aria-label="ثبت انجام پیگیری" disabled={notificationBusy===row.notificationId} onClick={()=>void updateReminder(row.notificationId!,"done")}><CheckCircle2 size={15}/></button>
+          <button type="button" title="لغو پیگیری" aria-label="لغو پیگیری" disabled={notificationBusy===row.notificationId} onClick={()=>void updateReminder(row.notificationId!,"cancel")}><X size={15}/></button>
+        </div>
+      </div>:<button type="button" className="portal-workbench-row" key={row.key} onClick={()=>onNavigate(row.page)}><span className="portal-workbench-row-icon"><row.icon size={17}/></span><span className="portal-workbench-row-copy"><b>{row.title}</b><small>{row.detail}</small></span>{row.time&&<time>{row.time}</time>}<ArrowLeft size={15}/></button>)}</div>}
+      {notificationActionError&&<p className="portal-workbench-warning" role="alert">{notificationActionError}</p>}
       {failures&&<p className="portal-workbench-warning">بعضی اطلاعات دریافت نشدند. <button onClick={()=>void loadExtra()}>تلاش دوباره</button></p>}
       <footer className="portal-workbench-shortcuts"><button onClick={()=>onNavigate(isSalon?"salon":"orders")}>{isSalon?"مدیریت سالن":"سفارش‌ها و رزروها"}</button><button onClick={()=>onNavigate("customers")}>مشتریان</button><button onClick={()=>onNavigate("integrations")}>اتصال کانال‌ها</button></footer>
     </div>}
