@@ -167,7 +167,7 @@ export default function LandingPage(){
   const root=document.querySelector(".hira-landing");if(!root)return;
   const selectors=[
    ".hira-hero-copy > *",".hira-hero-visual .hira-float-card",".hira-hero-bottom > *",
-   ".hira-section-heading > *",".hira-feature-card",".hira-industry",
+   ".hira-section-heading > *",".hira-calc-heading > *",".hira-calc-inputs > *",".hira-calc-results > *",".hira-plan-card",".hira-feature-card",".hira-industry",
    ".hira-how-copy > *",".hira-steps > div",".hira-final-cta > *"
   ];
   const targets=Array.from(root.querySelectorAll<HTMLElement>(selectors.join(",")));
