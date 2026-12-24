@@ -5227,7 +5227,7 @@ export default {
         const { auth, pool } = runtime();
         return await accountApi(request, auth, pool);
       }
-      if (url.pathname === "/api/notifications" && request.method === "GET") {
+      if (url.pathname === "/api/notifications" && ["GET", "POST"].includes(request.method)) {
         const { auth, pool } = runtime();
         return await notificationsApi(request, auth, pool);
       }
