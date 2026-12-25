@@ -58,25 +58,26 @@ async function signIn(email, password) {
 }
 
 async function api(path, cookie, options = {}) {
-  return fetch(new URL(path, base), {
-    ...options,
-    headers: {
-      ...(options.body ? { "content-type": "application/json" } : {}),
-      ...(cookie ? { cookie } : {}),
-      origin: base.origin,
-      ...options.headers,
-    },
-  });
-}
-
-async function apiRetryTransient(path, cookie, options = {}, attempts = 3) {
   let response;
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    response = await api(path, cookie, options);
-    if (response.status !== 503 || attempt === attempts - 1) return response;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    response = await fetch(new URL(path, base), {
+      ...options,
+      signal: options.signal || AbortSignal.timeout(30_000),
+      headers: {
+        ...(options.body ? { "content-type": "application/json" } : {}),
+        ...(cookie ? { cookie } : {}),
+        origin: base.origin,
+        ...options.headers,
+      },
+    });
+    if (![502, 503, 504].includes(response.status) || attempt === 3) return response;
     await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
   }
   return response;
+}
+
+async function apiRetryTransient(path, cookie, options = {}) {
+  return api(path, cookie, options);
 }
 
 async function expectStatus(response, expected, label) {

@@ -1815,10 +1815,21 @@ async function setupProgressApi(request:Request,auth:ReturnType<typeof createAut
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
-  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
-  if(!workspace.owner)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند راه‌اندازی را مدیریت کند."},403);
+  const ownerWorkspace=await pool.query(`WITH request_context AS MATERIALIZED (
+      SELECT set_config('app.user_id',$1,true)
+    )
+    SELECT w.id
+    FROM request_context
+    CROSS JOIN public.workspaces w
+    LEFT JOIN public.workspace_members m ON m.workspace_id=w.id AND m.user_id=$1
+    WHERE w.owner_user_id=$1 OR m.role='owner'
+    ORDER BY EXISTS(SELECT 1 FROM public.bots b WHERE b.workspace_id=w.id) DESC,
+      CASE WHEN w.owner_user_id=$1 THEN 0 ELSE 1 END,w.created_at
+    LIMIT 1`,[session.user.id]);
+  if(!ownerWorkspace.rowCount)return json({error:"فقط مدیر اصلی فضای کاری می‌تواند راه‌اندازی را مدیریت کند."},403);
+  const workspaceId=String(ownerWorkspace.rows[0].id);
   if(request.method==="GET"){
-    const result=await pool.query("SELECT current_step,draft,completed_steps,updated_at FROM public.workspace_setup_progress WHERE workspace_id=$1",[workspace.id]);
+    const result=await pool.query("SELECT current_step,draft,completed_steps,updated_at FROM public.workspace_setup_progress WHERE workspace_id=$1",[workspaceId]);
     return json({progress:result.rows[0]||null});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
@@ -1835,7 +1846,7 @@ async function setupProgressApi(request:Request,auth:ReturnType<typeof createAut
   await pool.query(`INSERT INTO public.workspace_setup_progress(workspace_id,current_step,draft,completed_steps,updated_at)
     VALUES($1,$2,$3::jsonb,$4::text[],now())
     ON CONFLICT(workspace_id) DO UPDATE SET current_step=EXCLUDED.current_step,draft=EXCLUDED.draft,completed_steps=EXCLUDED.completed_steps,updated_at=now()`,
-    [workspace.id,currentStep,draftJson,completedSteps]);
+    [workspaceId,currentStep,draftJson,completedSteps]);
   return json({success:true,currentStep,completedSteps});
 }
 async function businessReservationsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
@@ -3253,6 +3264,10 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
         ), settings AS (
           SELECT enabled,provider,model,system_prompt,fallback_behavior,confidence_threshold,auto_reply_group_messages
           FROM public.workspace_ai_settings WHERE workspace_id=$1
+        ), recent_decisions AS MATERIALIZED (
+          SELECT model,decision,channel,prompt_tokens,completion_tokens
+          FROM public.workspace_ai_decisions
+          WHERE workspace_id=$1 AND created_at>=now()-interval '7 days'
         ), usage AS (
           SELECT COALESCE(SUM(inbound_messages),0)::int AS inbound_messages,
             COALESCE(SUM(model_requests),0)::int AS model_requests,
@@ -3260,8 +3275,17 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
             COALESCE(SUM(output_characters),0)::bigint AS output_characters,
             COALESCE(SUM(prompt_tokens),0)::bigint AS prompt_tokens,
             COALESCE(SUM(completion_tokens),0)::bigint AS completion_tokens,
-            (SELECT count(*)::int FROM public.workspace_ai_decisions d WHERE d.workspace_id=$1 AND d.decision='handoff' AND d.channel<>'internal_test' AND d.created_at>=now()-interval '7 days') AS handoffs
+            (SELECT count(*)::int FROM recent_decisions d WHERE d.decision='handoff' AND d.channel<>'internal_test') AS handoffs
           FROM public.workspace_ai_usage_daily WHERE workspace_id=$1 AND usage_date>=current_date-6
+        ), decision_usage AS (
+          SELECT model,count(*)::int AS requests,
+            count(*) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL)::int AS usage_reported_requests,
+            count(*) FILTER (WHERE prompt_tokens IS NULL OR completion_tokens IS NULL)::int AS usage_missing_requests,
+            COALESCE(sum(prompt_tokens) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL),0)::bigint AS prompt_tokens,
+            COALESCE(sum(completion_tokens) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL),0)::bigint AS completion_tokens
+          FROM recent_decisions
+          WHERE decision IN ('reply','no_reply','error')
+          GROUP BY model
         ), quota_usage AS (
           SELECT COALESCE((SELECT model_requests FROM public.workspace_ai_usage_daily WHERE workspace_id=$1 AND usage_date=current_date),0)::int AS daily_requests,
             COALESCE((SELECT sum(model_requests) FROM public.workspace_ai_usage_daily WHERE workspace_id=$1 AND usage_date>=date_trunc('month',current_date::timestamp)::date),0)::int AS monthly_requests,
@@ -3270,20 +3294,14 @@ async function aiSettingsApi(request: Request,auth: ReturnType<typeof createAuth
         SELECT (SELECT to_jsonb(settings) FROM settings LIMIT 1) AS settings,
           (SELECT to_jsonb(usage) FROM usage) AS usage,
           (SELECT to_jsonb(quota_usage) FROM quota_usage) AS quota_usage,
+          (SELECT COALESCE(json_agg(to_jsonb(decision_usage)),'[]'::json) FROM decision_usage) AS decision_usage,
           (SELECT COALESCE(json_object_agg(e.entitlement_key,e.quantity_limit),'{}'::json)
            FROM public.plan_entitlements e
            WHERE e.plan_id=(SELECT plan_id FROM active_plan) AND e.enabled=true AND e.quantity_limit IS NOT NULL) AS entitlement_limits`,[workspaceId]);
     const row=result.rows[0]||{};
-    const decisionUsage=await pool.query(`SELECT model,count(*)::int AS requests,
-        count(*) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL)::int AS usage_reported_requests,
-        count(*) FILTER (WHERE prompt_tokens IS NULL OR completion_tokens IS NULL)::int AS usage_missing_requests,
-        COALESCE(sum(prompt_tokens) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL),0)::bigint AS prompt_tokens,
-        COALESCE(sum(completion_tokens) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL),0)::bigint AS completion_tokens
-      FROM public.workspace_ai_decisions
-      WHERE workspace_id=$1 AND created_at>=now()-interval '7 days' AND decision IN ('reply','no_reply','error')
-      GROUP BY model`,[workspaceId]);
+    const decisionUsageRows=Array.isArray(row.decision_usage)?row.decision_usage:[];
     let estimatedCostUsd=0,pricedModelRequests=0,unpricedModelRequests=0,trackedModelRequests=0;
-    for(const item of decisionUsage.rows){
+    for(const item of decisionUsageRows){
       const requests=Number(item.requests||0),reported=Number(item.usage_reported_requests||0),missing=Number(item.usage_missing_requests||0);
       trackedModelRequests+=requests;
       const modelCost=estimateWorkersAiCostUsd(String(item.model||""),Number(item.prompt_tokens||0),Number(item.completion_tokens||0));
