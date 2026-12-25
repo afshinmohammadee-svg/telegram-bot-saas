@@ -133,4 +133,27 @@ if(operatorList.body.leads.length){
  }});
  assert.equal(operatorMerge.status,403,"Only the Workspace owner may merge customer identities.");
 }
-console.log("Preview CRM acceptance tests passed: owner profile/detail, identity provenance, linked history payloads, validation, Workspace isolation, and operator read/merge permissions.");
+
+const ownerQueue=await api("/api/crm/followup-jobs",owner);
+assert.equal(ownerQueue.status,200,"Owner reminder queue history read failed: "+JSON.stringify(ownerQueue.body));
+assert.ok(Array.isArray(ownerQueue.body.jobs),"Reminder queue history must return a jobs array.");
+assert.equal(ownerQueue.body.canRetry,true,"Workspace owner must receive manual retry capability.");
+for(const job of ownerQueue.body.jobs){
+ assert.ok(["pending","processing","completed","cancelled","failed"].includes(job.status),"Reminder queue returned an unknown status.");
+ assert.ok(Array.isArray(job.events),"Every reminder job must include its lifecycle events.");
+}
+const invalidQueueRetry=await api("/api/crm/followup-jobs",owner,{method:"POST",body:{id:"not-a-uuid"}});
+assert.equal(invalidQueueRetry.status,400,"Reminder retry API must reject malformed job ids.");
+const missingQueueRetry=await api("/api/crm/followup-jobs",owner,{method:"POST",body:{id:randomUUID()}});
+assert.equal(missingQueueRetry.status,404,"Reminder retry API must not accept a job outside the active Workspace.");
+
+const operatorQueue=await api("/api/crm/followup-jobs",operator);
+assert.equal(operatorQueue.status,200,"Configured operator reminder history read failed: "+JSON.stringify(operatorQueue.body));
+assert.ok(Array.isArray(operatorQueue.body.jobs),"Operator reminder queue history must return a jobs array.");
+assert.equal(operatorQueue.body.canRetry,operatorList.body.canManage,"Queue retry capability must match the operator's Backend CRM write permission.");
+if(!operatorQueue.body.canRetry){
+ const operatorRetry=await api("/api/crm/followup-jobs",operator,{method:"POST",body:{id:randomUUID()}});
+ assert.equal(operatorRetry.status,403,"An operator without crm.write must not request manual retry.");
+}
+
+console.log("Preview CRM acceptance tests passed: owner profile/detail, identity provenance, linked history payloads, validation, Workspace isolation, operator read/merge permissions and reminder queue authorization.");
