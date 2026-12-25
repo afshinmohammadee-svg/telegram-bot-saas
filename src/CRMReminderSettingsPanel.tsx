@@ -49,6 +49,11 @@ export function CRMReminderSettingsPanel(){
 
  async function save(){
   if(!canManage||saving)return;
+  if(!draft.allDay&&(!draft.windowStart||!draft.windowEnd||draft.windowStart>=draft.windowEnd)){
+   setError("برای پنجره زمانی، ساعت شروع و پایان معتبر با شروع زودتر از پایان وارد کن.");
+   return;
+  }
+  if(!draft.allowedWeekdays.length){setError("حداقل یک روز برای اجرای یادآوری انتخاب کن.");return;}
   setSaving(true);setError("");setNotice("");
   try{
    const response=await fetch("/api/crm/followup-settings",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
