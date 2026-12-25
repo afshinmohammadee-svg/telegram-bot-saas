@@ -2047,12 +2047,6 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
   const result=await pool.query(`WITH orders AS (
        SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at
        FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300
-     ), customers AS (
-       SELECT l.id,COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name,l.updated_at
-       FROM public.crm_leads l
-       LEFT JOIN public.channel_contacts c ON c.id=l.contact_id
-       LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
-       WHERE $2::boolean AND l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500
      ), base AS (
        SELECT features FROM public.app_get_workspace_entitlements($1) LIMIT 1
      ), active_plan AS (
@@ -2065,13 +2059,22 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
      )
      SELECT
        COALESCE((SELECT json_agg(to_jsonb(orders) ORDER BY orders.created_at DESC) FROM orders),'[]'::json) AS orders,
-       COALESCE((SELECT json_agg(json_build_object('id',customers.id,'name',customers.name) ORDER BY customers.updated_at DESC) FROM customers),'[]'::json) AS customers,
        (SELECT features FROM base) AS features,
        (SELECT plan_code='tester' FROM active_plan) AS is_tester
-   `,[workspace.id,canReadCustomers]);
+   `,[workspace.id]);
    const row=result.rows[0]||{};
+   let customers:any[]=[];
+   if(canReadCustomers){
+    const customerResult=await pool.query(`SELECT l.id,
+       COALESCE(c.display_name,NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری') AS name
+       FROM public.crm_leads l
+       LEFT JOIN public.channel_contacts c ON c.id=l.contact_id
+       LEFT JOIN public.bot_visitors v ON v.id=l.visitor_id
+       WHERE l.workspace_id=$1 ORDER BY l.updated_at DESC LIMIT 500`,[workspace.id]);
+    customers=customerResult.rows;
+   }
    const entitlement=row.features?{features:{...(row.features&&typeof row.features==="object"?row.features:{}),isTester:row.is_tester===true}}:null;
-   return json({orders:row.orders||[],customers:row.customers||[],canManage:hasWorkspacePermission(workspace,"orders.manage"),canCreate:hasWorkspacePermission(workspace,"orders.create"),canOrder:hasWorkspaceFeature(entitlement,"orders")});
+   return json({orders:row.orders||[],customers,canManage:hasWorkspacePermission(workspace,"orders.manage"),canCreate:hasWorkspacePermission(workspace,"orders.create"),canOrder:hasWorkspaceFeature(entitlement,"orders")});
  }
  const requestedPermission=request.method==="POST"?"orders.create":request.method==="PUT"?"orders.manage":"orders.read";
  if(!hasWorkspacePermission(workspace,requestedPermission))return json({error:"مجوز انجام این عملیات سفارش برای شما فعال نیست."},403);
