@@ -229,11 +229,9 @@ const ownerOnlyActions = [
   ["/api/storefront/requests", { method: "PUT", body: JSON.stringify({ id: missingId, status: "confirmed" }) }, "Read-only operator must not update storefront requests"],
 ];
 for (const [path, options, label] of ownerOnlyActions) {
-  // Operator integration POST is rejected before request-body processing or side effects;
-  // retry only this authorization probe when Neon briefly returns 503.
-  const response = path === "/api/integrations" && options.method === "POST"
-    ? await apiRetryTransient(path, operatorCookie, options)
-    : await api(path, operatorCookie, options);
+  // Every request in this list is expected to be rejected before any write;
+  // retry transient Neon/Hyperdrive 503s so infrastructure jitter is not mistaken for a permission failure.
+  const response = await apiRetryTransient(path, operatorCookie, options);
   await expectStatus(response, 403, label);
 }
 
