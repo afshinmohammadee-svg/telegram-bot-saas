@@ -2734,6 +2734,16 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
+  // Reject a read-only Workspace member before the heavier workspace resolver.
+  // This keeps an owner-only write denial cheap on the Free Worker CPU budget.
+  if(request.method==="PUT"){
+    const ownership=await pool.query(`SELECT
+      EXISTS(SELECT 1 FROM public.workspace_members WHERE user_id=$1) AS has_membership,
+      EXISTS(SELECT 1 FROM public.workspaces WHERE owner_user_id=$1) AS owns_workspace`,[session.user.id]);
+    if(ownership.rows[0]?.has_membership===true&&ownership.rows[0]?.owns_workspace!==true){
+      return json({error:"فقط مدیر اصلی می‌تواند اطلاعات کسب‌وکار را ویرایش کند."},403);
+    }
+  }
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   const workspaceId=workspace.id;
   if(request.method==="GET"){
