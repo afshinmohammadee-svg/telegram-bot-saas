@@ -5091,7 +5091,7 @@ async function notificationsApi(request: Request, auth: ReturnType<typeof create
     const locked = await client.query(
       `SELECT n.id, n.read_at, n.completed_at, n.dismissed_at,
         n.related_workspace_id AS workspace_id, n.related_entity_id AS lead_id,
-        n.related_due_at AS due_at
+        n.related_due_at::text AS due_at
        FROM public.notifications n
        WHERE n.id = $1 AND n.user_id = $2 AND n.kind = 'crm_followup_due'
        FOR UPDATE`,
