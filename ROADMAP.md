@@ -290,8 +290,11 @@
 - [x] Migrationهای `0039`، `0042` و `0043` روی Neon Preview اعمال و checksum آن‌ها ثبت شده است.
 - [x] سیاست عملیاتی مستقل Workspace شامل pause/resume، timezone، روزها و ساعات مجاز، سقف روزانه، سقف صف و سقف دقیقه‌ای در Migration `0043`، API و UI تکمیل و با آزمون دیتابیسی کنترل‌شده پذیرفته شد.
 - [x] CI پذیرش CRM و سیاست‌های یادآوری در [run 51818697858](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51818697858) موفق شد؛ Build، Deploy Preview، Smoke و همه تست‌های CRM، رزرو، Business Assistant، خدمات و Inbox موفق بودند.
-- [!] اجرای CI پس از commit مستندسازی نقشه‌راه، [run 51819837092](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51819837092)، در تست Inbox متوقف شد: دسترسی فقط‌خواندنی اپراتور به رزروها به‌جای HTTP 200 پاسخ 503 داد. سایر مراحل پیش از آن موفق بودند؛ علت 503 هنوز ریشه‌یابی نشده و نباید این run را موفق تلقی کرد.
-- [ ] در شروع ادامه کار، ابتدا خطای 503 مسیر Read-only operator reservations در `scripts/test-preview-inbox.mjs` (مرحله ۱۵) ریشه‌یابی و رفع شود؛ سپس CI کامل دوباره اجرا شود.
+- [x] ریشه خطای 503 در [run 51819837092](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51819837092) با لاگ Cloudflare مشخص شد: درخواست `GET /api/business-reservations` با `outcome=exceededCpu` و سقف CPU ده میلی‌ثانیه‌ای Worker رایگان متوقف می‌شد؛ مشکل از مجوز اپراتور یا RLS نبود.
+- [x] پاسخ رزروها برای درخواست بدون بازه از ۵۰۰ به ۱۰۰ ردیف و برای بازه تاریخ‌دار از ۱۰۰۰ به ۳۰۰ ردیف محدود شد تا هزینه parse/serialize پاسخ کاهش یابد؛ commit اصلاح `23265b09448224bc0e59811a8eb86e5c82ef88d1`.
+- [x] Build، migration validation، Wrangler dry-run، Deploy Preview و Smoke در [run 51821749327](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51821749327) موفق شدند.
+- [ ] آزمون‌های authenticated همین run هنوز در حال اجرا هستند؛ مرحله Inbox باید پاسخ 200 برای GET اپراتور و 403 برای PUT را تأیید کند. تا پایان این آزمون، رفع کامل خطا را پذیرفته‌شده تلقی نکن.
+- [ ] پس از پذیرش مسیر رزرو، طراحی و پیاده‌سازی سازنده قواعد محدود trigger / condition / action و تأیید انسانی برای اقدامات حساس ادامه یابد.
 - [ ] پس از بسته‌شدن خطای فوق، طراحی و پیاده‌سازی سازنده قواعد محدود trigger / condition / action و تأیید انسانی برای اقدامات حساس ادامه یابد.
 
 ### یافته ممیزی معماری — ۲۴ دسامبر ۲۰۲۶
