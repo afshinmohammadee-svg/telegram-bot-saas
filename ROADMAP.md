@@ -1294,3 +1294,25 @@
 - سازنده قواعد trigger / condition / action
 - تأیید انسانی برای اقدام‌های حساس
 - تاریخچه قابل مشاهده اجرا، retry و خطای نهایی در UI
+
+
+---
+
+## الحاقیه اجرایی ـ تاریخچه صف و تلاش مجدد دستی یادآوری CRM ـ ۲۵ دسامبر ۲۰۲۶
+
+### Migration 0042 ـ ثبت تاریخچه و تلاش مجدد دستی
+
+- [x] فایل `db/migrations/0042_crm_followup_job_history_and_retry.sql` روی شاخه مجاز ثبت شد.
+- [x] جدول append-only رویدادهای صف با محدوده Workspace و رخدادهای ایجاد، claim، retry، تکمیل، لغو، شکست و retry دستی اضافه شد.
+- [x] تابع فهرست صف، وضعیت تلاش‌ها، خطا و تاریخچه را فقط پس از اعتبارسنجی عضویت Workspace ارائه می‌کند؛ دسترسی مستقیم نقش اجرایی به جدول صف و تاریخچه بسته باقی ماند.
+- [x] تابع retry دستی فقط job با وضعیت failed را می‌پذیرد، موعد/مسئول/وضعیت پرونده و Workspace را دوباره اعتبارسنجی می‌کند، شمارنده تلاش را برای چرخه جدید reset می‌کند و actor را در رویداد audit ثبت می‌کند.
+- [x] Migration شماره `0042` روی Neon Preview با checksum مطابق فایل GitHub ثبت شد؛ هیچ تغییری در Neon Main یا Production انجام نشد.
+- [x] آزمون کنترل‌شده چرخه رویدادها: enqueue، claim، retry_scheduled، claim مجدد و completed موفق شد.
+- [x] آزمون retry دستی: ثبت actor، برگشت job ناموفق به pending، رد retry تکراری و رد عضو غیرمجاز موفق شد.
+- [x] تمام fixtureهای این آزمون‌ها پاک شدند؛ تعداد job، event، lead و visitor آزمایشی باقی‌مانده صفر است.
+- [x] CI run [51805346856](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51805346856): Build، Wrangler dry-run، Deploy Preview، Smoke و CRM customer profile/history موفق شدند؛ سایر suiteها هنگام ثبت این الحاقیه در حال اجرا بودند.
+- [ ] تکمیل API احراز هویت‌شده برای خواندن تاریخچه صف و retry دستی؛ کنترل `crm.read` و `crm.write` باید در Backend و برای همان Workspace اعمال شود.
+- [ ] تکمیل UI تاریخچه اجرا، وضعیت retry/خطای نهایی و اقدام retry دستی با تأیید/بازخورد مناسب.
+- [ ] اجرای CI کامل پس از تکمیل API/UI و پذیرش عملیاتی در Preview.
+
+**مرز ثابت:** این صف فقط یادآوری داخل پنل است؛ هیچ پیام Telegram/Bale/Rubika/Instagram یا پیام خارجی دیگری ارسال نمی‌کند. PR #10 همچنان Draft می‌ماند و ادغام/Production خارج از محدوده است.
