@@ -7,8 +7,8 @@ type ReminderSettings={
  allowed_weekdays:number[];daily_limit:number;pending_limit:number;per_minute_limit:number;
  updated_at:string|null;updated_by:string|null;
 };
-const dayOptions=[{value:1,label:"شنبه"},{value:2,label:"یکشنبه"},{value:3,label:"دوشنبه"},{value:4,label:"سه‌شنبه"},{value:5,label:"چهارشنبه"},{value:6,label:"پنجشنبه"},{value:7,label:"جمعه"}];
-// PostgreSQL ISO weekdays use Monday=1; Persian labels are shown in the product's local week order.
+const dayOptions=[{value:6,label:"شنبه"},{value:7,label:"یکشنبه"},{value:1,label:"دوشنبه"},{value:2,label:"سه‌شنبه"},{value:3,label:"چهارشنبه"},{value:4,label:"پنجشنبه"},{value:5,label:"جمعه"}];
+// PostgreSQL ISO weekdays use Monday=1; map Persian Saturday-first labels to ISO weekday numbers.
 const toTime=(value:string|null)=>value?value.slice(0,5):"";
 
 export function CRMReminderSettingsPanel(){
