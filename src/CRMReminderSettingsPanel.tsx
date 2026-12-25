@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {CalendarClock,Check,Clock3,PauseCircle,PlayCircle,Save,ShieldCheck} from "lucide-react";
+import {CalendarClock,Clock3,PauseCircle,PlayCircle,Save,ShieldCheck} from "lucide-react";
 import {PanelError,PanelLoading} from "./PanelStates";
 
 type ReminderSettings={
