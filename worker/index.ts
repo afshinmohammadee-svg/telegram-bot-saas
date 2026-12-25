@@ -5251,6 +5251,12 @@ async function crmFollowupSettingsApi(request: Request, auth: ReturnType<typeof 
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
   const userId = session.user.id;
   const workspace = await accessibleWorkspace(pool, userId, session.user.name || "فضای کاری");
+  const readiness = await pool.query(
+    "SELECT to_regprocedure('public.app_get_crm_followup_reminder_settings(uuid,text)') IS NOT NULL AS ready",
+  );
+  if (readiness.rows[0]?.ready !== true) {
+    return json({ pendingMigration: true, error: "تنظیمات پیشرفته پس از اعمال مهاجرت پایگاه داده فعال می‌شود." }, 503);
+  }
 
   if (request.method === "GET") {
     if (!hasWorkspacePermission(workspace, "crm.read")) {
