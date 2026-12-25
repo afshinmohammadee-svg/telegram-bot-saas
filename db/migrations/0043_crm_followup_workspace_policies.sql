@@ -246,10 +246,6 @@ DECLARE
   active_jobs integer;
   counter_workspace_id uuid;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names z WHERE z.name = policy.timezone) THEN
-    policy.timezone := 'Asia/Tehran';
-  END IF;
-
   IF TG_OP = 'INSERT' THEN
     PERFORM pg_advisory_xact_lock(hashtextextended(NEW.workspace_id::text, 0));
 
@@ -263,6 +259,10 @@ BEGIN
       FROM public.workspaces w WHERE w.id = NEW.workspace_id;
       policy.enabled := true;
       policy.pending_limit := 250;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names z WHERE z.name = policy.timezone) THEN
+      policy.timezone := 'Asia/Tehran';
     END IF;
 
     IF policy.enabled IS DISTINCT FROM true THEN
