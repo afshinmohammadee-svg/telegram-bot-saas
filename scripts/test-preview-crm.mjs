@@ -156,4 +156,40 @@ if(!operatorQueue.body.canRetry){
  assert.equal(operatorRetry.status,403,"An operator without crm.write must not request manual retry.");
 }
 
-console.log("Preview CRM acceptance tests passed: owner profile/detail, identity provenance, linked history payloads, validation, Workspace isolation, operator read/merge permissions and reminder queue authorization.");
+
+const reminderMarker="qa:crm-reminder-lifecycle-v1:";
+const ownerNotifications=await api("/api/notifications",owner);
+assert.equal(ownerNotifications.status,200,"Owner in-app reminder list failed: "+JSON.stringify(ownerNotifications.body));
+const qaReminders=(ownerNotifications.body.notifications||[]).filter(item=>String(item.body||"").includes(reminderMarker));
+const reminderByKind=Object.fromEntries(qaReminders.map(item=>[String(item.body).split(reminderMarker)[1],item]));
+for(const key of ["read","done","cancel"])assert.ok(reminderByKind[key],"Missing controlled Preview reminder fixture: "+key);
+const readReminder=reminderByKind.read;
+const doneReminder=reminderByKind.done;
+const cancelReminder=reminderByKind.cancel;
+
+const foreignRead=await api("/api/notifications",operator,{method:"POST",body:{id:readReminder.id,action:"read"}});
+assert.equal(foreignRead.status,404,"Another Workspace member must not read an owner-only notification.");
+const markRead=await api("/api/notifications",owner,{method:"POST",body:{id:readReminder.id,action:"read"}});
+assert.equal(markRead.status,200,"Owner must be able to mark their reminder as read.");
+const markReadAgain=await api("/api/notifications",owner,{method:"POST",body:{id:readReminder.id,action:"read"}});
+assert.equal(markReadAgain.status,200,"Marking the same reminder as read must be idempotent.");
+const afterRead=await api("/api/notifications",owner);
+assert.ok(afterRead.body.notifications.some(item=>item.id===readReminder.id&&item.read_at),"Read reminder must remain visible and expose read_at.");
+
+const markDone=await api("/api/notifications",owner,{method:"POST",body:{id:doneReminder.id,action:"done"}});
+assert.equal(markDone.status,200,"Owner must be able to complete a due reminder: "+JSON.stringify(markDone.body));
+assert.equal(markDone.body.action,"done");
+const markCancel=await api("/api/notifications",owner,{method:"POST",body:{id:cancelReminder.id,action:"cancel"}});
+assert.equal(markCancel.status,200,"Owner must be able to cancel a due reminder: "+JSON.stringify(markCancel.body));
+assert.equal(markCancel.body.action,"cancel");
+const afterResolve=await api("/api/notifications",owner);
+assert.ok(!afterResolve.body.notifications.some(item=>[doneReminder.id,cancelReminder.id].includes(item.id)),"Completed and cancelled reminders must disappear from the active list.");
+
+for(const reminder of [doneReminder,cancelReminder]){
+ const leadDetail=await api("/api/crm/leads/"+reminder.lead_id,owner);
+ assert.equal(leadDetail.status,200,"Resolved reminder lead detail must remain accessible.");
+ assert.equal(leadDetail.body.lead.next_followup_at,null,"Done/cancel must clear only the matching follow-up date.");
+ assert.ok(leadDetail.body.activities.some(activity=>activity.activity_type==="followup_changed"&&activity.metadata?.notificationId===reminder.id),"Done/cancel must create an actor-attributed CRM activity.");
+}
+
+console.log("Preview CRM acceptance tests passed: owner profile/detail, identity provenance, linked history payloads, validation, Workspace isolation, operator read/merge permissions reminder queue authorization and in-app reminder read/done/cancel lifecycle.");
