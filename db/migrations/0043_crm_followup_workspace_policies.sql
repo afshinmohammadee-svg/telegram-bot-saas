@@ -24,7 +24,8 @@ CREATE TABLE public.crm_followup_reminder_settings (
 );
 
 INSERT INTO public.crm_followup_reminder_settings (workspace_id, timezone)
-SELECT w.id, COALESCE(NULLIF(w.timezone, ''), 'Asia/Tehran')
+SELECT w.id, CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names z WHERE z.name = w.timezone)
+  THEN w.timezone ELSE 'Asia/Tehran' END
 FROM public.workspaces w
 ON CONFLICT (workspace_id) DO NOTHING;
 
@@ -36,7 +37,8 @@ SET search_path = pg_catalog, public
 AS $function$
 BEGIN
   INSERT INTO public.crm_followup_reminder_settings (workspace_id, timezone)
-  VALUES (NEW.id, COALESCE(NULLIF(NEW.timezone, ''), 'Asia/Tehran'))
+  VALUES (NEW.id, CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names z WHERE z.name = NEW.timezone)
+    THEN NEW.timezone ELSE 'Asia/Tehran' END)
   ON CONFLICT (workspace_id) DO NOTHING;
   RETURN NEW;
 END
@@ -244,6 +246,10 @@ DECLARE
   active_jobs integer;
   counter_workspace_id uuid;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names z WHERE z.name = policy.timezone) THEN
+    policy.timezone := 'Asia/Tehran';
+  END IF;
+
   IF TG_OP = 'INSERT' THEN
     PERFORM pg_advisory_xact_lock(hashtextextended(NEW.workspace_id::text, 0));
 
