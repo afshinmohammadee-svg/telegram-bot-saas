@@ -1886,7 +1886,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
           ))
         ORDER BY CASE WHEN $4::boolean THEN r.starts_at END ASC NULLS LAST,
           CASE WHEN NOT $4::boolean THEN r.starts_at END DESC NULLS LAST
-        LIMIT CASE WHEN $4::boolean THEN 1000 ELSE 500 END
+        LIMIT CASE WHEN $4::boolean THEN 300 ELSE 100 END
       ), workspaces AS (
         SELECT w.id,w.name,CASE WHEN w.owner_user_id=$2 THEN 0 ELSE 1 END AS owner_order,w.created_at
         FROM public.workspaces w
