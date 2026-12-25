@@ -241,10 +241,8 @@ AS $function$
 DECLARE
   policy public.crm_followup_reminder_settings%ROWTYPE;
   local_now timestamp;
-  local_day_start timestamptz;
-  daily_claims integer;
-  recent_claims integer;
   active_jobs integer;
+  counter_workspace_id uuid;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     PERFORM pg_advisory_xact_lock(hashtextextended(NEW.workspace_id::text, 0));
