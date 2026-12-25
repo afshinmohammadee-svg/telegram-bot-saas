@@ -2976,3 +2976,9 @@ p,small,label{letter-spacing:-.006em}
  .crm-reminder-save{align-self:stretch}
 }
 @media(prefers-reduced-motion:reduce){.crm-reminder-settings *{scroll-behavior:auto}}
+
+.crm-reminder-migration-pending{display:flex;align-items:flex-start;gap:9px;margin-top:12px;padding:11px;border:1px dashed var(--line);border-radius:9px;background:var(--panel2);color:var(--muted)}
+.crm-reminder-migration-pending>svg{flex:none;margin-top:2px;color:var(--accent)}
+.crm-reminder-migration-pending b,.crm-reminder-migration-pending small{display:block}
+.crm-reminder-migration-pending b{font-size:10px;color:var(--text)}
+.crm-reminder-migration-pending small{margin-top:4px;font-size:9px;line-height:1.9}
