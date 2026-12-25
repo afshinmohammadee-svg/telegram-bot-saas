@@ -14,6 +14,7 @@ const toTime=(value:string|null)=>value?value.slice(0,5):"";
 export function CRMReminderSettingsPanel(){
  const [settings,setSettings]=useState<ReminderSettings|null>(null);
  const [canManage,setCanManage]=useState(false);
+ const [migrationPending,setMigrationPending]=useState(false);
  const [loading,setLoading]=useState(true);
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState("");
@@ -28,7 +29,9 @@ export function CRMReminderSettingsPanel(){
   try{
    const response=await fetch("/api/crm/followup-settings",{credentials:"same-origin",cache:"no-store"});
    const data=await response.json();
+   if(response.status===503&&data.pendingMigration===true){setMigrationPending(true);setSettings(null);return;}
    if(!response.ok)throw new Error(data.error||"دریافت سیاست یادآوری‌ها ناموفق بود.");
+   setMigrationPending(false);
    const s=data.settings as ReminderSettings|null;
    if(!s)throw new Error("تنظیمات Workspace هنوز آماده نیست؛ یک‌بار صفحه را تازه‌سازی کن.");
    setSettings(s);setCanManage(data.canManage===true);
@@ -82,6 +85,7 @@ export function CRMReminderSettingsPanel(){
    </span>
   </div>
   {loading?<PanelLoading label="در حال دریافت سیاست زمان‌بندی…" rows={2}/>:<>
+   {migrationPending&&<div className="crm-reminder-migration-pending"><Clock3 size={16}/><div><b>کنترل‌های پیشرفته در حال آماده‌سازی‌اند</b><small>پس از اعمال مهاجرت ایمن پایگاه داده، تنظیم منطقه زمانی، پنجره اجرا، سهمیه و توقف موقت از همین‌جا فعال می‌شود.</small></div></div>}
    {error&&<PanelError message={error} onRetry={()=>void load()}/>}
    {notice&&<div className="portal-notice">{notice}</div>}
    {settings&&<>
