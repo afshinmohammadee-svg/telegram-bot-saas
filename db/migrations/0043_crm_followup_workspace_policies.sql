@@ -48,6 +48,17 @@ CREATE TRIGGER workspaces_seed_crm_followup_reminder_settings
 AFTER INSERT ON public.workspaces
 FOR EACH ROW EXECUTE FUNCTION public.app_seed_crm_followup_reminder_settings();
 
+CREATE TABLE public.crm_followup_reminder_policy_counters (
+  workspace_id uuid PRIMARY KEY REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  local_day date NOT NULL,
+  daily_claims integer NOT NULL DEFAULT 0 CHECK (daily_claims >= 0),
+  minute_bucket timestamptz NOT NULL,
+  minute_claims integer NOT NULL DEFAULT 0 CHECK (minute_claims >= 0),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+REVOKE ALL ON TABLE public.crm_followup_reminder_policy_counters FROM PUBLIC, app_preview_runtime;
+
 REVOKE ALL ON TABLE public.crm_followup_reminder_settings FROM PUBLIC, app_preview_runtime;
 
 CREATE OR REPLACE FUNCTION public.app_get_crm_followup_reminder_settings(
@@ -300,25 +311,39 @@ BEGIN
       RETURN NULL;
     END IF;
 
-    local_day_start := date_trunc('day', local_now) AT TIME ZONE COALESCE(NULLIF(policy.timezone,''), 'Asia/Tehran');
+    -- Atomically consume one per-workspace daily and per-minute slot.
+    -- The advisory lock above serializes concurrent scheduler ticks for this Workspace.
+    INSERT INTO public.crm_followup_reminder_policy_counters AS current_counter
+      (workspace_id, local_day, daily_claims, minute_bucket, minute_claims, updated_at)
+    VALUES (
+      NEW.workspace_id,
+      (local_now)::date,
+      1,
+      date_trunc('minute', now()),
+      1,
+      now()
+    )
+    ON CONFLICT (workspace_id) DO UPDATE SET
+      local_day = EXCLUDED.local_day,
+      daily_claims = CASE
+        WHEN current_counter.local_day = EXCLUDED.local_day THEN current_counter.daily_claims + 1
+        ELSE 1
+      END,
+      minute_bucket = EXCLUDED.minute_bucket,
+      minute_claims = CASE
+        WHEN current_counter.minute_bucket = EXCLUDED.minute_bucket THEN current_counter.minute_claims + 1
+        ELSE 1
+      END,
+      updated_at = now()
+    WHERE
+      (current_counter.local_day IS DISTINCT FROM EXCLUDED.local_day
+        OR current_counter.daily_claims < COALESCE(policy.daily_limit, 100))
+      AND
+      (current_counter.minute_bucket IS DISTINCT FROM EXCLUDED.minute_bucket
+        OR current_counter.minute_claims < COALESCE(policy.per_minute_limit, 5))
+    RETURNING workspace_id INTO counter_workspace_id;
 
-    SELECT count(*)::integer INTO daily_claims
-    FROM public.crm_followup_reminder_job_events e
-    WHERE e.workspace_id = NEW.workspace_id
-      AND e.event_type = 'claimed'
-      AND e.created_at >= local_day_start;
-
-    IF daily_claims >= COALESCE(policy.daily_limit, 100) THEN
-      RETURN NULL;
-    END IF;
-
-    SELECT count(*)::integer INTO recent_claims
-    FROM public.crm_followup_reminder_job_events e
-    WHERE e.workspace_id = NEW.workspace_id
-      AND e.event_type = 'claimed'
-      AND e.created_at >= now() - interval '1 minute';
-
-    IF recent_claims >= COALESCE(policy.per_minute_limit, 5) THEN
+    IF counter_workspace_id IS NULL THEN
       RETURN NULL;
     END IF;
   END IF;
