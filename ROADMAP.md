@@ -1335,11 +1335,16 @@
 - [x] حالت انتظار برای مهاجرت دیتابیس در UI/API در نظر گرفته شد تا قبل از اعمال Migration، پنل خطای مبهم ندهد.
 - [x] تست‌های Preview برای خواندن تنظیمات، اعتبارسنجی پنجره زمانی و مرز دسترسی اپراتور اضافه شدند.
 
-### موارد باز برای پذیرش
+### نتیجه پذیرش نهایی ـ ۲۵ دسامبر ۲۰۲۶
 
-- [ ] Migration 0043 هنوز روی Neon Preview اعمال نشده است؛ اجرای آن نیازمند تأیید صریح مالک برای هدف cloudflare-preview است.
-- [ ] آزمون دیتابیسی کنترل‌شده برای pause/resume، منطقه زمانی، پنجره مجاز، روزهای هفته، سقف روزانه، سقف دقیقه‌ای و حداکثر صف پس از اعمال Migration باقی است.
-- [ ] Build، Deploy Preview و تست API پس از آماده‌شدن schema باید روی یک HEAD نهایی اجرا و تأیید شوند.
-- [ ] pause یک اجرای درحال‌پردازش را قطع نمی‌کند؛ فقط enqueue/claim جدید را متوقف می‌کند. این رفتار graceful در UI توضیح داده شده است.
+- [x] Migration `0043` روی Neon Preview، پروژه `purple-tooth-24886188` و شاخه `br-twilight-field-bhaplln6` (`cloudflare-preview`) اعمال شد؛ checksum دیتابیس با فایل مهاجرت ثبت‌شده در شاخه تطبیق دارد.
+- [x] برای هر ۱۰ Workspace موجود، دقیقاً یک ردیف تنظیمات ایجاد شد؛ هیچ Workspace بدون policy باقی نماند.
+- [x] آزمون دیتابیسی کنترل‌شده pause/resume، timezone، روزهای مجاز، پنجره زمانی، سقف روزانه، سقف دقیقه‌ای و pending cap موفق شد.
+- [x] آزمون API تنظیمات برای مالک و اپراتور موفق شد؛ دسترسی مستقیم Runtime به جدول تنظیمات و شمارنده‌ها بسته باقی ماند.
+- [x] رفتار graceful pause تأیید شد: کار درحال‌پردازش قطع نمی‌شود و فقط enqueue/claim جدید متوقف می‌شود.
+- [x] CI نهایی [run 51818697858](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51818697858) موفق شد: Build، migration validation، Wrangler dry-run، Deploy Preview، Smoke، CRM/history/reminder lifecycle، رزرو عمومی و جلوگیری از تداخل، Business Assistant، خدمات/گزارش هفتگی/رزرو دستی و تمام آزمون‌های Inbox/permission موفق شدند.
+- [x] آزمون واقعی مسیر owner-only برای اپراتور، پس از کشف CPU limit در Worker، اصلاح شد؛ درخواست `PUT /api/business-data` در Preview اکنون با `403` پاسخ می‌دهد و دیگر `503 exceededCpu` تولید نمی‌کند.
+- [x] تمام fixtureهای اعلان/lead/job/counter که برای پذیرش این بخش ساخته شده بودند پاک شدند؛ تنظیمات Workspace به حالت عادی فعال برگشتند.
+- [x] مرحله ارسال پیام Telegram طبق سیاست پروژه همچنان `skipped` است؛ هیچ پیام خارجی در این پذیرش ارسال نشد.
 
-**مرز ثابت:** این قابلیت فقط صف یادآوری داخلی CRM را کنترل می‌کند و هیچ پیام خارجی ارسال نمی‌کند. فقط شاخه redesign/role-separated-panels، Cloudflare Preview و Neon Preview مجاز هستند؛ PR #10 همچنان Draft می‌ماند.
+**مرز ثابت:** این قابلیت فقط صف یادآوری داخلی CRM را کنترل می‌کند و هیچ پیام خارجی ارسال نمی‌کند. فقط شاخه `redesign/role-separated-panels`، Cloudflare Preview و Neon Preview مجاز هستند؛ PR #10 همچنان Draft است و هیچ Merge یا تغییر Production/Neon Main انجام نشده است.
