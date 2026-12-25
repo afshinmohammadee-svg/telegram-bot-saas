@@ -5291,11 +5291,14 @@ async function crmFollowupSettingsApi(request: Request, auth: ReturnType<typeof 
   const windowStart = timeValue(body.windowStart);
   const windowEnd = timeValue(body.windowEnd);
   const weekdays = Array.isArray(body.allowedWeekdays) ? [...new Set(body.allowedWeekdays)] : [];
+  let timezoneValid = false;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: timezone }).format(new Date()); timezoneValid = true; }
+  catch { timezoneValid = false; }
   const dailyLimit = Number(body.dailyLimit);
   const pendingLimit = Number(body.pendingLimit);
   const perMinuteLimit = Number(body.perMinuteLimit);
 
-  if (typeof enabled !== "boolean" || !timezone || timezone.length > 80
+  if (typeof enabled !== "boolean" || !timezone || !timezoneValid || timezone.length > 80
     || windowStart === undefined || windowEnd === undefined
     || ((windowStart === null) !== (windowEnd === null))
     || (windowStart !== null && windowEnd !== null && windowStart >= windowEnd)
