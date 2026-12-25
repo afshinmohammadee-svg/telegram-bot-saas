@@ -178,10 +178,10 @@ assert.ok(afterRead.body.notifications.some(item=>item.id===readReminder.id&&ite
 
 const markDone=await api("/api/notifications",owner,{method:"POST",body:{id:doneReminder.id,action:"done"}});
 assert.equal(markDone.status,200,"Owner must be able to complete a due reminder: "+JSON.stringify(markDone.body));
-assert.equal(markDone.body.action,"done");
+assert.equal(markDone.body.action,"done","Done reminder response mismatch: "+JSON.stringify(markDone.body));
 const markCancel=await api("/api/notifications",owner,{method:"POST",body:{id:cancelReminder.id,action:"cancel"}});
 assert.equal(markCancel.status,200,"Owner must be able to cancel a due reminder: "+JSON.stringify(markCancel.body));
-assert.equal(markCancel.body.action,"cancel");
+assert.equal(markCancel.body.action,"cancel","Cancel reminder response mismatch: "+JSON.stringify(markCancel.body));
 const afterResolve=await api("/api/notifications",owner);
 assert.ok(!afterResolve.body.notifications.some(item=>[doneReminder.id,cancelReminder.id].includes(item.id)),"Completed and cancelled reminders must disappear from the active list.");
 
