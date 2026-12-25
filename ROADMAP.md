@@ -1217,7 +1217,7 @@
 
 ### آخرین وضعیت شاخه و محیط
 
-- آخرین Commit کد و تست: [7041020](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/704102048619685eb1c3b0086371802cfa941392).
+- آخرین Commit کد و Migration: [5001e16](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/5001e1671a11cf821baded6d97af24498cd1c4c5)؛ آخرین Commit مستندات: [6ece3f7](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/6ece3f711ca4fc3713d69260c68311399ef19cd7).
 - شاخه: redesign/role-separated-panels؛ PR #10 همچنان Draft و Merge نشده است.
 - فقط Cloudflare Preview و Neon Preview تغییر کرده‌اند؛ Production، Neon Main و main دست‌نخورده‌اند.
 - آدرس Preview: https://hirapp.loc.cc
@@ -1282,9 +1282,9 @@
 - [x] نقش `app_preview_runtime` مجوز اجرای دو تابع صف را دارد و دسترسی مستقیم به جدول صف ندارد.
 - [x] claim در Preview بدون job سررسیدشده اجرا شد و نتیجه خالی داد؛ تابع پردازش نیز ورودی فاقد lease معتبر را با `lease_lost` رد کرد.
 - [x] CI run [51667615309](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51667615309) روی HEAD شاخه با نتیجه success پایان یافت: Build، Wrangler dry-run، Deploy Preview، Smoke، تست CRM/history، رزرو عمومی و جلوگیری از تداخل، Business Assistant، خدمات/گزارش هفتگی/رزرو دستی و مجوزهای Inbox همگی موفق شدند؛ تست ارسال پیام Telegram طبق سیاست پروژه skipped ماند.
-- [ ] آزمون fault-injection برای شکست موقت/دائمی، backoff، انقضای lease، تصاحب مجدد، تغییر موعد و idempotency با fixture آزمایشی و cleanup کنترل‌شده باقی است.
+- [x] آزمون fault-injection برای شکست موقت/دائمی، backoff، انقضای lease، تصاحب مجدد، تغییر موعد و idempotency با fixture آزمایشی و cleanup کنترل‌شده موفق شد؛ داده‌های QA در پایان پاک شدند.
 - [ ] مسیر موفق End-to-End خواندن/انجام/لغو با اعلان آزمایشی کنترل‌شده و rollback کامل هنوز شاهد مستقل ندارد.
-- [ ] نمایش وضعیت تلاش مجدد/شکست نهایی و امکان retry دستی در پنل هنوز انجام نشده است.
+- [~] زیرساخت DB برای تاریخچه، نمایش وضعیت retry/شکست و درخواست retry دستی در Migration 0042 آماده و آزمون شد؛ API احراز هویت‌شده و UI مدیریتی هنوز باقی است.
 
 ### کارهای باقی‌مانده مرحله ۵
 
