@@ -5245,6 +5245,70 @@ async function crmFollowupJobsApi(request: Request, auth: ReturnType<typeof crea
   return json({ success: true, outcome });
 }
 
+
+async function crmFollowupSettingsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session = await getSessionWithRetry(request, auth);
+  if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const userId = session.user.id;
+  const workspace = await accessibleWorkspace(pool, userId, session.user.name || "فضای کاری");
+
+  if (request.method === "GET") {
+    if (!hasWorkspacePermission(workspace, "crm.read")) {
+      return json({ error: "مجوز مشاهده تنظیمات پیگیری CRM برای شما فعال نیست." }, 403);
+    }
+    const result = await pool.query(
+      "SELECT * FROM public.app_get_crm_followup_reminder_settings($1::uuid, $2::text)",
+      [workspace.id, userId],
+    );
+    return json({
+      settings: result.rows[0] || null,
+      canManage: hasWorkspacePermission(workspace, "crm.write"),
+    });
+  }
+
+  if (request.method !== "POST") return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
+  if (!hasWorkspacePermission(workspace, "crm.write")) {
+    return json({ error: "برای تغییر سیاست یادآوری‌ها به مجوز مدیریت CRM نیاز داری." }, 403);
+  }
+
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; }
+  catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
+
+  const enabled = body.enabled;
+  const timezone = typeof body.timezone === "string" ? body.timezone.trim() : "";
+  const timeValue = (value: unknown) => {
+    if (value === null || value === "") return null;
+    if (typeof value !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return undefined;
+    return value;
+  };
+  const windowStart = timeValue(body.windowStart);
+  const windowEnd = timeValue(body.windowEnd);
+  const weekdays = Array.isArray(body.allowedWeekdays) ? [...new Set(body.allowedWeekdays)] : [];
+  const dailyLimit = Number(body.dailyLimit);
+  const pendingLimit = Number(body.pendingLimit);
+  const perMinuteLimit = Number(body.perMinuteLimit);
+
+  if (typeof enabled !== "boolean" || !timezone || timezone.length > 80
+    || windowStart === undefined || windowEnd === undefined
+    || ((windowStart === null) !== (windowEnd === null))
+    || (windowStart !== null && windowEnd !== null && windowStart >= windowEnd)
+    || weekdays.length < 1 || weekdays.length > 7
+    || weekdays.some(day => !Number.isInteger(day) || Number(day) < 1 || Number(day) > 7)
+    || !Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 1000
+    || !Number.isInteger(pendingLimit) || pendingLimit < 10 || pendingLimit > 5000
+    || !Number.isInteger(perMinuteLimit) || perMinuteLimit < 1 || perMinuteLimit > 20) {
+    return json({ error: "تنظیمات نامعتبر است؛ منطقه زمانی، روزها، ساعت شروع/پایان و محدودیت‌ها را بررسی کن." }, 400);
+  }
+
+  const result = await pool.query(
+    "SELECT * FROM public.app_update_crm_followup_reminder_settings(" +
+      "$1::uuid,$2::text,$3::boolean,$4::text,$5::time,$6::time,$7::smallint[],$8::integer,$9::integer,$10::integer)",
+    [workspace.id, userId, enabled, timezone, windowStart, windowEnd, weekdays, dailyLimit, pendingLimit, perMinuteLimit],
+  );
+  return json({ success: true, settings: result.rows[0] || null });
+}
+
 export default {
   async scheduled(_controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
     if (env.DEPLOY_ENV !== "preview") return;
@@ -5323,6 +5387,10 @@ export default {
       if (url.pathname === "/api/crm/followup-jobs" && ["GET", "POST"].includes(request.method)) {
         const { auth, pool } = runtime();
         return await crmFollowupJobsApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/crm/followup-settings" && ["GET", "POST"].includes(request.method)) {
+        const { auth, pool } = runtime();
+        return await crmFollowupSettingsApi(request, auth, pool);
       }
       if (url.pathname === "/api/overview" && request.method === "GET") {
         const { auth, pool } = runtime();
