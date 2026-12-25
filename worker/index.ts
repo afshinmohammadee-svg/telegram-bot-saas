@@ -5171,6 +5171,62 @@ async function notificationsApi(request: Request, auth: ReturnType<typeof create
   }
 }
 
+
+async function crmFollowupJobsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
+  const session = await getSessionWithRetry(request, auth);
+  if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const userId = session.user.id;
+  const workspace = await accessibleWorkspace(pool, userId, session.user.name || "فضای کاری");
+
+  if (request.method === "GET") {
+    if (!hasWorkspacePermission(workspace, "crm.read")) {
+      return json({ error: "مجوز مشاهده تاریخچه پیگیری‌های CRM برای شما فعال نیست." }, 403);
+    }
+    const result = await pool.query(
+      "SELECT jobs.*, COALESCE(NULLIF(l.display_name_override, ''), NULLIF(l.source_display_name, ''), 'مشتری') AS lead_name " +
+      "FROM public.app_list_crm_followup_reminder_jobs($1::uuid, $2::text, $3::integer) jobs " +
+      "LEFT JOIN public.crm_leads l ON l.id = jobs.crm_lead_id AND l.workspace_id = $1 " +
+      "ORDER BY jobs.updated_at DESC, jobs.job_id DESC",
+      [workspace.id, userId, 50],
+    );
+    return json({
+      jobs: result.rows,
+      canRetry: hasWorkspacePermission(workspace, "crm.write"),
+    });
+  }
+
+  if (request.method !== "POST") return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
+  if (!hasWorkspacePermission(workspace, "crm.write")) {
+    return json({ error: "برای تلاش مجدد به مجوز مدیریت CRM نیاز داری." }, 403);
+  }
+
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; }
+  catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
+
+  const jobId = typeof body.id === "string" ? body.id : "";
+  if (!/^[0-9a-f-]{36}$/i.test(jobId)) {
+    return json({ error: "شناسه اجرای صف معتبر نیست." }, 400);
+  }
+
+  const result = await pool.query(
+    "SELECT public.app_request_crm_followup_job_retry($1::uuid, $2::text) AS outcome",
+    [jobId, userId],
+  );
+  const outcome = result.rows[0]?.outcome as Record<string, unknown> | undefined;
+  if (outcome?.status === "not_found") return json({ error: "اجرای موردنظر پیدا نشد." }, 404);
+  if (outcome?.status === "stale") {
+    return json({ error: "موعد یا مسئول این پیگیری تغییر کرده است؛ برای جلوگیری از اجرای یادآوری قدیمی، تلاش مجدد مجاز نیست." }, 409);
+  }
+  if (outcome?.status === "not_retryable") {
+    return json({ error: "فقط اجرای ناموفق نهایی را می‌توان دوباره به صف فرستاد." }, 409);
+  }
+  if (outcome?.status !== "queued") {
+    return json({ error: "ثبت درخواست تلاش مجدد انجام نشد." }, 409);
+  }
+  return json({ success: true, outcome });
+}
+
 export default {
   async scheduled(_controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
     if (env.DEPLOY_ENV !== "preview") return;
@@ -5245,6 +5301,10 @@ export default {
       if (url.pathname === "/api/notifications" && ["GET", "POST"].includes(request.method)) {
         const { auth, pool } = runtime();
         return await notificationsApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/crm/followup-jobs" && ["GET", "POST"].includes(request.method)) {
+        const { auth, pool } = runtime();
+        return await crmFollowupJobsApi(request, auth, pool);
       }
       if (url.pathname === "/api/overview" && request.method === "GET") {
         const { auth, pool } = runtime();
