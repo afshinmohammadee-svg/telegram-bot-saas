@@ -247,7 +247,9 @@ DECLARE
   counter_workspace_id uuid;
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.workspace_id::text, 0));
+    IF NOT pg_try_advisory_xact_lock(hashtextextended(NEW.workspace_id::text, 0)) THEN
+      RETURN NULL;
+    END IF;
 
     SELECT * INTO policy
     FROM public.crm_followup_reminder_settings s
@@ -283,7 +285,9 @@ BEGIN
 
   IF NEW.status = 'processing'
     AND (OLD.status IS DISTINCT FROM NEW.status OR NEW.attempts > OLD.attempts) THEN
-    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.workspace_id::text, 0));
+    IF NOT pg_try_advisory_xact_lock(hashtextextended(NEW.workspace_id::text, 0)) THEN
+      RETURN NULL;
+    END IF;
 
     SELECT * INTO policy
     FROM public.crm_followup_reminder_settings s
