@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from "react";
 import {Users,Search,RefreshCw,Save,CalendarClock,MessageCircle,Filter,Mail,Phone,Building2,UserRound,Link2,ClipboardList,ShoppingBag,CalendarDays,History,StickyNote,Merge} from "lucide-react";
 import {PanelEmpty,PanelError,PanelLoading} from "./PanelStates";
 import {CRMReminderQueuePanel} from "./CRMReminderQueuePanel";
+import {CRMReminderSettingsPanel} from "./CRMReminderSettingsPanel";
 
 type Lead={
  id:string;display_name:string;display_name_override?:string|null;username:string|null;channel:string;last_seen_at:string|null;
@@ -114,6 +115,7 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
    <span className="portal-data-count"><Users size={15}/>{leads.length.toLocaleString("fa-IR")} مشتری</span>
    <button className="business-edit" onClick={()=>void load()} disabled={loading}><RefreshCw size={14}/> تازه‌سازی</button></div>
   {notice&&<div className="portal-notice">{notice}</div>}{error&&<PanelError message={error} onRetry={()=>void load()}/>}
+  <CRMReminderSettingsPanel/>
   <CRMReminderQueuePanel/>
   <div className="crm-workspace">
    <div className="crm-list">
