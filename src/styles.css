@@ -2866,3 +2866,60 @@ p,small,label{letter-spacing:-.006em}
 .portal-workbench-row-actions button:focus-visible{outline:2px solid var(--portal-accent);outline-offset:2px}
 @media(max-width:720px){.portal-workbench-row-wrap{gap:5px}.portal-workbench-row-wrap .portal-workbench-row{gap:6px;padding:9px 0}.portal-workbench-row-actions{gap:3px}.portal-workbench-row-actions button{width:29px;height:29px;border-radius:8px}}
 @media(prefers-reduced-motion:reduce){.portal-workbench-row-actions button{transition:none}}
+
+
+/* CRM reminder queue: operational history and safe manual retry. */
+.crm-reminder-queue{margin:0 0 16px;padding:14px;border:1px solid var(--line);border-radius:13px;background:var(--panel);min-width:0}
+.crm-reminder-queue-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.crm-reminder-queue-head>div{min-width:0}
+.crm-reminder-queue-head h4{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;color:var(--text)}
+.crm-reminder-queue-head h4 svg{color:var(--accent);flex:none}
+.crm-reminder-queue-head p{margin:5px 0 0;color:var(--muted);font-size:10px;line-height:1.8}
+.crm-reminder-queue-head>.business-edit{flex:none}
+.crm-reminder-stats{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.crm-reminder-stats>span{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--muted);font-size:10px}
+.crm-reminder-stats>span svg{color:var(--accent)}
+.crm-reminder-stats>span.is-warning svg{color:#d97706}
+.crm-reminder-job-list{display:grid;gap:8px}
+.crm-reminder-job{min-width:0;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.crm-reminder-job-main{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.crm-reminder-job-title{min-width:0}
+.crm-reminder-job-title>b,.crm-reminder-job-title>small{display:block;overflow-wrap:anywhere}
+.crm-reminder-job-title>b{font-size:11px;color:var(--text)}
+.crm-reminder-job-title>small{margin-top:4px;color:var(--muted);font-size:10px}
+.crm-reminder-status{display:inline-flex;align-items:center;flex:none;padding:4px 8px;border:1px solid var(--line);border-radius:999px;font-size:9px;color:var(--muted);background:var(--panel)}
+.crm-reminder-status.status-completed{color:#15803d;border-color:#86c99b;background:color-mix(in srgb,#16a34a 8%,var(--panel))}
+.crm-reminder-status.status-failed{color:#b45309;border-color:#e9bd7a;background:color-mix(in srgb,#d97706 9%,var(--panel))}
+.crm-reminder-status.status-processing{color:var(--accent);border-color:var(--accent);background:var(--panel)}
+.crm-reminder-job-meta{display:flex;flex-wrap:wrap;gap:6px 13px;margin-top:8px;color:var(--muted);font-size:9px}
+.crm-reminder-job-error{display:flex;align-items:flex-start;gap:6px;margin-top:9px;padding:8px;border:1px solid color-mix(in srgb,#dc2626 22%,var(--line));border-radius:8px;background:color-mix(in srgb,#dc2626 5%,var(--panel));color:var(--text);font-size:10px;line-height:1.8;overflow-wrap:anywhere}
+.crm-reminder-job-error svg{flex:none;margin-top:2px;color:#dc2626}
+.crm-reminder-job-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px}
+.crm-reminder-job-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--muted);font:inherit;font-size:10px;cursor:pointer}
+.crm-reminder-job-actions button:disabled{opacity:.5;cursor:wait}
+.crm-reminder-job-actions .crm-reminder-retry{border-color:var(--accent);background:var(--accent);color:white;font-weight:600}
+.crm-reminder-job-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.crm-reminder-history-toggle svg{transition:transform .18s ease}
+.crm-reminder-history-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.crm-reminder-event-list{display:grid;gap:0;list-style:none;margin:10px 0 0;padding:9px 0 0;border-top:1px solid var(--line)}
+.crm-reminder-event-list li{position:relative;display:flex;gap:9px;padding:0 0 11px;min-width:0}
+.crm-reminder-event-list li:last-child{padding-bottom:0}
+.crm-reminder-event-dot{width:8px;height:8px;flex:none;margin-top:5px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 3px var(--panel)}
+.crm-reminder-event-dot.event-completed{background:#16a34a}
+.crm-reminder-event-dot.event-failed{background:#dc2626}
+.crm-reminder-event-dot.event-manual_retry_requested,.crm-reminder-event-dot.event-retry_scheduled{background:#d97706}
+.crm-reminder-event-list li>div{min-width:0}
+.crm-reminder-event-list b,.crm-reminder-event-list small{display:block}
+.crm-reminder-event-list b{font-size:10px;color:var(--text)}
+.crm-reminder-event-list small{margin-top:3px;color:var(--muted);font-size:9px}
+.crm-reminder-event-list p{margin:4px 0 0;color:var(--muted);font-size:9px;line-height:1.8;overflow-wrap:anywhere}
+.crm-reminder-queue-hint{margin:10px 0 0;color:var(--muted);font-size:9px;line-height:1.9}
+@media(max-width:620px){
+ .crm-reminder-queue{padding:11px}
+ .crm-reminder-queue-head{align-items:flex-start}
+ .crm-reminder-queue-head>.business-edit{padding:7px 8px;font-size:10px}
+ .crm-reminder-job-main{align-items:flex-start}
+ .crm-reminder-job-actions{align-items:stretch}
+ .crm-reminder-job-actions button{min-height:36px}
+}
+@media(prefers-reduced-motion:reduce){.crm-reminder-history-toggle svg{transition:none}}
