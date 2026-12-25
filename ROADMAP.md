@@ -1217,7 +1217,7 @@
 
 ### آخرین وضعیت شاخه و محیط
 
-- آخرین Commit کد و Migration: [5001e16](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/5001e1671a11cf821baded6d97af24498cd1c4c5)؛ آخرین Commit مستندات: [6ece3f7](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/6ece3f711ca4fc3713d69260c68311399ef19cd7).
+- آخرین Commit کد: [bd89d9a](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/bd89d9aa626b9aed368b49d5c5b566062d4166c7).
 - شاخه: redesign/role-separated-panels؛ PR #10 همچنان Draft و Merge نشده است.
 - فقط Cloudflare Preview و Neon Preview تغییر کرده‌اند؛ Production، Neon Main و main دست‌نخورده‌اند.
 - آدرس Preview: https://hirapp.loc.cc
@@ -1243,8 +1243,8 @@
 ### وضعیت Migration و محیط
 
 - [x] Migration شماره `0038` روی Neon Preview (`purple-tooth-24886188` / branch `br-twilight-field-bhaplln6`) اعمال و checksum در `schema_migrations` ثبت شد.
-- [ ] Build، Deploy و تست‌های CI مربوط به این تغییر هنوز باید روی HEAD نهایی اجرا شوند.
-- [ ] مسیر موفق واقعی خواندن/انجام/لغو با اعلان آزمایشی کنترل‌شده و rollback کامل، پس از استقرار بررسی شود.
+- [x] Build، Deploy و همه تست‌های CI روی HEAD نهایی موفق شدند؛ [CI run 51811706938](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51811706938).
+- [x] مسیر واقعی خواندن/انجام/لغو با سه اعلان آزمایشی کنترل‌شده، بررسی مرز کاربر و ثبت activity در CI run `51811706938` موفق شد؛ همه اعلان‌ها، activityها و موعدهای آزمایشی پس از تست پاک/بازیابی شدند.
 - هیچ تغییری در Neon Main، Production Worker یا شاخه `main` انجام نشده است.
 - هیچ پیام واقعی به مشتری یا کانال خارجی ارسال نشده است.
 
@@ -1283,8 +1283,8 @@
 - [x] claim در Preview بدون job سررسیدشده اجرا شد و نتیجه خالی داد؛ تابع پردازش نیز ورودی فاقد lease معتبر را با `lease_lost` رد کرد.
 - [x] CI run [51667615309](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51667615309) روی HEAD شاخه با نتیجه success پایان یافت: Build، Wrangler dry-run، Deploy Preview، Smoke، تست CRM/history، رزرو عمومی و جلوگیری از تداخل، Business Assistant، خدمات/گزارش هفتگی/رزرو دستی و مجوزهای Inbox همگی موفق شدند؛ تست ارسال پیام Telegram طبق سیاست پروژه skipped ماند.
 - [x] آزمون fault-injection برای شکست موقت/دائمی، backoff، انقضای lease، تصاحب مجدد، تغییر موعد و idempotency با fixture آزمایشی و cleanup کنترل‌شده موفق شد؛ داده‌های QA در پایان پاک شدند.
-- [ ] مسیر موفق End-to-End خواندن/انجام/لغو با اعلان آزمایشی کنترل‌شده و rollback کامل هنوز شاهد مستقل ندارد.
-- [~] زیرساخت DB برای تاریخچه، نمایش وضعیت retry/شکست و درخواست retry دستی در Migration 0042 آماده و آزمون شد؛ API احراز هویت‌شده و UI مدیریتی هنوز باقی است.
+- [x] مسیر End-to-End خواندن/انجام/لغو با اعلان آزمایشی کنترل‌شده و کنترل دسترسی کاربر دیگر در [CI run 51811706938](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51811706938) تأیید شد؛ داده‌های QA در پایان پاک شدند.
+- [x] Migration 0042، API احراز هویت‌شده تاریخچه/retry و UI مدیریتی در CRM تکمیل و در Preview مستقر شد؛ مجوزهای `crm.read` و `crm.write` در Backend و همان Workspace بررسی می‌شوند.
 
 ### کارهای باقی‌مانده مرحله ۵
 
@@ -1293,7 +1293,7 @@
 - توقف موقت/فعال‌سازی مجدد یادآوری‌ها
 - سازنده قواعد trigger / condition / action
 - تأیید انسانی برای اقدام‌های حساس
-- تاریخچه قابل مشاهده اجرا، retry و خطای نهایی در UI
+- تاریخچه قابل مشاهده اجرا، retry و خطای نهایی در UI (تکمیل شد)
 
 
 ---
@@ -1310,9 +1310,10 @@
 - [x] آزمون کنترل‌شده چرخه رویدادها: enqueue، claim، retry_scheduled، claim مجدد و completed موفق شد.
 - [x] آزمون retry دستی: ثبت actor، برگشت job ناموفق به pending، رد retry تکراری و رد عضو غیرمجاز موفق شد.
 - [x] تمام fixtureهای این آزمون‌ها پاک شدند؛ تعداد job، event، lead و visitor آزمایشی باقی‌مانده صفر است.
-- [x] CI run [51805346856](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51805346856): Build، Wrangler dry-run، Deploy Preview، Smoke و CRM customer profile/history موفق شدند؛ سایر suiteها هنگام ثبت این الحاقیه در حال اجرا بودند.
-- [ ] تکمیل API احراز هویت‌شده برای خواندن تاریخچه صف و retry دستی؛ کنترل `crm.read` و `crm.write` باید در Backend و برای همان Workspace اعمال شود.
-- [ ] تکمیل UI تاریخچه اجرا، وضعیت retry/خطای نهایی و اقدام retry دستی با تأیید/بازخورد مناسب.
-- [ ] اجرای CI کامل پس از تکمیل API/UI و پذیرش عملیاتی در Preview.
+- [x] ممیزی CPU با telemetry کلادفلر: دو پاسخ 503 از نوع `exceededCpu` در مسیرهای setup-progress و ai/settings شناسایی شد؛ resolver مالک در setup-progress سبک شد و queryهای AI settings/decision usage ادغام شدند. در اجرای نهایی، مسیرهای مربوطه 200 دادند و رخداد `exceededCpu` در بازه پذیرش مشاهده نشد.
+- [x] CI run [51811706938](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51811706938) روی HEAD نهایی: Build، migration validation، Wrangler dry-run، Deploy Preview، Smoke، CRM، رزرو عمومی، Business Assistant، خدمات/گزارش هفتگی/رزرو دستی و Inbox همگی موفق شدند؛ ارسال پیام واقعی Telegram طبق سیاست پروژه skipped ماند.
+- [x] API احراز هویت‌شده `GET/POST /api/crm/followup-jobs` با کنترل `crm.read` و `crm.write` در Backend و محدوده همان Workspace تکمیل شد.
+- [x] UI `CRMReminderQueuePanel` برای وضعیت صف، تعداد تلاش، خطای آخر، زمان retry، تاریخچه رویدادها و retry دستیِ شکست نهایی با تأیید کاربر تکمیل شد.
+- [x] CI کامل پس از تکمیل API/UI در [run 51811706938](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/51811706938) موفق شد؛ Preview روی HEAD نهایی منتشر شد.
 
 **مرز ثابت:** این صف فقط یادآوری داخل پنل است؛ هیچ پیام Telegram/Bale/Rubika/Instagram یا پیام خارجی دیگری ارسال نمی‌کند. PR #10 همچنان Draft می‌ماند و ادغام/Production خارج از محدوده است.
