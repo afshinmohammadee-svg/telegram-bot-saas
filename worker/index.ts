@@ -1995,7 +1995,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,$4,$5::jsonb)",[workspaceId,id,session.user.id,decision==="approved"?"deposit_approved":"deposit_rejected",JSON.stringify({note:reviewNote,previousStatus:current.rows[0].status,nextStatus})]);
     if(current.rows[0].crm_lead_id&&hasWorkspacePermission(workspace,"crm.write"))await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'reservation_status_changed','بررسی بیعانه رزرو',$4,$5::jsonb)",[workspaceId,current.rows[0].crm_lead_id,session.user.id,"وضعیت بیعانه "+decision+" شد.",JSON.stringify({reservationId:id,depositStatus:decision,status:nextStatus})]);
     const message=decision==="approved"?(current.rows[0].confirmation_mode==="deposit"?"بیعانه نوبت شما تأیید شد و نوبت قطعی شد.":"بیعانه نوبت شما تأیید شد؛ برای قطعی‌شدن نوبت، تأیید نهایی مجموعه را دریافت کن."):"رسید بیعانه نوبت شما تأیید نشد."+(reviewNote?" توضیح: "+reviewNote:"")+" لطفاً با مجموعه تماس بگیر.";
-    try{await notifyCustomerByPhone(pool,env,workspaceId,String(current.rows[0].customer_phone||""),message)}catch(error){console.error("Deposit review customer notification failed",error)}
+    if(!(env.DEPLOY_ENV==="preview"&&request.headers.get("x-preview-test-no-notifications")==="1")){try{await notifyCustomerByPhone(pool,env,workspaceId,String(current.rows[0].customer_phone||""),message)}catch(error){console.error("Deposit review customer notification failed",error)}}
     return json({success:true,reservation:updated.rows[0]});
   }
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
@@ -2287,7 +2287,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const submitted=await pool.query("UPDATE public.business_reservations SET deposit_reference=$3,deposit_status='submitted',deposit_submitted_at=now(),deposit_reviewed_at=NULL,deposit_reviewed_by=NULL,deposit_review_note=NULL,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND customer_id=$4 AND deposit_status IN ('pending','rejected') AND deposit_amount_minor>0 RETURNING id,deposit_status",[reservationId,wsId,reference,customerSession.id]);
   if(!submitted.rowCount)return json({error:"این نوبت برای حساب شما پیدا نشد یا امکان ثبت مجدد رسید ندارد."},404);
   await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,event_type,metadata) VALUES($1,$2,'deposit_submitted',$3::jsonb)",[wsId,reservationId,JSON.stringify({reference})]);
-  try{await notifyManagementWorkspace(pool,env,wsId,"💳 رسید بیعانه جدید\nمشتری: "+customerName+"\nشماره: "+customerPhone+"\nکد پیگیری: "+reference+"\nبرای بررسی به بخش نوبت‌ها مراجعه کن.")}catch(error){console.error("Deposit submission notification failed",error)}
+  if(!(env.DEPLOY_ENV==="preview"&&request.headers.get("x-preview-test-no-notifications")==="1")){try{await notifyManagementWorkspace(pool,env,wsId,"💳 رسید بیعانه جدید\nمشتری: "+customerName+"\nشماره: "+customerPhone+"\nکد پیگیری: "+reference+"\nبرای بررسی به بخش نوبت‌ها مراجعه کن.")}catch(error){console.error("Deposit submission notification failed",error)}}
   return json({success:true,message:"کد پیگیری پرداخت ثبت شد و پس از بررسی مجموعه نتیجه اعلام می‌شود."});
  }
  if(action==="place_order"){
