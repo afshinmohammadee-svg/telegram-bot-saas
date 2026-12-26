@@ -27,7 +27,7 @@ const otpRequest = await fetch(new URL("/api/storefront", base), {
 const otpBody = await otpRequest.json().catch(() => ({}));
 assert.equal(otpRequest.status, 200, "Could not create the synthetic Preview customer session: " + JSON.stringify(otpBody));
 assert.equal(otpBody.previewOnly, true, "Booking acceptance must use the Preview-only OTP bypass.");
-assert.match(String(otpBody.previewCode || ""), /^\\d{6}$/, "Preview OTP must return a six-digit test code.");
+assert.match(String(otpBody.previewCode || ""), /^\d{6}$/, "Preview OTP must return a six-digit test code.");
 const verifyRequest = await fetch(new URL("/api/storefront", base), {
   method: "POST",
   headers: otpHeaders,
@@ -39,7 +39,7 @@ assert.equal(verifyRequest.status, 200, "Could not verify the synthetic Preview 
 const setCookies = typeof verifyRequest.headers.getSetCookie === "function"
   ? verifyRequest.headers.getSetCookie()
   : [verifyRequest.headers.get("set-cookie")].filter(Boolean);
-const cookie = setCookies.flatMap(item => item.split(/,(?=\\s*[^;,\\s]+=)/g))
+const cookie = setCookies.flatMap(item => item.split(/,(?=\s*[^;,\s]+=)/g))
   .map(item => item.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.match(cookie, /^storefront_customer=.+$/, "Verified Preview customer cookie was not created.");
 const api = (path, options = {}) => {
