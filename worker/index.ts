@@ -2164,11 +2164,14 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const canOrder=hasWorkspaceFeature(entitlement,"orders");
   if(url.searchParams.get("action")==="slots"){
    if(!data?.booking?.enabled)return json({error:"نوبت‌دهی آنلاین فعال نیست."},403);
-   const itemId=url.searchParams.get("itemId")||"",date=url.searchParams.get("date")||"";
+   const itemIds=Array.from(new Set((url.searchParams.get("itemIds")||url.searchParams.get("itemId")||"").split(",").map(x=>x.trim()).filter(Boolean)));
+   const date=url.searchParams.get("date")||"";
    if(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date))return json({error:"تاریخ انتخاب‌شده معتبر نیست."},400);
-   const service=(Array.isArray(data.catalogItems)?data.catalogItems:[]).find((item:any)=>String(item?.id||"")===itemId&&item?.type==="service"&&item?.available!==false);
-   if(!service)return json({error:"خدمت انتخاب‌شده در دسترس نیست."},404);
-   const slots=await availableBusinessSlots(pool,workspaceId,data,service,date||undefined,true);
+   if(!itemIds.length||itemIds.length>10)return json({error:"یک تا ۱۰ خدمت انتخاب کن."},400);
+   const catalogItems=Array.isArray(data.catalogItems)?data.catalogItems:[];
+   const services=itemIds.map(id=>catalogItems.find((item:any)=>String(item?.id||"")===id&&item?.type==="service"&&item?.available!==false));
+   if(services.some((service:any)=>!service))return json({error:"یکی از خدمات انتخاب‌شده دیگر در دسترس نیست."},404);
+   const slots=await availableBusinessSlots(pool,workspaceId,data,services,date||undefined,true);
    return json({slots,timezone:bookingTimezone(data)});
   }
   const visitorToken=url.searchParams.get("v")||"",visitor=visitorToken?await verifyStorefrontVisitorToken(env,visitorToken,workspaceId):null;
@@ -2321,7 +2324,8 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   if(visitor){try{await notifyCustomerConversation(pool,env,wsId,String(visitor.conversationId),"سلام "+customerName+" 🌷\nسفارش شما ثبت شد.\nشماره پیگیری: "+number+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال\nوضعیت: در انتظار تأیید")}catch(error){console.error("Storefront order customer notification failed",error)}}
   return json({success:true,order:saved.rows[0],message:"سفارش با موفقیت ثبت شد و برای تأیید به فروشگاه ارسال شد."},201);
  }
- const note=typeof body.note==="string"?body.note.trim():"",itemId=typeof body.itemId==="string"?body.itemId:"",requestType=typeof body.requestType==="string"?body.requestType:"inquiry",preferredAt=typeof body.preferredAt==="string"&&body.preferredAt?new Date(body.preferredAt):null;
+ const note=typeof body.note==="string"?body.note.trim():"",rawItemIds=Array.isArray(body.itemIds)?body.itemIds:(typeof body.itemId==="string"?[body.itemId]:[]),itemIds=Array.from(new Set(rawItemIds.filter((x:any)=>typeof x==="string").map((x:any)=>x.trim()).filter(Boolean))),itemId=itemIds[0]||"",requestType=typeof body.requestType==="string"?body.requestType:"inquiry",preferredAt=typeof body.preferredAt==="string"&&body.preferredAt?new Date(body.preferredAt):null;
+ if(itemIds.length>10)return json({error:"حداکثر ۱۰ خدمت را می‌توان در یک نوبت انتخاب کرد."},400);
  if(note.length>2000||!["order","appointment","property_visit","inquiry"].includes(requestType)||(preferredAt&&!Number.isFinite(preferredAt.getTime())))return json({error:"اطلاعات درخواست معتبر نیست."},400);
  if(requestType==="appointment"){
   if(!customerSession||!customerSession.phone_verified_at)return json({error:"برای ثبت درخواست نوبت باید شماره موبایل را با کد پیامکی تأیید کنی."},401);
@@ -2335,20 +2339,24 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const records=Array.isArray(module.rows[0]?.configuration?.records)?module.rows[0].configuration.records:[];
  const item=[...items,...records].find((x:any)=>String(x?.id||"")===itemId);
  if(itemId&&!item)return json({error:"مورد انتخاب‌شده دیگر در دسترس نیست."},404);
- const itemName=String(item?.name||item?.title||"درخواست عمومی").slice(0,180),number="REQ-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,5).toUpperCase();
+ const serviceItems=requestType==="appointment"&&data.booking?.enabled?itemIds.map((id:string)=>items.find((entry:any)=>String(entry?.id||"")===id&&entry?.type==="service"&&entry?.available!==false)).filter(Boolean):[];
+ if(requestType==="appointment"&&data.booking?.enabled&&(!serviceItems.length||serviceItems.length!==itemIds.length))return json({error:"همه موارد انتخاب‌شده باید خدمت فعال و قابل رزرو باشند."},409);
+ const itemName=(serviceItems.length?serviceItems.map((service:any)=>String(service.name||"خدمت")).join(" + "):String(item?.name||item?.title||"درخواست عمومی")).slice(0,500),number="REQ-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().slice(0,5).toUpperCase();
  if(requestType==="appointment"&&data.booking?.enabled){
-  const service=(items||[]).find((entry:any)=>String(entry?.id||"")===itemId&&entry?.type==="service"&&entry?.available!==false);
+  const service=serviceItems[0];
   if(!data.booking?.enabled||!service)return json({error:"نوبت‌دهی برای این خدمت فعال نیست."},409);
   if(!preferredAt)return json({error:"برای ثبت نوبت، یک زمان آزاد انتخاب کن."},400);
   const reservationEntitlement=await workspaceEntitlements(pool,wsId),monthlyReservationLimit=configuredEntitlementLimit(reservationEntitlement,"reservations_monthly");
-  const timezone=bookingTimezone(data),date=localDateInZone(preferredAt,timezone),slots=await availableBusinessSlots(pool,wsId,data,service,date,true);
+  const timezone=bookingTimezone(data),date=localDateInZone(preferredAt,timezone),slots=await availableBusinessSlots(pool,wsId,data,serviceItems,date,true);
   const confirmationMode=["manual","phone","deposit"].includes(String(data.booking?.confirmationMode||""))?String(data.booking.confirmationMode):"manual";
   const depositConfig=data.booking?.deposit&&typeof data.booking.deposit==="object"?data.booking.deposit:{};
   const depositRequired=confirmationMode==="deposit"||depositConfig.required===true;
   let depositAmountMinor:number|null=null;
   if(depositRequired){
-   const serviceTotal=storefrontItemPrice(service),configuredAmount=Number(storefrontDigits(depositConfig.amount));
-   if(serviceTotal===null||serviceTotal<=0)return json({error:"برای دریافت بیعانه ابتدا قیمت معتبر این خدمت را در پنل ثبت کن."},409);
+   const servicePrices=serviceItems.map((entry:any)=>storefrontItemPrice(entry));
+   if(servicePrices.some((price:number|null)=>price===null||price<=0))return json({error:"برای دریافت بیعانه ابتدا قیمت معتبر همه خدمات را در پنل ثبت کن."},409);
+   const serviceTotal=servicePrices.reduce((sum:number,price:number|null)=>sum+Number(price||0),0),configuredAmount=Number(storefrontDigits(depositConfig.amount));
+   if(!Number.isSafeInteger(serviceTotal)||serviceTotal<=0||serviceTotal>9000000000000000)return json({error:"مجموع قیمت خدمات معتبر نیست."},409);
    if(depositConfig.method==="percentage"){if(!Number.isFinite(configuredAmount)||configuredAmount<1||configuredAmount>100)return json({error:"درصد بیعانه این خدمت معتبر نیست؛ با مجموعه تماس بگیر."},409);depositAmountMinor=Math.round(serviceTotal*configuredAmount/100)}
    else{if(!Number.isSafeInteger(configuredAmount)||configuredAmount<1)return json({error:"مبلغ بیعانه این خدمت معتبر نیست؛ با مجموعه تماس بگیر."},409);depositAmountMinor=configuredAmount*(depositConfig.unit==="ریال"?1:10)}
    if(!Number.isSafeInteger(depositAmountMinor)||depositAmountMinor<1||depositAmountMinor>serviceTotal)return json({error:"مبلغ بیعانه باید بیشتر از صفر و کمتر یا مساوی مبلغ خدمت باشد."},409);
@@ -2361,14 +2369,21 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    await client.query("BEGIN");
    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[wsId+":booking-resources"]);
    if(!await monthlyReservationQuotaAvailable(client,wsId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
-   const groups=bookingResourceGroupsForService(data,service),selectedResources=await findAvailableBookingResources(client,wsId,groups,new Date(selectedSlot.startsAt),new Date(selectedSlot.endsAt),true);
+   const groups=bookingResourceGroupsForServices(data,serviceItems),selectedResources=await findAvailableBookingResources(client,wsId,groups,new Date(selectedSlot.startsAt),new Date(selectedSlot.endsAt),true);
    if(!selectedResources){await client.query("ROLLBACK");return json({error:"این زمان همین حالا برای یکی از منابع موردنیاز رزرو شد؛ زمان‌های آزاد را تازه‌سازی کن."},409);}
    const primary=selectedResources[0];
-   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,itemId,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession.id,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession.phone_verified_at]);
-   savedReservation=saved.rows[0];await client.query("COMMIT");
+   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession.id,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession.phone_verified_at]);
+   const slotStep=Math.max(5,Math.min(240,Number(data.booking?.slotMinutes)||30));
+   let cursor=new Date(selectedSlot.startsAt);
+   for(let index=0;index<serviceItems.length;index++){
+    const entry=serviceItems[index],duration=bookingDuration(entry,slotStep),start=new Date(cursor),end=new Date(start.getTime()+duration*60000),price=storefrontItemPrice(entry);
+    await client.query("INSERT INTO public.business_reservation_items(workspace_id,reservation_id,position,service_id,service_name,starts_at,ends_at,duration_minutes,price_minor,price_from) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",[wsId,savedReservation.id,index,String(entry.id),String(entry.name||"خدمت").slice(0,180),start.toISOString(),end.toISOString(),duration,price,entry.priceFrom===true||entry.price_from===true]);
+    cursor=end;
+   }
+   await client.query("COMMIT");
   }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
   const when=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:timezone}).format(new Date(selectedSlot.startsAt));
-  await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,event_type,metadata) VALUES($1,$2,'created',$3::jsonb)",[wsId,savedReservation.id,JSON.stringify({channel:"web",confirmationMode,depositRequired,depositAmountMinor})]);
+  await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,event_type,metadata) VALUES($1,$2,'created',$3::jsonb)",[wsId,savedReservation.id,JSON.stringify({channel:"web",confirmationMode,depositRequired,depositAmountMinor,services:serviceItems.map((entry:any)=>({id:String(entry.id),name:String(entry.name||"")}))})]);
   const notificationsSuppressed=env.DEPLOY_ENV==="preview"&&request.headers.get("x-preview-test-no-notifications")==="1";
   if(!notificationsSuppressed){
     try{await notifyManagementWorkspace(pool,env,wsId,"📅 درخواست نوبت جدید از صفحه عمومی\nمشتری: "+customerName+"\nتماس: "+customerPhone+"\nخدمت: "+itemName+"\nزمان: "+when+"\nروش تأیید: "+(confirmationMode==="phone"?"هماهنگی تلفنی":confirmationMode==="deposit"?"پس از بررسی بیعانه":"تأیید دستی")+(depositRequired?"\nبیعانه: "+Number(depositAmountMinor||0).toLocaleString("fa-IR")+" ریال":"\nبدون بیعانه")+"\nوضعیت: در انتظار بررسی")}catch(error){console.error("Public booking management notification failed",error)}
@@ -3641,6 +3656,20 @@ function bookingResourceGroupsForService(data:any,service:any){
   });
   return groups.some((group:any[])=>!group.length)?[]:groups;
 }
+function bookingResourceGroupsForServices(data:any,services:any[]){
+ if(services.length===1)return bookingResourceGroupsForService(data,services[0]);
+ const requirementLists=services.map((service:any)=>Array.isArray(service?.resourceRequirements)?Array.from(new Set(service.resourceRequirements.map((x:any)=>String(x)))):[]);
+ if(requirementLists.every((list:string[])=>!list.length)){
+  const eligible=services.map((service:any)=>bookingResourcesForService(data,service));
+  const common=eligible[0].filter((resource:any)=>eligible.every((group:any[])=>group.some((candidate:any)=>String(candidate.id)===String(resource.id))));
+  return common.length?[common]:[];
+ }
+ const byType=new Map<string,any[][]>();
+ services.forEach((service:any,index:number)=>{const groups=bookingResourceGroupsForService(data,service);requirementLists[index].forEach((type:string,i:number)=>byType.set(type,[...(byType.get(type)||[]),groups[i]||[]]))});
+ const result:any[][]=[];
+ for(const [,lists] of byType){const common=lists[0].filter((resource:any)=>lists.every(group=>group.some((candidate:any)=>String(candidate.id)===String(resource.id))));if(!common.length)return [];result.push(common)}
+ return result;
+}
 function bookingHoursForDate(data:any,resource:any,iso:string){
   const weekday=bookingDayName(iso),resourceHours=Array.isArray(resource?.hours)&&resource.hours.length?resource.hours:data?.hours||[];
   const weekly=resourceHours.find((h:any)=>h.day===weekday&&h.enabled===true);
@@ -3698,9 +3727,10 @@ async function findAvailableBookingResources(db:any,workspaceId:string,groups:an
 }
 async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,service:any,onlyDate?:string,publicScope=false){
   const booking=data?.booking||{},timezone=bookingTimezone(data),advance=Math.max(1,Math.min(90,Number(booking.advanceDays)||14));
-  const step=Math.max(5,Math.min(240,Number(booking.slotMinutes)||30)),duration=bookingDuration(service,step),today=localDateInZone(new Date(),timezone);
+  const step=Math.max(5,Math.min(240,Number(booking.slotMinutes)||30)),services=Array.isArray(service)?service:[service],duration=services.reduce((sum:number,entry:any)=>sum+bookingDuration(entry,step),0),today=localDateInZone(new Date(),timezone);
+  if(!services.length||services.length>10||duration>720)return [];
   const startDate=onlyDate||today,endDate=onlyDate||addIsoDays(today,advance),rangeStart=localDateTimeToUtc(startDate,"00:00",timezone),rangeEnd=localDateTimeToUtc(addIsoDays(endDate,1),"00:00",timezone);
-  const groups=bookingResourceGroupsForService(data,service);if(!groups.length||groups.some((group:any[])=>!group.length))return [];
+  const groups=services.length>1?bookingResourceGroupsForServices(data,services):bookingResourceGroupsForService(data,services[0]);if(!groups.length||groups.some((group:any[])=>!group.length))return [];
   const resources=Array.from(new Map(groups.flat().map((resource:any)=>[String(resource.id),resource])).values());
   const existing=await bookingConflictRows(pool,workspaceId,resources,rangeStart,rangeEnd,publicScope),rows:any[]=[],seenStarts=new Set<string>();
   for(let offset=0;offset<=advance;offset++){
