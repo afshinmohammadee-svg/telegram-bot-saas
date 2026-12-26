@@ -3707,7 +3707,12 @@ function canTransitionReservationStatus(current:string,next:string){
   const transitions:Record<string,string[]>={requested:["confirmed","cancelled"],confirmed:["cancelled","completed"],cancelled:[],completed:[]};
   return (transitions[current]||[]).includes(next);
 }
-function countAdditionalBookingCapacity(existing:any[],groups:any[][],starts:Date,ends:Date,limit=20){\n  const virtual:any[]=[];let count=0;const ceiling=Math.max(1,Math.min(50,Number(limit)||20));\n  while(count<ceiling){const selected=selectAvailableBookingResources([...existing,...virtual],groups,starts,ends);if(!selected)break;for(const resource of selected)virtual.push({resource_id:String(resource.id),starts_at:starts.toISOString(),ends_at:ends.toISOString(),buffer_before_minutes:Number(resource.bufferBeforeMinutes)||0,buffer_after_minutes:Number(resource.bufferAfterMinutes)||0});count++}\n  return count;\n}\nfunction selectAvailableBookingResources(existing:any[],groups:any[][],starts:Date,ends:Date){
+function countAdditionalBookingCapacity(existing:any[],groups:any[][],starts:Date,ends:Date,limit=20){
+  const virtual:any[]=[];let count=0;const ceiling=Math.max(1,Math.min(50,Number(limit)||20));
+  while(count<ceiling){const selected=selectAvailableBookingResources([...existing,...virtual],groups,starts,ends);if(!selected)break;for(const resource of selected)virtual.push({resource_id:String(resource.id),starts_at:starts.toISOString(),ends_at:ends.toISOString(),buffer_before_minutes:Number(resource.bufferBeforeMinutes)||0,buffer_after_minutes:Number(resource.bufferAfterMinutes)||0});count++}
+  return count;
+}
+function selectAvailableBookingResources(existing:any[],groups:any[][],starts:Date,ends:Date){
   if(!groups.length||groups.some(group=>!group.length))return null;
   const selected:any[]=[];
   const search=(index:number):boolean=>{
