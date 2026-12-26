@@ -18,12 +18,13 @@ assert.equal(signIn.status, 200, "Preview owner sign-in failed: " + JSON.stringi
 const setCookies = typeof signIn.headers.getSetCookie === "function" ? signIn.headers.getSetCookie() : [signIn.headers.get("set-cookie")].filter(Boolean);
 const cookie = setCookies.flatMap(value => value.split(/,(?=\s*[^;,\s]+=)/g)).map(value => value.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.ok(cookie, "Preview owner session cookie was not returned.");
+const ownerCookie = cookie + "; hirapp_workspace=5de910c0-237c-4330-a4c6-aade3f07d580";
 
 async function ownerApi(path, options = {}) {
   const response = await fetch(new URL(path, base), {
     method: options.method || "GET",
     headers: {
-      cookie,
+      cookie: ownerCookie,
       origin: base.origin,
       "x-preview-test-no-notifications": "1",
       ...(options.body ? { "content-type": "application/json" } : {}),
