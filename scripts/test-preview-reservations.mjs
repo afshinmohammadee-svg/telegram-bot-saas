@@ -25,13 +25,14 @@ const setCookies = typeof login.headers.getSetCookie === "function"
 const cookie = setCookies.flatMap(value => value.split(/,(?=\s*[^;,\s]+=)/g))
   .map(value => value.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.ok(cookie, "Preview owner session cookie was not returned.");
+const ownerCookie = cookie + "; hirapp_workspace=5de910c0-237c-4330-a4c6-aade3f07d580";
 
 async function api(path, options = {}) {
   let response;
   try {
     response = await fetch(new URL(path, base), {
       method: options.method || "GET",
-      headers: { cookie, origin: base.origin, ...(options.body ? { "content-type": "application/json" } : {}) },
+      headers: { cookie: ownerCookie, origin: base.origin, ...(options.body ? { "content-type": "application/json" } : {}) },
       ...(options.body ? { body: JSON.stringify(options.body) } : {}),
       signal: AbortSignal.timeout(60_000),
     });
