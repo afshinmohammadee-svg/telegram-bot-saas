@@ -2221,6 +2221,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  if(!workspace.rowCount)return json({error:"صفحه کسب‌وکار پیدا نشد."},404);
  const wsId=String(workspace.rows[0].id),templateKey=String(workspace.rows[0].template_key||"general"),action=String(body.action||"request");
  if(action==="send_otp"){
+  const previewOtpBypass=env.DEPLOY_ENV==="preview"&&env.PREVIEW_STOREFRONT_OTP_BYPASS==="true";
   const name=typeof body.customerName==="string"?body.customerName.trim():"",phone=storefrontCanonicalPhone(body.customerPhone);
   if(name.length<2||name.length>120||phone.length<10||phone.length>15)return json({error:"نام و شماره موبایل معتبر وارد کن."},400);
   setRequestDbContext(pool,{storefrontPhone:phone});
