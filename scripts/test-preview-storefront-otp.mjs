@@ -47,7 +47,25 @@ assert.equal(pageResponse.status, 200, "Storefront page did not accept the new c
 assert.equal(page.customer?.authenticated, true, "Verified customer session was not recognized.");
 assert.equal(page.customer?.phone, phone, "Verified customer phone did not match.");
 
+const service = page.catalog?.find(item => item.type === "service" && item.id);
+assert.ok(service, "Preview storefront must expose at least one active bookable service.");
+const tehranParts = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit",
+}).formatToParts(new Date());
+const datePart = key => Number(tehranParts.find(part => part.type === key)?.value || 0);
+const availabilityDate = new Date(Date.UTC(datePart("year"), datePart("month") - 1, datePart("day") + 2, 12)).toISOString().slice(0, 10);
+const slotsUrl = new URL("/api/storefront", base);
+slotsUrl.search = new URLSearchParams({ slug, action: "slots", itemId: service.id, date: availabilityDate }).toString();
+const slotsResponse = await fetch(slotsUrl, {
+  headers: { cookie, origin: base.origin },
+  signal: AbortSignal.timeout(30_000),
+});
+const slotsBody = await slotsResponse.json().catch(() => ({}));
+assert.equal(slotsResponse.status, 200, "Preview availability endpoint failed: " + JSON.stringify(slotsBody));
+assert.ok(Array.isArray(slotsBody.slots) && slotsBody.slots.length > 0,
+  "At least one future free slot must be returned for the active Preview service.");
+
 const logout = await post({ action: "logout" }, cookie);
 assert.equal(logout.response.status, 200, "Preview customer logout failed.");
 assert.equal(logout.body.success, true);
-console.log("Preview storefront OTP bypass passed: send, verify, HttpOnly session, storefront authentication and logout.");
+console.log("Preview storefront booking smoke passed: OTP session, active service, future availability slots and logout; no booking or external notification was created.");
