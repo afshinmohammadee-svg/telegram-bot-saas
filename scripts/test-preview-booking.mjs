@@ -78,7 +78,7 @@ async function ownerSignIn() {
   const value = cookies.flatMap(item => item.split(/,(?=\s*[^;,\s]+=)/g))
     .map(item => item.split(";")[0].trim()).filter(Boolean).join("; ");
   assert.ok(value, "Preview owner session cookie was not returned.");
-  return value;
+  return value + "; hirapp_workspace=5de910c0-237c-4330-a4c6-aade3f07d580";
 }
 const ownerCookie = await ownerSignIn();
 async function ownerApi(path, options = {}) {
