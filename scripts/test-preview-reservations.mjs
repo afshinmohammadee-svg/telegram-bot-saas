@@ -38,8 +38,13 @@ async function api(path, options = {}) {
   } catch (error) {
     throw new Error("Preview API request failed or timed out (" + path + "): " + String(error?.message || error));
   }
-  const body = await response.json().catch(() => ({}));
-  return { status: response.status, body };
+  const responseText = await response.text();
+  let body = {};
+  if (responseText) {
+    try { body = JSON.parse(responseText); }
+    catch { body = { raw: responseText.slice(0, 2000) }; }
+  }
+  return { status: response.status, body, contentType: response.headers.get("content-type") || "" };
 }
 
 async function apiWithTransientRetry(path, options = {}, attempts = 4) {
@@ -166,7 +171,8 @@ const makeResource = (id, name, bufferAfterMinutes = 0, capacity = 1, enabled = 
 });
 let reservationIds = [];
 let dataWasChanged = false;
-let cleanupError = null;
+let cleanupErrors = [];
+let primaryError = null;
 try {
   const withServices = {
     ...originalData,
@@ -398,17 +404,19 @@ try {
     testDate: selected.date,
     externalNotifications: false,
   }, null, 2));
+} catch (error) {
+  primaryError = error;
 } finally {
   for (const reservationId of reservationIds) {
     const finish = await apiWithTransientRetry("/api/business-reservations", {
       method: "PUT",
       body: { id: reservationId, status: "completed" },
     });
-    if (finish.status !== 200) cleanupError = new Error("Could not close a temporary test reservation: " + JSON.stringify(finish.body));
+    if (finish.status !== 200) cleanupErrors.push(new Error("Could not close temporary reservation (HTTP " + finish.status + ", " + finish.contentType + "): " + JSON.stringify(finish.body)));
   }
   if (dataWasChanged) {
     const restore = await apiWithTransientRetry("/api/business-data", { method: "PUT", body: { businessData: originalData } });
-    if (restore.status !== 200) cleanupError = new Error("Could not restore the original Preview business data: " + JSON.stringify(restore.body));
+    if (restore.status !== 200) cleanupErrors.push(new Error("Could not restore original Preview business data (HTTP " + restore.status + ", " + restore.contentType + "): " + JSON.stringify(restore.body)));
     else {
       const verify = await api("/api/business-data");
       const finalData = verify.body?.businessData || {};
@@ -419,9 +427,11 @@ try {
         ...(finalData.booking?.resources || []),
       ].some(isQaFixture);
       if (verify.status !== 200 || remainingQa) {
-        cleanupError = new Error("Temporary service fixtures remained after cleanup.");
+        cleanupErrors.push(new Error("Temporary service fixtures remained after cleanup (HTTP " + verify.status + ")."));
       }
     }
   }
-  if (cleanupError) throw cleanupError;
 }
+if (primaryError && cleanupErrors.length) throw new AggregateError([primaryError, ...cleanupErrors], "Reservation acceptance test failed and cleanup also reported errors.");
+if (primaryError) throw primaryError;
+if (cleanupErrors.length) throw new AggregateError(cleanupErrors, "Reservation acceptance cleanup failed.");
