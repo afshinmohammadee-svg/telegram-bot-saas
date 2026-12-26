@@ -116,6 +116,7 @@ jobs:
         run: |
           if [ -n "$PREVIEW_BOOKING_SESSION_TOKEN" ] && [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ]; then
             npm run test:preview:booking
+            npm run test:preview:service-pricing
           else
             echo "Skipping public booking acceptance test: configure the isolated Preview customer session and owner credentials."
           fi
