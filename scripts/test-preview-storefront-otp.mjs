@@ -47,6 +47,18 @@ assert.equal(pageResponse.status, 200, "Storefront page did not accept the new c
 assert.equal(page.customer?.authenticated, true, "Verified customer session was not recognized.");
 assert.equal(page.customer?.phone, "0" + phone.slice(-10), "Verified customer phone was not normalized to the local format.");
 
+const storefrontResponse = await fetch(new URL("/s/" + slug, base), {
+  headers: { accept: "text/html" },
+  signal: AbortSignal.timeout(30_000),
+});
+assert.equal(storefrontResponse.status, 200, "Direct public storefront route must load: HTTP " + storefrontResponse.status);
+assert.match(storefrontResponse.headers.get("content-type") || "", /text\\/html/i, "Public storefront route must return the app document.");
+assert.match(storefrontResponse.headers.get("cache-control") || "", /no-store/i, "SPA document must not be cached so visitors receive the latest calendar and theme.");
+const storefrontHtml = await storefrontResponse.text();
+assert.match(storefrontHtml, /id=["']root["']/, "Public storefront app root is missing.");
+assert.ok((page.catalog || []).filter(item => item.type === "service" && item.available !== false).length >= 2,
+  "Public storefront must expose more than one active service.");
+
 const service = page.catalog?.find(item => item.type === "service" && item.id);
 assert.ok(service, "Preview storefront must expose at least one active bookable service.");
 const tehranParts = new Intl.DateTimeFormat("en-CA", {
