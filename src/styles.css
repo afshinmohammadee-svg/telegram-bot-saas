@@ -3082,3 +3082,11 @@ p,small,label{letter-spacing:-.006em}
 .storefront-screen[class*="storefront-theme-"] .storefront-item-placeholder{background:var(--storefront-soft)!important;color:var(--storefront-strong)!important}
 .storefront-screen[class*="storefront-theme-"] .storefront-slot-grid>button.is-selected{background:var(--storefront-accent)!important;border-color:var(--storefront-accent)!important;color:#fff!important}
 .storefront-screen[class*="storefront-theme-"] .hira-jalali-picker{--portal-accent:var(--storefront-accent);--portal-accent-strong:var(--storefront-strong);--portal-accent-soft:var(--storefront-soft);--portal-ink:var(--storefront-text);--portal-muted:var(--storefront-muted);--portal-border:var(--storefront-border);--portal-surface:var(--storefront-surface);--portal-soft:var(--storefront-soft)}
+
+
+/* Workspace switcher: keep owner tools, services and calendar scoped to the same selected business. */
+.portal-workspace-switcher{display:flex;align-items:center;gap:7px;min-width:0;max-width:min(34vw,280px);padding:6px 9px;border:1px solid var(--portal-border);border-radius:11px;background:var(--portal-surface);color:var(--portal-accent-strong)}
+.portal-workspace-switcher>svg{flex:0 0 auto}
+.portal-workspace-switcher>select{min-width:0;max-width:100%;border:0;outline:0;background:transparent;color:var(--portal-ink);font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.portal-workspace-switcher>select option{background:var(--portal-surface);color:var(--portal-ink)}
+@media(max-width:620px){.portal-workspace-switcher{max-width:42vw;padding:5px 7px}.portal-workspace-switcher>select{font-size:10px;max-width:32vw}.portal-workspace-switcher>svg{width:14px;height:14px}}
