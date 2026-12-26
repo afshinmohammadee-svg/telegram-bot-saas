@@ -8,14 +8,26 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc -b",
-    "auth:create-admin": "auth create-admin --config ./src/lib/auth.ts"
+    "auth:create-admin": "auth create-admin --config ./src/lib/auth.ts",
+    "deploy:preview": "npm run build && wrangler deploy",
+    "db:migrate": "node scripts/db-migrate.mjs",
+    "test:preview:inbox": "node scripts/test-preview-inbox.mjs",
+    "test:preview:telegram-send": "node scripts/test-preview-telegram-send.mjs",
+    "test:preview:business-assistant": "node scripts/test-preview-business-assistant.mjs",
+    "test:preview:booking": "node scripts/test-preview-booking.mjs",
+    "test:preview:reservations": "node scripts/test-preview-reservations.mjs",
+    "test:preview:crm": "node scripts/test-preview-crm.mjs",
+    "test:preview:service-pricing": "node scripts/test-preview-service-pricing.mjs",
+    "test:preview:storefront-otp": "node scripts/test-preview-storefront-otp.mjs"
   },
   "dependencies": {
-    "better-auth": "^1.6.0",
+    "@radix-ui/react-switch": "^1.2.6",
+    "better-auth": "1.7.29",
     "lucide-react": "^0.468.0",
     "pg": "^8.16.3",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "three": "^0.182.0"
   },
   "devDependencies": {
     "@types/pg": "^8.15.5",
@@ -24,6 +36,8 @@
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "~5.7.2",
     "vite": "^6.0.7",
-    "@types/node": "^22.15.30"
+    "@types/node": "^22.15.30",
+    "wrangler": "^4.135.0",
+    "@types/three": "^0.182.0"
   }
 }
