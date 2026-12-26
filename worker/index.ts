@@ -5461,7 +5461,8 @@ export default {
     const runtime = () => {
       const pool=dbPool();
       const cookie=(request.headers.get("Cookie")||"").split(";").map(value=>value.trim()).find(value=>value.startsWith("hirapp_workspace="));
-      const cookieWorkspace=cookie?decodeURIComponent(cookie.slice("hirapp_workspace=".length)):"";
+      let cookieWorkspace="";
+      try{cookieWorkspace=cookie?decodeURIComponent(cookie.slice("hirapp_workspace=".length)):""}catch{}
       const selectedWorkspace=request.headers.get("x-workspace-id")||url.searchParams.get("workspaceId")||cookieWorkspace;
       if(selectedWorkspace)setRequestDbContext(pool,{workspaceId:selectedWorkspace});
       return getRuntime(env,pool,url.origin);
