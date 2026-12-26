@@ -1922,7 +1922,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
         ) FROM week LEFT JOIN weekly_status ON true GROUP BY week.week_start) AS weekly_report
     `,[workspaceId,session.user.id,["owner","admin","operator","viewer"],dateRangeValid,dateRangeValid?fromDate:null,dateRangeValid?toDate:null,hasWorkspacePermission(workspace,"reservations.manage")]);
     const data=result.rows[0]||{};
-    return json({reservations:data.reservations||[],phoneBlocks:data.phone_blocks||[],canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:data.workspaces||[],timezone:data.timezone||"Asia/Tehran",weeklyReport:data.weekly_report||{weekStart:"",weekEnd:"",total:0,pending:0,confirmed:0,cancelled:0,completed:0,bookedMinutes:0}});
+    const availability:Record<string,any>={};const availabilityServiceId=url.searchParams.get("availabilityServiceId")||"";const availabilityResourceId=url.searchParams.get("availabilityResourceId")||"";const businessData=data.business_data&&typeof data.business_data==="object"?data.business_data:{};const availabilityService=(Array.isArray(businessData.catalogItems)?businessData.catalogItems:[]).find((item:any)=>item.type==="service"&&String(item.id)===availabilityServiceId&&item.available!==false);if(dateRangeValid&&availabilityServiceId&&availabilityService){const scopedData=availabilityResourceId?{...businessData,booking:{...(businessData.booking||{}),resources:(Array.isArray(businessData.booking?.resources)?businessData.booking.resources:[]).filter((resource:any)=>String(resource.id)===availabilityResourceId)}}:businessData;for(let cursor=fromDate;cursor<=toDate;cursor=addIsoDays(cursor,1)){const slots=await availableBusinessSlots(pool,workspaceId,scopedData,availabilityService,cursor,false,96);availability[cursor]={slots:slots.map((slot:any)=>({startsAt:slot.startsAt,endsAt:slot.endsAt,clock:slot.clock,resourceNames:slot.resourceNames||[]}))}}}\n    return json({reservations:data.reservations||[],phoneBlocks:data.phone_blocks||[],canManage:hasWorkspacePermission(workspace,"reservations.manage"),workspaceId,workspaces:data.workspaces||[],timezone:data.timezone||"Asia/Tehran",weeklyReport:data.weekly_report||{weekStart:"",weekEnd:"",total:0,pending:0,confirmed:0,cancelled:0,completed:0,bookedMinutes:0},availability});
   }
   if(request.method==="POST"){
     if(!hasWorkspacePermission(workspace,"reservations.manage"))return json({error:"مجوز مدیریت نوبت‌ها برای شما فعال نیست."},403);
@@ -3730,7 +3730,7 @@ async function findAvailableBookingResources(db:any,workspaceId:string,groups:an
   const starts=new Date(startsAt),ends=new Date(endsAt),rows=await bookingConflictRows(db,workspaceId,resources,starts,ends,publicScope);
   return selectAvailableBookingResources(rows.rows||[],groups,starts,ends);
 }
-async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,service:any,onlyDate?:string,publicScope=false){
+async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,service:any,onlyDate?:string,publicScope=false,maxResults=12){
   const booking=data?.booking||{},timezone=bookingTimezone(data),advance=Math.max(1,Math.min(90,Number(booking.advanceDays)||14));
   const step=Math.max(5,Math.min(240,Number(booking.slotMinutes)||30)),services=Array.isArray(service)?service:[service],duration=services.reduce((sum:number,entry:any)=>sum+bookingDuration(entry,step),0),today=localDateInZone(new Date(),timezone);
   if(!services.length||services.length>10||duration>720)return [];
@@ -3762,7 +3762,7 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
       }
     }
   }
-  return rows.sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).slice(0,12);
+  return rows.sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).slice(0,Math.max(1,Math.min(200,Number(maxResults)||12)));
 }
 
 function menuParentId(item:any,items:any[]){
