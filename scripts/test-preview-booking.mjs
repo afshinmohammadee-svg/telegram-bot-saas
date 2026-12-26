@@ -3,12 +3,11 @@ import { execFileSync } from "node:child_process";
 
 const baseUrl = process.env.PREVIEW_BASE_URL;
 const slug = process.env.PREVIEW_BOOKING_SLUG;
-const sessionToken = process.env.PREVIEW_BOOKING_SESSION_TOKEN;
 const ownerEmail = process.env.PREVIEW_OWNER_EMAIL;
 const ownerPassword = process.env.PREVIEW_OWNER_PASSWORD;
 
-if (!baseUrl || !slug || !sessionToken || !ownerEmail || !ownerPassword) {
-  throw new Error("Set PREVIEW_BASE_URL, PREVIEW_BOOKING_SLUG, PREVIEW_BOOKING_SESSION_TOKEN and Preview owner credentials.");
+if (!baseUrl || !slug || !ownerEmail || !ownerPassword) {
+  throw new Error("Set PREVIEW_BASE_URL, PREVIEW_BOOKING_SLUG and Preview owner credentials.");
 }
 
 const base = new URL(baseUrl);
@@ -16,7 +15,33 @@ if (base.protocol !== "https:" || !base.hostname.includes("cloudflare-preview") 
   throw new Error("Safety check: booking tests may run only against the Cloudflare Preview Worker.");
 }
 
-const cookie = `storefront_customer=${encodeURIComponent(sessionToken)}`;
+const phone = "98999" + String(Date.now()).slice(-7);
+const customerName = "Preview Booking QA";
+const otpHeaders = { "content-type": "application/json", origin: base.origin, "x-preview-test-no-notifications": "1" };
+const otpRequest = await fetch(new URL("/api/storefront", base), {
+  method: "POST",
+  headers: otpHeaders,
+  body: JSON.stringify({ action: "send_otp", slug, customerName, customerPhone: phone }),
+  signal: AbortSignal.timeout(60_000),
+});
+const otpBody = await otpRequest.json().catch(() => ({}));
+assert.equal(otpRequest.status, 200, "Could not create the synthetic Preview customer session: " + JSON.stringify(otpBody));
+assert.equal(otpBody.previewOnly, true, "Booking acceptance must use the Preview-only OTP bypass.");
+assert.match(String(otpBody.previewCode || ""), /^\\d{6}$/, "Preview OTP must return a six-digit test code.");
+const verifyRequest = await fetch(new URL("/api/storefront", base), {
+  method: "POST",
+  headers: otpHeaders,
+  body: JSON.stringify({ action: "verify_otp", slug, customerName, customerPhone: phone, code: otpBody.previewCode }),
+  signal: AbortSignal.timeout(60_000),
+});
+const verifyBody = await verifyRequest.json().catch(() => ({}));
+assert.equal(verifyRequest.status, 200, "Could not verify the synthetic Preview customer: " + JSON.stringify(verifyBody));
+const setCookies = typeof verifyRequest.headers.getSetCookie === "function"
+  ? verifyRequest.headers.getSetCookie()
+  : [verifyRequest.headers.get("set-cookie")].filter(Boolean);
+const cookie = setCookies.flatMap(item => item.split(/,(?=\\s*[^;,\\s]+=)/g))
+  .map(item => item.split(";")[0].trim()).filter(Boolean).join("; ");
+assert.match(cookie, /^storefront_customer=.+$/, "Verified Preview customer cookie was not created.");
 const api = (path, options = {}) => {
   const args = [
     "--silent", "--show-error", "--max-time", "30", "--connect-timeout", "10",
