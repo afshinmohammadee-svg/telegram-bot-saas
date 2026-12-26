@@ -3707,7 +3707,7 @@ function canTransitionReservationStatus(current:string,next:string){
   const transitions:Record<string,string[]>={requested:["confirmed","cancelled"],confirmed:["cancelled","completed"],cancelled:[],completed:[]};
   return (transitions[current]||[]).includes(next);
 }
-function selectAvailableBookingResources(existing:any[],groups:any[][],starts:Date,ends:Date){
+function countAdditionalBookingCapacity(existing:any[],groups:any[][],starts:Date,ends:Date,limit=20){\n  const virtual:any[]=[];let count=0;const ceiling=Math.max(1,Math.min(50,Number(limit)||20));\n  while(count<ceiling){const selected=selectAvailableBookingResources([...existing,...virtual],groups,starts,ends);if(!selected)break;for(const resource of selected)virtual.push({resource_id:String(resource.id),starts_at:starts.toISOString(),ends_at:ends.toISOString(),buffer_before_minutes:Number(resource.bufferBeforeMinutes)||0,buffer_after_minutes:Number(resource.bufferAfterMinutes)||0});count++}\n  return count;\n}\nfunction selectAvailableBookingResources(existing:any[],groups:any[][],starts:Date,ends:Date){
   if(!groups.length||groups.some(group=>!group.length))return null;
   const selected:any[]=[];
   const search=(index:number):boolean=>{
@@ -3759,7 +3759,7 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
         seenStarts.add(starts.toISOString());
         const displayTime=new Intl.DateTimeFormat("fa-IR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(starts);
         const names=selected.map((resource:any)=>String(resource.name||"")).filter(Boolean),resourceLabel=names.length?" · "+names.join(" + "):"";
-        rows.push({label:bookingDateLabel(iso,today)+" · "+displayTime+resourceLabel,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString(),resourceId:String(selected[0].id),resourceName:String(selected[0].name||""),resourceIds:selected.map((resource:any)=>String(resource.id)),resourceNames:names,bufferBeforeMinutes:Number(selected[0].bufferBeforeMinutes)||0,bufferAfterMinutes:Number(selected[0].bufferAfterMinutes)||0});
+        const remainingCapacity=countAdditionalBookingCapacity(existing.rows||[],eligibleGroups,starts,ends,20);rows.push({label:bookingDateLabel(iso,today)+" · "+displayTime+resourceLabel,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString(),resourceId:String(selected[0].id),resourceName:String(selected[0].name||""),resourceIds:selected.map((resource:any)=>String(resource.id)),resourceNames:names,remainingCapacity,bufferBeforeMinutes:Number(selected[0].bufferBeforeMinutes)||0,bufferAfterMinutes:Number(selected[0].bufferAfterMinutes)||0});
       }
     }
   }
