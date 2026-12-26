@@ -16,7 +16,8 @@
     "test:preview:business-assistant": "node scripts/test-preview-business-assistant.mjs",
     "test:preview:booking": "node scripts/test-preview-booking.mjs",
     "test:preview:reservations": "node scripts/test-preview-reservations.mjs",
-    "test:preview:crm": "node scripts/test-preview-crm.mjs"
+    "test:preview:crm": "node scripts/test-preview-crm.mjs",
+    "test:preview:service-pricing": "node scripts/test-preview-service-pricing.mjs"
   },
   "dependencies": {
     "@radix-ui/react-switch": "^1.2.6",
