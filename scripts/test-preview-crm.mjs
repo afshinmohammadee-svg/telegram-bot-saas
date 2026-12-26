@@ -229,4 +229,4 @@ for(const reminder of [doneReminder,cancelReminder]){
 }
 
 }
-console.log("Preview CRM acceptance tests passed: owner profile/detail, identity provenance, linked history payloads, validation, Workspace isolation, operator read/merge permissions reminder queue authorization, workspace reminder policy authorization and in-app reminder read/done/cancel lifecycle.");
+console.log("Preview CRM acceptance tests passed: owner profile/detail, identity provenance, linked history payloads, validation, Workspace isolation, operator read/merge permissions, reminder queue authorization and workspace reminder policy authorization. Reminder read/done/cancel lifecycle: "+(hasLifecycleFixtures?"passed":"skipped because controlled Preview fixtures are not provisioned")+".");
