@@ -19,7 +19,7 @@ export default function JalaliDatePicker({value,onChange,minDate,className="",ar
  const monthLabel=new Intl.DateTimeFormat("fa-IR-u-ca-persian",{year:"numeric",month:"long",timeZone:"UTC"}).format(new Date(viewDate+"T12:00:00Z"));
  const formatted=value?new Intl.DateTimeFormat("fa-IR-u-ca-persian",{dateStyle:"full",timeZone:"UTC"}).format(new Date(value+"T12:00:00Z")):"یک روز را انتخاب کن";
  function moveMonth(delta:number){let year=current.year,month=current.month+delta;if(month<1){year--;month=12}else if(month>12){year++;month=1}for(let offset=-40;offset<=40;offset++){const candidate=shiftDay(viewDate,offset),parts=jalaliParts(candidate);if(parts.year===year&&parts.month===month){setViewDate(candidate);return}}}
- const calendar=<div className="hira-jalali-picker" dir="rtl" aria-label={ariaLabel}>
+ const calendar=<div className={("hira-jalali-picker "+(!compact?className:"")).trim()} dir="rtl" aria-label={ariaLabel}>
   <div className="hira-jalali-picker-head"><button type="button" aria-label="ماه قبل" onClick={()=>moveMonth(-1)}>‹</button><b>{monthLabel}</b><button type="button" aria-label="ماه بعد" onClick={()=>moveMonth(1)}>›</button></div>
   <div className="hira-jalali-picker-weekdays">{["ش","ی","د","س","چ","پ","ج"].map(day=><span key={day}>{day}</span>)}</div>
   <div className="hira-jalali-picker-days">{cells.map(cell=><button type="button" key={cell.iso} disabled={!cell.current||Boolean(minDate&&cell.iso<minDate)} className={[cell.current?"":"is-outside",value===cell.iso?"is-selected":"",cell.iso===today?"is-today":""].filter(Boolean).join(" ")} onClick={()=>{onChange(cell.iso);setOpen(false)}}>{cell.parts.day.toLocaleString("fa-IR")}</button>)}</div>
@@ -29,5 +29,5 @@ export default function JalaliDatePicker({value,onChange,minDate,className="",ar
   <button type="button" className="hira-jalali-compact-trigger" aria-label={ariaLabel} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(current=>!current)}>{value?formatted:"انتخاب تاریخ"}<span>▾</span></button>
   {open&&<div className="hira-jalali-picker-dropdown">{calendar}</div>}
  </div>;
- return <div className={className.trim()}>{calendar}</div>;
+ return calendar;
 }
