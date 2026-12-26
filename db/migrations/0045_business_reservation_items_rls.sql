@@ -9,7 +9,22 @@ CREATE POLICY business_reservation_items_read
       SELECT 1
       FROM public.business_reservations r
       WHERE r.id=business_reservation_items.reservation_id
-        AND public.app_can_access_customer_portal_reservation(r.workspace_id,r.channel,r.external_customer_id)
+        AND (
+          public.app_can_access_customer_portal_reservation(r.workspace_id,r.channel,r.external_customer_id)
+          OR (
+            r.channel='web'
+            AND (
+              public.app_can_submit_storefront_request(r.workspace_id,NULL::uuid,r.conversation_id)
+              OR EXISTS (
+                SELECT 1
+                FROM public.public_storefront_customers c
+                WHERE c.workspace_id=r.workspace_id
+                  AND c.phone=r.customer_phone
+                  AND public.app_can_access_customer(c.id)
+              )
+            )
+          )
+        )
     )
   );
 
