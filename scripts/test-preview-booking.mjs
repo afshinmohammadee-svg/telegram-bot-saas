@@ -133,6 +133,56 @@ const originalBusinessData = businessDataResponse.body.businessData;
 const depositTestData = structuredClone(originalBusinessData);
 const depositService = depositTestData.catalogItems?.find(item => item.id === "qa-haircut" && item.type === "service");
 assert.ok(depositService, "Deposit test service must exist in the isolated Preview Workspace.");
+
+// Exercise a single reservation containing two sequential services.
+const multiTestData = structuredClone(originalBusinessData);
+const multiBaseService = multiTestData.catalogItems?.find(item => item.id === "qa-haircut" && item.type === "service");
+assert.ok(multiBaseService, "Multi-service test requires the isolated Preview haircut service.");
+multiTestData.catalogItems = (multiTestData.catalogItems || []).filter(item => item.id !== "qa-hair-color");
+multiTestData.catalogItems.push({
+  ...multiBaseService,
+  id: "qa-hair-color",
+  name: "QA hair color",
+  duration: "30",
+  price: "100000",
+  priceUnit: "تومان",
+  priceFrom: false,
+});
+let multiReservationId = "";
+try {
+  const configuredMulti = await ownerApi("/api/business-data", { method: "PUT", body: { businessData: multiTestData } });
+  assert.equal(configuredMulti.status, 200, "Could not configure the temporary second Preview service: " + JSON.stringify(configuredMulti.body));
+  const multiDate = localDatePlusDays(4);
+  const multiSlots = await api(`/api/storefront?slug=${encodeURIComponent(slug)}&action=slots&itemIds=qa-haircut%2Cqa-hair-color&date=${multiDate}`);
+  assert.equal(multiSlots.status, 200, "Multi-service availability lookup failed: " + JSON.stringify(multiSlots.body));
+  assert.ok(multiSlots.body.slots?.length, "Multi-service booking requires a slot long enough for both services.");
+  const multiBooking = await api("/api/storefront", {
+    method: "POST",
+    body: JSON.stringify({
+      slug,
+      requestType: "appointment",
+      itemIds: ["qa-haircut", "qa-hair-color"],
+      preferredAt: multiSlots.body.slots[0].startsAt,
+      note: "QA multi-service acceptance test; notifications suppressed.",
+    }),
+  });
+  assert.equal(multiBooking.status, 201, "Two services must be accepted in one reservation: " + JSON.stringify(multiBooking.body));
+  multiReservationId = multiBooking.body.reservation?.id || "";
+  assert.ok(multiReservationId, "Multi-service reservation must include its id.");
+  assert.match(multiBooking.body.reservation.service_name, /QA hair color/);
+  assert.match(multiBooking.body.reservation.service_name, new RegExp(multiBaseService.name.replace(/[.*+?^${}()|[\]\\]/g, "\\const depositTestData = structuredClone(originalBusinessData);
+const depositService = depositTestData.catalogItems?.find(item => item.id === "qa-haircut" && item.type === "service");
+assert.ok(depositService, "Deposit test service must exist in the isolated Preview Workspace.");")));
+  assert.equal(multiBooking.body.notificationsSuppressed, true, "Multi-service test must suppress external notifications.");
+  console.log("Preview multi-service acceptance passed: two services, combined availability, one reservation and no external notifications.");
+} finally {
+  if (multiReservationId) {
+    const completed = await ownerApi("/api/business-reservations", { method: "PUT", body: { id: multiReservationId, status: "completed" } });
+    assert.equal(completed.status, 200, "Could not close the synthetic multi-service reservation.");
+  }
+  const restoredMulti = await ownerApi("/api/business-data", { method: "PUT", body: { businessData: originalBusinessData } });
+  assert.equal(restoredMulti.status, 200, "Could not restore business data after multi-service acceptance test.");
+}
 depositService.price = "250000";
 depositService.priceUnit = "تومان";
 depositTestData.booking = {
