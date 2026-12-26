@@ -50,7 +50,7 @@ async function ownerSignIn() {
   const cookies = typeof response.headers.getSetCookie === "function"
     ? response.headers.getSetCookie()
     : [response.headers.get("set-cookie")].filter(Boolean);
-  const value = cookies.flatMap(item => item.split(/,(?=\\s*[^;,\\s]+=)/g))
+  const value = cookies.flatMap(item => item.split(/,(?=\s*[^;,\s]+=)/g))
     .map(item => item.split(";")[0].trim()).filter(Boolean).join("; ");
   assert.ok(value, "Preview owner session cookie was not returned.");
   return value;
