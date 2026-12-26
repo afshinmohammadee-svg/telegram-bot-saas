@@ -45,7 +45,7 @@ const pageResponse = await fetch(new URL("/api/storefront?slug=" + encodeURIComp
 const page = await pageResponse.json().catch(() => ({}));
 assert.equal(pageResponse.status, 200, "Storefront page did not accept the new customer session.");
 assert.equal(page.customer?.authenticated, true, "Verified customer session was not recognized.");
-assert.equal(page.customer?.phone, phone, "Verified customer phone did not match.");
+assert.equal(page.customer?.phone, "0" + phone.slice(-10), "Verified customer phone was not normalized to the local format.");
 
 const service = page.catalog?.find(item => item.type === "service" && item.id);
 assert.ok(service, "Preview storefront must expose at least one active bookable service.");
