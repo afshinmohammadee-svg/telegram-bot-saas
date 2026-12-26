@@ -20,6 +20,7 @@ interface Env {
   AI: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
   CREDENTIALS_ENCRYPTION_KEY: string;
   DEPLOY_ENV?: string;
+  PREVIEW_STOREFRONT_OTP_BYPASS?: string;
   KAVENEGAR_API_KEY?: string;
   KAVENEGAR_SENDER?: string;
   META_APP_ID?: string;
@@ -2223,7 +2224,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const name=typeof body.customerName==="string"?body.customerName.trim():"",phone=storefrontCanonicalPhone(body.customerPhone);
   if(name.length<2||name.length>120||phone.length<10||phone.length>15)return json({error:"نام و شماره موبایل معتبر وارد کن."},400);
   setRequestDbContext(pool,{storefrontPhone:phone});
-  if(!env.KAVENEGAR_API_KEY||!env.KAVENEGAR_SENDER)return json({error:"ثبت‌نام پیامکی هنوز فعال نشده است؛ اتصال سرویس پیامک فروشگاه باید توسط مدیر سامانه پیکربندی شود."},503);
+  if(!previewOtpBypass&&(!env.KAVENEGAR_API_KEY||!env.KAVENEGAR_SENDER))return json({error:"ثبت‌نام پیامکی هنوز فعال نشده است؛ اتصال سرویس پیامک فروشگاه باید توسط مدیر سامانه پیکربندی شود."},503);
   const blocked=await pool.query("SELECT id FROM public.reservation_phone_blocks WHERE workspace_id=$1 AND phone=$2 AND active=true AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",[wsId,phone]);
   if(blocked.rowCount)return json({error:"ثبت نوبت با این شماره در این مجموعه مسدود شده است. در صورت نیاز با مجموعه تماس بگیر."},403);
   const recent=await pool.query("SELECT count(*)::int AS total FROM public.public_storefront_customer_otps WHERE workspace_id=$1 AND phone=$2 AND created_at>now()-interval '10 minutes'",[wsId,phone]);
@@ -2231,6 +2232,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const random=crypto.getRandomValues(new Uint32Array(1))[0],code=String(100000+(random%900000)),codeHash=await storefrontHash(wsId+":"+phone+":"+code);
   await pool.query("UPDATE public.public_storefront_customer_otps SET consumed_at=now() WHERE workspace_id=$1 AND phone=$2 AND consumed_at IS NULL",[wsId,phone]);
   await pool.query("INSERT INTO public.public_storefront_customer_otps(workspace_id,customer_name,phone,code_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '5 minutes')",[wsId,name,phone,codeHash]);
+  if(previewOtpBypass)return json({success:true,message:"کد آزمایشی ورود آماده است؛ این کد فقط در محیط Preview معتبر است.",previewCode:code,previewOnly:true});
   try{
    const smsBody=new URLSearchParams({receptor:phone,sender:env.KAVENEGAR_SENDER,message:"کد تأیید ورود به فروشگاه: "+code+"\nاعتبار: ۵ دقیقه"});
    const response=await fetch("https://api.kavenegar.com/v1/"+encodeURIComponent(env.KAVENEGAR_API_KEY)+"/sms/send.json",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:smsBody.toString()});
