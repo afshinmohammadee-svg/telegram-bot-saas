@@ -151,10 +151,15 @@ const duplicate = duplicateResponse.body;
 assert.equal(duplicateResponse.status, 409, `Duplicate booking must be rejected: ${JSON.stringify(duplicate)}`);
 
 // Exercise the complete deposit path using the isolated, OTP-verified Preview customer session.
+const workspaceList = await ownerApi("/api/workspaces");
+assert.equal(workspaceList.status, 200, "Owner workspace selector API failed: " + JSON.stringify(workspaceList.body));
+assert.ok(workspaceList.body.workspaces?.some(workspace => workspace.id === "5de910c0-237c-4330-a4c6-aade3f07d580"), "Owner workspace list must include the isolated salon Preview workspace.");
 const businessDataResponse = await ownerApi("/api/business-data");
 assert.equal(businessDataResponse.status, 200, "Owner business data read failed before deposit test.");
 assert.equal(businessDataResponse.body.canManage, true, "Deposit acceptance test must use the Preview Workspace owner.");
 const originalBusinessData = businessDataResponse.body.businessData;
+const activeServices = (originalBusinessData?.catalogItems || []).filter(item => item.type === "service" && item.available !== false);
+assert.ok(activeServices.length >= 2, "Public salon catalog must expose multiple active services.");
 const depositTestData = structuredClone(originalBusinessData);
 const depositService = depositTestData.catalogItems?.find(item => item.id === "qa-haircut" && item.type === "service");
 assert.ok(depositService, "Deposit test service must exist in the isolated Preview Workspace.");
