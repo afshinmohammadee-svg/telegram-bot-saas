@@ -48,7 +48,8 @@ async function ownerApi(path, options = {}) {
 
 const workspaceList = await ownerApi("/api/workspaces");
 assert.equal(workspaceList.status, 200, "Owner workspace selector API failed: " + JSON.stringify(workspaceList.body));
-const ownerWorkspace = (workspaceList.body.workspaces || []).find(workspace => workspace.has_bot && workspace.is_owner)
+const ownerWorkspace = (workspaceList.body.workspaces || []).find(workspace => workspace.has_bot && workspace.is_owner && workspace.template_key === "beauty")
+  || (workspaceList.body.workspaces || []).find(workspace => workspace.has_bot && workspace.is_owner)
   || (workspaceList.body.workspaces || []).find(workspace => workspace.has_bot);
 assert.ok(ownerWorkspace?.id && ownerWorkspace?.slug, "Preview owner must have an accessible workspace with a bot: " + JSON.stringify(workspaceList.body.workspaces));
 ownerCookie += "; hirapp_workspace=" + ownerWorkspace.id;
