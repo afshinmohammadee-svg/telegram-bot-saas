@@ -264,6 +264,14 @@ try {
   }
   assert.ok(selected, "Could not find an isolated future 45-minute slot for the Preview test.");
 
+  const availabilityQuery = "?from=" + encodeURIComponent(selected.date) + "&to=" + encodeURIComponent(selected.date) + "&availabilityServiceId=" + encodeURIComponent(capacityServiceId);
+  const availabilityBefore = await api("/api/business-reservations" + availabilityQuery);
+  assert.equal(availabilityBefore.status, 200, "Calendar availability query failed: " + JSON.stringify(availabilityBefore.body));
+  const capacitySlotsBefore = availabilityBefore.body.availability?.[selected.date]?.slots || [];
+  const capacitySlotBefore = capacitySlotsBefore.find(slot => Number(slot.remainingCapacity) >= 2);
+  assert.ok(capacitySlotBefore, "Calendar must expose a future slot with two remaining capacity units for the QA resource.");
+  selected.time = capacitySlotBefore.clock;
+
   const booking = await api("/api/business-reservations", {
     method: "POST",
     body: {
@@ -345,12 +353,26 @@ try {
   });
   assert.equal(disabledResourceBooking.status, 409, "A service assigned only to disabled resources must not fall back to a virtual default resource.");
 
-  const capacityBookings = await Promise.all([0, 1].map(index => api("/api/business-reservations", {
+  const capacityBookings = [];
+  capacityBookings.push(await api("/api/business-reservations", {
     method: "POST",
-    body: { customerName: "مشتری ظرفیت " + index, customerPhone: "0900000001" + index, serviceId: capacityServiceId, date: selected.date, time: selected.time },
-  })));
-  assert.ok(capacityBookings.every(result => result.status === 201), "A resource with capacity two must accept two simultaneous bookings.");
-  for (const result of capacityBookings) if (result.body.reservation?.id) reservationIds.push(result.body.reservation.id);
+    body: { customerName: "مشتری ظرفیت ۰", customerPhone: "09000000010", serviceId: capacityServiceId, date: selected.date, time: selected.time },
+  }));
+  assert.equal(capacityBookings[0].status, 201, "A resource with capacity two must accept the first simultaneous booking.");
+  if (capacityBookings[0].body.reservation?.id) reservationIds.push(capacityBookings[0].body.reservation.id);
+  const availabilityAfterOne = await api("/api/business-reservations" + availabilityQuery);
+  assert.equal(availabilityAfterOne.status, 200, "Calendar availability refresh after first booking failed.");
+  const capacitySlotAfterOne = (availabilityAfterOne.body.availability?.[selected.date]?.slots || []).find(slot => slot.clock === selected.time);
+  assert.equal(Number(capacitySlotAfterOne?.remainingCapacity), 1, "Calendar must report exactly one remaining capacity unit after the first booking.");
+  capacityBookings.push(await api("/api/business-reservations", {
+    method: "POST",
+    body: { customerName: "مشتری ظرفیت ۱", customerPhone: "09000000011", serviceId: capacityServiceId, date: selected.date, time: selected.time },
+  }));
+  assert.equal(capacityBookings[1].status, 201, "A resource with capacity two must accept the second simultaneous booking.");
+  if (capacityBookings[1].body.reservation?.id) reservationIds.push(capacityBookings[1].body.reservation.id);
+  const availabilityAfterTwo = await api("/api/business-reservations" + availabilityQuery);
+  assert.equal(availabilityAfterTwo.status, 200, "Calendar availability refresh after full capacity failed.");
+  assert.ok(!(availabilityAfterTwo.body.availability?.[selected.date]?.slots || []).some(slot => slot.clock === selected.time), "Calendar must stop advertising a slot after its capacity is exhausted.");
   const capacityOverflow = await api("/api/business-reservations", {
     method: "POST",
     body: { customerName: "مشتری ظرفیت سوم", customerPhone: "09000000012", serviceId: capacityServiceId, date: selected.date, time: selected.time },
@@ -397,6 +419,7 @@ try {
     resourceBufferConflict: bufferedBooking.status,
     disabledResourceBlocked: disabledResourceBooking.status,
     resourceCapacityTwo: capacityBookings.map(result => result.status),
+    calendarAvailability: { before: Number(capacitySlotBefore.remainingCapacity), afterOne: Number(capacitySlotAfterOne.remainingCapacity), exhausted: !(availabilityAfterTwo.body.availability?.[selected.date]?.slots || []).some(slot => slot.clock === selected.time) },
     capacityOverflow: capacityOverflow.status,
     reservationLifecycle: { complete: completeFirst.status, reopenCompleted: reopenCompleted.status },
     weeklyReport: "passed",
