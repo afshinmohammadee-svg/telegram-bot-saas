@@ -3764,7 +3764,7 @@ async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,serv
         seenStarts.add(starts.toISOString());
         const displayTime=new Intl.DateTimeFormat("fa-IR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(starts);
         const names=selected.map((resource:any)=>String(resource.name||"")).filter(Boolean),resourceLabel=names.length?" · "+names.join(" + "):"";
-        const remainingCapacity=countAdditionalBookingCapacity(existing.rows||[],eligibleGroups,starts,ends,20);rows.push({label:bookingDateLabel(iso,today)+" · "+displayTime+resourceLabel,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString(),resourceId:String(selected[0].id),resourceName:String(selected[0].name||""),resourceIds:selected.map((resource:any)=>String(resource.id)),resourceNames:names,remainingCapacity,bufferBeforeMinutes:Number(selected[0].bufferBeforeMinutes)||0,bufferAfterMinutes:Number(selected[0].bufferAfterMinutes)||0});
+        const remainingCapacity=countAdditionalBookingCapacity(existing.rows||[],eligibleGroups,starts,ends,50);rows.push({label:bookingDateLabel(iso,today)+" · "+displayTime+resourceLabel,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString(),resourceId:String(selected[0].id),resourceName:String(selected[0].name||""),resourceIds:selected.map((resource:any)=>String(resource.id)),resourceNames:names,remainingCapacity,bufferBeforeMinutes:Number(selected[0].bufferBeforeMinutes)||0,bufferAfterMinutes:Number(selected[0].bufferAfterMinutes)||0});
       }
     }
   }
