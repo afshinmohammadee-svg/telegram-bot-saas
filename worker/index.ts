@@ -5691,7 +5691,15 @@ export default {
       if (url.pathname.startsWith("/api/")) {
         return json({ error: "مسیر درخواستی API پیدا نشد.", path: url.pathname }, 404);
       }
-      return env.ASSETS.fetch(request);
+      const assetResponse=await env.ASSETS.fetch(request);
+      const isSpaDocument=request.method==="GET"&&(url.pathname==="/"||!/[.][a-z0-9]{1,8}$/i.test(url.pathname));
+      if(isSpaDocument){
+        const headers=new Headers(assetResponse.headers);
+        headers.set("Cache-Control","no-store, max-age=0");
+        headers.set("Pragma","no-cache");
+        return new Response(assetResponse.body,{status:assetResponse.status,statusText:assetResponse.statusText,headers});
+      }
+      return assetResponse;
     } catch (error) {
       const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
       const message = error instanceof Error ? error.message : String(error);
