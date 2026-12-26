@@ -32,7 +32,7 @@ async function api(path, options = {}) {
   try {
     response = await fetch(new URL(path, base), {
       method: options.method || "GET",
-      headers: { cookie: ownerCookie, origin: base.origin, ...(options.body ? { "content-type": "application/json" } : {}) },
+      headers: { cookie: ownerCookie, origin: base.origin, "x-preview-test-no-notifications": "1", ...(options.body ? { "content-type": "application/json" } : {}) },
       ...(options.body ? { body: JSON.stringify(options.body) } : {}),
       signal: AbortSignal.timeout(60_000),
     });
