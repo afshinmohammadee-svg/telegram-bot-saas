@@ -46,6 +46,7 @@ type RlsRequestContext = {
   storefrontPhone?: string;
   instagramStateHash?: string;
   isSuperAdmin?: boolean;
+  workspaceId?: string;
 };
 const requestRlsContexts = new WeakMap<object, RlsRequestContext>();
 const authRlsContexts = new WeakMap<object, RlsRequestContext>();
@@ -1156,8 +1157,11 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
   // Every workspace lookup must carry the authenticated user into the RLS context,
   // including endpoints that do not otherwise call setRequestDbContext themselves.
   setRequestDbContext(pool,{userId});
-  // Keep the workspace that already owns the user's bot as the default context.
-  // An explicit workspace id is honored only when the user is a member or owner.
+  const selectedWorkspaceId=requestedWorkspaceId||requestRlsContexts.get(pool)?.workspaceId;
+  if(selectedWorkspaceId&&!/^[0-9a-f-]{36}$/i.test(selectedWorkspaceId)){
+    throw Object.assign(new Error("Invalid selected workspace."),{code:"WORKSPACE_FORBIDDEN"});
+  }
+  // An explicitly selected workspace is honored only when the user is its owner or a member.
   const member=await pool.query(
     `WITH request_context AS MATERIALIZED (
        SELECT set_config('app.user_id',$1,true)
@@ -1175,14 +1179,36 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
        CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,
        w.created_at
      LIMIT 1`,
-    [userId,["owner","admin","operator","viewer"],requestedWorkspaceId||null],
+    [userId,["owner","admin","operator","viewer"],selectedWorkspaceId||null],
   );
   if(member.rowCount){
     const role=String(member.rows[0].role||"owner");
     const isOwner=role==="owner"||String(member.rows[0].owner_user_id)===userId;
     return {id:member.rows[0].id as string,owner:isOwner,role:isOwner?"owner":role,permissions:(member.rows[0].permissions||{}) as Record<string,unknown>};
   }
+  if(selectedWorkspaceId)throw Object.assign(new Error("The selected workspace is not accessible to this account."),{code:"WORKSPACE_FORBIDDEN"});
   return {id:await ownedWorkspace(pool,userId,name),owner:true,role:"owner",permissions:{} as Record<string,unknown>};
+}
+async function workspacesApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
+  if(request.method!=="GET")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+  const session=await getSessionWithRetry(request,auth);
+  if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
+  setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
+  const result=await pool.query(`SELECT w.id,w.name,w.slug,w.created_at,
+      (w.owner_user_id=$1) AS is_owner,
+      COALESCE(bot.template_key,'general') AS template_key,
+      COALESCE(NULLIF(bot.business_name,''),w.name) AS business_name,
+      (bot.id IS NOT NULL) AS has_bot
+    FROM public.workspaces w
+    LEFT JOIN LATERAL (
+      SELECT id,template_key,business_name FROM public.bots
+      WHERE workspace_id=w.id ORDER BY updated_at DESC LIMIT 1
+    ) bot ON true
+    WHERE w.owner_user_id=$1 OR EXISTS(
+      SELECT 1 FROM public.workspace_members m WHERE m.workspace_id=w.id AND m.user_id=$1
+    )
+    ORDER BY (bot.id IS NOT NULL) DESC,w.created_at DESC,w.name`,[session.user.id]);
+  return json({workspaces:result.rows});
 }
 type WorkspaceEntitlement={features:Record<string,unknown>;limits:Record<string,number>;maxBots:number;maxMenus:number;maxVisitors:number|null};
 async function workspaceEntitlements(pool:Pool,workspaceId:string):Promise<WorkspaceEntitlement|null>{
@@ -5432,7 +5458,14 @@ export default {
     const url = new URL(request.url);
     let requestPool: Pool | undefined;
     const dbPool = () => requestPool ??= createRequestPool(env, request.method, safeDbRoute(url.pathname));
-    const runtime = () => getRuntime(env, dbPool(), url.origin);
+    const runtime = () => {
+      const pool=dbPool();
+      const cookie=(request.headers.get("Cookie")||"").split(";").map(value=>value.trim()).find(value=>value.startsWith("hirapp_workspace="));
+      const cookieWorkspace=cookie?decodeURIComponent(cookie.slice("hirapp_workspace=".length)):"";
+      const selectedWorkspace=request.headers.get("x-workspace-id")||url.searchParams.get("workspaceId")||cookieWorkspace;
+      if(selectedWorkspace)setRequestDbContext(pool,{workspaceId:selectedWorkspace});
+      return getRuntime(env,pool,url.origin);
+    };
     try {
       if (url.pathname.startsWith("/api/auth/")) {
         const { auth } = runtime();
@@ -5447,6 +5480,10 @@ export default {
           }
           throw error;
         }
+      }
+      if (url.pathname === "/api/workspaces") {
+        const { auth, pool } = runtime();
+        return await workspacesApi(request,auth,pool);
       }
       if (url.pathname === "/api/account" && request.method === "GET") {
         const { auth, pool } = runtime();
@@ -5659,6 +5696,7 @@ export default {
       const message = error instanceof Error ? error.message : String(error);
       const transientDbError = isTransientDatabaseError(error);
       const authTimeout = code === "AUTH_TIMEOUT";
+      const workspaceForbidden = code === "WORKSPACE_FORBIDDEN";
       const rowSecurityError = code === "42501" && /row-level security/i.test(message);
       const diagnosticId = crypto.randomUUID();
       console.error("worker request failed", { diagnosticId, path: url.pathname, code, message, stack: error instanceof Error ? error.stack : undefined });
@@ -5669,6 +5707,7 @@ export default {
         retryHeaders.set("x-db-retry", "1");
         return await this.fetch(new Request(request, { headers: retryHeaders }), env, ctx);
       }
+      if(workspaceForbidden)return json({error:"به این فضای کاری دسترسی نداری."},403);
       if (url.pathname.startsWith("/api/")) {
         return json(
           { error: authTimeout ? "سامانه ورود بیش از حد منتظر ماند؛ دوباره تلاش کن." : transientDbError ? "ارتباط پایگاه داده لحظه‌ای قطع شد؛ دوباره تلاش کن." : rowSecurityError ? "مجوز ذخیره‌سازی این عملیات با فضای کاری همخوانی ندارد. کد پیگیری را به پشتیبانی بده." : "سرویس موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن.", diagnosticId, path: url.pathname, code: code || undefined },
