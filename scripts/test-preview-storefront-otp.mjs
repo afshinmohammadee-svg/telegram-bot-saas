@@ -52,7 +52,7 @@ const storefrontResponse = await fetch(new URL("/s/" + slug, base), {
   signal: AbortSignal.timeout(30_000),
 });
 assert.equal(storefrontResponse.status, 200, "Direct public storefront route must load: HTTP " + storefrontResponse.status);
-assert.match(storefrontResponse.headers.get("content-type") || "", /text\\/html/i, "Public storefront route must return the app document.");
+assert.match(storefrontResponse.headers.get("content-type") || "", /text\/html/i, "Public storefront route must return the app document.");
 assert.match(storefrontResponse.headers.get("cache-control") || "", /no-store/i, "SPA document must not be cached so visitors receive the latest calendar and theme.");
 const storefrontHtml = await storefrontResponse.text();
 assert.match(storefrontHtml, /id=["']root["']/, "Public storefront app root is missing.");
