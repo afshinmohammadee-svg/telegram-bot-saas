@@ -171,8 +171,7 @@ try {
   assert.ok(multiReservationId, "Multi-service reservation must include its id.");
   assert.match(multiBooking.body.reservation.service_name, /QA hair color/);
   assert.ok(String(multiBooking.body.reservation.service_name).includes(multiBaseService.name), "Reservation must retain both selected service names.");
-const depositService = depositTestData.catalogItems?.find(item => item.id === "qa-haircut" && item.type === "service");
-assert.ok(depositService, "Deposit test service must exist in the isolated Preview Workspace.");")));
+
   assert.equal(multiBooking.body.notificationsSuppressed, true, "Multi-service test must suppress external notifications.");
   console.log("Preview multi-service acceptance passed: two services, combined availability, one reservation and no external notifications.");
 } finally {
