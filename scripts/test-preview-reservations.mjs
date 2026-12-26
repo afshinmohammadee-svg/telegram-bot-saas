@@ -178,7 +178,7 @@ try {
     ...originalData,
     booking: {
       ...(originalData.booking || {}),
-      advanceDays: 90,
+      advanceDays: "90",
       resources: [...(originalData.booking?.resources || []), makeResource(resourceAId, "QA منبع الف", 15), makeResource(resourceBId, "QA منبع ب"), makeResource(resourceCapacityId, "QA منبع با ظرفیت دو", 0, 2), makeResource(disabledResourceId, "QA منبع غیرفعال", 0, 1, false), { ...makeResource(dualStaffId, "QA پرسنل دوم"), serviceIds: [dualServiceId], workstationIds: [workstationId] }, { ...makeResource(workstationId, "QA صندلی آرایش", 0, 1, true, "workstation", "chair"), serviceIds: [dualServiceId] }, { ...makeResource(wrongWorkstationId, "QA لاین نامرتبط", 0, 1, true, "workstation", "chair"), serviceIds: [dualServiceId] }],
     },
     catalogCategories: [...(originalData.catalogCategories || []), { id: testCategoryId, name: "دسته منوی آزمایشی", icon: "🧪", image: "" }],
@@ -202,6 +202,7 @@ try {
 
   let current = await api("/api/business-data");
   assert.equal(current.status, 200);
+  assert.equal(String(current.body.businessData.booking?.advanceDays), "90", "Preview fixture must persist its 90-day calendar test horizon.");
   let first = current.body.businessData.catalogItems.find(item => item.id === firstServiceId);
   let second = current.body.businessData.catalogItems.find(item => item.id === secondServiceId);
   if (canAddTestMenuItem) {
@@ -270,7 +271,7 @@ try {
   assert.equal(availabilityBefore.status, 200, "Calendar availability query failed: " + JSON.stringify(availabilityBefore.body));
   const capacitySlotsBefore = availabilityBefore.body.availability?.[selected.date]?.slots || [];
   const capacitySlotBefore = capacitySlotsBefore.find(slot => Number(slot.remainingCapacity) >= 2);
-  assert.ok(capacitySlotBefore, "Calendar must expose a future slot with two remaining capacity units for the QA resource: " + JSON.stringify({ date: selected.date, configuredAdvanceDays: originalData.booking?.advanceDays, returnedDays: Object.keys(availabilityBefore.body.availability || {}), returnedSlots: capacitySlotsBefore.length, apiError: availabilityBefore.body.error || null }));
+  assert.ok(capacitySlotBefore, "Calendar must expose a future slot with two remaining capacity units for the QA resource: " + JSON.stringify({ date: selected.date, configuredAdvanceDays: current.body.businessData.booking?.advanceDays, returnedDays: Object.keys(availabilityBefore.body.availability || {}), returnedSlots: capacitySlotsBefore.length, apiError: availabilityBefore.body.error || null }));
   selected.time = capacitySlotBefore.clock;
 
   const booking = await api("/api/business-reservations", {
