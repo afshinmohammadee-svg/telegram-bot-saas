@@ -3661,13 +3661,13 @@ function bookingResourceGroupsForServices(data:any,services:any[]){
  const requirementLists=services.map((service:any)=>Array.isArray(service?.resourceRequirements)?Array.from(new Set(service.resourceRequirements.map((x:any)=>String(x)))):[]);
  if(requirementLists.every((list:string[])=>!list.length)){
   const eligible=services.map((service:any)=>bookingResourcesForService(data,service));
-  const common=eligible[0].filter((resource:any)=>eligible.every((group:any[])=>group.some((candidate:any)=>String(candidate.id)===String(resource.id))));
+  const common=eligible[0].filter((resource:any)=>eligible.every((group:any[])=>group.some((candidate:any)=>String(candidate.id)===String(resource.id)))).map((resource:any)=>({...resource,capacity:Math.min(...eligible.map((group:any[])=>Number(group.find((candidate:any)=>String(candidate.id)===String(resource.id))?.capacity)||1))}));
   return common.length?[common]:[];
  }
  const byType=new Map<string,any[][]>();
  services.forEach((service:any,index:number)=>{const groups=bookingResourceGroupsForService(data,service);requirementLists[index].forEach((type:string,i:number)=>byType.set(type,[...(byType.get(type)||[]),groups[i]||[]]))});
  const result:any[][]=[];
- for(const [,lists] of byType){const common=lists[0].filter((resource:any)=>lists.every(group=>group.some((candidate:any)=>String(candidate.id)===String(resource.id))));if(!common.length)return [];result.push(common)}
+ for(const [,lists] of byType){const common=lists[0].filter((resource:any)=>lists.every(group=>group.some((candidate:any)=>String(candidate.id)===String(resource.id)))).map((resource:any)=>({...resource,capacity:Math.min(...lists.map(group=>Number(group.find((candidate:any)=>String(candidate.id)===String(resource.id))?.capacity)||1))}));if(!common.length)return [];result.push(common)}
  return result;
 }
 function bookingHoursForDate(data:any,resource:any,iso:string){
