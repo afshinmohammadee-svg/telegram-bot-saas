@@ -105,6 +105,13 @@ jobs:
           else
             echo "Skipping authenticated CRM tests: configure the four PREVIEW_* GitHub environment secrets."
           fi
+      - name: Test Preview customer OTP without external SMS
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+          PREVIEW_BOOKING_SLUG: preview-beauty-qa-69332542
+        run: npm run test:preview:storefront-otp
+
       - name: Test public salon booking and duplicate-slot protection
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository }}
         env:
