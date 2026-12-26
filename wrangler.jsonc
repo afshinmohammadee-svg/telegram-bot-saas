@@ -42,7 +42,8 @@
     "APP_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
     "PUBLIC_APP_URL": "https://hirapp.loc.cc",
     "BETTER_AUTH_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
-    "DEPLOY_ENV": "preview"
+    "DEPLOY_ENV": "preview",
+    "PREVIEW_STOREFRONT_OTP_BYPASS": "true"
   },
   "ai": {
     "binding": "AI"
@@ -52,7 +53,8 @@
       "APP_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
       "PUBLIC_APP_URL": "https://hirapp.loc.cc",
       "BETTER_AUTH_URL": "https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev",
-      "DEPLOY_ENV": "preview"
+      "DEPLOY_ENV": "preview",
+      "PREVIEW_STOREFRONT_OTP_BYPASS": "true"
     },
     "hyperdrive": [
       {
