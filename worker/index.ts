@@ -2380,6 +2380,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
     await client.query("INSERT INTO public.business_reservation_items(workspace_id,reservation_id,position,service_id,service_name,starts_at,ends_at,duration_minutes,price_minor,price_from) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",[wsId,savedReservation.id,index,String(entry.id),String(entry.name||"خدمت").slice(0,180),start.toISOString(),end.toISOString(),duration,price,entry.priceFrom===true||entry.price_from===true]);
     cursor=end;
    }
+   savedReservation.items=serviceItems.map((entry:any,index:number)=>({position:index,service_id:String(entry.id),service_name:String(entry.name||"خدمت"),duration_minutes:bookingDuration(entry,slotStep),price_minor:storefrontItemPrice(entry),price_from:entry.priceFrom===true||entry.price_from===true}));
    await client.query("COMMIT");
   }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
   const when=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:timezone}).format(new Date(selectedSlot.startsAt));
