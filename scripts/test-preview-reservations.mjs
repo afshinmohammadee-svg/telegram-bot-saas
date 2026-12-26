@@ -25,7 +25,7 @@ const setCookies = typeof login.headers.getSetCookie === "function"
 const cookie = setCookies.flatMap(value => value.split(/,(?=\s*[^;,\s]+=)/g))
   .map(value => value.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.ok(cookie, "Preview owner session cookie was not returned.");
-const ownerCookie = cookie + "; hirapp_workspace=5de910c0-237c-4330-a4c6-aade3f07d580";
+let ownerCookie = cookie;
 
 async function api(path, options = {}) {
   let response;
@@ -47,6 +47,14 @@ async function api(path, options = {}) {
   }
   return { status: response.status, body, contentType: response.headers.get("content-type") || "" };
 }
+
+const workspaceList = await api("/api/workspaces");
+assert.equal(workspaceList.status, 200, "Owner workspace selector API failed: " + JSON.stringify(workspaceList.body));
+const ownerWorkspace = (workspaceList.body.workspaces || []).find(workspace => workspace.has_bot && workspace.is_owner && workspace.template_key === "beauty")
+  || (workspaceList.body.workspaces || []).find(workspace => workspace.has_bot && workspace.is_owner)
+  || (workspaceList.body.workspaces || []).find(workspace => workspace.has_bot);
+assert.ok(ownerWorkspace?.id, "Preview owner must have a workspace with a bot.");
+ownerCookie += "; hirapp_workspace=" + ownerWorkspace.id;
 
 async function apiWithTransientRetry(path, options = {}, attempts = 4) {
   let lastError;
@@ -94,7 +102,8 @@ const initialDataResponse = await api("/api/business-data");
 assert.equal(initialDataResponse.status, 200, "Business data read failed: " + JSON.stringify(initialDataResponse.body));
 assert.equal(initialDataResponse.body.canManage, true, "The configured Preview account must own its workspace.");
 const rawOriginalData = initialDataResponse.body.businessData;
-assert.ok(rawOriginalData && Array.isArray(rawOriginalData.catalogItems) && Array.isArray(rawOriginalData.hours), "Business data is incomplete.");
+assert.ok(rawOriginalData && Array.isArray(rawOriginalData.catalogItems), "Business data is incomplete.");
+const testHours = ["شنبه","یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه"].map(day => ({ day, open: "09:00", close: "18:00", enabled: true }));
 const isQaFixture = value => String(value?.id || "").startsWith("qa-manual-");
 const originalData = {
   ...rawOriginalData,
@@ -177,6 +186,7 @@ let primaryError = null;
 try {
   const withServices = {
     ...originalData,
+    hours: testHours,
     booking: {
       ...(originalData.booking || {}),
       advanceDays: "90",
@@ -240,7 +250,7 @@ try {
   const reservationsResponse = await api("/api/business-reservations");
   assert.equal(reservationsResponse.status, 200);
   const reservations = reservationsResponse.body.reservations || [];
-  const hours = originalData.hours.filter(day => day.enabled === true && /^([01]\d|2[0-3]):[0-5]\d$/.test(day.open) && /^([01]\d|2[0-3]):[0-5]\d$/.test(day.close));
+  const hours = testHours.filter(day => day.enabled === true && /^([01]\d|2[0-3]):[0-5]\d$/.test(day.open) && /^([01]\d|2[0-3]):[0-5]\d$/.test(day.close));
   assert.ok(hours.length, "No enabled business hours are configured for manual booking.");
 
   let selected = null;
