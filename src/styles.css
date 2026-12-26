@@ -3027,10 +3027,10 @@ p,small,label{letter-spacing:-.006em}
 .hira-jalali-picker{display:grid;gap:8px;min-width:0;width:100%;padding:11px;border:1px solid var(--portal-border,var(--hira-color-xdij05));border-radius:13px;background:var(--portal-surface,var(--hira-color-1bvk7jf));color:var(--portal-ink,var(--hira-color-13loptj));font:inherit}
 .hira-jalali-picker-head{display:grid;grid-template-columns:34px minmax(0,1fr) 34px;align-items:center;gap:8px;text-align:center}
 .hira-jalali-picker-head>b{font-size:12px;font-weight:800;white-space:nowrap}
-.hira-jalali-picker-head>button{width:34px;height:32px;border:1px solid var(--portal-border,var(--hira-color-xdij05));border-radius:9px;background:var(--portal-soft,var(--hira-color-1943so));color:var(--portal-accent-strong,var(--hira-color-13loptj));font:700 20px/1 inherit;cursor:pointer}
+.hira-jalali-picker-head>button{width:34px;height:32px;border:1px solid var(--portal-border,var(--hira-color-xdij05));border-radius:9px;background:var(--portal-soft,var(--hira-color-1943so));color:var(--portal-accent-strong,var(--hira-color-13loptj));font:inherit;font-size:20px;line-height:1;font-weight:700;cursor:pointer}
 .hira-jalali-picker-weekdays,.hira-jalali-picker-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
 .hira-jalali-picker-weekdays>span{padding:4px 0;color:var(--portal-muted,var(--hira-color-1qrocp9));font-size:10px;font-weight:700}
-.hira-jalali-picker-days>button{min-width:0;aspect-ratio:1;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--portal-ink,var(--hira-color-13loptj));font:500 11px inherit;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.hira-jalali-picker-days>button{min-width:0;aspect-ratio:1;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--portal-ink,var(--hira-color-13loptj));font:inherit;font-size:11px;font-weight:500;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
 .hira-jalali-picker-days>button:hover:not(:disabled){background:var(--portal-accent-soft,var(--hira-color-1t5houn));border-color:var(--portal-border);transform:translateY(-1px)}
 .hira-jalali-picker-days>button.is-outside{visibility:hidden}
 .hira-jalali-picker-days>button.is-today:not(.is-selected){border-color:var(--portal-accent,var(--hira-color-4a1xz1));font-weight:800}
@@ -3038,7 +3038,7 @@ p,small,label{letter-spacing:-.006em}
 .hira-jalali-picker-days>button:disabled{opacity:.2;cursor:not-allowed}
 .hira-jalali-picker-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px}
 .hira-jalali-picker-footer>small{font-size:10px;color:var(--portal-muted,var(--hira-color-1qrocp9));line-height:1.8}
-.hira-jalali-picker-footer>button{border:1px solid var(--portal-border,var(--hira-color-xdij05));border-radius:8px;background:var(--portal-accent-soft,var(--hira-color-1t5houn));color:var(--portal-accent-strong,var(--hira-color-13loptj));padding:5px 9px;font:700 10px inherit;white-space:nowrap;cursor:pointer}
+.hira-jalali-picker-footer>button{border:1px solid var(--portal-border,var(--hira-color-xdij05));border-radius:8px;background:var(--portal-accent-soft,var(--hira-color-1t5houn));color:var(--portal-accent-strong,var(--hira-color-13loptj));padding:5px 9px;font:inherit;font-size:10px;font-weight:700;white-space:nowrap;cursor:pointer}
 .hira-jalali-picker-footer>button:disabled{opacity:.4;cursor:not-allowed}
 .business-calendar-navigation>.business-jalali-calendar-picker{width:230px;max-width:min(64vw,230px);padding:7px;gap:5px}
 .business-calendar-navigation>.business-jalali-calendar-picker .hira-jalali-picker-head{grid-template-columns:27px minmax(0,1fr) 27px;gap:4px}
