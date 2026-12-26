@@ -2041,7 +2041,8 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,'status_changed',$4::jsonb)",[workspaceId,id,session.user.id,JSON.stringify({from:reservation.status,to:status})]);
   if(reservation.crm_lead_id&&hasWorkspacePermission(workspace,"crm.write"))await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'reservation_status_changed','تغییر وضعیت رزرو',$4,$5::jsonb)",[workspaceId,reservation.crm_lead_id,session.user.id,"وضعیت رزرو به "+status+" تغییر کرد.",JSON.stringify({reservationId:id,from:reservation.status,to:status})]);
   let notificationSent=false;
-  if(["confirmed","cancelled"].includes(status)){
+  const notificationsSuppressed=env.DEPLOY_ENV==="preview"&&request.headers.get("x-preview-test-no-notifications")==="1";
+  if(["confirmed","cancelled"].includes(status)&&!notificationsSuppressed){
     const message="وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\nخدمت: "+reservation.service_name+"\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at));
     try{
       if(reservation.conversation_id)await notifyCustomerConversation(pool,env,workspaceId,String(reservation.conversation_id),message);
