@@ -3666,7 +3666,11 @@ function bookingResourceGroupsForServices(data:any,services:any[]){
   return common.length?[common]:[];
  }
  const byType=new Map<string,any[][]>();
- services.forEach((service:any,index:number)=>{const groups=bookingResourceGroupsForService(data,service);requirementLists[index].forEach((type:string,i:number)=>byType.set(type,[...(byType.get(type)||[]),groups[i]||[]]))});
+ services.forEach((service:any,index:number)=>{
+  if(!requirementLists[index].length){byType.set("__fallback_"+index,[bookingResourcesForService(data,service)]);return}
+  const groups=bookingResourceGroupsForService(data,service);
+  requirementLists[index].forEach((type:string,i:number)=>byType.set(type,[...(byType.get(type)||[]),groups[i]||[]]));
+ });
  const result:any[][]=[];
  for(const [,lists] of byType){const common=lists[0].filter((resource:any)=>lists.every(group=>group.some((candidate:any)=>String(candidate.id)===String(resource.id)))).map((resource:any)=>({...resource,capacity:Math.min(...lists.map(group=>Number(group.find((candidate:any)=>String(candidate.id)===String(resource.id))?.capacity)||1))}));if(!common.length)return [];result.push(common)}
  return result;
