@@ -2373,10 +2373,20 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    await client.query("BEGIN");
    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[wsId+":booking-resources"]);
    if(!await monthlyReservationQuotaAvailable(client,wsId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
-   const groups=bookingResourceGroupsForServices(data,serviceItems),selectedResources=await findAvailableBookingResources(client,wsId,groups,new Date(selectedSlot.startsAt),new Date(selectedSlot.endsAt),true);
-   if(!selectedResources){await client.query("ROLLBACK");return json({error:"این زمان همین حالا برای یکی از منابع موردنیاز رزرو شد؛ زمان‌های آزاد را تازه‌سازی کن."},409);}
+   const groups=bookingResourceGroupsForServices(data,serviceItems);
+   if(!groups.length||groups.some((group:any[])=>!Array.isArray(group)||!group.length)){
+    await client.query("ROLLBACK");
+    return json({error:"برای یکی از خدمات، منبع فعال و سازگار تعریف نشده است. تنظیمات پرسنل و لاین‌ها را بررسی کن."},409);
+   }
+   const selectedResources=await findAvailableBookingResources(client,wsId,groups,new Date(selectedSlot.startsAt),new Date(selectedSlot.endsAt),true);
+   if(!Array.isArray(selectedResources)||!selectedResources.length||selectedResources.some((resource:any)=>!resource||!resource.id)){
+    await client.query("ROLLBACK");
+    return json({error:"این زمان دیگر برای منابع موردنیاز آزاد نیست؛ زمان‌های آزاد را تازه‌سازی کن."},409);
+   }
    const primary=selectedResources[0];
    const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession.id,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession.phone_verified_at]);
+   savedReservation=saved.rows[0];
+   if(!savedReservation?.id)throw new Error("Public booking insert returned no reservation row.");
    const slotStep=Math.max(5,Math.min(240,Number(data.booking?.slotMinutes)||30));
    let cursor=new Date(selectedSlot.startsAt);
    for(let index=0;index<serviceItems.length;index++){
@@ -5651,7 +5661,7 @@ export default {
       const authTimeout = code === "AUTH_TIMEOUT";
       const rowSecurityError = code === "42501" && /row-level security/i.test(message);
       const diagnosticId = crypto.randomUUID();
-      console.error("worker request failed", { diagnosticId, path: url.pathname, code, message });
+      console.error("worker request failed", { diagnosticId, path: url.pathname, code, message, stack: error instanceof Error ? error.stack : undefined });
       // A read-only request can safely retry once after Neon wakes or replaces a dropped connection.
       if (request.method === "GET" && transientDbError && request.headers.get("x-db-retry") !== "1") {
         await new Promise(resolve => setTimeout(resolve, 300));
