@@ -9,7 +9,7 @@ assert.equal(login.status,200,"Owner sign-in failed: HTTP "+login.status+" "+JSO
 const setCookies=typeof login.headers.getSetCookie==="function"?login.headers.getSetCookie():[login.headers.get("set-cookie")].filter(Boolean);
 const cookie=setCookies.flatMap(value=>value.split(/,(?=\s*[^;,\s]+=)/g)).map(value=>value.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.ok(cookie,"Owner session cookie was not returned.");
-async function testApi(body){const response=await fetch(new URL("/api/ai/test",base),{method:"POST",headers:{"content-type":"application/json",cookie,origin:base.origin},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));assert.equal(response.status,200,"AI test endpoint failed: HTTP "+response.status+" "+JSON.stringify(result));return result}
+async function testApi(body){const response=await fetch(new URL("/api/ai/test",base),{method:"POST",headers:{"content-type":"application/json",cookie:cookie+"; hirapp_workspace=5de910c0-237c-4330-a4c6-aade3f07d580",origin:base.origin},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));assert.equal(response.status,200,"AI test endpoint failed: HTTP "+response.status+" "+JSON.stringify(result));return result}
 const aiSettingsResponse=await fetch(new URL("/api/ai/settings",base),{headers:{cookie,origin:base.origin}});
 const aiSettings=await aiSettingsResponse.json().catch(()=>({}));
 assert.equal(aiSettingsResponse.status,200,"AI settings read failed: HTTP "+aiSettingsResponse.status+" "+JSON.stringify(aiSettings));
