@@ -111,11 +111,13 @@ jobs:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_BOOKING_SLUG: preview-beauty-qa-69332542
           PREVIEW_BOOKING_SESSION_TOKEN: ${{ secrets.PREVIEW_BOOKING_SESSION_TOKEN }}
+          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
         run: |
-          if [ -n "$PREVIEW_BOOKING_SESSION_TOKEN" ]; then
+          if [ -n "$PREVIEW_BOOKING_SESSION_TOKEN" ] && [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ]; then
             npm run test:preview:booking
           else
-            echo "Skipping public booking acceptance test: configure PREVIEW_BOOKING_SESSION_TOKEN with an isolated Preview customer session."
+            echo "Skipping public booking acceptance test: configure the isolated Preview customer session and owner credentials."
           fi
 
       - name: Test authenticated Business Assistant data and industry coverage
