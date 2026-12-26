@@ -3,6 +3,7 @@ import {Users,Search,RefreshCw,Save,CalendarClock,MessageCircle,Filter,Mail,Phon
 import {PanelEmpty,PanelError,PanelLoading} from "./PanelStates";
 import {CRMReminderQueuePanel} from "./CRMReminderQueuePanel";
 import {CRMReminderSettingsPanel} from "./CRMReminderSettingsPanel";
+import JalaliDatePicker from "./components/JalaliDatePicker";
 
 type Lead={
  id:string;display_name:string;display_name_override?:string|null;username:string|null;channel:string;last_seen_at:string|null;
@@ -152,7 +153,7 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
        <label>مرحله فروش<select value={draft.stage} onChange={e=>setDraft(x=>({...x,stage:e.target.value}))}>{stages.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
        <label>مسئول پرونده<select value={draft.assignedToUserId} onChange={e=>setDraft(x=>({...x,assignedToUserId:e.target.value}))}><option value="">بدون مسئول</option>{assignees.map(a=><option key={a.id} value={a.id}>{a.name} · {a.role==="owner"?"مدیر اصلی":a.role==="admin"?"مدیر":"اپراتور"}</option>)}</select></label>
        <label className="full">اقدام بعدی<input value={draft.nextAction} maxLength={500} onChange={e=>setDraft(x=>({...x,nextAction:e.target.value}))} placeholder="مثلاً تماس برای اعلام قیمت نهایی"/></label>
-       <label>زمان پیگیری بعدی<input type="datetime-local" value={draft.nextFollowupAt} onChange={e=>setDraft(x=>({...x,nextFollowupAt:e.target.value}))}/></label>
+       <label>زمان پیگیری بعدی<div className="crm-jalali-followup"><JalaliDatePicker compact value={draft.nextFollowupAt.split("T")[0]||""} onChange={date=>setDraft(x=>({...x,nextFollowupAt:date+"T"+(x.nextFollowupAt.split("T")[1]||"09:00")}))}/><input type="time" aria-label="ساعت پیگیری" value={draft.nextFollowupAt.split("T")[1]||"09:00"} disabled={!draft.nextFollowupAt.split("T")[0]} onChange={e=>setDraft(x=>({...x,nextFollowupAt:(x.nextFollowupAt.split("T")[0]||"")+"T"+e.target.value}))}/></div></label>
        <label>ارزش احتمالی فروش<input type="number" min="0" step="0.01" value={draft.estimatedValue} onChange={e=>setDraft(x=>({...x,estimatedValue:e.target.value}))} placeholder="مبلغ به واحد پول کسب‌وکار"/></label>
        <label className="full">خلاصه / یادداشت پرونده<textarea rows={3} maxLength={5000} value={draft.notes} onChange={e=>setDraft(x=>({...x,notes:e.target.value}))} placeholder="خلاصه نیاز مشتری یا اطلاعاتی که باید همیشه در پرونده باشد…"/></label>
       </div>
