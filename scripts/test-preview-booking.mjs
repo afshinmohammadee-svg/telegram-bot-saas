@@ -109,7 +109,7 @@ try {
   const otpBody = await otpRequest.json().catch(() => ({}));
   assert.equal(otpRequest.status, 200, "Could not create the synthetic Preview customer session: " + JSON.stringify(otpBody));
   assert.equal(otpBody.previewOnly, true, "Booking acceptance must use the Preview-only OTP bypass.");
-  assert.match(String(otpBody.previewCode || ""), /^\\d{6}$/, "Preview OTP must return a six-digit test code.");
+  assert.match(String(otpBody.previewCode || ""), /^\d{6}$/, "Preview OTP must return a six-digit test code.");
   const verifyRequest = await fetch(new URL("/api/storefront", base), {
     method: "POST",
     headers: otpHeaders,
