@@ -114,3 +114,18 @@
 - [PR #10](https://github.com/afshinmohammadee-svg/telegram-bot-saas/pull/10)
 - [Preview Worker](https://telegram-bot-saas-cloudflare-preview.afshinmohammadee.workers.dev/)
 - [CI run 52079007901](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52079007901)
+
+
+## الحاقیه وضعیت CI ـ ۲۷ دسامبر ۲۰۲۶، پس از اصلاح تست قیمت
+
+- HEAD کد تست اصلاح‌شده: `e59517e9c7e9ffcf6eb739dd35c42b509f02efd1`.
+- اجرای قبلی روی HEAD `cab53325b17ec49a519eeb31bdbdf4fc0b9e593c` با وجود عبور موفق آزمون رزرو عمومی، در تست قیمت از مبلغ شکست خورد.
+- خطای دقیق: `The isolated Preview pricing fixture qa-haircut is missing.` در `scripts/test-preview-service-pricing.mjs:61`.
+- علت: آزمون پس از انتخاب Workspace مالک واقعی، همچنان شناسه ثابت `qa-haircut` را فرض می‌کرد؛ آن Workspace لزوماً این fixture را ندارد.
+- اصلاح ثبت‌شده در HEAD جدید: تست یک خدمت موجود با قیمت پایه مثبت را از همان Workspace Preview انتخاب می‌کند، شناسه واقعی آن را در کاتالوگ عمومی بررسی می‌کند و در بلوک `finally` داده اولیه را بازیابی می‌کند.
+- نتیجه اجرای CI برای HEAD جدید هنوز باید بررسی شود؛ این اصلاح به‌تنهایی به معنی سبز شدن CI نیست.
+- در اجرای قبلی، تست رزرو عمومی شامل چندخدمتی، جلوگیری از رزرو تکراری، persistence تنظیم بیعانه و تاریخچه مشتری موفق شد؛ `smsSent=false` و `externalNotifications=false`.
+- با وجود موفقیت آن بخش، چرخه کامل ثبت رسید بیعانه تا تأیید مالک و وضعیت نهایی `confirmed` هنوز به‌طور مستقل اثبات نشده است.
+- وضعیت کلی بسته رزرو همچنان «آماده تست واقعی مشتری نیست» تا CI کامل و موارد P0 تأیید شوند.
+
+پیوندها: [Commit اصلاح تست](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/e59517e9c7e9ffcf6eb739dd35c42b509f02efd1) · [CI قبلی](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52141774894)
