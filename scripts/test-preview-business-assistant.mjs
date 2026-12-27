@@ -9,7 +9,7 @@ assert.equal(login.status,200,"Owner sign-in failed: HTTP "+login.status+" "+JSO
 const setCookies=typeof login.headers.getSetCookie==="function"?login.headers.getSetCookie():[login.headers.get("set-cookie")].filter(Boolean);
 const cookie=setCookies.flatMap(value=>value.split(/,(?=\s*[^;,\s]+=)/g)).map(value=>value.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.ok(cookie,"Owner session cookie was not returned.");
-const workspaceResponse=await fetch(new URL("/api/workspaces",base),{headers:{cookie:workspaceCookie,origin:base.origin}});
+const workspaceResponse=await fetch(new URL("/api/workspaces",base),{headers:{cookie,origin:base.origin}});
 const workspaceBody=await workspaceResponse.json().catch(()=>({}));
 assert.equal(workspaceResponse.status,200,"Owner workspace selector API failed: HTTP "+workspaceResponse.status+" "+JSON.stringify(workspaceBody));
 const workspaces=workspaceBody.workspaces||[];
@@ -46,7 +46,7 @@ assert.ok(Number.isFinite(Number(liveModel.estimatedCostUsd))&&Number(liveModel.
 const unknownReply=await testApi({prompt:"پروتکل آندرومدا ZQ9137 برای انتقال به سیاره زحل چیست؟",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast"});
 assert.equal(unknownReply.modelCalled,false,"Unknown question should not trigger an unsupported model answer.");
 assert.ok(["handoff","safe_reply"].includes(unknownReply.decision),"Unknown question did not use the configured safe fallback.");
-const refreshedUsageResponse=await fetch(new URL("/api/ai/settings",base),{headers:{cookie,origin:base.origin}});
+const refreshedUsageResponse=await fetch(new URL("/api/ai/settings",base),{headers:{cookie:workspaceCookie,origin:base.origin}});
 const refreshedUsage=await refreshedUsageResponse.json().catch(()=>({}));
 assert.equal(refreshedUsageResponse.status,200,"AI usage refresh failed.");
 assert.ok(Number(refreshedUsage.usage?.priced_model_requests)>=1,"The live model call was not included in priced usage.");
