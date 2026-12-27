@@ -57,9 +57,15 @@ assert.equal(initial.status, 200, "Could not read Preview business data: " + JSO
 assert.equal(initial.body.canManage, true, "Pricing acceptance requires the Preview Workspace owner.");
 const original = structuredClone(initial.body.businessData);
 const changed = structuredClone(original);
-const service = changed.catalogItems?.find(item => item.id === "qa-haircut" && item.type === "service");
-assert.ok(service, "The isolated Preview pricing fixture qa-haircut is missing.");
-assert.ok(Number(String(service.price || "").replace(/[^0-9]/g, "")) > 0, "The Preview pricing fixture needs a positive base price.");
+// Use a real service in the resolved Preview owner workspace. The configured
+// booking slug is a public storefront slug, not necessarily a workspace slug,
+// so a hard-coded QA service ID is not a reliable selector here.
+const service = changed.catalogItems?.find(item =>
+  item.type === "service" &&
+  Number(String(item.price || "").replace(/[^0-9]/g, "")) > 0
+);
+assert.ok(service, "The selected Preview owner workspace has no service with a positive base price: " + JSON.stringify(changed.catalogItems?.filter(item => item.type === "service") || []));
+const serviceId = service.id;
 
 try {
   service.priceFrom = true;
@@ -68,8 +74,8 @@ try {
 
   const storefront = await ownerApi("/api/storefront?slug=" + encodeURIComponent(slug));
   assert.equal(storefront.status, 200, "Could not load the public Preview storefront: " + JSON.stringify(storefront.body));
-  const publicService = storefront.body.catalog?.find(item => item.id === "qa-haircut" && item.type === "service");
-  assert.ok(publicService, "The QA service is not visible in the public catalog.");
+  const publicService = storefront.body.catalog?.find(item => item.id === serviceId && item.type === "service");
+  assert.ok(publicService, "The selected Preview service is not visible in the public catalog.");
   assert.equal(publicService.priceFrom, true, "Starting-price metadata did not reach the public storefront.");
   console.log("Preview service starting-price acceptance passed: editor setting persisted and public catalog exposes priceFrom=true.");
 } finally {
