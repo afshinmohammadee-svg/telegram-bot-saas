@@ -26,7 +26,7 @@ export default function PublicStorefrontPage(){
  const serviceTotalMinor=selectedServices.reduce((total,item)=>total+amount(item)*(String(item.priceUnit||"").includes("تومان")?10:1),0);
  const depositAmountMinor=selectedServices.length&&depositRequired?(data?.booking?.deposit?.method==="percentage"?Math.round(serviceTotalMinor*(Number(data.booking.deposit.amount)||0)/100):(Number(data?.booking?.deposit?.amount||0)*(data?.booking?.deposit?.unit==="ریال"?1:10))):0;
  const confirmationMode=data?.booking?.confirmationMode||"manual";
- const needsBookingOtp=requestType==="appointment"&&selected?.type==="service";
+ const needsBookingOtp=requestType==="appointment"&&selected?.type==="service"&&(!isVisitor||depositRequired);
  const items=useMemo(()=>{if(!data)return[];if(isShop)return(data.catalog||[]).filter(x=>x.type!=="service"&&x.id&&x.name);const records=(data.records||[]).map(x=>({...x,id:String(x.id||""),name:String(x.name||x.title||"")}));return [...records,...(data.catalog||[])].filter(x=>x.id&&x.name)},[data,isShop]);
  const cartRows=useMemo(()=>items.filter(x=>cart[x.id]).map(item=>({item,quantity:cart[item.id]})),[items,cart]);
  const cartCount=cartRows.reduce((n,x)=>n+x.quantity,0),cartTotal=cartRows.reduce((n,x)=>n+amount(x.item)*x.quantity*(String(x.item.priceUnit||"").includes("تومان")?10:1),0);
