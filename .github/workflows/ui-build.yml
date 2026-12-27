@@ -91,6 +91,21 @@ jobs:
           echo "Preview smoke tests passed: SPA, auth, protected owner/admin APIs, workspace APIs, AI, webhook and unknown-route handling."
 
 
+      - name: Test public salon booking and duplicate-slot protection
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/redesign/role-separated-panels') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
+          PREVIEW_BOOKING_SLUG: preview-beauty-qa-69332542
+          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
+          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+        run: |
+          if [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ]; then
+            npm run test:preview:booking
+            npm run test:preview:service-pricing
+          else
+            echo "Skipping public booking acceptance test: configure Preview owner credentials. The test creates its own synthetic OTP-verified Preview customer."
+          fi
+
       - name: Test authenticated CRM customer profiles and history
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository && env.CLOUDFLARE_API_TOKEN != '' }}
         env:
@@ -111,21 +126,6 @@ jobs:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_BOOKING_SLUG: preview-beauty-qa-69332542
         run: npm run test:preview:storefront-otp
-
-      - name: Test public salon booking and duplicate-slot protection
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository }}
-        env:
-          PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
-          PREVIEW_BOOKING_SLUG: preview-beauty-qa-69332542
-          PREVIEW_OWNER_EMAIL: ${{ secrets.PREVIEW_OWNER_EMAIL }}
-          PREVIEW_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
-        run: |
-          if [ -n "$PREVIEW_OWNER_EMAIL" ] && [ -n "$PREVIEW_OWNER_PASSWORD" ]; then
-            npm run test:preview:booking
-            npm run test:preview:service-pricing
-          else
-            echo "Skipping public booking acceptance test: configure Preview owner credentials. The test creates its own synthetic OTP-verified Preview customer."
-          fi
 
       - name: Test authenticated Business Assistant data and industry coverage
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository }}
