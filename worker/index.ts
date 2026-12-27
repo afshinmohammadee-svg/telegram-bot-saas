@@ -3957,7 +3957,7 @@ async function saveBookingFlow(pool:Pool,conversationId:string,flow:any|null){
   if(flow)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{bookingFlow}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(flow)]);
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'bookingFlow',updated_at=now() WHERE id=$1",[conversationId]);
 }
-async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId:string,channelAccountId:string,channel:"telegram"|"instagram"|"bale"|"rubika",externalCustomerId:string,customerName:string,text:string,data:any,env:Env){
+async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId:string,channelAccountId:string,channel:"telegram"|"instagram"|"bale"|"rubika",externalCustomerId:string,customerName:string,text:string,data:any,env:Env,storefrontUrl:string=""){
   const normalized=normalizeBookingText(text);
   const current=await pool.query("SELECT metadata->'bookingFlow' AS flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
@@ -3972,6 +3972,10 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     return {answer:"رزروهای ثبت‌شده شما 🌷\n\n"+rows.join("\n\n")+"\n\nبرای ثبت نوبت جدید، «رزرو» را بفرست.",options:["رزرو"]};
   }
   const startIntent=/رزرو|نوبت|وقت ملاقات|وقت بگیر|وقت میخوام|وقت می‌خوام|میخوام رزرو|می‌خوام رزرو/.test(normalized);
+  if(!flow&&startIntent&&storefrontUrl&&data?.booking?.enabled){
+    await saveBookingFlow(pool,conversationId,null);
+    return {answer:"برای انتخاب یک یا چند خدمت، دیدن زمان‌های آزاد و ثبت نوبت از صفحه رزرو امن مجموعه استفاده کن:\n"+storefrontUrl,options:[]};
+  }
   if(!flow&&!startIntent)return null;
   if(!data?.booking?.enabled)return {answer:"امکان رزرو آنلاین در حال حاضر فعال نیست. برای هماهنگی با مجموعه تماس بگیر.",options:[]};
   const services=(data.catalogItems||[]).filter((x:any)=>x.type==="service"&&x.available!==false&&x.name);
@@ -4829,7 +4833,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(!isCancel&&!isComplete&&!isTracking&&!orderReply.options.includes("لغو سفارش"))orderReply.options.push("لغو سفارش");
     if(!orderReply.options.includes("🏠 منوی اصلی"))orderReply.options.push("🏠 منوی اصلی");
   }
-  const bookingReply=(orderReply||catalogReply||isMainMenuCommand||businessFactRequest)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,commandText,businessData,env);
+  const bookingReply=(orderReply||catalogReply||isMainMenuCommand||businessFactRequest)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,commandText,businessData,env,visitorStorefrontUrl?.toString()||"");
   const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|صفحه عمومی|صفحه خدمات و سفارش|🌐 صفحه خدمات و سفارش|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizedIncoming);
   const isMenuNavigation=isMainMenuCommand||/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedIncoming);
   const catalogQuestion=isCatalogQuestion(commandText,businessData);
