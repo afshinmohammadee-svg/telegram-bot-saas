@@ -19,8 +19,10 @@ on:
       - ".github/workflows/ui-build.yml"
 
 concurrency:
-  group: cloudflare-preview-redesign-${{ github.event_name }}
-  cancel-in-progress: true
+  # Push and PR workflows share one Cloudflare Worker and one Neon Preview database.
+  # Serialize every event and never cancel a run while it may be restoring QA fixtures.
+  group: cloudflare-preview-redesign-shared-preview
+  cancel-in-progress: false
 
 jobs:
   build:
