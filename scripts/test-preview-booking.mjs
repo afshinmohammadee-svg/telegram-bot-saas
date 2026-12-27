@@ -59,6 +59,23 @@ assert.equal(businessDataResponse.status, 200, "Owner business data read failed 
 assert.equal(businessDataResponse.body.canManage, true, "Booking acceptance requires an owner-managed Preview workspace.");
 const originalBusinessData = structuredClone(businessDataResponse.body.businessData || {});
 assert.ok(originalBusinessData && typeof originalBusinessData === "object", "Preview owner business data is missing.");
+// Remove stale synthetic catalog entries left by interrupted Preview runs from the restore baseline.
+originalBusinessData.catalogItems = (Array.isArray(originalBusinessData.catalogItems) ? originalBusinessData.catalogItems : [])
+  .filter(item => !["qa-haircut", "qa-hair-color"].includes(String(item?.id || "")));
+// Cancel only the unmistakable synthetic customer rows from earlier runs before choosing a slot.
+const priorReservations = await ownerApi("/api/business-reservations");
+assert.equal(priorReservations.status, 200, "Could not inspect Preview reservations before QA cleanup: " + JSON.stringify(priorReservations.body));
+for (const reservation of priorReservations.body.reservations || []) {
+  const synthetic = reservation.channel === "web"
+    && reservation.customer_name === "Preview Booking QA"
+    && String(reservation.customer_phone || "").startsWith("0999")
+    && String(reservation.service_name || "").startsWith("خدمت آزمایشی رزرو");
+  if (!synthetic) continue;
+  const cancelled = await ownerApi("/api/business-reservations", {
+    method: "PUT", body: { id: reservation.id, status: "cancelled" },
+  });
+  assert.equal(cancelled.status, 200, "Could not cancel a stale synthetic Preview reservation: " + JSON.stringify(cancelled.body));
+}
 
 const timezoneCandidate = String(originalBusinessData.businessInfo?.timezone || "Asia/Tehran");
 let timezone = timezoneCandidate;
@@ -95,6 +112,7 @@ assert.equal(configured.status, 200, "Could not configure temporary Preview book
 let primaryReservationId = "";
 let multiReservationId = "";
 let depositReservationId = "";
+let testFailure = null;
 try {
   const slug = ownerWorkspace.slug;
   const phone = "98999" + String(Date.now()).slice(-7);
@@ -279,12 +297,26 @@ try {
     multiService: "passed", depositReview: "passed", customerHistory: "visible",
     smsSent: false, externalNotifications: false,
   }, null, 2));
+} catch (error) {
+  testFailure = error;
 } finally {
+  const cleanupErrors = [];
   for (const id of [multiReservationId, depositReservationId, primaryReservationId]) {
     if (!id) continue;
-    const closed = await ownerApi("/api/business-reservations", { method: "PUT", body: { id, status: "completed" } });
-    assert.equal(closed.status, 200, "Could not close synthetic Preview reservation " + id + ": " + JSON.stringify(closed.body));
+    try {
+      const cancelled = await ownerApi("/api/business-reservations", { method: "PUT", body: { id, status: "cancelled" } });
+      if (cancelled.status !== 200) cleanupErrors.push("Could not cancel synthetic Preview reservation " + id + ": " + JSON.stringify(cancelled.body));
+    } catch (error) {
+      cleanupErrors.push("Could not cancel synthetic Preview reservation " + id + ": " + String(error));
+    }
   }
-  const restored = await ownerApi("/api/business-data", { method: "PUT", body: { businessData: originalBusinessData } });
-  assert.equal(restored.status, 200, "Could not restore the original Preview owner business data after booking acceptance.");
+  try {
+    const restored = await ownerApi("/api/business-data", { method: "PUT", body: { businessData: originalBusinessData } });
+    if (restored.status !== 200) cleanupErrors.push("Could not restore Preview owner business data: " + JSON.stringify(restored.body));
+  } catch (error) {
+    cleanupErrors.push("Could not restore Preview owner business data: " + String(error));
+  }
+  if (testFailure && cleanupErrors.length) throw new AggregateError([testFailure, ...cleanupErrors.map(message => new Error(message))], "Preview booking acceptance and cleanup failed.");
+  if (cleanupErrors.length) throw new Error(cleanupErrors.join("\\n"));
 }
+if (testFailure) throw testFailure;
