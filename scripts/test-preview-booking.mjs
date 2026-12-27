@@ -248,6 +248,11 @@ try {
   };
   const configuredDeposit = await ownerApi("/api/business-data", { method: "PUT", body: { businessData: depositTestData } });
   assert.equal(configuredDeposit.status, 200, "Could not enable the temporary Preview deposit policy: " + JSON.stringify(configuredDeposit.body));
+  const persistedDepositPolicy = await ownerApi("/api/business-data");
+  assert.equal(persistedDepositPolicy.status, 200, "Could not reload the Preview deposit policy: " + JSON.stringify(persistedDepositPolicy.body));
+  assert.equal(persistedDepositPolicy.body.businessData?.booking?.confirmationMode, "deposit", "Business data normalization must preserve deposit confirmation mode.");
+  assert.equal(persistedDepositPolicy.body.businessData?.booking?.deposit?.required, true, "Business data normalization must preserve required deposit settings.");
+  assert.equal(persistedDepositPolicy.body.businessData?.booking?.deposit?.amount, "50000", "Business data normalization must preserve the configured deposit amount.");
   const depositDate = localDatePlusDays(3);
   const depositSlots = await api(`/api/storefront?slug=${encodeURIComponent(slug)}&action=slots&itemId=qa-haircut&date=${depositDate}`);
   assert.equal(depositSlots.status, 200, "Deposit booking availability lookup failed: " + JSON.stringify(depositSlots.body));
