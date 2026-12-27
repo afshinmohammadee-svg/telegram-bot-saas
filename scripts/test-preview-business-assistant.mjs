@@ -9,7 +9,7 @@ assert.equal(login.status,200,"Owner sign-in failed: HTTP "+login.status+" "+JSO
 const setCookies=typeof login.headers.getSetCookie==="function"?login.headers.getSetCookie():[login.headers.get("set-cookie")].filter(Boolean);
 const cookie=setCookies.flatMap(value=>value.split(/,(?=\s*[^;,\s]+=)/g)).map(value=>value.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.ok(cookie,"Owner session cookie was not returned.");
-const workspaceResponse=await fetch(new URL("/api/workspaces",base),{headers:{cookie,origin:base.origin}});
+const workspaceResponse=await fetch(new URL("/api/workspaces",base),{headers:{cookie:workspaceCookie,origin:base.origin}});
 const workspaceBody=await workspaceResponse.json().catch(()=>({}));
 assert.equal(workspaceResponse.status,200,"Owner workspace selector API failed: HTTP "+workspaceResponse.status+" "+JSON.stringify(workspaceBody));
 const workspaces=workspaceBody.workspaces||[];
