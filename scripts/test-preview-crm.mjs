@@ -109,7 +109,7 @@ if(manualService){
  const validReservationLead=await api("/api/business-reservations",owner,{method:"POST",body:{
   crmLeadId:lead.id,customerName:"نام آزمایشی",customerPhone:"09120000000",serviceId:manualService.id,date:"2000-01-01",time:"12:00",notes:""
  }});
- assert.equal(validReservationLead.status,409,"A valid CRM customer link must pass identity validation and reject a past booking before inserting it.");
+ assert.equal(validReservationLead.status,409,"A valid CRM customer link must pass identity validation and reject a past booking before inserting it. API response: "+JSON.stringify(validReservationLead.body));
  const invalidReservationLead=await api("/api/business-reservations",owner,{method:"POST",body:{
   crmLeadId:randomUUID(),customerName:"آزمون اتصال CRM",customerPhone:"09120000000",serviceId:"missing-service",date:"2099-01-01",time:"12:00",notes:""
  }});
