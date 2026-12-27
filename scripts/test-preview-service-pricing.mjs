@@ -16,7 +16,7 @@ const signIn = await fetch(new URL("/api/auth/sign-in/email", base), {
 const signInBody = await signIn.json().catch(() => ({}));
 assert.equal(signIn.status, 200, "Preview owner sign-in failed: " + JSON.stringify(signInBody));
 const setCookies = typeof signIn.headers.getSetCookie === "function" ? signIn.headers.getSetCookie() : [signIn.headers.get("set-cookie")].filter(Boolean);
-const cookie = setCookies.flatMap(value => value.split(/,(?=\\s*[^;,\\s]+=)/g)).map(value => value.split(";")[0].trim()).filter(Boolean).join("; ");
+const cookie = setCookies.flatMap(value => value.split(/,(?=\s*[^;,\s]+=)/g)).map(value => value.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.ok(cookie, "Preview owner session cookie was not returned.");
 
 async function request(path, options = {}, requestCookie = cookie) {
