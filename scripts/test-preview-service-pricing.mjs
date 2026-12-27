@@ -57,17 +57,37 @@ assert.equal(initial.status, 200, "Could not read Preview business data: " + JSO
 assert.equal(initial.body.canManage, true, "Pricing acceptance requires the Preview Workspace owner.");
 const original = structuredClone(initial.body.businessData);
 const changed = structuredClone(original);
-// Use a real service in the resolved Preview owner workspace. The configured
-// booking slug is a public storefront slug, not necessarily a workspace slug,
-// so a hard-coded QA service ID is not a reliable selector here.
-const service = changed.catalogItems?.find(item =>
-  item.type === "service" &&
-  Number(String(item.price || "").replace(/[^0-9]/g, "")) > 0
-);
-assert.ok(service, "The selected Preview owner workspace has no service with a positive base price: " + JSON.stringify(changed.catalogItems?.filter(item => item.type === "service") || []));
-const serviceId = service.id;
+changed.catalogItems = Array.isArray(changed.catalogItems) ? changed.catalogItems : [];
 
 try {
+  // Prefer an existing priced service. If this owner workspace has no
+  // catalog fixture (the booking test restores its baseline), create a
+  // clearly synthetic service for this isolated acceptance test.
+  let service = changed.catalogItems.find(item =>
+    item.type === "service" &&
+    Number(String(item.price || "").replace(/[^0-9]/g, "")) > 0
+  );
+  if (!service) {
+    service = {
+      id: "qa-price-from-acceptance",
+      name: "خدمت آزمایشی قیمت از",
+      type: "service",
+      description: "Temporary automated Preview pricing acceptance fixture",
+      price: "125000",
+      priceUnit: "تومان",
+      available: true,
+      duration: "30",
+      capacity: "1",
+      category: "QA",
+      categoryId: "",
+      subcategory: "",
+      image: "",
+      colors: [],
+      resourceIds: [],
+    };
+    changed.catalogItems.push(service);
+  }
+  const serviceId = service.id;
   service.priceFrom = true;
   const saved = await ownerApi("/api/business-data", { method: "PUT", body: { businessData: changed } });
   assert.equal(saved.status, 200, "Could not enable starting-price mode: " + JSON.stringify(saved.body));
