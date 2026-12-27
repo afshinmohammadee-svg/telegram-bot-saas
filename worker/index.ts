@@ -2358,12 +2358,9 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const note=typeof body.note==="string"?body.note.trim():"",rawItemIds=Array.isArray(body.itemIds)?body.itemIds:(typeof body.itemId==="string"?[body.itemId]:[]),itemIds=Array.from(new Set(rawItemIds.filter((x:any)=>typeof x==="string").map((x:any)=>x.trim()).filter(Boolean))),itemId=itemIds[0]||"",requestType=typeof body.requestType==="string"?body.requestType:"inquiry",preferredAt=typeof body.preferredAt==="string"&&body.preferredAt?new Date(body.preferredAt):null;
  if(itemIds.length>10)return json({error:"حداکثر ۱۰ خدمت را می‌توان در یک نوبت انتخاب کرد."},400);
  if(note.length>2000||!["order","appointment","property_visit","inquiry"].includes(requestType)||(preferredAt&&!Number.isFinite(preferredAt.getTime())))return json({error:"اطلاعات درخواست معتبر نیست."},400);
- if(requestType==="appointment"){
-  if(!customerSession||!customerSession.phone_verified_at)return json({error:"برای ثبت درخواست نوبت باید شماره موبایل را با کد پیامکی تأیید کنی."},401);
-  setRequestDbContext(pool,{storefrontPhone:customerPhone});
-  const blocked=await pool.query("SELECT id FROM public.reservation_phone_blocks WHERE workspace_id=$1 AND phone=$2 AND active=true AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",[wsId,customerPhone]);
-  if(blocked.rowCount)return json({error:"ثبت نوبت با این شماره توسط مجموعه مسدود شده است."},403);
- }
+ // A signed channel visitor token is a valid identity for ordinary bot-originated bookings.
+ // Phone verification remains mandatory for website-only bookings and any deposit workflow.
+
  const catalog=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[wsId]);
  const data=catalog.rows[0]?.data||{},items=Array.isArray(data.catalogItems)?data.catalogItems:[];
  const module=await pool.query("SELECT configuration FROM public.business_profiles WHERE workspace_id=$1 AND is_active=true ORDER BY updated_at DESC LIMIT 1",[wsId]);
@@ -2382,6 +2379,14 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const confirmationMode=["manual","phone","deposit"].includes(String(data.booking?.confirmationMode||""))?String(data.booking.confirmationMode):"manual";
   const depositConfig=data.booking?.deposit&&typeof data.booking.deposit==="object"?data.booking.deposit:{};
   const depositRequired=confirmationMode==="deposit"||depositConfig.required===true;
+  if(requestType==="appointment"&&(!customerSession||!customerSession.phone_verified_at)&&(!visitor||depositRequired)){
+   return json({error:"برای ثبت این نوبت باید شماره موبایل را با کد تأیید کنی."},401);
+  }
+  if(requestType==="appointment"&&customerSession?.phone){
+   setRequestDbContext(pool,{storefrontPhone:customerPhone});
+   const blocked=await pool.query("SELECT id FROM public.reservation_phone_blocks WHERE workspace_id=$1 AND phone=$2 AND active=true AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",[wsId,customerPhone]);
+   if(blocked.rowCount)return json({error:"ثبت نوبت با این شماره توسط مجموعه مسدود شده است."},403);
+  }
   let depositAmountMinor:number|null=null;
   if(depositRequired){
    const servicePrices=serviceItems.map((entry:any)=>storefrontItemPrice(entry));
@@ -2411,7 +2416,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
     return json({error:"این زمان دیگر برای منابع موردنیاز آزاد نیست؛ زمان‌های آزاد را تازه‌سازی کن."},409);
    }
    const primary=selectedResources[0];
-   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession.id,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession.phone_verified_at]);
+   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null]);
    savedReservation=saved.rows[0];
    if(!savedReservation?.id)throw new Error("Public booking insert returned no reservation row.");
    const slotStep=Math.max(5,Math.min(240,Number(data.booking?.slotMinutes)||30));
