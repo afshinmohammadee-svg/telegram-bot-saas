@@ -39,7 +39,7 @@ export default function PublicStorefrontPage(){
  async function submitDeposit(reservationId:string){const reference=String(depositReferences[reservationId]||"").trim();if(reference.length<4){setError("کد پیگیری پرداخت را وارد کن.");return}setDepositSavingId(reservationId);setError("");try{const response=await fetch("/api/storefront",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"submit_deposit",slug,reservationId,reference})}),result=await response.json();if(!response.ok)throw new Error(result.error||"ثبت کد پرداخت انجام نشد.");setSuccess(result.message||"کد پرداخت ثبت شد.");setDepositReferences(current=>({...current,[reservationId]:""}));await load()}catch(e){setError(e instanceof Error?e.message:"ثبت کد پرداخت انجام نشد.")}finally{setDepositSavingId("")}}
  async function logout(){await fetch("/api/storefront",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logout",slug})});setAccountOpen(false);await load()}
  if(loading)return <div className={"storefront-screen storefront-theme-"+kind} dir="rtl"><div className="storefront-loading">در حال بارگذاری صفحه کسب‌وکار…</div></div>;
- if(error&&!data)return <div className="storefront-screen" dir="rtl"><div className="storefront-error"><Store size={32}/><h1>صفحه پیدا نشد</h1><p>{error}</p></div></div>;
+ if(error&&!data)return <div className={"storefront-screen storefront-theme-"+kind} dir="rtl"><div className="storefront-error"><Store size={32}/><h1>صفحه پیدا نشد</h1><p>{error}</p></div></div>;
  if(!data)return null;
  const b=data.business;
  return <div className="storefront-screen" dir="rtl">
