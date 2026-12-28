@@ -181,3 +181,20 @@
 - Push run [52387426424](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52387426424): **success**.
 - PR run [52387434014](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52387434014): در آخرین بررسی هنوز `in_progress` بود؛ مراحل رزرو عمومی، OTP، CRM و دستیار کسب‌وکار موفق شده بودند، اما تست خدمات/گزارش/رزرو دستی هنوز در حال اجرا بود و تست Inbox هنوز شروع نشده بود.
 - PR #10 همچنان باز و Draft است و نباید Merge شود.
+
+
+---
+
+## اتصال OTPy برای OTP صفحه عمومی ـ ۲۹ دسامبر ۲۰۲۶
+
+- [x] اتصال سمت Worker به REST API رسمی OTPy اضافه شد: `POST https://api.otpy.ir/v1/otp/send` و `POST https://api.otpy.ir/v1/otp/verify`.
+- [x] کلید فقط از Secret محیط Worker با نام `OTPY_API_KEY` خوانده می‌شود؛ هیچ کلیدی در سورس، مرورگر، لاگ یا commit قرار نمی‌گیرد.
+- [x] ارسال و تأیید کد OTP به OTPy واگذار شد؛ کد خام در دیتابیس یا لاگ ذخیره نمی‌شود. دیتابیس فقط رکورد محدودکننده/ردیابی درخواست را نگه می‌دارد.
+- [x] محدودیت سه درخواست در ده دقیقه، پنج تلاش تأیید، فهرست مسدودی Workspace و انقضای محلی همچنان برقرار است.
+- [x] مسیر Preview bypass فقط در صورت `DEPLOY_ENV=preview` و `PREVIEW_STOREFRONT_OTP_BYPASS=true` فعال می‌ماند و پیامک واقعی نمی‌فرستد.
+- [ ] Secret با نام `OTPY_API_KEY` هنوز در Cloudflare Preview Worker وجود ندارد؛ باید در Worker `telegram-bot-saas-cloudflare-preview` از بخش Settings → Variables and Secrets به‌صورت Secret اضافه شود.
+- [ ] پس از افزودن Secret، Deploy Preview و تست واقعی ارسال/تأیید OTP با شماره مجاز و رضایت‌داده‌شده انجام شود؛ این تست پیامک واقعی و احتمالاً هزینه/مصرف سهمیه ایجاد می‌کند.
+- [ ] اجرای CI روی commit اتصال OTPy باید بررسی شود؛ سبز شدن build به‌تنهایی تأیید ارسال پیامک واقعی نیست.
+- [ ] تا پیش از افزودن Secret و آزمون واقعی، اتصال OTPy «کدنویسی‌شده اما فعال‌سازی‌نشده» محسوب می‌شود.
+
+مستندات رسمی: [OTPy Docs](https://otpy.ir/docs) · [SDK/API reference](https://www.npmjs.com/package/@o-t-p-y/sdk)
