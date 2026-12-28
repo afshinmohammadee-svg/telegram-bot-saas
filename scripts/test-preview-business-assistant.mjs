@@ -3,13 +3,14 @@ const baseUrl=process.env.PREVIEW_BASE_URL,email=process.env.PREVIEW_OWNER_EMAIL
 if(!baseUrl||!email||!password)throw new Error("Set PREVIEW_BASE_URL, PREVIEW_OWNER_EMAIL and PREVIEW_OWNER_PASSWORD.");
 const base=new URL(baseUrl);
 if(base.protocol!=="https:"||!base.hostname.includes("cloudflare-preview")||!base.hostname.endsWith(".workers.dev"))throw new Error("Safety check: tests must target the Cloudflare Preview Worker.");
+async function getWithTransientRetry(url,options){let response;for(let attempt=0;attempt<4;attempt++){response=await fetch(url,options);if(![502,503,504].includes(response.status)||attempt===3)return response;await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));}return response;}
 const login=await fetch(new URL("/api/auth/sign-in/email",base),{method:"POST",headers:{"content-type":"application/json",origin:base.origin},body:JSON.stringify({email,password,rememberMe:true})});
 const loginBody=await login.json().catch(()=>({}));
 assert.equal(login.status,200,"Owner sign-in failed: HTTP "+login.status+" "+JSON.stringify(loginBody));
 const setCookies=typeof login.headers.getSetCookie==="function"?login.headers.getSetCookie():[login.headers.get("set-cookie")].filter(Boolean);
 const cookie=setCookies.flatMap(value=>value.split(/,(?=\s*[^;,\s]+=)/g)).map(value=>value.split(";")[0].trim()).filter(Boolean).join("; ");
 assert.ok(cookie,"Owner session cookie was not returned.");
-const workspaceResponse=await fetch(new URL("/api/workspaces",base),{headers:{cookie,origin:base.origin}});
+const workspaceResponse=await getWithTransientRetry(new URL("/api/workspaces",base),{headers:{cookie,origin:base.origin}});
 const workspaceBody=await workspaceResponse.json().catch(()=>({}));
 assert.equal(workspaceResponse.status,200,"Owner workspace selector API failed: HTTP "+workspaceResponse.status+" "+JSON.stringify(workspaceBody));
 const workspaces=workspaceBody.workspaces||[];
@@ -19,7 +20,7 @@ const ownerWorkspace=workspaces.find(workspace=>workspace.has_bot&&workspace.is_
 assert.ok(ownerWorkspace?.id,"Preview owner has no accessible workspace with a bot: "+JSON.stringify(workspaces));
 const workspaceCookie=cookie+"; hirapp_workspace="+ownerWorkspace.id;
 async function testApi(body){const response=await fetch(new URL("/api/ai/test",base),{method:"POST",headers:{"content-type":"application/json",cookie:workspaceCookie,origin:base.origin},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));assert.equal(response.status,200,"AI test endpoint failed: HTTP "+response.status+" "+JSON.stringify(result));return result}
-const aiSettingsResponse=await fetch(new URL("/api/ai/settings",base),{headers:{cookie:workspaceCookie,origin:base.origin}});
+const aiSettingsResponse=await getWithTransientRetry(new URL("/api/ai/settings",base),{headers:{cookie:workspaceCookie,origin:base.origin}});
 const aiSettings=await aiSettingsResponse.json().catch(()=>({}));
 assert.equal(aiSettingsResponse.status,200,"AI settings read failed: HTTP "+aiSettingsResponse.status+" "+JSON.stringify(aiSettings));
 assert.ok(["handoff","safe_reply"].includes(aiSettings.settings?.fallback_behavior),"AI fallback behavior must be returned from persisted settings.");
@@ -46,7 +47,7 @@ assert.ok(Number.isFinite(Number(liveModel.estimatedCostUsd))&&Number(liveModel.
 const unknownReply=await testApi({prompt:"پروتکل آندرومدا ZQ9137 برای انتقال به سیاره زحل چیست؟",model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast"});
 assert.equal(unknownReply.modelCalled,false,"Unknown question should not trigger an unsupported model answer.");
 assert.ok(["handoff","safe_reply"].includes(unknownReply.decision),"Unknown question did not use the configured safe fallback.");
-const refreshedUsageResponse=await fetch(new URL("/api/ai/settings",base),{headers:{cookie:workspaceCookie,origin:base.origin}});
+const refreshedUsageResponse=await getWithTransientRetry(new URL("/api/ai/settings",base),{headers:{cookie:workspaceCookie,origin:base.origin}});
 const refreshedUsage=await refreshedUsageResponse.json().catch(()=>({}));
 assert.equal(refreshedUsageResponse.status,200,"AI usage refresh failed.");
 assert.ok(Number(refreshedUsage.usage?.priced_model_requests)>=1,"The live model call was not included in priced usage.");
