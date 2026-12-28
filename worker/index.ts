@@ -21,8 +21,7 @@ interface Env {
   CREDENTIALS_ENCRYPTION_KEY: string;
   DEPLOY_ENV?: string;
   PREVIEW_STOREFRONT_OTP_BYPASS?: string;
-  KAVENEGAR_API_KEY?: string;
-  KAVENEGAR_SENDER?: string;
+  OTPY_API_KEY?: string;
   META_APP_ID?: string;
   META_APP_SECRET?: string;
   META_WEBHOOK_VERIFY_TOKEN?: string;
@@ -2252,25 +2251,30 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const name=typeof body.customerName==="string"?body.customerName.trim():"",phone=storefrontCanonicalPhone(body.customerPhone);
   if(name.length<2||name.length>120||phone.length<10||phone.length>15)return json({error:"نام و شماره موبایل معتبر وارد کن."},400);
   setRequestDbContext(pool,{storefrontPhone:phone});
-  if(!previewOtpBypass&&(!env.KAVENEGAR_API_KEY||!env.KAVENEGAR_SENDER))return json({error:"ثبت‌نام پیامکی هنوز فعال نشده است؛ اتصال سرویس پیامک فروشگاه باید توسط مدیر سامانه پیکربندی شود."},503);
+  if(!previewOtpBypass&&!env.OTPY_API_KEY)return json({error:"سرویس پیامکی هنوز برای محیط اجرا پیکربندی نشده است؛ مدیر سامانه باید کلید OTPy را تنظیم کند."},503);
   const blocked=await pool.query("SELECT id FROM public.reservation_phone_blocks WHERE workspace_id=$1 AND phone=$2 AND active=true AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",[wsId,phone]);
   if(blocked.rowCount)return json({error:"ثبت نوبت با این شماره در این مجموعه مسدود شده است. در صورت نیاز با مجموعه تماس بگیر."},403);
   const recent=await pool.query("SELECT count(*)::int AS total FROM public.public_storefront_customer_otps WHERE workspace_id=$1 AND phone=$2 AND created_at>now()-interval '10 minutes'",[wsId,phone]);
   if(Number(recent.rows[0]?.total||0)>=3)return json({error:"تعداد درخواست کد زیاد است؛ ۱۰ دقیقه دیگر دوباره تلاش کن."},429);
-  const random=crypto.getRandomValues(new Uint32Array(1))[0],code=String(100000+(random%900000)),codeHash=await storefrontHash(wsId+":"+phone+":"+code);
-  await pool.query("UPDATE public.public_storefront_customer_otps SET consumed_at=now() WHERE workspace_id=$1 AND phone=$2 AND consumed_at IS NULL",[wsId,phone]);
-  await pool.query("INSERT INTO public.public_storefront_customer_otps(workspace_id,customer_name,phone,code_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '5 minutes')",[wsId,name,phone,codeHash]);
-  if(previewOtpBypass)return json({success:true,message:"کد آزمایشی ورود آماده است؛ این کد فقط در محیط Preview معتبر است.",previewCode:code,previewOnly:true});
-  try{
-   const smsBody=new URLSearchParams({receptor:phone,sender:env.KAVENEGAR_SENDER,message:"کد تأیید ورود به فروشگاه: "+code+"\nاعتبار: ۵ دقیقه"});
-   const response=await fetch("https://api.kavenegar.com/v1/"+encodeURIComponent(env.KAVENEGAR_API_KEY)+"/sms/send.json",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:smsBody.toString()});
-   const result=await response.json() as any;
-   if(!response.ok||Number(result?.return?.status)!==200)throw new Error(String(result?.return?.message||"ارسال پیامک ناموفق بود"));
-  }catch(error){
-   await pool.query("UPDATE public.public_storefront_customer_otps SET consumed_at=now() WHERE workspace_id=$1 AND phone=$2 AND consumed_at IS NULL",[wsId,phone]);
-   console.error("Storefront OTP delivery failed",error);
-   return json({error:"ارسال کد تأیید انجام نشد؛ شماره یا تنظیمات سرویس پیامک را بررسی کن."},502);
+  const code=previewOtpBypass?String(100000+(crypto.getRandomValues(new Uint32Array(1))[0]%900000)):"";
+  const placeholder=previewOtpBypass?code:storefrontBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const codeHash=await storefrontHash(wsId+":"+phone+":"+placeholder);
+  let ttlSeconds=300;
+  if(!previewOtpBypass){
+   try{
+    const response=await fetch("https://api.otpy.ir/v1/otp/send",{method:"POST",headers:{"Authorization":"Bearer "+env.OTPY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({phone}),signal:AbortSignal.timeout(15000)});
+    const result=await response.json() as any;
+    if(!response.ok||!result||typeof result.request_id!=="string")throw new Error("OTPy send request failed");
+    const reportedTtl=Number(result.ttl_seconds);
+    if(Number.isFinite(reportedTtl)&&reportedTtl>=60&&reportedTtl<=900)ttlSeconds=Math.floor(reportedTtl);
+   }catch{
+    console.error("Storefront OTPy delivery failed");
+    return json({error:"ارسال کد تأیید انجام نشد؛ سرویس پیامکی موقتاً پاسخ‌گو نیست. کمی بعد دوباره تلاش کن."},502);
+   }
   }
+  await pool.query("UPDATE public.public_storefront_customer_otps SET consumed_at=now() WHERE workspace_id=$1 AND phone=$2 AND consumed_at IS NULL",[wsId,phone]);
+  await pool.query("INSERT INTO public.public_storefront_customer_otps(workspace_id,customer_name,phone,code_hash,expires_at) VALUES($1,$2,$3,$4,now()+($5::int * interval '1 second'))",[wsId,name,phone,codeHash,ttlSeconds]);
+  if(previewOtpBypass)return json({success:true,message:"کد آزمایشی ورود آماده است؛ این کد فقط در محیط Preview معتبر است.",previewCode:code,previewOnly:true});
   return json({success:true,message:"کد تأیید برای شماره موبایل ارسال شد."});
  }
  if(action==="verify_otp"){
@@ -2281,10 +2285,26 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   if(blocked.rowCount)return json({error:"ثبت نوبت با این شماره در این مجموعه مسدود شده است."},403);
   const otp=await pool.query("SELECT id,customer_name,code_hash,attempts FROM public.public_storefront_customer_otps WHERE workspace_id=$1 AND phone=$2 AND consumed_at IS NULL AND expires_at>now() AND attempts<5 ORDER BY created_at DESC LIMIT 1",[wsId,phone]);
   if(!otp.rowCount)return json({error:"کد تأیید منقضی شده است؛ دوباره کد بگیر."},400);
-  const expected=await storefrontHash(wsId+":"+phone+":"+code),storedHash=String(otp.rows[0].code_hash);let hashDiff=expected.length^storedHash.length;for(let i=0;i<Math.max(expected.length,storedHash.length);i++)hashDiff|=(expected.charCodeAt(i)||0)^(storedHash.charCodeAt(i)||0);
-  if(hashDiff!==0){
+  const previewOtpBypass=env.DEPLOY_ENV==="preview"&&env.PREVIEW_STOREFRONT_OTP_BYPASS==="true";
+  let verified=false;
+  if(previewOtpBypass){
+   const expected=await storefrontHash(wsId+":"+phone+":"+code),storedHash=String(otp.rows[0].code_hash);let hashDiff=expected.length^storedHash.length;for(let i=0;i<Math.max(expected.length,storedHash.length);i++)hashDiff|=(expected.charCodeAt(i)||0)^(storedHash.charCodeAt(i)||0);
+   verified=hashDiff===0;
+  }else{
+   if(!env.OTPY_API_KEY)return json({error:"سرویس پیامکی برای تأیید کد پیکربندی نشده است."},503);
+   try{
+    const response=await fetch("https://api.otpy.ir/v1/otp/verify",{method:"POST",headers:{"Authorization":"Bearer "+env.OTPY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({phone,code}),signal:AbortSignal.timeout(15000)});
+    const result=await response.json() as any;
+    if(!response.ok||typeof result?.verified!=="boolean")throw new Error("OTPy verification request failed");
+    verified=result.verified===true;
+   }catch{
+    console.error("Storefront OTPy verification failed");
+    return json({error:"بررسی کد تأیید انجام نشد؛ سرویس پیامکی موقتاً پاسخ‌گو نیست."},502);
+   }
+  }
+  if(!verified){
    await pool.query("UPDATE public.public_storefront_customer_otps SET attempts=attempts+1 WHERE id=$1",[otp.rows[0].id]);
-   return json({error:"کد تأیید اشتباه است."},400);
+   return json({error:"کد تأیید اشتباه یا منقضی است."},400);
   }
   const consumed=await pool.query("UPDATE public.public_storefront_customer_otps SET consumed_at=now() WHERE id=$1 AND consumed_at IS NULL RETURNING id",[otp.rows[0].id]);
   if(!consumed.rowCount)return json({error:"این کد قبلاً استفاده شده است؛ دوباره درخواست بده."},409);
