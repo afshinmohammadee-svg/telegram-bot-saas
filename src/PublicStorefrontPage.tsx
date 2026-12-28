@@ -42,7 +42,7 @@ export default function PublicStorefrontPage(){
  if(error&&!data)return <div className={"storefront-screen storefront-theme-"+kind} dir="rtl"><div className="storefront-error"><Store size={32}/><h1>صفحه پیدا نشد</h1><p>{error}</p></div></div>;
  if(!data)return null;
  const b=data.business;
- return <div className="storefront-screen" dir="rtl">
+ return <div className={"storefront-screen storefront-theme-"+kind} dir="rtl">
   <header className="storefront-header"><div className="storefront-brand"><span><Store size={22}/></span><div><b>{b.name}</b><small>صفحه رسمی کسب‌وکار</small></div></div><div className="storefront-header-actions">{b.phone&&<a href={"tel:"+b.phone}><Phone size={15}/>{b.phone}</a>}<button className="storefront-account-button" onClick={()=>setAccountOpen(true)}><UserRound size={16}/>{isCustomer?"حساب من":"ورود / ثبت‌نام"}</button></div></header>
   {b.banner&&<div className="storefront-banner"><img src={b.banner} alt="بنر کسب‌وکار"/></div>}
   <main className="storefront-main"><section className="storefront-intro"><span className="storefront-eyebrow">به ما خوش آمدید</span><h1>{b.name}</h1><p>{b.intro||"برای مشاهده موارد و ثبت درخواست، یکی از گزینه‌ها را انتخاب کنید."}</p>{b.address&&<small><MapPin size={14}/>{b.address}</small>}</section>
