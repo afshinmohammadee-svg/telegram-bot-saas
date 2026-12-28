@@ -1,9 +1,12 @@
 # فایل وضعیت فعلی تلگرام‌یار
-## تاریخ: ۲۷ دسامبر ۲۰۲۶
+## تاریخ: ۲۹ دسامبر ۲۰۲۶
 
 این فایل snapshot اجرایی است و باید با هر تغییر معنادار در CI، Preview یا وضعیت قابلیت‌ها به‌روزرسانی شود. «کدنویسی شده»، «Build شده»، «Deploy شده» و «در سناریوی واقعی تأیید شده» وضعیت‌های متفاوت‌اند.
 
 ## خلاصه مدیریتی
+
+**لینک عمومی Hirapp Preview:** https://hirapp.loc.cc/s/preview-beauty-qa-69332542  
+مسیر عمومی الزامی `/s/{business-slug}` است؛ ریشه دامنه لینک رزرو سالن نیست. Vercel برای این پروژه استفاده نمی‌شود. جزئیات و قواعد دائمی: [docs/operating-rules-fa.md](operating-rules-fa.md).
 
 **وضعیت کل بسته رزرو: هنوز آماده تست واقعی مشتری نیست.**
 
@@ -22,7 +25,7 @@
 | HEAD مبنای گزارش | `ace9cbe721c3eb9c8b432b223b662385e51ffe26` |
 | PR | #10، باز، Draft، Merge نشده |
 | Preview Worker | `telegram-bot-saas-cloudflare-preview` |
-| Preview URL | https://telegram-bot-saas-cloudflare-preview.afshinmohammadee.workers.dev |
+| Preview URL قابل ارائه | https://hirapp.loc.cc |
 | Neon Preview project | `purple-tooth-24886188` |
 | Neon Preview branch | `br-twilight-field-bhaplln6` |
 | Database | `telegram_saas` |
@@ -158,3 +161,23 @@
 - **وضعیت این اصلاح: در انتظار CI پس از commit workflow؛ هنوز تأیید نهایی نشده است.**
 - اگر پس از اجرای سریالی، CRM دوباره 404 بدهد، assertion جدید متن پاسخ API را چاپ می‌کند تا بین «پرونده CRM پیدا نشد» و «خدمت فعال پیدا نشد» تمایز قطعی ایجاد شود.
 - آمادگی تست واقعی مشتری هنوز اعلام نمی‌شود؛ P0های چرخه کامل بیعانه، چندخدمتی UI، تقویم شمسی و اسلات‌های آزاد هنوز پذیرش مستقل می‌خواهند.
+
+
+---
+
+## به‌روزرسانی لینک و وضعیت CI ـ ۲۹ دسامبر ۲۰۲۶
+
+### لینک صحیح Hirapp
+- دامنه اصلی Preview: https://hirapp.loc.cc
+- مسیر صفحه عمومی رزرو باید همیشه `/s/{business-slug}` باشد.
+- لینک صفحه QA سالن: **https://hirapp.loc.cc/s/preview-beauty-qa-69332542**
+- Cloudflare API اتصال custom domain برابر `hirapp.loc.cc` را روی Worker Preview تأیید کرده است.
+- URL مستقل Cloudflare برای Preview شاخه در گزارش GitHub موجود نبود؛ به همین دلیل از دامنه Hirapp استفاده می‌شود.
+- این URL در زمان ثبت این یادداشت با درخواست HTTP/مرورگر مستقلاً آزمون نشده است؛ فقط اتصال دامنه در پیکربندی Cloudflare و اسلاگ QA در Workflow تأیید شده‌اند. پس نباید ادعای «تست زنده لینک» مطرح شود.
+- استفاده از Vercel برای لینک یا انتشار پروژه ممنوع است. سند قوانین: [docs/operating-rules-fa.md](operating-rules-fa.md).
+
+### وضعیت زنده CI روی HEAD
+- HEAD: `a9e4a03c26ac62da23b47919acaee459bfa6a718`.
+- Push run [52387426424](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52387426424): **success**.
+- PR run [52387434014](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52387434014): در آخرین بررسی هنوز `in_progress` بود؛ مراحل رزرو عمومی، OTP، CRM و دستیار کسب‌وکار موفق شده بودند، اما تست خدمات/گزارش/رزرو دستی هنوز در حال اجرا بود و تست Inbox هنوز شروع نشده بود.
+- PR #10 همچنان باز و Draft است و نباید Merge شود.
