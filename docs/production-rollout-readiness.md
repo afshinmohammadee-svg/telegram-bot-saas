@@ -4,7 +4,7 @@
 
 ## وضعیت فعلی
 
-<badge>BLOCKED — هنوز آماده انتشار نیست</badge>
+**وضعیت: BLOCKED — هنوز آماده انتشار نیست**
 
 - شاخه کاری: `redesign/role-separated-panels`
 - PR: [#10](https://github.com/afshinmohammadee-svg/telegram-bot-saas/pull/10) — هنوز Draft و Merge نشده.
@@ -80,10 +80,26 @@
 اقدام انجام‌شده:
 - payload داشبورد سبک‌تر شد: گفتگوها ۴۰ به ۲۰، مشتریان ۵۰ به ۲۰ و درخواست‌ها ۳۰ به ۱۰.
 - متن آخرین پیام برای پیش‌نمایش به ۵۰۰ کاراکتر محدود شد.
-- CI جدید پس از این تغییر با SHA `4e3b9762f7b10289f05d793382a39869b0ef9fee` در صف اجرا ثبت شد:
-  [Run 52613384325](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52613384325)
+- رزولوشن Workspace و گزارش داشبورد در یک تراکنش RLS-scoped انجام می‌شود تا تعداد تراکنش‌های Hyperdrive کم شود.
+- Cloudflare تنظیم `cpu_ms=50` را با خطای 100328 رد کرد؛ فعلاً سقف ۱۰ms را محدودیت سخت حساب در نظر می‌گیریم. هیچ ارتقای پلن یا تغییر Billing انجام نشده است.
+- CI روی نسخه بهینه‌شده با SHA `27fe3e4f01517ab095fd17aea0338f9004ca454f` در حال اجراست:
+  [Run 52614059546](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52614059546)
 
-Cloudflare API تأیید کرد که حساب فعلی روی Free است و تنظیم `cpu_ms` برای آن پشتیبانی نمی‌شود (خطای 100328). هیچ ارتقای پلن یا تغییر Billing انجام نشده است. اگر بهینه‌سازی payload کافی نباشد، باید endpoint سبک‌تر شود یا با تأیید کاربر پلن Workers Paid تهیه شود.
+اگر بهینه‌سازی payload و تراکنش کافی نباشد، باید endpoint بیشتر سبک شود یا با تأیید کاربر پلن Workers Paid تهیه شود.
+
+### جداسازی تست AI از سهمیه
+
+- تست AI قبلی به‌دلیل مصرف‌شدن سهمیه Preview با 429 شکست خورد.
+- مسیر `/api/ai/test` اکنون فقط در Preview، فقط برای `internal_test` و فقط با هر دو هدر QA، امکان رزرو تست بدون ردشدن به‌خاطر سهمیه را دارد؛ usage و هزینه همچنان ثبت می‌شوند.
+- مسیر واقعی پاسخ مشتری و Production این bypass را دریافت نمی‌کند.
+- CI شامل این اصلاح و بررسی syntax/help runner جدید در Run زیر است و منتظر آزادشدن صف CI است:
+  [Run 52615015885](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52615015885)
+
+### Runner اختصاصی rehearsal
+
+- `scripts/db-migrate-main-rehearsal.mjs` اضافه شد.
+- این runner فقط `DB_TARGET=production-rehearsal` و Neon branch دقیق `br-aged-sea-bhzgfpig` را می‌پذیرد و `neon.branch_id` را از خود دیتابیس کنترل می‌کند؛ اجرای آن روی Main/Production رد می‌شود.
+- runner در CI از نظر syntax و help بررسی می‌شود. Migrationها روی کپی با Neon tools اجرا و جداگانه verify شدند؛ هنوز runner از طریق connection string روی CI اجرا نشده است.
 
 ### تست اجرا نشده
 
