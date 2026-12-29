@@ -4653,8 +4653,9 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     return {answer:"برای تأیید شماره، دکمه زیر را بزن تا شماره موبایل ثبت‌شده در حساب تلگرامت برای ربات ارسال شود.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:channel==="telegram"};
   }
   if(flow.stage==="customer_phone"){
+    if(channel==="telegram"&&!contact)return {answer:"برای ثبت سفارش در تلگرام، شماره را دستی وارد نکن؛ دکمه «ارسال شماره موبایل» را بزن تا شماره حساب خودت تأیید شود.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
     const phone=contact?.phone||normalizeIranMobile(text);
-    if(!phone||!/^09\d{9}$/.test(phone))return {answer:"شماره موبایل معتبر نیست. لطفاً شماره را با قالب ۰۹۱۲۳۴۵۶۷۸۹ وارد کن یا دکمه ارسال شماره موبایل خودت را بزن.",options:["لغو سفارش","🏠 منوی اصلی"]};
+    if(!phone||!/^09\d{9}$/.test(phone))return {answer:"شماره موبایل معتبر نیست. لطفاً شماره را با قالب ۰۹۱۲۳۴۵۶۷۸۹ وارد کن یا دکمه ارسال شماره موبایل خودت را بزن.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:channel==="telegram"};
     flow={...flow,customerPhone:phone,stage:"confirm"};
     await saveOrderFlow(pool,conversationId,flow);
     const cart=Array.isArray(flow.cart)?flow.cart:[];
