@@ -1993,9 +1993,9 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     const client=await pool.connect();let saved:any;
     try{
       await client.query("BEGIN");await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":booking-resources"]);
-      if(!await monthlyReservationQuotaAvailable(client,workspaceId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
       const selectedResources=await findAvailableBookingResources(client,workspaceId,resourceGroups,start,end,false);
       if(!selectedResources){await client.query("ROLLBACK");return json({error:"در این ساعت پرسنل یا ایستگاه کاری آزاد پیدا نشد؛ ساعت دیگری انتخاب کن."},409);}
+      if(!await monthlyReservationQuotaAvailable(client,workspaceId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
       const primary=selectedResources[0];
       const result=await client.query(`INSERT INTO public.business_reservations(workspace_id,crm_lead_id,channel,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes)
         VALUES($1,$2,'web',$3,$4,$5,$6,$7,$8,'confirmed',$9,$10,$11,$12,$13,$14) RETURNING id,crm_lead_id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,created_at`,
@@ -2424,7 +2424,6 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   try{
    await client.query("BEGIN");
    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[wsId+":booking-resources"]);
-   if(!await monthlyReservationQuotaAvailable(client,wsId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
    const groups=bookingResourceGroupsForServices(data,serviceItems);
    if(!groups.length||groups.some((group:any[])=>!Array.isArray(group)||!group.length)){
     await client.query("ROLLBACK");
@@ -2435,6 +2434,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
     await client.query("ROLLBACK");
     return json({error:"این زمان دیگر برای منابع موردنیاز آزاد نیست؛ زمان‌های آزاد را تازه‌سازی کن."},409);
    }
+   if(!await monthlyReservationQuotaAvailable(client,wsId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
    const primary=selectedResources[0];
    const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null]);
    savedReservation=saved.rows[0];
