@@ -4986,7 +4986,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const useInlineKeyboard=false;
   const keyboardRows=Array.isArray(catalogReply?.keyboardRows)?catalogReply.keyboardRows: Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2));
   const regularKeyboard=keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label})));
-  if(channel==="telegram"&&activeReply?.requestContact===true)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
+  if(channel==="telegram"&&!isGroupConversation&&activeReply?.requestContact===true)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
   const rubikaRegularKeypad={rows:keyboardRows.map((row:string[],i:number)=>({buttons:row.map((label:string,j:number)=>({id:"home_"+i+"_"+j,type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
