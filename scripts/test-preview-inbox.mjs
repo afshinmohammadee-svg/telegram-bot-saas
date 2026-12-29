@@ -23,7 +23,7 @@ async function signIn(email, password) {
   let response;
   let body = {};
   let lastError;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 7; attempt++) {
     try {
       response = await fetch(new URL("/api/auth/sign-in/email", base), {
         method: "POST",
@@ -35,13 +35,13 @@ async function signIn(email, password) {
         signal: AbortSignal.timeout(30_000),
       });
       body = await response.json().catch(() => ({}));
-      if (response.status === 200 || ![502, 503, 504].includes(response.status) || attempt === 3) break;
+      if (response.status === 200 || ![502, 503, 504].includes(response.status) || attempt === 6) break;
       lastError = new Error("Transient sign-in response: HTTP " + response.status + " " + JSON.stringify(body));
     } catch (error) {
       lastError = error;
       if (attempt === 3) throw error;
     }
-    await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+    await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
   }
   assert.equal(response?.status, 200, `Sign-in failed for ${email}: HTTP ${response?.status || "no response"} ${JSON.stringify(body)}${lastError ? " (" + lastError.message + ")" : ""}`);
 
