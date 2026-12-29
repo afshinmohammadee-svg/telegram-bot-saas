@@ -132,7 +132,7 @@ const staleTestReservations = (staleReservationsResponse.body.reservations || []
 );
 for (const row of staleTestReservations) {
   const closed = await apiWithTransientRetry("/api/business-reservations", {
-    method: "PUT", body: { id: row.id, status: "completed" },
+    method: "PUT", body: { id: row.id, status: "cancelled" },
   });
   assert.equal(closed.status, 200, "Could not complete a stale automated Preview reservation: " + JSON.stringify(closed.body));
 }
@@ -180,6 +180,11 @@ const makeResource = (id, name, bufferAfterMinutes = 0, capacity = 1, enabled = 
   bufferBeforeMinutes: 0, bufferAfterMinutes, hours: [], exceptions: [],
 });
 let reservationIds = [];
+const cancelTestReservation = async id => {
+  const cancelled = await api("/api/business-reservations", { method: "PUT", body: { id, status: "cancelled" } });
+  assert.equal(cancelled.status, 200, "Could not cancel a temporary Preview reservation: " + JSON.stringify(cancelled.body));
+  reservationIds = reservationIds.filter(value => value !== id);
+};
 let dataWasChanged = false;
 let cleanupErrors = [];
 let primaryError = null;
@@ -347,6 +352,10 @@ try {
     },
   });
   assert.equal(bufferedBooking.status, 409, "Resource post-buffer must prevent an immediately adjacent booking.");
+  // Cancel the first two synthetic reservations after the conflict assertions.
+  // Cancelled QA bookings release monthly quota and never count as completed customer work.
+  await cancelTestReservation(firstReservationId);
+  await cancelTestReservation(secondReservationId);
 
   const dualBooking = await api("/api/business-reservations", {
     method: "POST",
@@ -359,6 +368,7 @@ try {
   assert.ok(!(dualBooking.body.reservation?.resource_ids || []).includes(wrongWorkstationId), "A staff member must not be paired with a workstation line that is not assigned to them.");
   const duplicateDualBooking = await api("/api/business-reservations", { method: "POST", body: { customerName: "مشتری تداخل دو منبع", customerPhone: "09000000006", serviceId: dualServiceId, date: selected.date, time: selected.time } });
   assert.equal(duplicateDualBooking.status, 409, "A second booking must be blocked when either required resource is occupied.");
+  await cancelTestReservation(dualReservationId);
 
   const disabledResourceBooking = await api("/api/business-reservations", {
     method: "POST",
@@ -391,10 +401,21 @@ try {
     body: { customerName: "مشتری ظرفیت سوم", customerPhone: "09000000012", serviceId: capacityServiceId, date: selected.date, time: selected.time },
   });
   assert.equal(capacityOverflow.status, 409, "A resource must reject bookings beyond its configured capacity.");
+  for (const result of capacityBookings) {
+    if (result.body.reservation?.id) await cancelTestReservation(result.body.reservation.id);
+  }
 
-  const completeFirst = await api("/api/business-reservations", { method: "PUT", body: { id: firstReservationId, status: "completed" } });
+  const lifecycleBooking = await api("/api/business-reservations", {
+    method: "POST",
+    body: { customerName: "مشتری چرخه وضعیت", customerPhone: "09000000013", serviceId: firstServiceId, date: selected.date, time: selected.time, notes: "Automated Preview reservation lifecycle test." },
+  });
+  assert.equal(lifecycleBooking.status, 201, "A fresh reservation must be available for lifecycle testing: " + JSON.stringify(lifecycleBooking.body));
+  const lifecycleReservationId = lifecycleBooking.body.reservation?.id || "";
+  if (lifecycleReservationId) reservationIds.push(lifecycleReservationId);
+  const completeFirst = await api("/api/business-reservations", { method: "PUT", body: { id: lifecycleReservationId, status: "completed" } });
   assert.equal(completeFirst.status, 200, "A confirmed reservation must be markable as completed.");
-  const reopenCompleted = await api("/api/business-reservations", { method: "PUT", body: { id: firstReservationId, status: "cancelled" } });
+  reservationIds = reservationIds.filter(value => value !== lifecycleReservationId);
+  const reopenCompleted = await api("/api/business-reservations", { method: "PUT", body: { id: lifecycleReservationId, status: "cancelled" } });
   assert.equal(reopenCompleted.status, 409, "A completed reservation must not be reopened or cancelled.");
 
   const reportAfterResponse = await api("/api/business-reservations");
@@ -446,9 +467,9 @@ try {
   for (const reservationId of reservationIds) {
     const finish = await apiWithTransientRetry("/api/business-reservations", {
       method: "PUT",
-      body: { id: reservationId, status: "completed" },
+      body: { id: reservationId, status: "cancelled" },
     });
-    if (finish.status !== 200) cleanupErrors.push(new Error("Could not close temporary reservation (HTTP " + finish.status + ", " + finish.contentType + "): " + JSON.stringify(finish.body)));
+    if (finish.status !== 200) cleanupErrors.push(new Error("Could not cancel temporary Preview reservation (HTTP " + finish.status + ", " + finish.contentType + "): " + JSON.stringify(finish.body)));
   }
   if (dataWasChanged) {
     const restore = await apiWithTransientRetry("/api/business-data", { method: "PUT", body: { businessData: originalData } });
