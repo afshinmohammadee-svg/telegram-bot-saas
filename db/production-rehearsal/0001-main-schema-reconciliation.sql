@@ -745,7 +745,7 @@ BEGIN
 END;
 $function$;
 
-DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trial_events_no_update' AND tgrelid='public.trial_events'::regclass AND NOT tgisinternal) THEN CREATE TRIGGER trial_events_no_update BEFORE DELETE OR UPDATE ON public.trial_events FOR EACH ROW EXECUTE FUNCTION prevent_trial_event_mutation(); END IF; END $$;
+CREATE TRIGGER trial_events_no_update BEFORE DELETE OR UPDATE ON public.trial_events FOR EACH ROW EXECUTE FUNCTION prevent_trial_event_mutation();
 
 CREATE TABLE IF NOT EXISTS public.schema_migrations (version text PRIMARY KEY, name text NOT NULL, checksum char(64) NOT NULL, applied_at timestamptz NOT NULL DEFAULT now(), applied_by text NOT NULL DEFAULT current_user);
 
