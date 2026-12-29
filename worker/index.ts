@@ -4098,7 +4098,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       const bookingTime=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:data?.businessInfo?.timezone||"Asia/Tehran"}).format(new Date(slot.startsAt));
       await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید\nمشتری: "+(customerName||"مشتری")+"\nخدمت: "+flow.serviceName+"\nزمان: "+bookingTime+"\nوضعیت: در انتظار تأیید");
       await saveBookingFlow(pool,conversationId,null);
-      return {answer:"درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:[]};
+      return {answer:"درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:["رزرو","رزروهای من","🏠 منوی اصلی"]};
     }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
   }
   await saveBookingFlow(pool,conversationId,null);
