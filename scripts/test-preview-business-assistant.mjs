@@ -19,7 +19,7 @@ const ownerWorkspace=workspaces.find(workspace=>workspace.has_bot&&workspace.is_
   ||workspaces.find(workspace=>workspace.has_bot);
 assert.ok(ownerWorkspace?.id,"Preview owner has no accessible workspace with a bot: "+JSON.stringify(workspaces));
 const workspaceCookie=cookie+"; hirapp_workspace="+ownerWorkspace.id;
-async function testApi(body){const response=await fetch(new URL("/api/ai/test",base),{method:"POST",headers:{"content-type":"application/json",cookie:workspaceCookie,origin:base.origin},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));assert.equal(response.status,200,"AI test endpoint failed: HTTP "+response.status+" "+JSON.stringify(result));return result}
+async function testApi(body){const response=await fetch(new URL("/api/ai/test",base),{method:"POST",headers:{"content-type":"application/json",cookie:workspaceCookie,origin:base.origin,"x-preview-test-no-notifications":"1","x-preview-test-ai-quota-bypass":"1"},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));assert.equal(response.status,200,"AI test endpoint failed: HTTP "+response.status+" "+JSON.stringify(result));return result}
 const aiSettingsResponse=await getWithTransientRetry(new URL("/api/ai/settings",base),{headers:{cookie:workspaceCookie,origin:base.origin}});
 const aiSettings=await aiSettingsResponse.json().catch(()=>({}));
 assert.equal(aiSettingsResponse.status,200,"AI settings read failed: HTTP "+aiSettingsResponse.status+" "+JSON.stringify(aiSettings));
