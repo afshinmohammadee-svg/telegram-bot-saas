@@ -221,3 +221,17 @@
 - هیچ پیام واقعی از طرف سیستم برای مشتریان ارسال نشده است؛ تست تعاملی با اقدام خود کاربر انجام می‌شود.
 
 پیوندها: [کد دریافت Contact](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/c88f897f9c45ee38f4001198af3f61c84ab0a6ad) · [محدودسازی دکمه به چت خصوصی](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/5ea6e2d73c914b93897ff44cf85c6de54ecca419) · [CI جاری](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52590923511)
+
+
+## احراز شماره بومی سفارش در بله و روبیکا ـ ۲۹ دسامبر ۲۰۲۶
+
+- [x] مرحله دریافت شماره سفارش برای هر سه کانال Telegram، Bale و Rubika به دریافت Contact بومی محدود شد؛ واردکردن دستی شماره به‌عنوان احراز هویت پذیرفته نمی‌شود.
+- [x] بله: دکمه Reply Keyboard با `request_contact=true` در چت خصوصی اضافه شد. شماره فقط وقتی پذیرفته می‌شود که شناسه مالک Contact (از `user_id` یا `user.id`) با شناسه فرستنده یکی باشد؛ اگر شناسه مالک در payload موجود نباشد، رد می‌شود.
+- [x] روبیکا: دکمه بومی `AskMyPhoneNumber` به Inline Keypad اضافه شد و پاسخ Contact در ساختارهای پشتیبانی‌شده وب‌هوک خوانده می‌شود. در صورت وجود شناسه مالک در Contact، تطبیق با فرستنده اجباری است؛ در مدل ContactMessage مستندشده روبیکا شناسه مستقل مالک ارائه نشده و اتکا به پاسخ مستقیم دکمه «شماره تلفن من» در چت خصوصی است.
+- [x] پیام‌های Contact بدون متن نیز وارد پردازش وب‌هوک می‌شوند؛ مقدار شماره در متن پیام/لاگ درج نمی‌شود و فقط در مسیر سفارش استفاده می‌شود.
+- [x] دکمه درخواست شماره برای بله و روبیکا فقط در گفت‌وگوی خصوصی و مرحله شماره سفارش نمایش داده می‌شود.
+- [ ] Build، Deploy و Smoke روی Preview پس از این تغییر باید از CI تأیید شوند.
+- [ ] آزمون تعاملی با ربات واقعی بله و روبیکا باقی است؛ تا آن زمان قابلیت «کدنویسی‌شده، پذیرش زنده‌نشده» محسوب می‌شود.
+- هیچ پیام واقعی از طرف سیستم برای مشتریان ارسال نشده است؛ تست باید با اقدام دستی مالک در چت آزمایشی انجام شود.
+
+مراجع فنی: [Bale request_contact](https://docs.python-bale-bot.ir/en/stable/bale.ui.menukeyboardbutton.html) · [Bale Contact message](https://docs.python-bale-bot.ir/en/stable/bale.message.html) · [Rubika AskMyPhoneNumber و ContactMessage](https://rubika-document.vercel.app/docs/models)
