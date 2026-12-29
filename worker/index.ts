@@ -3992,6 +3992,10 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     return {answer:"رزروهای ثبت‌شده شما 🌷\n\n"+rows.join("\n\n")+"\n\nبرای ثبت نوبت جدید، «رزرو» را بفرست.",options:["رزرو"]};
   }
   const startIntent=/رزرو|نوبت|وقت ملاقات|وقت بگیر|وقت میخوام|وقت می‌خوام|میخوام رزرو|می‌خوام رزرو/.test(normalized);
+  if(!flow&&startIntent&&channel==="instagram"&&storefrontUrl&&data?.booking?.enabled){
+    await saveBookingFlow(pool,conversationId,null);
+    return {answer:"برای انتخاب خدمت و ثبت نوبت از صفحه رزرو امن مجموعه استفاده کن:\n"+storefrontUrl,options:[]};
+  }
   if(!flow&&!startIntent)return null;
   if(!data?.booking?.enabled)return {answer:"امکان رزرو آنلاین در حال حاضر فعال نیست. برای هماهنگی با مجموعه تماس بگیر.",options:[]};
   const services=(data.catalogItems||[]).filter((x:any)=>x.type==="service"&&x.available!==false&&x.name);
