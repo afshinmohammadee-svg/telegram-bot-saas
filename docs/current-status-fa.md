@@ -198,3 +198,26 @@
 - [ ] تا پیش از افزودن Secret و آزمون واقعی، اتصال OTPy «کدنویسی‌شده اما فعال‌سازی‌نشده» محسوب می‌شود.
 
 مستندات رسمی: [OTPy Docs](https://otpy.ir/docs) · [SDK/API reference](https://www.npmjs.com/package/@o-t-p-y/sdk)
+
+
+---
+
+## احراز شماره داخل ربات تلگرام و نتیجه آزمون OTP واقعی ـ ۲۹ دسامبر ۲۰۲۶
+
+### OTP صفحه عمومی
+- [x] مالک پروژه دریافت پیامک OTPy و پذیرش کد در صفحه عمومی را تأیید کرد.
+- [x] Secret با نام `OTPY_API_KEY` روی Worker Preview ثبت شده است؛ مقدار Secret هرگز در Git یا گزارش درج نمی‌شود.
+- [x] در نسخه فعال Worker Preview، `DEPLOY_ENV=preview` و `PREVIEW_STOREFRONT_OTP_BYPASS=false` تأیید شد؛ مسیر واقعی OTPy فعال است.
+- [x] Build، Wrangler dry-run، Deploy Preview و Smoke test در اجرای [CI 52588816160](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52588816160) موفق شدند؛ اجرای کامل همان job بعداً در تست رزرو شکست خورد چون اسکریپت قدیمی به OTP bypass وابسته بود.
+- [ ] تست‌های CI وابسته به bypass باید پس از طراحی fixture مناسب برای حالت OTP واقعی بازگردانده شوند؛ فعلاً در workflow مشترک Preview غیرفعال‌اند تا کلید/حالت واقعی OTPy را ناخواسته تغییر ندهند.
+
+### دریافت شماره از دکمه native تلگرام
+- [x] مسیر کد در commit `c88f897f9c45ee38f4001198af3f61c84ab0a6ad` اضافه شد: پیام‌های `contact` از وب‌هوک دیگر دور ریخته نمی‌شوند و شماره به مرحله تکمیل سفارش منتقل می‌شود.
+- [x] شماره فقط در گفت‌وگوی خصوصی و وقتی `contact.user_id` دقیقاً با شناسه فرستنده تلگرام برابر باشد پذیرفته می‌شود؛ شماره ارسالی شخص دیگر یا شماره نامعتبر رد می‌شود.
+- [x] دکمه `request_contact` فقط هنگام مرحله دریافت شماره در checkout و فقط برای چت خصوصی تلگرام اضافه می‌شود.
+- [ ] CI روی HEAD `5ea6e2d73c914b93897ff44cf85c6de54ecca419` باید Build و Deploy را کامل کند.
+- [ ] پس از Deploy، مالک باید در ربات متصل به Workspace Preview یک سفارش آزمایشی را تا مرحله شماره پیش ببرد، دکمه «ارسال شماره موبایل» را بزند و ثبت سفارش را تا انتها بررسی کند.
+- [ ] این قابلیت فعلاً فقط برای Telegram است؛ پشتیبانی معادل در Bale و Rubika در این تغییر ادعا نمی‌شود.
+- هیچ پیام واقعی از طرف سیستم برای مشتریان ارسال نشده است؛ تست تعاملی با اقدام خود کاربر انجام می‌شود.
+
+پیوندها: [کد دریافت Contact](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/c88f897f9c45ee38f4001198af3f61c84ab0a6ad) · [محدودسازی دکمه به چت خصوصی](https://github.com/afshinmohammadee-svg/telegram-bot-saas/commit/5ea6e2d73c914b93897ff44cf85c6de54ecca419) · [CI جاری](https://github.com/afshinmohammadee-svg/telegram-bot-saas/actions/runs/52590923511)
