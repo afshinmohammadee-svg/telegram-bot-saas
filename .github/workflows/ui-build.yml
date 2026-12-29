@@ -94,8 +94,8 @@ jobs:
 
 
       - name: Test public salon booking and duplicate-slot protection
-        # Booking acceptance currently uses the Preview OTP bypass; re-enable after the live OTPy check.
-        if: ${{ false }}
+        # Uses a reserved synthetic phone range and a Preview-only test header; external notifications stay suppressed.
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository && env.CLOUDFLARE_API_TOKEN != '' }}
         env:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_BOOKING_SLUG: preview-beauty-qa-69332542
@@ -124,8 +124,8 @@ jobs:
             echo "Skipping authenticated CRM tests: configure the four PREVIEW_* GitHub environment secrets."
           fi
       - name: Test Preview customer OTP without external SMS
-        # This test is intentionally bypass-only; live OTPy is validated manually to avoid sending CI SMS.
-        if: ${{ false }}
+        # Exercises the Preview-only synthetic QA phone path; no external SMS is sent.
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository && env.CLOUDFLARE_API_TOKEN != '' }}
         env:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
           PREVIEW_BOOKING_SLUG: preview-beauty-qa-69332542
