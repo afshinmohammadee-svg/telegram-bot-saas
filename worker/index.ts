@@ -352,18 +352,18 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
         )::int ELSE 0 END AS open_conversations
     ), conversations AS (
       SELECT * FROM (
-        SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at,m.text_body AS last_message
+        SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at,left(m.text_body,500) AS last_message
         FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id
         LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
         LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 1)m ON true
         WHERE $4::boolean AND w.id=$1
         UNION ALL
-        SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at,m.text_body AS last_message
+        SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at,left(m.text_body,500) AS last_message
         FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
         LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)m ON true
         WHERE $4::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
       ) conversation_rows
-      ORDER BY last_message_at DESC NULLS LAST LIMIT 40
+      ORDER BY last_message_at DESC NULLS LAST LIMIT 20
     ), customers AS (
       SELECT * FROM (
         SELECT c.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS name,c.username,c.last_seen_at,
@@ -375,14 +375,14 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
         FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
         WHERE $5::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
       ) customer_rows
-      ORDER BY last_seen_at DESC NULLS LAST LIMIT 50
+      ORDER BY last_seen_at DESC NULLS LAST LIMIT 20
     ), requests AS (
       SELECT cc.id,cc.handoff_reason,cc.handoff_requested_at,cc.last_message_at,
         COALESCE(c.display_name,'گفت‌وگوی ورودی') AS customer
       FROM public.channel_conversations cc JOIN public.workspaces ws ON ws.id=cc.workspace_id
       JOIN public.channel_contacts c ON c.id=cc.contact_id
       WHERE $4::boolean AND ws.id=$1 AND cc.handoff_requested_at IS NOT NULL AND cc.status='pending'
-      ORDER BY cc.handoff_requested_at DESC LIMIT 30
+      ORDER BY cc.handoff_requested_at DESC LIMIT 10
     )
     SELECT
       (SELECT to_jsonb(counts) FROM counts) AS counts,
@@ -1467,7 +1467,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         SELECT cc.id::text AS id,'channel'::text AS kind,ca.channel,
           COALESCE(NULLIF(c.display_name,''),NULLIF(c.username,''),'مشتری') AS customer,
           c.username,cc.status::text AS status,cc.unread_count,cc.last_message_at,
-          lm.text_body AS last_message,cc.assigned_to_user_id AS assignee_id,
+          lleft(m.text_body,500) AS last_message,cc.assigned_to_user_id AS assignee_id,
           u.name AS assignee_name,cc.ai_paused,cc.handoff_reason,cc.handoff_requested_at,
           COALESCE(cc.metadata->>'inbox_priority','normal') AS priority,
           COALESCE(cc.metadata->'inbox_tags','[]'::jsonb) AS tags,
@@ -1486,7 +1486,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         SELECT c.id::text AS id,'legacy'::text AS kind,'telegram'::text AS channel,
           COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),NULLIF(v.username,''),'کاربر تلگرام') AS customer,
           v.username,c.status::text AS status,c.unread_count,c.last_message_at,
-          lm.text_body AS last_message,c.assigned_operator_id AS assignee_id,
+          lleft(m.text_body,500) AS last_message,c.assigned_operator_id AS assignee_id,
           u.name AS assignee_name,false AS ai_paused,NULL::text AS handoff_reason,
           NULL::timestamptz AS handoff_requested_at,
           'normal'::text AS priority,'[]'::jsonb AS tags,
