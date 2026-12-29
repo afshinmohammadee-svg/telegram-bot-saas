@@ -115,9 +115,9 @@ let depositReservationId = "";
 let testFailure = null;
 try {
   const slug = ownerWorkspace.slug;
-  const phone = "98999" + String(Date.now()).slice(-7);
+  const phone = "9890000000" + String(Date.now()).slice(-2);
   const customerName = "Preview Booking QA";
-  const otpHeaders = { "content-type": "application/json", origin: base.origin, "x-preview-test-no-notifications": "1" };
+  const otpHeaders = { "content-type": "application/json", origin: base.origin, "x-preview-test-no-notifications": "1", "x-preview-test-otp-bypass": "1" };
   const otpRequest = await fetch(new URL("/api/storefront", base), {
     method: "POST",
     headers: otpHeaders,
