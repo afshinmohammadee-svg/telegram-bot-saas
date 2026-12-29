@@ -4501,7 +4501,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   let trackFlow=current.rows[0]?.track_flow||null;
   if(contact){
     if(flow?.stage!=="customer_phone")return {answer:"برای ثبت شماره موبایل، ابتدا سفارش را شروع کن و در مرحله تکمیل سفارش از دکمه ارسال شماره استفاده کن.",options:["ثبت سفارش","🏠 منوی اصلی"]};
-    if(contact.invalid||!contact.phone)return {answer:"شماره ارسالی معتبر نیست یا متعلق به حساب تلگرام خودت نیست. لطفاً فقط دکمه «ارسال شماره موبایل» را با حساب خودت بزن.",options:["لغو سفارش","🏠 منوی اصلی"]};
+    if(contact.invalid||!contact.phone)return {answer:"شماره ارسالی معتبر نیست یا امکان تأیید مالکیت آن وجود ندارد. لطفاً دکمه «ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
   }
   const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name);
   // «ثبت سفارش» یک اقدام داخل سبد است، نه فرمان شروع مجدد؛ آن را عمداً از start جدا می‌کنیم.
@@ -4650,12 +4650,12 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     const name=text.trim().slice(0,120);
     if(name.length<2)return {answer:"نام و نام خانوادگی را وارد کن.",options:["لغو سفارش"]};
     flow={...flow,customerName:name,stage:"customer_phone"};await saveOrderFlow(pool,conversationId,flow);
-    return {answer:"برای تأیید شماره، دکمه زیر را بزن تا شماره موبایل ثبت‌شده در حساب تلگرامت برای ربات ارسال شود.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:channel==="telegram"};
+    return {answer:"برای تأیید شماره، دکمه «📱 ارسال شماره موبایل» را بزن تا شماره ثبت‌شده در حساب همین پیام‌رسان برای ربات ارسال شود.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
   }
   if(flow.stage==="customer_phone"){
-    if(channel==="telegram"&&!contact)return {answer:"برای ثبت سفارش در تلگرام، شماره را دستی وارد نکن؛ دکمه «ارسال شماره موبایل» را بزن تا شماره حساب خودت تأیید شود.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
+    if(!contact)return {answer:"برای ثبت سفارش، شماره را دستی وارد نکن؛ دکمه «📱 ارسال شماره موبایل» را در گفت‌وگوی خصوصی بزن تا شماره حساب خودت تأیید شود.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
     const phone=contact?.phone||normalizeIranMobile(text);
-    if(!phone||!/^09\d{9}$/.test(phone))return {answer:"شماره موبایل معتبر نیست. لطفاً شماره را با قالب ۰۹۱۲۳۴۵۶۷۸۹ وارد کن یا دکمه ارسال شماره موبایل خودت را بزن.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:channel==="telegram"};
+    if(!phone||!/^09\d{9}$/.test(phone))return {answer:"شماره موبایل دریافت‌شده معتبر نیست. دکمه «📱 ارسال شماره موبایل» را دوباره بزن.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
     flow={...flow,customerPhone:phone,stage:"confirm"};
     await saveOrderFlow(pool,conversationId,flow);
     const cart=Array.isArray(flow.cart)?flow.cart:[];
@@ -4763,12 +4763,24 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const callback=channel==="rubika"?null:(ru.callback_query??update.callback_query);
   const inline=ru.inline_message??update.inline_message;
   const rawMessage=callback?.message??inline??ru.new_message??ru.message??ru.edited_message??update.new_message??update.message??update.edited_message;
-  const telegramContact=channel==="telegram"?rawMessage?.contact:null;
-  const telegramSenderId=String(rawMessage?.from?.id??rawMessage?.sender?.id??rawMessage?.sender_id??ru.sender_id??update.sender_id??"");
-  const telegramContactOwner=telegramContact?.user_id!==undefined&&String(telegramContact.user_id)===telegramSenderId;
-  const telegramContactPrivate=String(rawMessage?.chat?.type||"").toLowerCase()==="private";
-  const telegramContactPhone=telegramContact&&telegramContactOwner&&telegramContactPrivate?normalizeIranMobile(String(telegramContact.phone_number||"")):"";
-  const hasTelegramContact=Boolean(telegramContact);
+  const rawContact=channel==="telegram"||channel==="bale"
+    ?rawMessage?.contact
+    :(rawMessage?.contact_message??rawMessage?.contact??rawMessage?.message?.contact_message??rawMessage?.message?.contact??ru.contact_message??ru.contact);
+  const senderIdForContact=String(rawMessage?.from?.id??rawMessage?.from_user?.id??rawMessage?.sender?.id??rawMessage?.sender_id??ru.sender_id??update.sender_id??"");
+  const contactOwnerId=rawContact?.user_id??rawContact?.user?.id??rawContact?.user?.user_id;
+  const contactChatId=String(rawMessage?.chat?.id??rawMessage?.chat_id??ru.chat_id??update.chat_id??"");
+  const contactChatType=String(rawMessage?.chat?.type??rawMessage?.chat?.chat_type??rawMessage?.chat_type??"").toLowerCase();
+  const contactPrivate=channel==="telegram"
+    ?contactChatType==="private"
+    :channel==="bale"
+      ?(contactChatType==="private"||(!contactChatType&&contactChatId===senderIdForContact))
+      :( /^u0/i.test(contactChatId)||["user","private","chattype.user"].includes(contactChatType));
+  const contactOwnerMatches=channel==="rubika"&&rawContact
+    ?(contactOwnerId===undefined||String(contactOwnerId)===senderIdForContact)
+    :(contactOwnerId!==undefined&&String(contactOwnerId)===senderIdForContact);
+  const contactPhone=rawContact&&contactPrivate&&contactOwnerMatches
+    ?normalizeIranMobile(String(rawContact.phone_number??rawContact.phone??"")):"";
+  const hasPlatformContact=Boolean(rawContact);
   const buttonId=String(callback?.data??inline?.aux_data?.button_id??"");
   const isButtonEvent=Boolean(callback||inline?.aux_data?.button_id);
   const message={
@@ -4776,8 +4788,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     from:{...(rawMessage?.from||rawMessage?.sender||{}),id:callback?.from?.id??rawMessage?.from?.id??rawMessage?.sender?.id??rawMessage?.sender_id??inline?.sender_id??ru.sender_id??update.sender_id,
       first_name:callback?.from?.first_name??rawMessage?.from?.first_name??rawMessage?.sender?.first_name??"",last_name:callback?.from?.last_name??rawMessage?.from?.last_name??rawMessage?.sender?.last_name??"",
       username:callback?.from?.username??rawMessage?.from?.username??rawMessage?.sender?.username??""},
-    text:hasTelegramContact?"__telegram_contact_shared__":(isButtonEvent?"__button__":(rawMessage?.text??rawMessage?.message?.text??ru.text??update.text)),
-    contact:hasTelegramContact?{phone:telegramContactPhone,invalid:!telegramContactOwner||!telegramContactPrivate||!telegramContactPhone}:null,
+    text:hasPlatformContact?"__platform_contact_shared__":(isButtonEvent?"__button__":(rawMessage?.text??rawMessage?.message?.text??ru.text??update.text)),
+    contact:hasPlatformContact?{phone:contactPhone,invalid:!contactPrivate||!contactOwnerMatches||!contactPhone}:null,
     message_id:callback?.message?.message_id??rawMessage?.message_id??rawMessage?.id??inline?.message_id??ru.message_id??update.message_id,
     date:Number(rawMessage?.date??rawMessage?.time??ru.time??update.time??Date.now()/1000),
     callbackQueryId:callback?.id??null,
@@ -4987,14 +4999,15 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const useInlineKeyboard=false;
   const keyboardRows=Array.isArray(catalogReply?.keyboardRows)?catalogReply.keyboardRows: Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2));
   const regularKeyboard=keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label})));
-  if(channel==="telegram"&&!isGroupConversation&&activeReply?.requestContact===true)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
+  if((channel==="telegram"||channel==="bale")&&!isGroupConversation&&activeReply?.requestContact===true)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
   const rubikaRegularKeypad={rows:keyboardRows.map((row:string[],i:number)=>({buttons:row.map((label:string,j:number)=>({id:"home_"+i+"_"+j,type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
+  const rubikaContactInlineKeypad={rows:[{buttons:[{type:"AskMyPhoneNumber",button_text:"📱 ارسال شماره موبایل"}]}]};
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
     const sendBody=channel==="rubika"
-      ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad})
+      ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad,...(!isGroupConversation&&activeReply?.requestContact===true?{inline_keypad:rubikaContactInlineKeypad}:{})})
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     const sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     const rawSent=await sent.json() as any;
