@@ -328,68 +328,85 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
   const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
-  const workspace=await accessibleWorkspace(pool,userId,session?.user?.name||"فضای کاری");
+  setRequestDbContext(pool,{userId,isSuperAdmin:session?.user?.role==="super_admin"});
+  const client=await pool.connect();
+  let workspace:{id:string;owner:boolean;role:string;permissions:Record<string,unknown>};
+  let result:any;
+  try{
+    // Reuse one RLS-scoped transaction for workspace resolution and the dashboard
+    // aggregate instead of opening two separate Hyperdrive transactions.
+    await client.query("BEGIN");
+    workspace=await accessibleWorkspace(pool,userId,session?.user?.name||"فضای کاری",undefined,client);
+    const canReadInbox=hasWorkspacePermission(workspace,"inbox.read");
+    const canReadCustomers=hasWorkspacePermission(workspace,"customers.read");
+    result=await client.query(`
+      WITH counts AS (
+        SELECT
+          CASE WHEN $4::boolean THEN (
+            (SELECT count(*) FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id WHERE w.id=$1)
+            +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
+          )::int ELSE 0 END AS conversations,
+          CASE WHEN $5::boolean THEN (
+            (SELECT count(*) FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
+            +(SELECT count(*) FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
+          )::int ELSE 0 END AS customers,
+          CASE WHEN $4::boolean THEN (
+            (SELECT count(*) FROM public.channel_messages m JOIN public.channel_conversations c ON c.id=m.conversation_id JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
+            +(SELECT count(*) FROM public.messages m JOIN public.conversations c ON c.id=m.conversation_id JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
+          )::int ELSE 0 END AS messages,
+          CASE WHEN $4::boolean THEN (
+            (SELECT count(*) FROM public.channel_conversations c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1 AND c.status='open')
+            +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')) AND c.status='open')
+          )::int ELSE 0 END AS open_conversations
+      ), conversations AS (
+        SELECT * FROM (
+          SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at,left(m.text_body,500) AS last_message
+          FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id
+          LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
+          LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 1)m ON true
+          WHERE $4::boolean AND w.id=$1
+          UNION ALL
+          SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at,left(m.text_body,500) AS last_message
+          FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
+          LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)m ON true
+          WHERE $4::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
+        ) conversation_rows
+        ORDER BY last_message_at DESC NULLS LAST LIMIT 20
+      ), customers AS (
+        SELECT * FROM (
+          SELECT c.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS name,c.username,c.last_seen_at,
+            (SELECT count(*)::int FROM public.channel_conversations cc WHERE cc.contact_id=c.id) AS conversations
+          FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE $5::boolean AND w.id=$1
+          UNION ALL
+          SELECT v.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'کاربر تلگرام') AS name,v.username,v.last_seen_at,
+            (SELECT count(*)::int FROM public.conversations c WHERE c.visitor_id=v.id) AS conversations
+          FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
+          WHERE $5::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
+        ) customer_rows
+        ORDER BY last_seen_at DESC NULLS LAST LIMIT 20
+      ), requests AS (
+        SELECT cc.id,cc.handoff_reason,cc.handoff_requested_at,cc.last_message_at,
+          COALESCE(c.display_name,'گفت‌وگوی ورودی') AS customer
+        FROM public.channel_conversations cc JOIN public.workspaces ws ON ws.id=cc.workspace_id
+        JOIN public.channel_contacts c ON c.id=cc.contact_id
+        WHERE $4::boolean AND ws.id=$1 AND cc.handoff_requested_at IS NOT NULL AND cc.status='pending'
+        ORDER BY cc.handoff_requested_at DESC LIMIT 10
+      )
+      SELECT
+        (SELECT to_jsonb(counts) FROM counts) AS counts,
+        COALESCE((SELECT json_agg(to_jsonb(conversations) ORDER BY conversations.last_message_at DESC NULLS LAST) FROM conversations),'[]'::json) AS conversations,
+        COALESCE((SELECT json_agg(to_jsonb(customers) ORDER BY customers.last_seen_at DESC NULLS LAST) FROM customers),'[]'::json) AS customers,
+        COALESCE((SELECT json_agg(to_jsonb(requests) ORDER BY requests.handoff_requested_at DESC) FROM requests),'[]'::json) AS requests
+    `,[workspace.id,userId,workspace.role,canReadInbox,canReadCustomers]);
+    await client.query("COMMIT");
+  }catch(error){
+    try{await client.query("ROLLBACK")}catch{}
+    throw error;
+  }finally{
+    client.release();
+  }
   const canReadInbox=hasWorkspacePermission(workspace,"inbox.read");
   const canReadCustomers=hasWorkspacePermission(workspace,"customers.read");
-  const result=await pool.query(`
-    WITH counts AS (
-      SELECT
-        CASE WHEN $4::boolean THEN (
-          (SELECT count(*) FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id WHERE w.id=$1)
-          +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
-        )::int ELSE 0 END AS conversations,
-        CASE WHEN $5::boolean THEN (
-          (SELECT count(*) FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
-          +(SELECT count(*) FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
-        )::int ELSE 0 END AS customers,
-        CASE WHEN $4::boolean THEN (
-          (SELECT count(*) FROM public.channel_messages m JOIN public.channel_conversations c ON c.id=m.conversation_id JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
-          +(SELECT count(*) FROM public.messages m JOIN public.conversations c ON c.id=m.conversation_id JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
-        )::int ELSE 0 END AS messages,
-        CASE WHEN $4::boolean THEN (
-          (SELECT count(*) FROM public.channel_conversations c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1 AND c.status='open')
-          +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')) AND c.status='open')
-        )::int ELSE 0 END AS open_conversations
-    ), conversations AS (
-      SELECT * FROM (
-        SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at,left(m.text_body,500) AS last_message
-        FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id
-        LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
-        LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 1)m ON true
-        WHERE $4::boolean AND w.id=$1
-        UNION ALL
-        SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at,left(m.text_body,500) AS last_message
-        FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
-        LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)m ON true
-        WHERE $4::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
-      ) conversation_rows
-      ORDER BY last_message_at DESC NULLS LAST LIMIT 20
-    ), customers AS (
-      SELECT * FROM (
-        SELECT c.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS name,c.username,c.last_seen_at,
-          (SELECT count(*)::int FROM public.channel_conversations cc WHERE cc.contact_id=c.id) AS conversations
-        FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE $5::boolean AND w.id=$1
-        UNION ALL
-        SELECT v.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'کاربر تلگرام') AS name,v.username,v.last_seen_at,
-          (SELECT count(*)::int FROM public.conversations c WHERE c.visitor_id=v.id) AS conversations
-        FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
-        WHERE $5::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
-      ) customer_rows
-      ORDER BY last_seen_at DESC NULLS LAST LIMIT 20
-    ), requests AS (
-      SELECT cc.id,cc.handoff_reason,cc.handoff_requested_at,cc.last_message_at,
-        COALESCE(c.display_name,'گفت‌وگوی ورودی') AS customer
-      FROM public.channel_conversations cc JOIN public.workspaces ws ON ws.id=cc.workspace_id
-      JOIN public.channel_contacts c ON c.id=cc.contact_id
-      WHERE $4::boolean AND ws.id=$1 AND cc.handoff_requested_at IS NOT NULL AND cc.status='pending'
-      ORDER BY cc.handoff_requested_at DESC LIMIT 10
-    )
-    SELECT
-      (SELECT to_jsonb(counts) FROM counts) AS counts,
-      COALESCE((SELECT json_agg(to_jsonb(conversations) ORDER BY conversations.last_message_at DESC NULLS LAST) FROM conversations),'[]'::json) AS conversations,
-      COALESCE((SELECT json_agg(to_jsonb(customers) ORDER BY customers.last_seen_at DESC NULLS LAST) FROM customers),'[]'::json) AS customers,
-      COALESCE((SELECT json_agg(to_jsonb(requests) ORDER BY requests.handoff_requested_at DESC) FROM requests),'[]'::json) AS requests
-  `,[workspace.id,userId,workspace.role,canReadInbox,canReadCustomers]);
   const rawCounts=result.rows[0]?.counts||{conversations:0,customers:0,messages:0,open_conversations:0};
   const safeCounts={...rawCounts,conversations:canReadInbox?rawCounts.conversations:0,messages:canReadInbox?rawCounts.messages:0,open_conversations:canReadInbox?rawCounts.open_conversations:0,customers:canReadCustomers?rawCounts.customers:0};
   return json({counts:safeCounts,conversations:canReadInbox?(result.rows[0]?.conversations||[]):[],customers:canReadCustomers?(result.rows[0]?.customers||[]):[],requests:canReadInbox?(result.rows[0]?.requests||[]):[],workspaceRole:workspace.role,canManage:workspace.owner});
@@ -1152,7 +1169,7 @@ function normalizeBusinessData(input:unknown){
     knowledgeItems:list(value.knowledgeItems,200).map((x:any)=>({id:text(x?.id,40),title:text(x?.title,180),content:text(x?.content,5000),category:text(x?.category,60)||"faq",sourceLabel:text(x?.sourceLabel,160)||"ثبت‌شده توسط مدیر",updatedAt:text(x?.updatedAt,40)||new Date().toISOString(),enabled:x?.enabled!==false})).filter((x:any)=>x.id&&x.title&&x.content)
   };
 }
-async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری",requestedWorkspaceId?:string){
+async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری",requestedWorkspaceId?:string,queryable:any=pool){
   // Every workspace lookup must carry the authenticated user into the RLS context,
   // including endpoints that do not otherwise call setRequestDbContext themselves.
   setRequestDbContext(pool,{userId});
@@ -1161,7 +1178,7 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
     throw Object.assign(new Error("Invalid selected workspace."),{code:"WORKSPACE_FORBIDDEN"});
   }
   // An explicitly selected workspace is honored only when the user is its owner or a member.
-  const member=await pool.query(
+  const member=await queryable.query(
     `WITH request_context AS MATERIALIZED (
        SELECT set_config('app.user_id',$1,true)
      )
