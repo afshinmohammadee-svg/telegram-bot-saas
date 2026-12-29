@@ -4766,7 +4766,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const rawContact=channel==="telegram"||channel==="bale"
     ?rawMessage?.contact
     :(rawMessage?.contact_message??rawMessage?.contact??rawMessage?.message?.contact_message??rawMessage?.message?.contact??ru.contact_message??ru.contact);
-  const senderIdForContact=String(rawMessage?.from?.id??rawMessage?.from_user?.id??rawMessage?.sender?.id??rawMessage?.sender_id??ru.sender_id??update.sender_id??"");
+  const senderIdForContact=String(rawMessage?.from?.id??rawMessage?.from_user?.id??rawMessage?.sender?.id??rawMessage?.sender_id??inline?.sender_id??ru.sender_id??update.sender_id??"");
   const contactOwnerId=rawContact?.user_id??rawContact?.user?.id??rawContact?.user?.user_id;
   const contactChatId=String(rawMessage?.chat?.id??rawMessage?.chat_id??ru.chat_id??update.chat_id??"");
   const contactChatType=String(rawMessage?.chat?.type??rawMessage?.chat?.chat_type??rawMessage?.chat_type??"").toLowerCase();
@@ -4785,9 +4785,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const isButtonEvent=Boolean(callback||inline?.aux_data?.button_id);
   const message={
     chat:{...(rawMessage?.chat||{}),id:rawMessage?.chat?.id??rawMessage?.chat_id??inline?.chat_id??ru.chat_id??update.chat_id},
-    from:{...(rawMessage?.from||rawMessage?.sender||{}),id:callback?.from?.id??rawMessage?.from?.id??rawMessage?.sender?.id??rawMessage?.sender_id??inline?.sender_id??ru.sender_id??update.sender_id,
-      first_name:callback?.from?.first_name??rawMessage?.from?.first_name??rawMessage?.sender?.first_name??"",last_name:callback?.from?.last_name??rawMessage?.from?.last_name??rawMessage?.sender?.last_name??"",
-      username:callback?.from?.username??rawMessage?.from?.username??rawMessage?.sender?.username??""},
+    from:{...(rawMessage?.from||rawMessage?.sender||{}),id:callback?.from?.id??rawMessage?.from?.id??rawMessage?.from_user?.id??rawMessage?.sender?.id??rawMessage?.sender_id??inline?.sender_id??ru.sender_id??update.sender_id,
+      first_name:callback?.from?.first_name??rawMessage?.from?.first_name??rawMessage?.from_user?.first_name??rawMessage?.sender?.first_name??"",last_name:callback?.from?.last_name??rawMessage?.from?.last_name??rawMessage?.from_user?.last_name??rawMessage?.sender?.last_name??"",
+      username:callback?.from?.username??rawMessage?.from?.username??rawMessage?.from_user?.username??rawMessage?.sender?.username??""},
     text:hasPlatformContact?"__platform_contact_shared__":(isButtonEvent?"__button__":(rawMessage?.text??rawMessage?.message?.text??ru.text??update.text)),
     contact:hasPlatformContact?{phone:contactPhone,invalid:!contactPrivate||!contactOwnerMatches||!contactPhone}:null,
     message_id:callback?.message?.message_id??rawMessage?.message_id??rawMessage?.id??inline?.message_id??ru.message_id??update.message_id,
