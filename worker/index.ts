@@ -1280,7 +1280,7 @@ async function monthlyReservationQuotaAvailable(client:any,workspaceId:string,mo
 function aiEntitlementLimits(entitlement:WorkspaceEntitlement|null){
   return {daily:configuredEntitlementLimit(entitlement,"ai_replies_daily"),monthly:configuredEntitlementLimit(entitlement,"ai_replies_monthly"),perMinute:configuredEntitlementLimit(entitlement,"ai_requests_per_minute"),inputCharacters:configuredEntitlementLimit(entitlement,"ai_input_characters_max"),outputCharacters:configuredEntitlementLimit(entitlement,"ai_output_characters_max")};
 }
-async function reserveAiRequest(pool:Pool,workspaceId:string,conversationId:string|null,channel:string,inputCharacters:number,entitlement:WorkspaceEntitlement|null):Promise<string|null>{
+async function reserveAiRequest(pool:Pool,workspaceId:string,conversationId:string|null,channel:string,inputCharacters:number,entitlement:WorkspaceEntitlement|null,previewQuotaBypass=false):Promise<string|null>{
   const limits=aiEntitlementLimits(entitlement);
   const eventChannel=channel==="instagram"?"instagram":channel==="internal_test"?"internal_test":"telegram";
   const result=await pool.query(`WITH request_lock AS MATERIALIZED (
@@ -1293,9 +1293,10 @@ async function reserveAiRequest(pool:Pool,workspaceId:string,conversationId:stri
       FROM request_lock
     ), eligible AS MATERIALIZED (
       SELECT 1 FROM current_usage
-      WHERE ($2::bigint IS NULL OR daily_requests<$2::bigint)
+      WHERE ($8::boolean AND $6='internal_test')
+        OR (($2::bigint IS NULL OR daily_requests<$2::bigint)
         AND ($3::bigint IS NULL OR monthly_requests<$3::bigint)
-        AND ($4::bigint IS NULL OR minute_requests<$4::bigint)
+        AND ($4::bigint IS NULL OR minute_requests<$4::bigint))
     ), daily_reservation AS (
       INSERT INTO public.workspace_ai_usage_daily(workspace_id,usage_date,model_requests,input_characters)
       SELECT $1::uuid,current_date,1,$7 FROM eligible
@@ -1311,7 +1312,7 @@ async function reserveAiRequest(pool:Pool,workspaceId:string,conversationId:stri
       RETURNING id
     )
     SELECT id FROM event_reservation`,
-    [workspaceId,limits.daily,limits.monthly,limits.perMinute,conversationId,eventChannel,Math.max(0,Math.floor(inputCharacters))]);
+    [workspaceId,limits.daily,limits.monthly,limits.perMinute,conversationId,eventChannel,Math.max(0,Math.floor(inputCharacters)),previewQuotaBypass]);
   return result.rows[0]?.id?String(result.rows[0].id):null;
 }
 const DEFAULT_OPERATOR_PERMISSIONS:Record<string,boolean>={
@@ -3492,7 +3493,10 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     }
     const aiInput:Record<string,unknown>={messages:businessAssistantMessages(system,prompt,sources,completeBusinessContext,businessData),max_tokens:1400};
     if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-    const usageEventId=await reserveAiRequest(pool,workspaceId,null,"internal_test",prompt.length,entitlement);
+    const previewQuotaBypass=env.DEPLOY_ENV==="preview"
+      && request.headers.get("x-preview-test-ai-quota-bypass")==="1"
+      && request.headers.get("x-preview-test-no-notifications")==="1";
+    const usageEventId=await reserveAiRequest(pool,workspaceId,null,"internal_test",prompt.length,entitlement,previewQuotaBypass);
     if(!usageEventId)return json({error:"سهمیه درخواست هوش مصنوعی این پلن به پایان رسیده است."},429);
     const result=await env.AI.run(model,aiInput);
     const raw=result as {response?:string;choices?:{message?:{content?:string}}[]};
