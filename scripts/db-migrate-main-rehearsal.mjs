@@ -115,8 +115,10 @@ async function applyReconciliation(client, baselineChecksum) {
     console.log("Legacy schema reconciliation already recorded.");
     return;
   }
-  const anyHistory = await client.query("SELECT version FROM public.schema_migrations LIMIT 1");
-  if (anyHistory.rowCount) throw new Error("Migration history exists without the verified baseline; refusing to infer history.");
+  if (await historyExists(client)) {
+    const anyHistory = await client.query("SELECT version FROM public.schema_migrations LIMIT 1");
+    if (anyHistory.rowCount) throw new Error("Migration history exists without the verified baseline; refusing to infer history.");
+  }
   const sql = await readFile(resolve(REHEARSAL_DIR, "0001-main-schema-reconciliation.sql"), "utf8");
   await client.query("BEGIN");
   try {
@@ -261,9 +263,10 @@ async function main() {
   const client = await pool.connect();
   let locked = false;
   try {
-    const identity = await client.query("SELECT current_user AS user_name,current_database() AS database_name");
+    const identity = await client.query("SELECT current_user AS user_name,current_database() AS database_name,current_setting('neon.branch_id',true) AS actual_branch_id");
     if (identity.rows[0].database_name !== "telegram_saas") throw new Error("Expected database telegram_saas.");
     if (identity.rows[0].user_name !== "telegram_saas_owner") throw new Error("Connect as telegram_saas_owner.");
+    if (identity.rows[0].actual_branch_id !== REQUIRED_BRANCH_ID) throw new Error("Connected Neon branch ID does not match the isolated rehearsal branch.");
     await client.query("SET search_path TO pg_catalog, public");
     await client.query("SELECT pg_advisory_lock(hashtext('telegramyar_main_rehearsal_migrations'))");
     locked = true;
