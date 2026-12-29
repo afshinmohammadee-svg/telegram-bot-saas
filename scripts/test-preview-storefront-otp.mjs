@@ -17,6 +17,7 @@ async function post(body, cookie) {
       origin: base.origin,
       ...(cookie ? { cookie } : {}),
       "x-preview-test-no-notifications": "1",
+      "x-preview-test-otp-bypass": "1",
     },
     body: JSON.stringify({ slug, ...body }),
     signal: AbortSignal.timeout(30_000),
@@ -24,7 +25,7 @@ async function post(body, cookie) {
   return { response, body: await response.json().catch(() => ({})) };
 }
 
-const phone = "98999" + String(Date.now()).slice(-7);
+const phone = "9890000000" + String(Date.now()).slice(-2);
 const customerName = "Preview OTP QA";
 const sent = await post({ action: "send_otp", customerName, customerPhone: phone });
 assert.equal(sent.response.status, 200, "Preview OTP request failed: " + JSON.stringify(sent.body));
