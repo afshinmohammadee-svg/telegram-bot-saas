@@ -135,3 +135,31 @@ test("new base64 images rejected, legacy kept", () => {
   assert.equal(newBase64Images(existing, { botBanner: "data:image/png;base64,BBBB" }).length, 1);
   assert.deepEqual(newBase64Images(existing, { catalogItems: [{ image: "/api/workspace-images/123e4567-e89b-12d3-a456-426614174000" }] }), []);
 });
+
+import { normalizeIranMobile, bookingDeposit } from "../worker/bot-booking.ts";
+
+test("verified phone normalization", () => {
+  assert.equal(normalizeIranMobile("+989123456789"), "09123456789");
+  assert.equal(normalizeIranMobile("۰۹۱۲۳۴۵۶۷۸۹"), "09123456789");
+  assert.equal(normalizeIranMobile("123"), "");
+});
+
+test("booking deposit calculation", () => {
+  const data = { booking: { confirmationMode: "deposit", deposit: { required: true, method: "percentage", amount: "20", unit: "تومان" } } };
+  const dep = bookingDeposit(data, { price: "500000", priceUnit: "تومان" });
+  assert.equal(dep.required, true);
+  assert.equal(dep.amountMinor, 1000000);
+  assert.equal(bookingDeposit({ booking: {} }, { price: "1" }).required, false);
+});
+
+test("in-bot booking and contact button wired in both bots", () => {
+  const idx = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  for (const stage of ['flow.stage==="resource"', 'flow.stage==="date"', 'flow.stage==="name"', 'flow.stage==="deposit_ref"'])
+    assert.ok(idx.includes(stage) && central.includes(stage), stage);
+  assert.ok(idx.includes("request_contact:true"));
+  assert.ok(idx.includes("storeVerifiedPhone"));
+  assert.ok(central.includes("AskMyPhoneNumber"));
+  assert.ok(central.includes("request_contact:true"));
+  assert.ok(!central.includes("برای مشاهده زمان‌های آزاد و ثبت نوبت"));
+});
