@@ -10,6 +10,10 @@ export const MENU_ACTION_TYPES = [
   "hours",
   "storefront",
   "industry_records",
+  "url",
+  "phone",
+  "location",
+  "human_support",
 ] as const;
 
 export type MenuActionType = typeof MENU_ACTION_TYPES[number];
@@ -30,4 +34,8 @@ export const MENU_ACTION_OPTIONS = [
   { value: "contact", label: "اطلاعات تماس" },
   { value: "hours", label: "ساعات کاری" },
   { value: "storefront", label: "صفحه عمومی کسب‌وکار" },
+  { value: "url", label: "باز کردن لینک (سایت/اینستاگرام/پرداخت)" },
+  { value: "phone", label: "تماس تلفنی" },
+  { value: "location", label: "موقعیت و آدرس روی نقشه" },
+  { value: "human_support", label: "صحبت با پشتیبانی انسانی" },
 ] as const;
