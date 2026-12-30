@@ -27,6 +27,16 @@ interface Env {
   META_WEBHOOK_VERIFY_TOKEN?: string;
 }
 const AUTH_CONTEXT_TIMEOUT_MS = 10_000;
+// Preview QA bypasses require BOTH DEPLOY_ENV=preview and a workers.dev
+// preview hostname, so a production deploy with a stray env var (or a custom
+// domain) can never enable OTP/quota bypasses or notification suppression.
+function isPreviewHostRequest(env: Env, request: Request): boolean {
+  if (env.DEPLOY_ENV !== "preview") return false;
+  try {
+    const host = new URL(request.url).hostname.toLowerCase();
+    return host === "localhost" || host.endsWith(".workers.dev");
+  } catch { return false; }
+}
 
 type DbRequestMetrics = { method:string; route:string; startedAt:number; logicalQueries:number; hyperdriveStatements:number; failures:number };
 type RlsRequestContext = {
@@ -182,8 +192,15 @@ function withAuthTimeout<T>(promise: Promise<T>, operation: string): Promise<T> 
 
 const templates = new Set(["insurance", "realestate", "beauty", "shop", "clinic", "education", "restaurant", "general"]);
 
+const SECURITY_HEADERS: Record<string,string> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+};
 function json(body: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
-  return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...extraHeaders } });
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...SECURITY_HEADERS, ...extraHeaders } });
 }
 
 function isTransientDatabaseError(error: unknown) {
@@ -243,7 +260,7 @@ function createRequestPool(env: Env, method: string, route: string): Pool {
       };
       if (property === "connect") return (...args: any[]) => {
         const callback = typeof args[0] === "function" ? args[0] : null;
-        if (callback) return target.connect((error: Error, client: any, release: any) => {
+        if (callback) return target.connect((error: Error | undefined, client: any, release: any) => {
           const wrapped = client ? wrapRequestClient(client, context) : client;
           callback(error, wrapped, wrapped ? wrapped.release.bind(wrapped) : release);
         });
@@ -1227,7 +1244,7 @@ async function workspacesApi(request:Request,auth:ReturnType<typeof createAuth>,
     ORDER BY (bot.id IS NOT NULL) DESC,w.created_at DESC,w.name`,[session.user.id]);
   return json({workspaces:result.rows});
 }
-type WorkspaceEntitlement={features:Record<string,unknown>;limits:Record<string,number>;maxBots:number;maxMenus:number;maxVisitors:number|null};
+type WorkspaceEntitlement={features?:Record<string,unknown>;limits?:Record<string,number>;maxBots?:number;maxMenus?:number;maxVisitors?:number|null};
 async function workspaceEntitlements(pool:Pool,workspaceId:string):Promise<WorkspaceEntitlement|null>{
   // Fetch plan features and normalized quotas together. This helper is used by
   // webhook, storefront, reservation, and management paths; a second query
@@ -1266,10 +1283,10 @@ async function workspaceEntitlements(pool:Pool,workspaceId:string):Promise<Works
   };
 }
 function hasWorkspaceFeature(entitlement:WorkspaceEntitlement|null,feature:string){
-  return entitlement?.features.isTester===true||entitlement?.features[feature]===true;
+  return entitlement?.features?.isTester===true||entitlement?.features?.[feature]===true;
 }
 function configuredEntitlementLimit(entitlement:WorkspaceEntitlement|null,key:string):number|null{
-  const value=entitlement?.limits[key];
+  const value=entitlement?.limits?.[key];
   return typeof value==="number"&&Number.isFinite(value)&&value>=0?Math.floor(value):null;
 }
 async function monthlyReservationQuotaAvailable(client:any,workspaceId:string,monthlyLimit:number|null):Promise<boolean>{
@@ -1334,9 +1351,9 @@ function effectiveWorkspacePermissions(workspace:{owner:boolean;role:string;perm
 function hasWorkspacePermission(workspace:{owner:boolean;role:string;permissions:Record<string,unknown>},permission:string){
   return effectiveWorkspacePermissions(workspace)[permission]===true;
 }
-function hasWorkspaceChannel(entitlement:{features:Record<string,unknown>}|null,channel:"telegram"|"bale"|"rubika"|"instagram"){
+function hasWorkspaceChannel(entitlement:{features?:Record<string,unknown>}|null,channel:"telegram"|"bale"|"rubika"|"instagram"){
   if(!entitlement)return false;
-  const channels=entitlement.features.channels as Record<string,unknown>|undefined;
+  const channels=entitlement.features?.channels as Record<string,unknown>|undefined;
   return channel==="telegram"?channels?.telegram!==false:channels?.[channel]===true;
 }
 async function claimChannelWebhookEvent(pool:Pool,accountId:string,eventId:string,payloadHash:string){
@@ -1979,7 +1996,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
       if(body.action==="unblock_phone"){
         const result=await pool.query("UPDATE public.reservation_phone_blocks SET active=false WHERE workspace_id=$1 AND phone=$2 AND active=true RETURNING id",[workspaceId,phone]);
         if(result.rowCount)await pool.query("INSERT INTO public.audit_logs(actor_user_id,action,metadata) VALUES($1,'reservation.phone_unblocked',$2::jsonb)",[session.user.id,JSON.stringify({workspaceId,phone})]);
-        return json({success:true,unblocked:result.rowCount>0});
+        return json({success:true,unblocked:(result.rowCount??0)>0});
       }
       const days=Number(body.days),expiresAt=Number.isInteger(days)&&days>0&&days<=365?new Date(Date.now()+days*86400000).toISOString():null;
       const updated=await pool.query("UPDATE public.reservation_phone_blocks SET reason=$3,created_by=$4,created_at=now(),expires_at=$5 WHERE workspace_id=$1 AND phone=$2 AND active=true RETURNING id",[workspaceId,phone,reason,session.user.id,expiresAt]);
@@ -2041,7 +2058,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,$4,$5::jsonb)",[workspaceId,id,session.user.id,decision==="approved"?"deposit_approved":"deposit_rejected",JSON.stringify({note:reviewNote,previousStatus:current.rows[0].status,nextStatus})]);
     if(current.rows[0].crm_lead_id&&hasWorkspacePermission(workspace,"crm.write"))await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'reservation_status_changed','بررسی بیعانه رزرو',$4,$5::jsonb)",[workspaceId,current.rows[0].crm_lead_id,session.user.id,"وضعیت بیعانه "+decision+" شد.",JSON.stringify({reservationId:id,depositStatus:decision,status:nextStatus})]);
     const message=decision==="approved"?(current.rows[0].confirmation_mode==="deposit"?"بیعانه نوبت شما تأیید شد و نوبت قطعی شد.":"بیعانه نوبت شما تأیید شد؛ برای قطعی‌شدن نوبت، تأیید نهایی مجموعه را دریافت کن."):"رسید بیعانه نوبت شما تأیید نشد."+(reviewNote?" توضیح: "+reviewNote:"")+" لطفاً با مجموعه تماس بگیر.";
-    if(!(env.DEPLOY_ENV==="preview"&&request.headers.get("x-preview-test-no-notifications")==="1")){try{await notifyCustomerByPhone(pool,env,workspaceId,String(current.rows[0].customer_phone||""),message)}catch(error){console.error("Deposit review customer notification failed",error)}}
+    if(!(isPreviewHostRequest(env,request)&&request.headers.get("x-preview-test-no-notifications")==="1")){try{await notifyCustomerByPhone(pool,env,workspaceId,String(current.rows[0].customer_phone||""),message)}catch(error){console.error("Deposit review customer notification failed",error)}}
     return json({success:true,reservation:updated.rows[0]});
   }
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
@@ -2059,7 +2076,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,'status_changed',$4::jsonb)",[workspaceId,id,session.user.id,JSON.stringify({from:reservation.status,to:status})]);
   if(reservation.crm_lead_id&&hasWorkspacePermission(workspace,"crm.write"))await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'reservation_status_changed','تغییر وضعیت رزرو',$4,$5::jsonb)",[workspaceId,reservation.crm_lead_id,session.user.id,"وضعیت رزرو به "+status+" تغییر کرد.",JSON.stringify({reservationId:id,from:reservation.status,to:status})]);
   let notificationSent=false;
-  const notificationsSuppressed=env.DEPLOY_ENV==="preview"&&request.headers.get("x-preview-test-no-notifications")==="1";
+  const notificationsSuppressed=isPreviewHostRequest(env,request)&&request.headers.get("x-preview-test-no-notifications")==="1";
   if(["confirmed","cancelled"].includes(status)&&!notificationsSuppressed){
     const message="وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\nخدمت: "+reservation.service_name+"\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at));
     try{
@@ -2233,7 +2250,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const rawCatalogItems=Array.isArray(data.catalogItems)?data.catalogItems:[];
   const storedCategories=Array.isArray(data.catalogCategories)?data.catalogCategories.filter((x:any)=>x&&String(x.id||"").trim()&&String(x.name||"").trim()):[];
   const legacyCategoryNames=Array.from(new Set(rawCatalogItems.filter((x:any)=>x&&x.type!=="service").map((x:any)=>String(x.category||"").trim()||"سایر محصولات")));
-  const storefrontCategories=data.catalogCategoriesManaged===true?storedCategories:storedCategories.length?storedCategories:legacyCategoryNames.map((name:string)=>({id:String(rawCatalogItems.find((item:any)=>item&&item.type!=="service"&&String(item.category||"").trim()===name&&item.categoryId)?.categoryId||""),name}));
+  const storefrontCategories=data.catalogCategoriesManaged===true?storedCategories:storedCategories.length?storedCategories:(legacyCategoryNames as string[]).map((name:string)=>({id:String(rawCatalogItems.find((item:any)=>item&&item.type!=="service"&&String(item.category||"").trim()===name&&item.categoryId)?.categoryId||""),name}));
   const storefrontCategoryIds=new Set(storefrontCategories.map((x:any)=>String(x.id||"").trim()).filter(Boolean));
   const storefrontCategoryNames=new Set(storefrontCategories.map((x:any)=>String(x.name||"").trim()).filter(Boolean));
   const catalog=rawCatalogItems.filter((x:any)=>{
@@ -2267,7 +2284,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const wsId=String(workspace.rows[0].id),templateKey=String(workspace.rows[0].template_key||"general"),action=String(body.action||"request");
  if(action==="send_otp"){
   const name=typeof body.customerName==="string"?body.customerName.trim():"",phone=storefrontCanonicalPhone(body.customerPhone);
-  const previewOtpBypass=env.DEPLOY_ENV==="preview"&&(env.PREVIEW_STOREFRONT_OTP_BYPASS==="true"||(request.headers.get("x-preview-test-otp-bypass")==="1"&&request.headers.get("x-preview-test-no-notifications")==="1"&&/^090000000[0-9]{2}$/.test(phone)));
+  const previewOtpBypass=isPreviewHostRequest(env,request)&&(env.PREVIEW_STOREFRONT_OTP_BYPASS==="true"||(request.headers.get("x-preview-test-otp-bypass")==="1"&&request.headers.get("x-preview-test-no-notifications")==="1"&&/^090000000[0-9]{2}$/.test(phone)));
   if(name.length<2||name.length>120||phone.length<10||phone.length>15)return json({error:"نام و شماره موبایل معتبر وارد کن."},400);
   setRequestDbContext(pool,{storefrontPhone:phone});
   if(!previewOtpBypass&&!env.OTPY_API_KEY)return json({error:"سرویس پیامکی هنوز برای محیط اجرا پیکربندی نشده است؛ مدیر سامانه باید کلید OTPy را تنظیم کند."},503);
@@ -2304,7 +2321,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   if(blocked.rowCount)return json({error:"ثبت نوبت با این شماره در این مجموعه مسدود شده است."},403);
   const otp=await pool.query("SELECT id,customer_name,code_hash,attempts FROM public.public_storefront_customer_otps WHERE workspace_id=$1 AND phone=$2 AND consumed_at IS NULL AND expires_at>now() AND attempts<5 ORDER BY created_at DESC LIMIT 1",[wsId,phone]);
   if(!otp.rowCount)return json({error:"کد تأیید منقضی شده است؛ دوباره کد بگیر."},400);
-  const previewOtpBypass=env.DEPLOY_ENV==="preview"&&(env.PREVIEW_STOREFRONT_OTP_BYPASS==="true"||(request.headers.get("x-preview-test-otp-bypass")==="1"&&request.headers.get("x-preview-test-no-notifications")==="1"&&/^090000000[0-9]{2}$/.test(phone)));
+  const previewOtpBypass=isPreviewHostRequest(env,request)&&(env.PREVIEW_STOREFRONT_OTP_BYPASS==="true"||(request.headers.get("x-preview-test-otp-bypass")==="1"&&request.headers.get("x-preview-test-no-notifications")==="1"&&/^090000000[0-9]{2}$/.test(phone)));
   let verified=false;
   if(previewOtpBypass){
    const expected=await storefrontHash(wsId+":"+phone+":"+code),storedHash=String(otp.rows[0].code_hash);let hashDiff=expected.length^storedHash.length;for(let i=0;i<Math.max(expected.length,storedHash.length);i++)hashDiff|=(expected.charCodeAt(i)||0)^(storedHash.charCodeAt(i)||0);
@@ -2360,7 +2377,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const submitted=await pool.query("UPDATE public.business_reservations SET deposit_reference=$3,deposit_status='submitted',deposit_submitted_at=now(),deposit_reviewed_at=NULL,deposit_reviewed_by=NULL,deposit_review_note=NULL,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND customer_id=$4 AND deposit_status IN ('pending','rejected') AND deposit_amount_minor>0 RETURNING id,deposit_status",[reservationId,wsId,reference,customerSession.id]);
   if(!submitted.rowCount)return json({error:"این نوبت برای حساب شما پیدا نشد یا امکان ثبت مجدد رسید ندارد."},404);
   await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,event_type,metadata) VALUES($1,$2,'deposit_submitted',$3::jsonb)",[wsId,reservationId,JSON.stringify({reference})]);
-  if(!(env.DEPLOY_ENV==="preview"&&request.headers.get("x-preview-test-no-notifications")==="1")){try{await notifyManagementWorkspace(pool,env,wsId,"💳 رسید بیعانه جدید\nمشتری: "+customerName+"\nشماره: "+customerPhone+"\nکد پیگیری: "+reference+"\nبرای بررسی به بخش نوبت‌ها مراجعه کن.")}catch(error){console.error("Deposit submission notification failed",error)}}
+  if(!(isPreviewHostRequest(env,request)&&request.headers.get("x-preview-test-no-notifications")==="1")){try{await notifyManagementWorkspace(pool,env,wsId,"💳 رسید بیعانه جدید\nمشتری: "+customerName+"\nشماره: "+customerPhone+"\nکد پیگیری: "+reference+"\nبرای بررسی به بخش نوبت‌ها مراجعه کن.")}catch(error){console.error("Deposit submission notification failed",error)}}
   return json({success:true,message:"کد پیگیری پرداخت ثبت شد و پس از بررسی مجموعه نتیجه اعلام می‌شود."});
  }
  if(action==="place_order"){
@@ -2470,7 +2487,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
   const when=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:timezone}).format(new Date(selectedSlot.startsAt));
   await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,event_type,metadata) VALUES($1,$2,'created',$3::jsonb)",[wsId,savedReservation.id,JSON.stringify({channel:"web",confirmationMode,depositRequired,depositAmountMinor,services:serviceItems.map((entry:any)=>({id:String(entry.id),name:String(entry.name||"")}))})]);
-  const notificationsSuppressed=env.DEPLOY_ENV==="preview"&&request.headers.get("x-preview-test-no-notifications")==="1";
+  const notificationsSuppressed=isPreviewHostRequest(env,request)&&request.headers.get("x-preview-test-no-notifications")==="1";
   if(!notificationsSuppressed){
     try{await notifyManagementWorkspace(pool,env,wsId,"📅 درخواست نوبت جدید از صفحه عمومی\nمشتری: "+customerName+"\nتماس: "+customerPhone+"\nخدمت: "+itemName+"\nزمان: "+when+"\nروش تأیید: "+(confirmationMode==="phone"?"هماهنگی تلفنی":confirmationMode==="deposit"?"پس از بررسی بیعانه":"تأیید دستی")+(depositRequired?"\nبیعانه: "+Number(depositAmountMinor||0).toLocaleString("fa-IR")+" ریال":"\nبدون بیعانه")+"\nوضعیت: در انتظار بررسی")}catch(error){console.error("Public booking management notification failed",error)}
     if(visitor){try{await notifyCustomerConversation(pool,env,wsId,String(visitor.conversationId),"درخواست نوبت شما ثبت شد 🌷\nخدمت: "+itemName+"\nزمان: "+when+"\nدر انتظار تأیید مجموعه.")}catch(error){console.error("Public booking customer notification failed",error)}}
@@ -2546,7 +2563,7 @@ async function businessModulesApi(request:Request,auth:ReturnType<typeof createA
  if(!["insurance","realestate","beauty","shop","clinic","education","restaurant","general"].includes(template))return json({error:"قالب کسب‌وکار معتبر نیست."},400);
  const clean:Record<string,unknown>={};for(const [key,value] of Object.entries(module)){if(!/^[a-zA-Z0-9_]{1,48}$/.test(key))continue;if(typeof value==="string")clean[key]=value.trim().slice(0,2000);else if(typeof value==="boolean")clean[key]=value;else if(key==="records"&&Array.isArray(value)){if(value.length>150)return json({error:"تعداد موارد ثبت‌شده بیش از حد مجاز است."},413);clean.records=value.slice(0,150).map((row:any)=>{const item:Record<string,string>={};if(row&&typeof row==="object")for(const [k,v] of Object.entries(row)){if(/^[a-zA-Z0-9_]{1,48}$/.test(k)&&typeof v==="string")item[k]=v.trim().slice(0,1500)}return item})}}
  if(JSON.stringify(clean).length>500000)return json({error:"حجم اطلاعات ماژول بیش از حد مجاز است."},413);
- await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,display_name,configuration,is_active,updated_at) VALUES($1,$2,$3,$4::jsonb,true,now()) ON CONFLICT(workspace_id,profile_type) DO UPDATE SET configuration=EXCLUDED.configuration,display_name=EXCLUDED.display_name,is_active=true,updated_at=now()",[ws.id,template,template,JSON.stringify(clean)]);return json({success:true,message:"تنظیمات ماژول تخصصی ذخیره شد."});
+ await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,display_name,configuration,is_active,updated_at) VALUES($1,$2,$3,$4::jsonb,true,now()) ON CONFLICT(workspace_id,profile_type) DO UPDATE SET configuration=EXCLUDED.configuration,display_name=EXCLUDED.display_name,is_active=true,updated_at=now()",[workspace.id,template,template,JSON.stringify(clean)]);return json({success:true,message:"تنظیمات ماژول تخصصی ذخیره شد."});
 }
 async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
@@ -2920,7 +2937,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
     if(!entitlement||!hasWorkspaceFeature(entitlement,"menuBuilder")){
       if(!removalOnly)return json({error:"ویرایش منو در پلن فعلی فعال نیست؛ برای افزودن یا تغییر منو پلن را ارتقا بده."},403);
     }
-    if(entitlement&&data.menuItems.length>entitlement.maxMenus&&data.menuItems.length>previousMenus.length){
+    if(entitlement&&entitlement.maxMenus!==undefined&&data.menuItems.length>entitlement.maxMenus&&data.menuItems.length>previousMenus.length){
       return json({error:"سهمیه تعداد منو در پلن فعلی تکمیل شده است."},403);
     }
   }
@@ -3494,7 +3511,7 @@ async function aiTestApi(request: Request,auth: ReturnType<typeof createAuth>,po
     }
     const aiInput:Record<string,unknown>={messages:businessAssistantMessages(system,prompt,sources,completeBusinessContext,businessData),max_tokens:1400};
     if(model==="@cf/qwen/qwen3.8-27b")aiInput.reasoning_effort="low";
-    const previewQuotaBypass=env.DEPLOY_ENV==="preview"
+    const previewQuotaBypass=isPreviewHostRequest(env,request)
       && request.headers.get("x-preview-test-ai-quota-bypass")==="1"
       && request.headers.get("x-preview-test-no-notifications")==="1";
     const usageEventId=await reserveAiRequest(pool,workspaceId,null,"internal_test",prompt.length,entitlement,previewQuotaBypass);
@@ -3739,7 +3756,7 @@ function bookingResourceGroupsForService(data:any,service:any){
   const requirements=Array.isArray(service?.resourceRequirements)?Array.from(new Set(service.resourceRequirements.map((x:any)=>String(x)))):[];
   if(!requirements.length)return [bookingResourcesForService(data,service)];
   const configured=(Array.isArray(data?.booking?.resources)?data.booking.resources:[]).filter((r:any)=>r&&r.enabled!==false&&r.id&&r.name);
-  const groups=requirements.map((type:string)=>{
+  const groups=(requirements as string[]).map((type:string)=>{
     const selected=Array.isArray(service?.resourceGroups?.[type])?service.resourceGroups[type].map(String):[];
     return configured.filter((r:any)=>String(r.type||"other")===type&&(!selected.length||selected.includes(String(r.id)))&&(!Array.isArray(r.serviceIds)||!r.serviceIds.length||r.serviceIds.includes(String(service?.id||"")))).map((r:any)=>({...r,capacity:Math.max(1,Math.min(100,Number(r.capacity)||1))}));
   });
@@ -3747,7 +3764,7 @@ function bookingResourceGroupsForService(data:any,service:any){
 }
 function bookingResourceGroupsForServices(data:any,services:any[]){
  if(services.length===1)return bookingResourceGroupsForService(data,services[0]);
- const requirementLists=services.map((service:any)=>Array.isArray(service?.resourceRequirements)?Array.from(new Set(service.resourceRequirements.map((x:any)=>String(x)))):[]);
+ const requirementLists:string[][]=services.map((service:any)=>Array.isArray(service?.resourceRequirements)?Array.from(new Set<string>(service.resourceRequirements.map((x:any)=>String(x)))):[]);
  if(requirementLists.every((list:string[])=>!list.length)){
   const eligible=services.map((service:any)=>bookingResourcesForService(data,service));
   const common=eligible[0].filter((resource:any)=>eligible.every((group:any[])=>group.some((candidate:any)=>String(candidate.id)===String(resource.id)))).map((resource:any)=>({...resource,capacity:Math.min(...eligible.map((group:any[])=>Number(group.find((candidate:any)=>String(candidate.id)===String(resource.id))?.capacity)||1))}));
@@ -4412,14 +4429,14 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
     const pageSize=6;
     const start=Math.max(0,Number(state.categoryPage||0))*pageSize;
     const visible=categories.slice(start,start+pageSize);
-    const lines=visible.map((category:{id:string,name:string})=>{
+    const lines=visible.map((category:{id:string,name:string,enabled:boolean})=>{
       const count=category.id==="__uncategorized__"
         ?products.filter((x:any)=>!String(x.categoryId||"").trim()&&!String(x.category||"").trim()).length
         :products.filter((x:any)=>String(x.categoryId||"")===category.id||(!String(x.categoryId||"").trim()&&normalizeBookingText(String(x.category||""))===normalizeBookingText(category.name))).length;
       return (categories.indexOf(category)+1)+". "+category.name+" ("+count+")";
     });
     const used=new Set<string>();
-    const categoryOptions=visible.map((category:{id:string,name:string},i:number)=>{
+    const categoryOptions=visible.map((category:{id:string,name:string,enabled:boolean},i:number)=>{
       let label=category.name.length<=20?category.name:category.name.slice(0,17)+"…";
       if(used.has(normalizeBookingText(label))){
         const suffix=" ("+(i+1)+")";
@@ -4528,7 +4545,7 @@ async function handleBusinessCatalog(pool:Pool,conversationId:string,text:string
   await save(state);
   return {answer,options,photoItems:photos};
 }
-async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:string,channel:"telegram"|"bale"|"rubika",externalCustomerId:string,defaultCustomerName:string,text:string,data:any,env:Env,contact?:{phone:string;invalid:boolean}){
+async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:string,channel:"telegram"|"bale"|"rubika"|"instagram",externalCustomerId:string,defaultCustomerName:string,text:string,data:any,env:Env,contact?:{phone:string;invalid:boolean}){
   const normalized=normalizeBookingText(text).replace(/[\u200B-\u200D\uFEFF\uFE0F]/g,"").replace(/[\u{1F6CD}\u{1F6D2}]/gu,"").trim();
   const current=await pool.query("SELECT metadata->'orderFlow' AS flow,metadata->'orderTrackFlow' AS track_flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
@@ -5031,7 +5048,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   // All navigation and flow options use the regular reply keyboard.
   // The only inline buttons are attached separately to each catalog product photo below.
   const useInlineKeyboard=false;
-  const keyboardRows=Array.isArray(catalogReply?.keyboardRows)?catalogReply.keyboardRows: Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2));
+  const keyboardRows=Array.isArray((catalogReply as any)?.keyboardRows)?(catalogReply as any).keyboardRows: Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2));
   const regularKeyboard=keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label})));
   if((channel==="telegram"||channel==="bale")&&!isGroupConversation&&activeReply?.requestContact===true)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
   const rubikaRegularKeypad={rows:keyboardRows.map((row:string[],i:number)=>({buttons:row.map((label:string,j:number)=>({id:"home_"+i+"_"+j,type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
@@ -5208,7 +5225,7 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
   const plan = await workspaceEntitlements(pool,workspaceId);
   if (!plan) return json({ error: "اشتراک فعالی نداری؛ برای ساخت دستیار ابتدا پلن را فعال کن." }, 402);
   const botCount = await pool.query("SELECT count(*)::int AS total FROM public.bots WHERE workspace_id=$1", [workspaceId]);
-  if (Number(botCount.rows[0]?.total || 0) >= plan.maxBots) return json({ error: "سهمیه ساخت دستیار در پلن فعلی تکمیل شده است." }, 403);
+  if (plan.maxBots===undefined || Number(botCount.rows[0]?.total || 0) >= plan.maxBots) return json({ error: "سهمیه ساخت دستیار در پلن فعلی تکمیل شده است." }, 403);
 
   try {
     // Keep INSERT and SELECT separate: PostgreSQL applies the bots_read SELECT
@@ -5785,9 +5802,10 @@ export default {
         const headers=new Headers(assetResponse.headers);
         headers.set("Cache-Control","no-store, max-age=0");
         headers.set("Pragma","no-cache");
+        for(const [k,v] of Object.entries(SECURITY_HEADERS)) headers.set(k,v);
         return new Response(assetResponse.body,{status:assetResponse.status,statusText:assetResponse.statusText,headers});
       }
-      return assetResponse;
+      { const headers=new Headers(assetResponse.headers); for(const [k,v] of Object.entries(SECURITY_HEADERS)) headers.set(k,v); return new Response(assetResponse.body,{status:assetResponse.status,statusText:assetResponse.statusText,headers}); }
     } catch (error) {
       const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
       const message = error instanceof Error ? error.message : String(error);
@@ -5802,7 +5820,7 @@ export default {
         await new Promise(resolve => setTimeout(resolve, 300));
         const retryHeaders = new Headers(request.headers);
         retryHeaders.set("x-db-retry", "1");
-        return await this.fetch(new Request(request, { headers: retryHeaders }), env, ctx);
+        return await this.fetch(new Request(request, { headers: retryHeaders }), env, _ctx);
       }
       if(workspaceForbidden)return json({error:"به این فضای کاری دسترسی نداری."},403);
       if (url.pathname.startsWith("/api/")) {

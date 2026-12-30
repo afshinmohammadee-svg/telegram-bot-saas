@@ -38,8 +38,15 @@ function safeEqualHex(a: string, b: string) {
   if (!/^[a-f0-9]{64}$/i.test(a) || !/^[a-f0-9]{64}$/i.test(b)) return false;
   return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
 }
+const SECURITY_HEADERS: Record<string,string> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+};
 function json(body: unknown, status = 200) {
-  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...SECURITY_HEADERS } });
 }
 async function callBot(platform: Platform, token: string, method: string, payload: Record<string, unknown> = {}) {
   const url = platform === "telegram"
@@ -78,7 +85,7 @@ function publicIntegration(row: Record<string, any>) {
   };
 }
 
-async function requireSuperAdmin(request: Request, auth: any, pool: Pool) {
+async function requireSuperAdmin(request: Request, auth: any, pool: Pool): Promise<{ error: Response } | { userId: string }> {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user?.id) return { error: json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401) };
   const result = await pool.query('SELECT role FROM public."user" WHERE id=$1', [session.user.id]);
@@ -717,7 +724,7 @@ export async function notifyCustomerConversation(pool:Pool,env:Env,workspaceId:s
     const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
     const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
   }else if(channel==="instagram"){
-    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text}})});
+    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text:message}})});
     const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"Customer message failed");
   }
   return true;
@@ -743,7 +750,7 @@ export async function notifyCustomerByPhone(pool:Pool,env:Env,workspaceId:string
         const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
         const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
       }else if(channel==="instagram"){
-        const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text}})});
+        const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text:message}})});
         const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"Customer message failed");
       }
       return true;
