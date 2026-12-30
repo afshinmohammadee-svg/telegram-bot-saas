@@ -911,23 +911,47 @@ async function decryptChannelCredentials(payload:string,env:Env):Promise<Record<
   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12)},await channelCredentialKey(env),bytes.slice(12));
   return JSON.parse(new TextDecoder().decode(plain));
 }
+async function sendToChannelTarget(channel:string,credential:Record<string,string>,target:string,message:string,externalAccountId?:string){
+  if(channel==="telegram"||channel==="bale"){
+    const base=channel==="telegram"?"https://api.telegram.org/bot":"https://tapi.bale.ai/bot";
+    const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
+    const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"Customer message failed");
+  }else if(channel==="rubika"){
+    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
+    const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
+  }else if(channel==="instagram"){
+    const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||externalAccountId||"")+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text:message}})});
+    const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"Customer message failed");
+  }else throw new Error("unsupported channel "+channel);
+}
 export async function notifyReservationCustomer(pool:Pool,env:Env,workspaceId:string,reservationId:string,message:string){
   // Works for every source: dedicated bot conversation, central public bot
   // (public_bot_sessions + central token), then phone-matched contact.
-  // Central-bot reservations have no conversation/channel_account, which is
-  // why approval messages silently never reached those customers before.
-  const log=(via:string,ok:boolean,error?:unknown)=>console.error("Reservation customer notification",JSON.stringify({workspaceId,reservationId,via,ok,error:error instanceof Error?error.message:error?String(error):undefined}));
+  // The target lookup MUST go through the SECURITY DEFINER function
+  // (migration 0052): under the panel user's RLS context the
+  // public_bot_sessions row and usually the central_bot_integrations token
+  // are invisible, so a plain join returned NULL chat/token and deposit
+  // approve/reject messages silently never reached Telegram customers.
+  const log=(via:string,ok:boolean,detail?:Record<string,unknown>)=>console.error("Reservation customer notification",JSON.stringify({workspaceId,reservationId,via,ok,...detail}));
   let row:any;
-  try{row=(await pool.query("SELECT r.id,r.channel,r.source,r.external_customer_id,r.customer_phone,r.conversation_id,r.channel_account_id,s.external_chat_id AS central_chat_id,i.encrypted_token AS central_token FROM public.business_reservations r LEFT JOIN public.public_bot_sessions s ON s.platform=r.channel AND s.external_user_id=r.external_customer_id AND s.workspace_id=r.workspace_id LEFT JOIN public.central_bot_integrations i ON i.platform=r.channel AND i.status='active' WHERE r.id=$1 AND r.workspace_id=$2",[reservationId,workspaceId])).rows[0];}
-  catch(error){log("lookup",false,error);return false}
-  if(!row){log("lookup",false,"reservation not found");return false}
-  if(row.conversation_id){try{if(await notifyCustomerConversation(pool,env,workspaceId,String(row.conversation_id),message)){log("dedicated_bot",true);return true}log("dedicated_bot",false,"no target")}catch(error){log("dedicated_bot",false,error)}}
-  if(row.central_token&&(row.central_chat_id||row.external_customer_id)&&platforms.includes(row.channel)){
-    try{await sendMessage(row.channel,decryptToken(String(row.central_token),env),String(row.central_chat_id||row.external_customer_id),message,publicBotKeyboard());log("central_bot",true);return true}
-    catch(error){log("central_bot",false,error)}
-  }else log("central_bot",false,"no central session/token for channel "+row.channel);
-  if(row.customer_phone){try{if(await notifyCustomerByPhone(pool,env,workspaceId,String(row.customer_phone),message)){log("phone",true);return true}log("phone",false,"no matching contact")}catch(error){log("phone",false,error)}}
-  log("none",false,"all routes failed");return false;
+  try{row=(await pool.query("SELECT * FROM public.app_reservation_customer_notification_target($1,$2)",[workspaceId,reservationId])).rows[0];}
+  catch(error){
+    log("definer_lookup",false,{error:error instanceof Error?error.message:String(error)});
+    try{row=(await pool.query("SELECT r.id,r.channel,r.source,r.external_customer_id,r.customer_phone,r.conversation_id,r.channel_account_id,s.external_chat_id AS central_chat_id,i.encrypted_token AS central_encrypted_token FROM public.business_reservations r LEFT JOIN public.public_bot_sessions s ON s.platform=r.channel AND s.external_user_id=r.external_customer_id LEFT JOIN public.central_bot_integrations i ON i.platform=r.channel AND i.status='active' WHERE r.id=$1 AND r.workspace_id=$2",[reservationId,workspaceId])).rows[0];}
+    catch(fallbackError){log("lookup",false,{error:fallbackError instanceof Error?fallbackError.message:String(fallbackError)});return false}
+  }
+  if(!row){log("lookup",false,{error:"reservation not found or caller not authorized"});return false}
+  const base={channel:row.channel,source:row.source,hasConversation:Boolean(row.conversation_id),hasCentralChat:Boolean(row.central_chat_id),hasCentralToken:Boolean(row.central_encrypted_token),hasExternalCustomer:Boolean(row.external_customer_id)};
+  if(row.dedicated_credentials_ciphertext&&row.dedicated_target){
+    try{await sendToChannelTarget(String(row.dedicated_channel||row.channel),await decryptChannelCredentials(String(row.dedicated_credentials_ciphertext),env),String(row.dedicated_target),message,row.dedicated_external_account_id||undefined);log("dedicated_bot",true,base);return true}
+    catch(error){log("dedicated_bot",false,{...base,error:error instanceof Error?error.message:String(error)})}
+  }else if(row.conversation_id){try{if(await notifyCustomerConversation(pool,env,workspaceId,String(row.conversation_id),message)){log("dedicated_bot",true,base);return true}log("dedicated_bot",false,{...base,error:"no target"})}catch(error){log("dedicated_bot",false,{...base,error:error instanceof Error?error.message:String(error)})}}
+  if(row.central_encrypted_token&&(row.central_chat_id||row.external_customer_id)&&platforms.includes(row.channel)){
+    try{await sendMessage(row.channel,decryptToken(String(row.central_encrypted_token),env),String(row.central_chat_id||row.external_customer_id),message,publicBotKeyboard());log("central_bot",true,base);return true}
+    catch(error){log("central_bot",false,{...base,error:error instanceof Error?error.message:String(error)})}
+  }else log("central_bot",false,{...base,error:"no central session/token for channel "+row.channel});
+  if(row.customer_phone){try{if(await notifyCustomerByPhone(pool,env,workspaceId,String(row.customer_phone),message)){log("phone",true,base);return true}log("phone",false,{...base,error:"no matching contact"})}catch(error){log("phone",false,{...base,error:error instanceof Error?error.message:String(error)})}}
+  log("none",false,{...base,error:"all routes failed"});return false;
 }
 export async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,kind:"order"|"reservation",id:string,status:string){
   if(kind==="reservation"){

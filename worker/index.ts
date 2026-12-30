@@ -2072,9 +2072,13 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     if(!updated.rowCount)return json({error:"رسید هم‌زمان بررسی شده است؛ فهرست را تازه‌سازی کن."},409);
     await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,$4,$5::jsonb)",[workspaceId,id,session.user.id,decision==="approved"?"deposit_approved":"deposit_rejected",JSON.stringify({note:reviewNote,previousStatus:current.rows[0].status,nextStatus})]);
     if(current.rows[0].crm_lead_id&&hasWorkspacePermission(workspace,"crm.write"))await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'reservation_status_changed','بررسی بیعانه رزرو',$4,$5::jsonb)",[workspaceId,current.rows[0].crm_lead_id,session.user.id,"وضعیت بیعانه "+decision+" شد.",JSON.stringify({reservationId:id,depositStatus:decision,status:nextStatus})]);
-    const message=decision==="approved"?(current.rows[0].confirmation_mode==="deposit"?"بیعانه نوبت شما تأیید شد و نوبت قطعی شد.":"بیعانه نوبت شما تأیید شد؛ برای قطعی‌شدن نوبت، تأیید نهایی مجموعه را دریافت کن."):"رسید بیعانه نوبت شما تأیید نشد."+(reviewNote?" توضیح: "+reviewNote:"")+" لطفاً با مجموعه تماس بگیر.";
-    if(!(isPreviewHostRequest(env,request)&&request.headers.get("x-preview-test-no-notifications")==="1")){try{await notifyReservationCustomer(pool,env,workspaceId,id,message)}catch(error){console.error("Deposit review customer notification failed",JSON.stringify({workspaceId,reservationId:id,error:error instanceof Error?error.message:String(error)}))}}
-    return json({success:true,reservation:updated.rows[0]});
+    const when=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(current.rows[0].starts_at));
+    const message="سلام "+(current.rows[0].customer_name||"")+" 🌷\n"+(decision==="approved"?(current.rows[0].confirmation_mode==="deposit"?"✅ بیعانه نوبت شما تأیید شد و نوبت قطعی شد.":"✅ بیعانه نوبت شما تأیید شد؛ برای قطعی‌شدن نوبت، تأیید نهایی مجموعه را دریافت کن."):"❌ رسید بیعانه نوبت شما تأیید نشد."+(reviewNote?"\nتوضیح مجموعه: "+reviewNote:"")+"\nلطفاً رسید درست را دوباره از «📋 رزروهای من» بفرست یا با مجموعه تماس بگیر.")+"\nخدمت: "+current.rows[0].service_name+"\nزمان: "+when;
+    let notificationSent=false;
+    const notificationsSuppressed=isPreviewHostRequest(env,request)&&request.headers.get("x-preview-test-no-notifications")==="1";
+    if(!notificationsSuppressed){try{notificationSent=await notifyReservationCustomer(pool,env,workspaceId,id,message)}catch(error){console.error("Deposit review customer notification failed",JSON.stringify({workspaceId,reservationId:id,decision,error:error instanceof Error?error.message:String(error)}))}}
+    if(!notificationSent&&!notificationsSuppressed)console.error("Deposit review customer notification not sent",JSON.stringify({workspaceId,reservationId:id,decision}));
+    return json({success:true,reservation:updated.rows[0],notificationSent});
   }
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
   if(!/^[0-9a-f-]{36}$/i.test(id)||!["confirmed","cancelled","completed"].includes(status))return json({error:"وضعیت یا شناسه رزرو معتبر نیست."},400);
