@@ -19,7 +19,8 @@
     "test:preview:crm": "node scripts/test-preview-crm.mjs",
     "test:preview:service-pricing": "node scripts/test-preview-service-pricing.mjs",
     "test:preview:storefront-otp": "node scripts/test-preview-storefront-otp.mjs",
-    "db:migrate:rehearsal": "node scripts/db-migrate-main-rehearsal.mjs"
+    "db:migrate:rehearsal": "node scripts/db-migrate-main-rehearsal.mjs",
+    "test:unit": "node --test tests/unit.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-switch": "^1.2.6",
