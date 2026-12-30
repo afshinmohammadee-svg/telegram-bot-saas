@@ -11,7 +11,7 @@
 - **Frontend:** React 18، Vite و TypeScript؛ ورودی رابط `src/main.tsx` و پنل کاربر `src/App.tsx`.
 - **Backend:** Cloudflare Worker با ورودی `worker/index.ts`؛ منطق ربات‌های مدیریت مرکزی در `worker/central-management.ts`.
 - **Static assets:** خروجی `dist` از طریق binding به نام `ASSETS`.
-- **Database:** Neon PostgreSQL؛ اتصال Worker از طریق Cloudflare Hyperdrive با binding به نام `HYPERDRIVE`.
+- **Database:** Neon PostgreSQL؛ اتصال Worker مستقیم به Neon با درایور `@neondatabase/serverless` و سکرت `DATABASE_URL` (رشته اتصال pooled)؛ binding به نام `HYPERDRIVE` فقط fallback است و با ست‌شدن سکرت استفاده نمی‌شود.
 - **Authentication:** Better Auth؛ پیکربندی مشترک در `src/lib/auth-core.ts`.
 - **AI:** Cloudflare Workers AI از طریق binding به نام `AI`.
 - **کانال‌ها:** Telegram، Bale و Rubika دارای API اتصال و webhook پیام هستند. Instagram مسیر OAuth و webhook پیام مستقیم دارد و به تنظیمات Meta وابسته است.
