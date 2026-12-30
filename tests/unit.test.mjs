@@ -57,3 +57,16 @@ test("license reminders are claimed idempotently in scheduled handler", () => {
   assert.match(migration, /UNIQUE \(subscription_id, reminder_days, scheduled_for\)/);
   assert.match(migration, /ON CONFLICT \(subscription_id, reminder_days, scheduled_for\) DO NOTHING/);
 });
+
+import { selectDbConnection } from "../worker/db-connection.ts";
+
+test("database connection prefers direct Neon over Hyperdrive", () => {
+  assert.deepEqual(
+    selectDbConnection({ DATABASE_URL: " postgres://u:p@ep-x-pooler.neon.tech/db ", HYPERDRIVE: { connectionString: "postgres://hd" } }),
+    { kind: "neon-direct", connectionString: "postgres://u:p@ep-x-pooler.neon.tech/db" });
+  assert.deepEqual(
+    selectDbConnection({ HYPERDRIVE: { connectionString: "postgres://hd" } }),
+    { kind: "hyperdrive", connectionString: "postgres://hd" });
+  assert.throws(() => selectDbConnection({}), /DATABASE_URL/);
+  assert.throws(() => selectDbConnection({ DATABASE_URL: "  " }), /DATABASE_URL/);
+});
