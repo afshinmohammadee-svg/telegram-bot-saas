@@ -2071,16 +2071,16 @@
    (clearly darker than the page background so the notch scoop reads clearly),
    selected circle is the pure --portal-accent with no white ring. */
 @media(max-width:720px){
-  .portal .portal-body{padding-bottom:calc(104px + env(safe-area-inset-bottom))!important}
+  .portal .portal-body{padding-bottom:calc(96px + min(env(safe-area-inset-bottom),8px))!important}
   .portal .portal-mobile-bottom-nav{
     --mobile-nav-body:color-mix(in srgb,var(--portal-accent) 48%,var(--portal-surface));
     --mobile-nav-ink:color-mix(in srgb,var(--portal-accent-strong) 78%,black);
     position:fixed;z-index:45;right:0;left:0;bottom:0!important;margin:0!important;
-    height:calc(66px + env(safe-area-inset-bottom))!important;min-height:calc(66px + env(safe-area-inset-bottom))!important;max-height:calc(66px + env(safe-area-inset-bottom))!important;
+    height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;min-height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;max-height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;
     box-sizing:border-box;padding:0 8px 0;
     display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;gap:0!important;
     direction:rtl;isolation:isolate;overflow:visible;
-    background:transparent!important;border:0!important;box-shadow:none!important;
+    background:transparent!important;border:0!important;border-top:0!important;box-shadow:none!important;
   }
   .portal.portal-dark .portal-mobile-bottom-nav{
     --mobile-nav-body:color-mix(in srgb,var(--portal-accent) 42%,#0d1728);
@@ -2088,8 +2088,8 @@
   }
   .portal .portal-mobile-nav-shape{
     position:absolute;z-index:0;left:0;right:0;bottom:0;
-    display:block!important;width:100%!important;height:calc(66px + env(safe-area-inset-bottom))!important;min-height:0!important;max-height:calc(66px + env(safe-area-inset-bottom))!important;overflow:hidden;pointer-events:none;
-    filter:drop-shadow(0 -8px 20px color-mix(in srgb,var(--portal-accent),transparent 72%));
+    display:block!important;width:100%!important;height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;min-height:0!important;max-height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;overflow:hidden;pointer-events:none;
+    filter:none;
   }
   .portal .portal-mobile-nav-shape path{
     fill:var(--mobile-nav-body);stroke:none;
@@ -2100,9 +2100,9 @@
   .portal .portal-mobile-bottom-nav>button{
     position:relative;z-index:2;top:0!important;left:auto;bottom:auto;
     width:auto!important;min-width:0!important;max-width:none;
-    height:calc(66px + env(safe-area-inset-bottom))!important;min-height:calc(66px + env(safe-area-inset-bottom))!important;max-height:calc(66px + env(safe-area-inset-bottom))!important;
-    flex:none!important;margin:0!important;padding:0 2px calc(6px + env(safe-area-inset-bottom))!important;
-    display:flex!important;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;
+    height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;min-height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;max-height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;
+    flex:none!important;margin:0!important;padding:0 2px calc(4px + min(env(safe-area-inset-bottom),8px))!important;
+    display:flex!important;flex-direction:column;align-items:center;justify-content:flex-end;gap:0;
     border:0;border-radius:0!important;background:transparent!important;box-shadow:none!important;
     color:var(--mobile-nav-ink)!important;overflow:visible;cursor:pointer;
     font:600 11px 'Estedad','Vazirmatn',sans-serif;
@@ -2110,7 +2110,7 @@
   }
   .portal .portal-mobile-nav-icon{
     position:relative;z-index:2;
-    display:flex!important;width:34px!important;height:34px!important;align-items:center;justify-content:center;flex:none;
+    display:flex!important;width:32px!important;height:30px!important;align-items:center;justify-content:center;flex:none;
     margin:0;padding:0;border:0!important;border-radius:50%;
     background:transparent!important;color:inherit!important;box-shadow:none!important;
     transition:transform .48s cubic-bezier(.22,1,.36,1),color .28s ease!important;
@@ -2123,18 +2123,18 @@
   }
   .portal .portal-mobile-nav-follow{
     display:block!important;
-    position:absolute;z-index:1;left:var(--mobile-nav-x,50%);bottom:calc(49px + env(safe-area-inset-bottom));
+    position:absolute;z-index:1;left:var(--mobile-nav-x,50%);bottom:calc(45px + min(env(safe-area-inset-bottom),8px));
     width:54px;height:54px;border:0;border-radius:50%;box-sizing:border-box;
     background:var(--portal-accent);box-shadow:0 8px 20px color-mix(in srgb,var(--portal-accent),transparent 62%);
     transform:translateX(-50%);transition:left .48s cubic-bezier(.22,1,.36,1);pointer-events:none;
   }
   .portal .portal-mobile-bottom-nav>button.active{
-    top:0!important;width:auto!important;height:calc(66px + env(safe-area-inset-bottom))!important;min-height:calc(66px + env(safe-area-inset-bottom))!important;max-height:calc(66px + env(safe-area-inset-bottom))!important;
+    top:0!important;width:auto!important;height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;min-height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;max-height:calc(62px + min(env(safe-area-inset-bottom),8px))!important;
     background:transparent!important;box-shadow:none!important;transform:none!important;
     color:var(--mobile-nav-ink)!important;font-weight:800;
   }
   .portal .portal-mobile-bottom-nav>button.active .portal-mobile-nav-icon{
-    transform:translateY(-39px)!important;color:#fff!important;
+    transform:translateY(-40px)!important;color:#fff!important;
   }
   .portal .portal-mobile-bottom-nav>button.active .portal-mobile-nav-icon svg{stroke-width:2.1}
   .portal .portal-mobile-bottom-nav>button:active .portal-mobile-nav-icon{scale:.94}
