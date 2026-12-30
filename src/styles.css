@@ -3121,3 +3121,9 @@ p,small,label{letter-spacing:-.006em}
 @media(prefers-reduced-motion:reduce){.portal-toast{animation:none}.portal-toast.is-leaving{transition:none}}
 /* Save bar must sit above the fixed mobile bottom nav, not under it */
 @media(max-width:900px){.business-savebar{bottom:calc(74px + min(env(safe-area-inset-bottom),8px))!important;z-index:20}}
+
+/* Async action buttons: immediate spinner, no double click */
+.btn-spinner{animation:btn-spin .8s linear infinite;flex:none}
+@keyframes btn-spin{to{transform:rotate(360deg)}}
+button.is-busy{opacity:.75;cursor:wait!important;pointer-events:none}
+button:disabled{cursor:not-allowed}

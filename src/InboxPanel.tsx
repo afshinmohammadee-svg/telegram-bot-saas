@@ -244,7 +244,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
           </select></label>}
           {canAssign&&selected.kind==="channel"&&<label><span>اولویت</span><select disabled={saving} value={detail?.conversation.priority||"normal"} onChange={e=>void updateConversation({priority:e.target.value})}><option value="low">کم</option><option value="normal">عادی</option><option value="high">زیاد</option><option value="urgent">فوری</option></select></label>}
           {canAssign&&selected.kind==="channel"&&<label className="inbox-tags-field"><span>برچسب‌ها · با ویرگول جدا کن</span><input value={tagDraft} onChange={e=>setTagDraft(e.target.value)} placeholder="مثلاً پیگیری، خرید"/></label>}
-          {canAssign&&selected.kind==="channel"&&<button type="button" className="inbox-meta-save" disabled={saving} onClick={()=>void saveMetadata()}><Tag size={13}/> ذخیره</button>}
+          {canAssign&&selected.kind==="channel"&&<button type="button" className={"inbox-meta-save"+(saving?" is-busy":"")} disabled={saving} aria-busy={saving} onClick={()=>void saveMetadata()}><Tag size={13}/> ذخیره</button>}
           {detail?.conversation.status==="pending"&&detail?.conversation.handoff_reason&&<div className="inbox-handoff-reason"><b>ارجاع به اپراتور</b><span>{detail.conversation.handoff_reason}</span></div>}{detail?.conversation.ai_paused&&<span className="inbox-ai-paused">پاسخ خودکار متوقف است</span>}
         </div>
         {notice&&<div className="inbox-notice" role="status">{notice}</div>}
@@ -257,7 +257,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
             {(message.metadata?.ai?.sources||[]).length>0&&<small className="inbox-ai-sources">منابع پاسخ: {(message.metadata?.ai?.sources||[]).map((source:any)=>source.title).filter(Boolean).join("، ")}</small>}
             {message.metadata?.ai?.decision==="handoff"&&<small className="inbox-ai-sources">این پاسخ به‌دلیل کمبود اطلاعات به اپراتور ارجاع شده است.</small>}
             {message.metadata?.response_source==="business_rules"&&<small className="inbox-ai-sources">پاسخ خودکار بر اساس اطلاعات ثبت‌شده کسب‌وکار</small>}
-            {message.delivery_status==="failed"&&<><small className="inbox-delivery-error">ارسال ناموفق: {message.error_message||"خطای نامشخص"}</small>{canReply&&(selected.kind!=="legacy"||detail?.conversation.reply_account_available===true)&&<button type="button" className="inbox-retry-button" disabled={sending} onClick={()=>void retryFailedMessage(message)}><RefreshCw size={12}/>{sending?"در حال تلاش…":"ارسال مجدد"}</button>}</>}
+            {message.delivery_status==="failed"&&<><small className="inbox-delivery-error">ارسال ناموفق: {message.error_message||"خطای نامشخص"}</small>{canReply&&(selected.kind!=="legacy"||detail?.conversation.reply_account_available===true)&&<button type="button" className={"inbox-retry-button"+(sending?" is-busy":"")} disabled={sending} aria-busy={sending} onClick={()=>void retryFailedMessage(message)}><RefreshCw size={12}/>{sending?"در حال تلاش…":"ارسال مجدد"}</button>}</>}
             {message.delivery_status==="queued"&&<small className="inbox-delivery-pending">در صف ارسال</small>}
             {message.delivery_status==="sent"&&message.direction==="outbound"&&<small className="inbox-delivery-sent"><CheckCheck size={12}/> ارسال‌شده</small>}
           </article>):<div className="inbox-empty"><MessageCircle size={24}/><b>هنوز پیامی ثبت نشده</b></div>}
@@ -266,7 +266,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
         {selected.kind==="legacy"&&detail?.conversation.reply_account_available!==true?<div className="inbox-readonly-note">برای پاسخ به این گفت‌وگوی قدیمی، ربات تلگرام آن باید با همان توکن در بخش اتصال کانال‌ها به‌صورت فعال متصل باشد.</div>
         :!canReply?<div className="inbox-readonly-note">برای پاسخ‌گویی و یادداشت داخلی، مالک فضای کاری باید مجوز «پاسخ‌گویی به مشتری» را فعال کند.</div>
         :<div className="inbox-composer"><textarea value={draft} onChange={e=>setDraft(e.target.value)} placeholder="پاسخ را بنویس…" maxLength={4000} rows={2}/>
-          <div><small>{draft.length.toLocaleString("fa-IR")} / ۴۰۰۰</small><div className="inbox-composer-actions">{selected.kind==="channel"&&<button type="button" className="inbox-note-button" disabled={sending||!draft.trim()} onClick={()=>void sendNote()}><NotebookPen size={13}/> یادداشت داخلی</button>}<button type="button" disabled={sending||!draft.trim()} onClick={()=>void sendReply()}>{sending?"در حال ارسال…":<><Send size={14}/> ارسال پاسخ</>}</button></div></div>
+          <div><small>{draft.length.toLocaleString("fa-IR")} / ۴۰۰۰</small><div className="inbox-composer-actions">{selected.kind==="channel"&&<button type="button" className={"inbox-note-button"+(sending?" is-busy":"")} disabled={sending||!draft.trim()} aria-busy={sending} onClick={()=>void sendNote()}><NotebookPen size={13}/> یادداشت داخلی</button>}<button type="button" disabled={sending||!draft.trim()} onClick={()=>void sendReply()}>{sending?"در حال ارسال…":<><Send size={14}/> ارسال پاسخ</>}</button></div></div>
         </div>}
       </section>
     </div>,document.body)}
