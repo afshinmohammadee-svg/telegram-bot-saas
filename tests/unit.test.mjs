@@ -263,3 +263,18 @@ test("bot booking insert has no RETURNING and distinguishes slot-taken from syst
   assert.ok(migration.includes("business_reservations_public_bot_read"), "read policy migration");
   assert.ok(migration.includes("FOR SELECT"), "select policy");
 });
+
+test("reservation requests list is not limited to current week and owner notify uses definer recipients", () => {
+  const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../db/migrations/0049_management_notification_recipients.sql", import.meta.url), "utf8");
+  // Requests view must fetch all recent reservations, not only the calendar week
+  assert.ok(panel.includes('if(reservationView==="calendar"){params.set("from",fromDate);params.set("to",toDate)}'), "date range only for calendar view");
+  // Owner recipients via SECURITY DEFINER (invisible under customer RLS otherwise)
+  assert.ok(central.includes("app_management_notification_recipients"), "definer recipient lookup");
+  assert.ok(migration.includes("SECURITY DEFINER"), "definer function");
+  assert.ok(migration.includes("management_channel_accounts"), "recipients from management accounts");
+  // Approve/reject buttons in owner notification and pending list
+  assert.ok(central.includes('"تایید نوبت "+reservationId'), "approve button");
+  assert.ok(central.includes('"لغو نوبت "+reservationId'), "reject button");
+});
