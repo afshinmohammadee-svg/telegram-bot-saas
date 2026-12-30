@@ -70,3 +70,11 @@ test("database connection prefers direct Neon over Hyperdrive", () => {
   assert.throws(() => selectDbConnection({}), /DATABASE_URL/);
   assert.throws(() => selectDbConnection({ DATABASE_URL: "  " }), /DATABASE_URL/);
 });
+
+test("query optimizations stay in place", () => {
+  const src = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  assert.ok(src.includes("plansCache"), "plans cached in isolate");
+  assert.ok(src.includes("-'businessData' AS config"), "bots list strips businessData");
+  assert.ok(src.includes("crmSyncAt"), "CRM sync gated");
+  assert.ok(!src.includes("text_body,500"), "last message previews capped at 140");
+});

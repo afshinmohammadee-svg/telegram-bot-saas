@@ -384,13 +384,13 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
           )::int ELSE 0 END AS open_conversations
       ), conversations AS (
         SELECT * FROM (
-          SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at,left(m.text_body,500) AS last_message
+          SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at,left(m.text_body,140) AS last_message
           FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id
           LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
           LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 1)m ON true
           WHERE $4::boolean AND w.id=$1
           UNION ALL
-          SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at,left(m.text_body,500) AS last_message
+          SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at,left(m.text_body,140) AS last_message
           FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
           LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)m ON true
           WHERE $4::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
@@ -461,13 +461,16 @@ async function subscriptionInfo(request: Request, auth: ReturnType<typeof create
     subscription_status: "active" } : null,workspaceRole:"owner" });
 }
 
+let plansCache:{at:number;rows:unknown[]}|null=null;
 async function publicPlansApi(pool:Pool){
+  if(plansCache&&Date.now()-plansCache.at<300_000)return json({plans:plansCache.rows},200,{"Cache-Control":"public, max-age=300"});
   const result=await pool.query(`SELECT p.id,p.code,p.name,p.description,p.duration_days,p.max_bots,p.max_menus,p.max_visitors,p.features,
     (SELECT COALESCE(json_object_agg(pe.entitlement_key,json_build_object('quantityLimit',pe.quantity_limit,'enabled',pe.enabled)),'{}'::json) FROM public.plan_entitlements pe WHERE pe.plan_id=p.id) AS entitlements,
     (SELECT json_agg(json_build_object('interval',pp.billing_interval,'currency',pp.currency_code,'amount',pp.amount_minor) ORDER BY pp.billing_interval)
       FROM public.plan_prices pp WHERE pp.plan_id=p.id AND pp.is_active=true AND pp.effective_from<=now() AND (pp.effective_until IS NULL OR pp.effective_until>now())) AS prices
     FROM public.license_plans p WHERE p.is_active=true AND p.code<>'tester' ORDER BY p.duration_days,p.name`);
-  return json({plans:result.rows});
+  plansCache={at:Date.now(),rows:result.rows};
+  return json({plans:result.rows},200,{"Cache-Control":"public, max-age=300"});
 }
 
 async function adminDbMetricsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,db?:Env["DB_METRICS"]){
@@ -543,7 +546,7 @@ async function adminUsersApi(request: Request, auth: ReturnType<typeof createAut
       WHERE w.owner_user_id=u.id
       ORDER BY s.created_at DESC LIMIT 1
     ) sub ON true
-    ORDER BY u.created_at DESC LIMIT 500
+    ORDER BY u.created_at DESC LIMIT 200
   `);
   return json({ users: result.rows, total: result.rowCount });
 }
@@ -620,7 +623,7 @@ async function adminSubscriptionsApi(request: Request, auth: ReturnType<typeof c
     JOIN public.workspaces w ON w.id=s.workspace_id
     JOIN public."user" u ON u.id=w.owner_user_id
     JOIN public.license_plans p ON p.id=s.plan_id
-    ORDER BY s.created_at DESC LIMIT 1000
+    ORDER BY s.created_at DESC LIMIT 200
   `);
   return json({subscriptions:result.rows,total:result.rowCount});
 }
@@ -678,7 +681,7 @@ async function adminAuditApi(request: Request, auth: ReturnType<typeof createAut
       target.name AS target_name,target.email AS target_email
     FROM public.audit_logs a LEFT JOIN public."user" actor ON actor.id=a.actor_user_id
     LEFT JOIN public."user" target ON target.id=a.target_user_id
-    ORDER BY a.created_at DESC LIMIT 500`);
+    ORDER BY a.created_at DESC LIMIT 200`);
   return json({events:result.rows,total:result.rowCount});
 }
 async function adminReportsApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
@@ -1510,7 +1513,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         SELECT cc.id::text AS id,'channel'::text AS kind,ca.channel,
           COALESCE(NULLIF(c.display_name,''),NULLIF(c.username,''),'مشتری') AS customer,
           c.username,cc.status::text AS status,cc.unread_count,cc.last_message_at,
-          LEFT(lm.text_body,500) AS last_message,cc.assigned_to_user_id AS assignee_id,
+          LEFT(lm.text_body,140) AS last_message,cc.assigned_to_user_id AS assignee_id,
           u.name AS assignee_name,cc.ai_paused,cc.handoff_reason,cc.handoff_requested_at,
           COALESCE(cc.metadata->>'inbox_priority','normal') AS priority,
           COALESCE(cc.metadata->'inbox_tags','[]'::jsonb) AS tags,
@@ -1529,7 +1532,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         SELECT c.id::text AS id,'legacy'::text AS kind,'telegram'::text AS channel,
           COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),NULLIF(v.username,''),'کاربر تلگرام') AS customer,
           v.username,c.status::text AS status,c.unread_count,c.last_message_at,
-          LEFT(lm.text_body,500) AS last_message,c.assigned_operator_id AS assignee_id,
+          LEFT(lm.text_body,140) AS last_message,c.assigned_operator_id AS assignee_id,
           u.name AS assignee_name,false AS ai_paused,NULL::text AS handoff_reason,
           NULL::timestamptz AS handoff_requested_at,
           'normal'::text AS priority,'[]'::jsonb AS tags,
@@ -1550,7 +1553,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
         AND ($6='' OR concat_ws(' ',inbox.customer,inbox.username,inbox.last_message,inbox.account_name) ILIKE '%'||$6||'%')
         AND (NOT $8::boolean OR (inbox.kind='channel' AND inbox.status='pending' AND inbox.handoff_requested_at IS NOT NULL))
       ORDER BY inbox.last_message_at DESC NULLS LAST
-      LIMIT 100
+      LIMIT 50
     
     ) conversation`,[workspace.id,userId,workspace.role,status,channel,search,canReadCrm,handoffOnly,canAssign]);
     return json({conversations:rows.rows[0]?.conversations||[],assignees:rows.rows[0]?.assignees||[],canReply,canAssign,canReadCrm,workspaceRole:workspace.role});
@@ -1607,7 +1610,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
            SELECT id::text AS id,direction,sender_type,text_body,'[]'::jsonb AS attachments,
              delivery_status,error_message,sent_at AS occurred_at,created_at,
              telegram_payload->>'idempotency_key' AS idempotency_key
-           FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 300
+           FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 100
          ) latest_messages
        ),'[]'::json) AS messages
       FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id
@@ -2117,7 +2120,7 @@ async function businessOrdersApi(request:Request,auth:ReturnType<typeof createAu
   const canReadCustomers=hasWorkspacePermission(workspace,"customers.read");
   const result=await pool.query(`WITH orders AS (
        SELECT id,order_number,customer_name,customer_phone,channel,items,total_amount,currency,status,notes,created_at,updated_at
-       FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300
+       FROM public.business_orders WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 100
      ), base AS (
        SELECT features FROM public.app_get_workspace_entitlements($1) LIMIT 1
      ), active_plan AS (
@@ -2510,7 +2513,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
 async function storefrontRequestsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,env:Env){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
- if(request.method==="GET"){if(!hasWorkspacePermission(workspace,"storefront_requests.read"))return json({error:"مجوز مشاهده درخواست‌های صفحه عمومی برای شما فعال نیست."},403);const result=await pool.query("SELECT id,request_number,request_type,item_name,customer_name,customer_phone,customer_note,preferred_at,status,created_at,updated_at FROM public.public_storefront_requests WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 300",[workspace.id]);return json({requests:result.rows,canManage:hasWorkspacePermission(workspace,"storefront_requests.manage")})}
+ if(request.method==="GET"){if(!hasWorkspacePermission(workspace,"storefront_requests.read"))return json({error:"مجوز مشاهده درخواست‌های صفحه عمومی برای شما فعال نیست."},403);const result=await pool.query("SELECT id,request_number,request_type,item_name,customer_name,customer_phone,customer_note,preferred_at,status,created_at,updated_at FROM public.public_storefront_requests WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 100",[workspace.id]);return json({requests:result.rows,canManage:hasWorkspacePermission(workspace,"storefront_requests.manage")})}
  if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
  if(!hasWorkspacePermission(workspace,"storefront_requests.manage"))return json({error:"مجوز مدیریت درخواست‌های صفحه عمومی برای شما فعال نیست."},403);
  let body:Record<string,unknown>;try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
@@ -2572,12 +2575,14 @@ async function businessModulesApi(request:Request,auth:ReturnType<typeof createA
  if(JSON.stringify(clean).length>500000)return json({error:"حجم اطلاعات ماژول بیش از حد مجاز است."},413);
  await pool.query("INSERT INTO public.business_profiles(workspace_id,profile_type,display_name,configuration,is_active,updated_at) VALUES($1,$2,$3,$4::jsonb,true,now()) ON CONFLICT(workspace_id,profile_type) DO UPDATE SET configuration=EXCLUDED.configuration,display_name=EXCLUDED.display_name,is_active=true,updated_at=now()",[workspace.id,template,template,JSON.stringify(clean)]);return json({success:true,message:"تنظیمات ماژول تخصصی ذخیره شد."});
 }
+const crmSyncAt=new Map<string,number>();
 async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
  const session=await getSessionWithRetry(request,auth);if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
  const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
  if(request.method==="GET"){
   if(!hasWorkspacePermission(workspace,"crm.read"))return json({error:"مجوز مشاهده پرونده‌های مشتریان برای شما فعال نیست."},403);
-  if(hasWorkspacePermission(workspace,"crm.write")){
+  if(hasWorkspacePermission(workspace,"crm.write")&&Date.now()-(crmSyncAt.get(workspace.id)||0)>900_000){
+   crmSyncAt.set(workspace.id,Date.now());
    await pool.query(`INSERT INTO public.crm_leads(workspace_id,contact_id,source_channel,source_label,source_display_name,source_username,source_last_seen_at)
     SELECT c.workspace_id,c.id,c.channel,c.channel,COALESCE(c.display_name,'مشتری'),COALESCE(c.username,''),c.last_seen_at FROM public.channel_contacts c
     WHERE c.workspace_id=$1 AND NOT EXISTS(
@@ -2680,7 +2685,7 @@ async function crmLeadsApi(request:Request,auth:ReturnType<typeof createAuth>,po
    LEFT JOIN reservation_summary rs ON rs.crm_lead_id=l.id
    LEFT JOIN request_summary qs ON qs.crm_lead_id=l.id
    WHERE l.workspace_id=$1 AND l.merged_into_lead_id IS NULL
-   ORDER BY l.next_followup_at NULLS LAST,l.source_last_seen_at DESC NULLS LAST LIMIT 500`,[workspace.id]);
+   ORDER BY l.next_followup_at NULLS LAST,l.source_last_seen_at DESC NULLS LAST LIMIT 200`,[workspace.id]);
   const assignees=hasWorkspacePermission(workspace,"crm.write")?await pool.query(`SELECT m.user_id AS id,u.name,m.role
     FROM public.workspace_members m JOIN public."user" u ON u.id=m.user_id
     WHERE m.workspace_id=$1 AND m.role IN ('owner','admin','operator')
@@ -5184,7 +5189,7 @@ async function botsApi(request: Request, auth: ReturnType<typeof createAuth>, po
 
   if (request.method === "GET") {
     const result = await pool.query(
-      `SELECT id, display_name, template_key, business_name, config, status, created_at, updated_at
+      `SELECT id, display_name, template_key, business_name, COALESCE(config,'{}'::jsonb)-'businessData' AS config, status, created_at, updated_at
        FROM public.bots WHERE workspace_id = $1 OR (workspace_id IS NULL AND owner_id = $2 AND $3::boolean=true) ORDER BY created_at DESC`,
       [workspaceId,userId,workspace.owner],
     );
