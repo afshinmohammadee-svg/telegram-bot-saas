@@ -27,6 +27,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment: cloudflare-preview
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -94,6 +95,7 @@ jobs:
 
 
       - name: Test public salon booking and duplicate-slot protection
+        timeout-minutes: 12
         # Uses a reserved synthetic phone range and a Preview-only test header; external notifications stay suppressed.
         if: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository)) && env.CLOUDFLARE_API_TOKEN != '' }}
         env:
