@@ -147,6 +147,7 @@ jobs:
           fi
 
       - name: Test authenticated services, weekly report and manual booking
+        timeout-minutes: 8
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository }}
         env:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
@@ -160,6 +161,7 @@ jobs:
           fi
 
       - name: Test authenticated Inbox permissions
+        timeout-minutes: 5
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'redesign/role-separated-panels' && github.event.pull_request.head.repo.full_name == github.repository }}
         env:
           PREVIEW_BASE_URL: https://telegram-bot-saas-cloudflare-preview.afshin-mohammadee.workers.dev
