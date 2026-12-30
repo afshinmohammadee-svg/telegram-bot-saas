@@ -2070,50 +2070,66 @@
    the selected industry theme: body --portal-accent-soft, selected circle
    --portal-accent, so body differs slightly from the selected item. */
 @media(max-width:720px){
-  .portal .portal-body{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+  .portal .portal-body{padding-bottom:calc(120px + env(safe-area-inset-bottom))!important}
   .portal .portal-mobile-bottom-nav{
+    --mobile-nav-body:color-mix(in srgb,var(--portal-accent) 30%,var(--portal-surface));
     position:fixed;z-index:45;right:0;left:0;bottom:0;
-    height:calc(104px + env(safe-area-inset-bottom));min-height:calc(104px + env(safe-area-inset-bottom));
-    box-sizing:border-box;padding:0 6px env(safe-area-inset-bottom);
-    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;
+    height:calc(108px + env(safe-area-inset-bottom));min-height:calc(108px + env(safe-area-inset-bottom));
+    box-sizing:border-box;padding:0 8px env(safe-area-inset-bottom);
+    display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;gap:0!important;
     direction:rtl;isolation:isolate;overflow:visible;
     background:transparent!important;border:0!important;box-shadow:none!important;
   }
   .portal .portal-mobile-nav-shape{
     position:absolute;z-index:0;left:0;right:0;bottom:env(safe-area-inset-bottom);
-    display:block;width:100%;height:72px;overflow:visible;pointer-events:none;
-    filter:drop-shadow(0 -6px 18px color-mix(in srgb,var(--portal-accent),transparent 84%));
+    display:block!important;width:100%;height:76px;overflow:visible;pointer-events:none;
+    filter:drop-shadow(0 -8px 20px color-mix(in srgb,var(--portal-accent),transparent 72%));
   }
-  .portal .portal-mobile-nav-shape path{fill:var(--portal-accent-soft);transition:d .48s cubic-bezier(.22,1,.36,1)}
+  .portal .portal-mobile-nav-shape path{
+    fill:var(--mobile-nav-body);
+    stroke:color-mix(in srgb,var(--portal-accent) 48%,transparent);stroke-width:1;
+    transition:d .48s cubic-bezier(.22,1,.36,1);
+  }
   .portal .portal-mobile-bottom-nav:before,.portal .portal-mobile-bottom-nav:after,
   .portal .portal-mobile-bottom-nav>button:before,.portal .portal-mobile-bottom-nav>button:after{display:none!important;content:none!important}
   .portal .portal-mobile-bottom-nav>button{
-    position:relative;z-index:2;top:0;left:auto;bottom:auto;
-    height:72px;min-height:72px;margin:0;padding:0 2px 9px;
-    display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;
-    border:0;border-radius:0;background:transparent!important;
-    color:var(--portal-muted)!important;overflow:visible;cursor:pointer;
+    position:relative;z-index:2;top:0!important;left:auto;bottom:auto;
+    width:auto!important;min-width:0!important;max-width:none;
+    height:76px!important;min-height:76px!important;max-height:76px!important;
+    flex:none!important;margin:0!important;padding:0 2px 8px!important;
+    display:flex!important;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;
+    border:0;border-radius:0!important;background:transparent!important;box-shadow:none!important;
+    color:var(--portal-accent-strong)!important;overflow:visible;cursor:pointer;
     font:600 11px 'Estedad','Vazirmatn',sans-serif;
     transition:color .28s ease;-webkit-tap-highlight-color:transparent;
   }
   .portal .portal-mobile-nav-icon{
-    display:flex;width:46px;height:46px;align-items:center;justify-content:center;flex:none;
-    margin:0;padding:0;border:5px solid transparent;border-radius:50%;
-    background:transparent;color:inherit;
-    transition:transform .48s cubic-bezier(.22,1,.36,1),background-color .28s ease,color .28s ease,box-shadow .32s ease,border-color .28s ease;
+    position:relative;z-index:2;
+    display:flex!important;width:42px!important;height:42px!important;align-items:center;justify-content:center;flex:none;
+    margin:0;padding:0;border:0!important;border-radius:50%;
+    background:transparent!important;color:inherit!important;box-shadow:none!important;
+    transition:transform .48s cubic-bezier(.22,1,.36,1),color .28s ease;
   }
-  .portal .portal-mobile-nav-icon svg{width:23px;height:23px;stroke-width:1.9;transition:stroke-width .25s ease,fill .25s ease}
-  .portal .portal-mobile-nav-label{display:block;line-height:1.2;transition:color .28s ease,font-weight .28s ease}
+  .portal .portal-mobile-nav-icon svg{width:23px;height:23px;stroke-width:1.9;transition:stroke-width .25s ease}
+  .portal .portal-mobile-nav-label{
+    display:block!important;max-width:100%;white-space:nowrap;overflow:visible;
+    font-size:11px;line-height:1.15;color:inherit;
+    transition:color .28s ease,font-weight .28s ease;
+  }
   .portal .portal-mobile-nav-follow{
+    display:block!important;
     position:absolute;z-index:1;left:var(--mobile-nav-x,50%);bottom:calc(48px + env(safe-area-inset-bottom));
-    width:56px;height:56px;border:5px solid var(--portal-accent-soft);border-radius:50%;
-    background:var(--portal-accent);box-shadow:0 8px 20px color-mix(in srgb,var(--portal-accent),transparent 68%);
+    width:56px;height:56px;border:4px solid var(--mobile-nav-body);border-radius:50%;
+    background:var(--portal-accent);box-shadow:0 8px 20px color-mix(in srgb,var(--portal-accent),transparent 62%);
     transform:translateX(-50%);transition:left .48s cubic-bezier(.22,1,.36,1);pointer-events:none;
   }
-  .portal .portal-mobile-bottom-nav>button.active{color:var(--portal-accent-strong)!important;font-weight:800}
+  .portal .portal-mobile-bottom-nav>button.active{
+    top:0!important;width:auto!important;height:76px!important;min-height:76px!important;max-height:76px!important;
+    background:transparent!important;box-shadow:none!important;transform:none!important;
+    color:var(--portal-accent-strong)!important;font-weight:800;
+  }
   .portal .portal-mobile-bottom-nav>button.active .portal-mobile-nav-icon{
-    transform:translateY(-27px);background:transparent;color:#fff;
-    border-color:transparent;box-shadow:none;
+    transform:translateY(-32px);color:#fff!important;
   }
   .portal .portal-mobile-bottom-nav>button.active .portal-mobile-nav-icon svg{stroke-width:2.1}
   .portal .portal-mobile-bottom-nav>button:active .portal-mobile-nav-icon{scale:.94}
