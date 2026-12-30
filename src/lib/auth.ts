@@ -10,7 +10,7 @@ const pool = new Pool({
   max: 5,
   idleTimeoutMillis: 10_000,
   connectionTimeoutMillis: 10_000,
-  ssl: databaseUrl.includes("sslmode=require") ? { rejectUnauthorized: false } : undefined,
+  ssl: databaseUrl.includes("sslmode=require") ? { rejectUnauthorized: true } : undefined,
 });
 
 const baseURL =

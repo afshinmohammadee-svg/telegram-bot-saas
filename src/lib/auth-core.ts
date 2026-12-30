@@ -16,6 +16,7 @@ for (const key of ["requestStateAsyncStorage", "endpointContextAsyncStorage", "a
 import { admin } from "better-auth/plugins";
 import type { Pool } from "pg";
 import { authAccess, authRoles } from "./auth-permissions.js";
+import { normalizeTrialEmail } from "./trial-email.js";
 
 export function createAuth(options: {
   pool: Pool;
@@ -76,7 +77,7 @@ export function createAuth(options: {
       disableSignUp: false,
       autoSignIn: true,
       requireEmailVerification: false,
-      minPasswordLength: 8,
+      minPasswordLength: 12,
       maxPasswordLength: 72,
     },
     databaseHooks: {
@@ -85,7 +86,8 @@ export function createAuth(options: {
           after: async (user) => {
             try {
             options.setRequestUserId?.(user.id);
-            const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(user.id));
+            const normalizedEmail = normalizeTrialEmail(user.email || "");
+            const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("trial:" + normalizedEmail));
             const eligibilityHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
             const client = await options.pool.connect();
             try {
@@ -146,6 +148,15 @@ export function createAuth(options: {
             } catch (error) { console.error("Trial provisioning after signup failed", error); }
           },
         },
+      },
+    },
+    rateLimit: {
+      enabled: true,
+      window: 60,
+      max: 100,
+      customRules: {
+        "/sign-in/email": { window: 60, max: 10 },
+        "/sign-up/email": { window: 3600, max: 5 },
       },
     },
     advanced: { useSecureCookies: true },
