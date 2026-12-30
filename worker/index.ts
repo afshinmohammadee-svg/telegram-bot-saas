@@ -7,7 +7,7 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure } from "./bot-booking";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus } from "./central-management";
 
 interface Env {
@@ -4058,8 +4058,9 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       const primary=selectedResources[0];
       const dep=bookingDeposit(data,flow.service);
       if(dep.error){await client.query("ROLLBACK");return {answer:dep.error,options:["🏠 منوی اصلی"]};}
-      const inserted=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,now(),$18,$19,$20) RETURNING id",[workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required"]);
-      flow.reservationId=inserted.rows[0]?.id;flow.depositRequired=dep.required;flow.depositAmountMinor=dep.amountMinor;
+      const reservationId=crypto.randomUUID();
+      await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,now(),$19,$20,$21)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required"]);
+      flow.reservationId=reservationId;flow.depositRequired=dep.required;flow.depositAmountMinor=dep.amountMinor;
       await client.query("COMMIT");
       const bookingTime=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:data?.businessInfo?.timezone||"Asia/Tehran"}).format(new Date(slot.startsAt));
       await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید\nمشتری: "+(customerName||"مشتری")+"\nموبایل تأییدشده: "+String(flow.customerPhone||"")+"\nخدمت: "+flow.serviceName+"\nزمان: "+bookingTime+"\nوضعیت: در انتظار تأیید");
@@ -4068,9 +4069,9 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       return {answer:"درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:["رزرو","رزروهای من","🏠 منوی اصلی"]};
     }catch(error){
       try{await client.query("ROLLBACK")}catch{}
-      console.error("Bot reservation insert failed",error);
+      const info=logBookingInsertFailure("dedicated-bot",error,{channel,workspaceId,conversationId,serviceId:flow.serviceId});
       await saveBookingFlow(pool,conversationId,{...flow,stage:"confirm"});
-      return {answer:"ثبت رزرو انجام نشد؛ ممکن است این زمان همین الان پر شده باشد. برای تلاش دوباره «بله» و برای بازگشت «🏠 منوی اصلی» را بزن.",options:["بله","خیر","🏠 منوی اصلی"]};
+      return {answer:info.slotTaken?"این زمان همین الان پر شد. دوباره «رزرو» را بزن تا زمان‌های آزاد را ببینی.":"ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",options:["بله","خیر","🏠 منوی اصلی"]};
     }finally{client.release()}
   }
   await saveBookingFlow(pool,conversationId,null);

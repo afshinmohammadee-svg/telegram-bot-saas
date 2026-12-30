@@ -13,6 +13,21 @@ export function normalizeIranMobile(value:string){
 export function bookingDeposit(data:any,service:any){return resolveServiceDeposit(data,service)}
 export { depositInstructionsText };
 
+// Classify a reservation INSERT failure so the customer message can tell a
+// genuinely taken slot apart from a system/RLS error, and logs carry the pg
+// error code/constraint (never row values such as phone numbers).
+export function bookingInsertErrorInfo(error:any){
+  const code=String(error?.code||"");
+  const constraint=String(error?.constraint||"");
+  const slotTaken=code==="23P01"||code==="23505";
+  return {code,constraint,table:String(error?.table||""),column:String(error?.column||""),slotTaken,rlsDenied:code==="42501"};
+}
+export function logBookingInsertFailure(scope:string,error:any,ids:Record<string,unknown>){
+  const info=bookingInsertErrorInfo(error);
+  console.error("Bot reservation insert failed",JSON.stringify({scope,...info,message:String(error?.message||error||"").slice(0,300),...ids}));
+  return info;
+}
+
 export function normalizeBookingText(value:string){
   return value.replace(/[۰-۹]/g,(d)=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,(d)=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").replace(/[\u064B-\u065F\u0670]/g,"").replace(/\s+/g," ").trim().toLowerCase();
 }
