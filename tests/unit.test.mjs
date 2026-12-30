@@ -186,3 +186,47 @@ test("central booking never goes silent on confirm", () => {
   assert.ok(central.includes("availableBookingDates(pool,workspaceId,data,selected,true)"));
   assert.ok(central.includes("retrying without keyboard"));
 });
+
+import { resolveServiceDeposit, resolveServicesDeposit, normalizeCardNumber, depositInstructionsText } from "../src/lib/deposit-settings.ts";
+
+test("per-service deposit override, inherit and none", () => {
+  const data = { booking: { confirmationMode: "manual", deposit: { required: false, method: "fixed", amount: "100000", unit: "تومان", paymentMethod: "card", cardNumber: "6037991234567890", accountName: "الف" } } };
+  const svc = { price: "500000", priceUnit: "تومان", deposit: { mode: "required", method: "percentage", amount: "30", paymentMethod: "inherit" } };
+  const dep = resolveServiceDeposit(data, svc);
+  assert.equal(dep.required, true);
+  assert.equal(dep.amountMinor, 1500000);
+  assert.equal(dep.payment.cardNumber, "6037991234567890");
+  assert.equal(resolveServiceDeposit(data, { price: "500000", priceUnit: "تومان", deposit: { mode: "none" } }).required, false);
+  const global = { booking: { confirmationMode: "deposit", deposit: { required: true, method: "fixed", amount: "50000", unit: "تومان", paymentMethod: "cash" } } };
+  assert.equal(resolveServiceDeposit(global, { price: "500000", priceUnit: "تومان", deposit: { mode: "none" } }).required, false);
+  assert.equal(resolveServiceDeposit(global, { price: "500000", priceUnit: "تومان" }).amountMinor, 500000);
+});
+
+test("deposit card validation and gateway link", () => {
+  assert.equal(normalizeCardNumber("6037-9912-3456-7890"), "6037991234567890");
+  assert.equal(normalizeCardNumber("1234"), "");
+  const data = { booking: { deposit: { required: false, paymentMethod: "gateway", gatewayProvider: "زرین‌پال", gatewayPaymentLink: "https://zarinp.al/example" } } };
+  const dep = resolveServiceDeposit(data, { price: "200000", priceUnit: "تومان", deposit: { mode: "required", method: "fixed", amount: "50000", unit: "تومان", paymentMethod: "inherit" } });
+  assert.equal(dep.gatewayLink, "https://zarinp.al/example");
+  assert.ok(depositInstructionsText(dep, dep.amountMinor).includes("لینک پرداخت"));
+  const bad = resolveServiceDeposit({ booking: { deposit: { paymentMethod: "card", cardNumber: "123", accountName: "الف" } } }, { price: "200000", priceUnit: "تومان", deposit: { mode: "required", method: "fixed", amount: "50000", unit: "تومان", paymentMethod: "inherit" } });
+  assert.ok(bad.error);
+  const multi = resolveServicesDeposit(data, [
+    { id: "a", price: "200000", priceUnit: "تومان", deposit: { mode: "required", method: "fixed", amount: "50000", unit: "تومان", paymentMethod: "inherit" } },
+    { id: "b", price: "100000", priceUnit: "تومان", deposit: { mode: "none" } },
+  ]);
+  assert.equal(multi.amountMinor, 500000);
+});
+
+test("per-service deposit wired in panel, storefront and bots", () => {
+  const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
+  const store = readFileSync(new URL("../src/PublicStorefrontPage.tsx", import.meta.url), "utf8");
+  const idx = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  for (const t of ["نیاز به بیعانه", "کارت‌به‌کارت", "درگاه پرداخت", "نقدی / حضوری", "شماره کارت (۱۶ رقم)"])
+    assert.ok(panel.includes(t), t);
+  assert.ok(store.includes("resolveServicesDeposit"));
+  assert.ok(idx.includes("sanitizeServiceDeposit(x?.deposit)"));
+  assert.ok(idx.includes("resolveServicesDeposit(data,serviceItems)"));
+  assert.ok(central.includes("dep.gatewayLink"));
+});
