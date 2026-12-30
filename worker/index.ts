@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import { createDbPool } from "./db-connection";
 import { createAuth } from "../src/lib/auth-core";
 import { isMenuActionType } from "../src/lib/menu-actions";
+import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/lib/menu-templates";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus } from "./central-management";
@@ -1188,7 +1189,7 @@ function normalizeBusinessData(input:unknown){
   return {
     botBanner:isStoredImageRef(value.botBanner)?value.botBanner:"",catalogCategoriesManaged:value.catalogCategoriesManaged===true,
      serviceDefaultsSeeded:value.serviceDefaultsSeeded===true,
-    menuItems:list(value.menuItems,100).map((x:any,index:number)=>({id:text(x?.id,40),title:text(x?.title,64),description:text(x?.description,1000),parent:text(x?.parent,64),parentId:text(x?.parentId,40),actionType:isMenuActionType(x?.actionType)?String(x.actionType):"custom_message",sourceType:text(x?.sourceType,40),sourceId:text(x?.sourceId,80),titleOverride:typeof x?.titleOverride==="boolean"?x.titleOverride:x?.actionType==="catalog_category",icon:text(x?.icon,16),sortOrder:Number.isFinite(Number(x?.sortOrder))?Math.max(0,Math.min(10000,Number(x.sortOrder))):index,enabled:x?.enabled!==false})),
+    menuItems:list(value.menuItems,100).map((x:any,index:number)=>({id:text(x?.id,40),title:text(x?.title,64),description:text(x?.description,1000),parent:text(x?.parent,64),parentId:text(x?.parentId,40),actionType:isMenuActionType(x?.actionType)?String(x.actionType):"custom_message",sourceType:text(x?.sourceType,40),sourceId:text(x?.sourceId,80),actionValue:text(x?.actionValue,500),titleOverride:typeof x?.titleOverride==="boolean"?x.titleOverride:x?.actionType==="catalog_category",icon:text(x?.icon,16),sortOrder:Number.isFinite(Number(x?.sortOrder))?Math.max(0,Math.min(10000,Number(x.sortOrder))):index,enabled:x?.enabled!==false})),
     catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),priceFrom:x?.type==="service"&&x?.priceFrom===true,available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),resourceIds:list(x?.resourceIds,50).map((id:any)=>text(id,80)).filter(Boolean),resourceRequirements:list(x?.resourceRequirements,8).map((type:any)=>text(type,30)).filter((type:string)=>["staff","workstation","doctor","room","table","equipment","vehicle","other"].includes(type)),resourceGroups:(()=>{const groups=x?.resourceGroups&&typeof x.resourceGroups==="object"?x.resourceGroups as Record<string,unknown>:{};const result:Record<string,string[]>={};for(const type of ["staff","workstation","doctor","room","table","equipment","vehicle","other"])result[type]=list(groups[type],50).map((id:any)=>text(id,80)).filter(Boolean);return result})(),image:isStoredImageRef(x?.image)?x.image:""})),
     catalogCategories:list(value.catalogCategories,100).map((x:any)=>({id:text(x?.id,40),name:text(x?.name,100),icon:text(x?.icon,16)||"📦",image:isStoredImageRef(x?.image)?x.image:"",enabled:x?.enabled!==false})).filter((x:any)=>x.id&&x.name),
     businessInfo:(()=>{const x=value.businessInfo&&typeof value.businessInfo==="object"?value.businessInfo as Record<string,unknown>:{};return {name:text(x.name,120),phone:text(x.phone,80),whatsapp:text(x.whatsapp,80),email:text(x.email,160),address:text(x.address,500),website:text(x.website,300),instagram:text(x.instagram,120),intro:text(x.intro,2000),timezone:text(x.timezone,80)||"Asia/Tehran"}})(),
@@ -3954,7 +3955,7 @@ function businessMenuEntries(data:any){
 function buildBusinessRootMenu(data:any):string[]{
   return businessMenuEntries(data).slice(0,12).map((item:any)=>String(item.title));
 }
-function resolveBusinessMenuAction(data:any,text:string){
+function resolveBusinessMenuAction(data:any,text:string):any{
   const normalized=normalizeBookingText(text);
   const validMenuItems=(Array.isArray(data?.menuItems)?data.menuItems:[]).filter((item:any)=>item?.enabled!==false&&item.actionType!=="catalog").map((item:any)=>resolveMenuItemForDisplay(data,item)).filter(Boolean);
   const entries=[...validMenuItems,...businessMenuEntries(data)];
@@ -3980,6 +3981,22 @@ function resolveBusinessMenuAction(data:any,text:string){
   if(actionType==="storefront"){
     const url=String(data?.storefrontUrl||"").trim();
     return {actionType,commandText:text,answer:url?"صفحه عمومی کسب‌وکار:\n"+url:"صفحه عمومی برای این کسب‌وکار فعال نشده است."};
+  }
+  if(actionType==="url"){
+    const url=normalizeMenuUrl(String(selected.actionValue||data?.businessInfo?.website||""));
+    return {actionType,commandText:text,answer:url?((selected.description?selected.description+"\n":"")+"برای باز کردن لینک روی دکمه زیر بزن:\n"+url):"لینک این گزینه هنوز ثبت نشده است.",...(url?{linkUrl:url,linkLabel:"🔗 باز کردن لینک"}:{})};
+  }
+  if(actionType==="phone"){
+    const phone=normalizeMenuPhone(String(selected.actionValue||data?.businessInfo?.phone||""));
+    return {actionType,commandText:text,answer:phone?("برای تماس با مجموعه روی شماره زیر بزن:\n"+phone):"شماره تماس مجموعه هنوز ثبت نشده است."};
+  }
+  if(actionType==="location"){
+    const place=String(selected.actionValue||data?.businessInfo?.address||"").trim();
+    const url=menuLocationUrl(place);
+    return {actionType,commandText:text,answer:place?("نشانی مجموعه:\n"+place+"\n\nموقعیت روی نقشه:\n"+url):"نشانی مجموعه هنوز ثبت نشده است.",...(url?{linkUrl:url,linkLabel:"📍 مشاهده روی نقشه"}:{})};
+  }
+  if(actionType==="human_support"){
+    return {actionType,commandText:text,handoff:true,answer:String(selected.description||"درخواست شما به پشتیبانی انسانی ارجاع شد. پیام‌تان را همین‌جا بفرستید؛ کارشناس ما در اولین فرصت پاسخ می‌دهد.")};
   }
   const template=String(data?.verticalModuleType||"general");
   const industryCommands:Record<string,string>={insurance:"فهرست بیمه‌ها",realestate:"لیست فایل‌های ملکی",education:"لیست دوره‌ها",shop:"لیست محصولات",beauty:"لیست خدمات",clinic:"لیست خدمات",restaurant:"لیست غذاها",general:"لیست خدمات"};
@@ -4244,6 +4261,7 @@ async function instagramWebhook(request:Request,pool:Pool,env:Env){
       const orderReply=(businessFactRequest||catalogReply)?null:await handleBusinessOrder(pool,workspaceId,conversationId,"instagram",senderId,senderId,commandText,businessData,env);
       const bookingReply=(businessFactRequest||catalogReply||orderReply)?null:await handleBusinessBooking(pool,workspaceId,conversationId,channelAccount.id,"instagram",senderId,senderId,commandText,businessData,env);
       const menuReply=bookingReply||orderReply||catalogReply||businessFactRequest||resolvedMenuAction?null:await handleBusinessMenu(pool,conversationId,commandText,businessData);
+      if(resolvedMenuAction?.handoff)await recordAiHandoff(pool,workspaceId,conversationId,"instagram",DEFAULT_WORKERS_AI_MODEL,"مشتری از منوی ربات درخواست صحبت با پشتیبانی انسانی کرد.");
       const ai={rows:aiSettings?[aiSettings]:[]};
       const aiEntitlement=channelEntitlement;
       let answer=resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||businessFactReply?.answer||menuReply?.answer||"";
@@ -4921,6 +4939,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const normalizedIncoming=normalizeBookingText(message.text);
   const resolvedMenuAction=resolveBusinessMenuAction(businessData,message.text);
+  if(resolvedMenuAction?.handoff)await recordAiHandoff(pool,workspaceId,conversationId,channel,DEFAULT_WORKERS_AI_MODEL,"مشتری از منوی ربات درخواست صحبت با پشتیبانی انسانی کرد.");
   const commandText=resolvedMenuAction?.commandText||message.text;
   const isMainMenuCommand=/^(?:\/start(?:@[a-z0-9_]+)?(?:\s+.*)?|start|منوی اصلی|🏠 منوی اصلی|خانه|شروع)$/i.test(normalizedIncoming);
   const visitorStorefrontUrl=businessData?.storefrontUrl?new URL(businessData.storefrontUrl):null;
@@ -5078,6 +5097,17 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(message.callbackQueryId){
       const callbackBase=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
       await fetch(callbackBase+credential.token+"/answerCallbackQuery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callback_query_id:message.callbackQueryId})}).catch(()=>undefined);
+    }
+    if(sentData.ok&&sentData.result&&resolvedMenuAction?.linkUrl){
+      try{
+        const linkLabel=String(resolvedMenuAction.linkLabel||"🔗 باز کردن لینک"),linkUrl=String(resolvedMenuAction.linkUrl);
+        if(channel==="rubika"){
+          await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),text:linkLabel,inline_keypad:{rows:[{buttons:[{type:"Link",button_text:linkLabel,button_link:linkUrl}]}]}})});
+        }else{
+          const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
+          await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:linkLabel,reply_markup:{inline_keyboard:[[{text:linkLabel,url:linkUrl}]]}})});
+        }
+      }catch(error){console.error("Menu link button delivery failed",{channel,error:error instanceof Error?error.message:String(error)});}
     }
     if(sentData.ok&&sentData.result&&isMainMenuCommand&&visitorStorefrontUrl){
       try{

@@ -78,3 +78,39 @@ test("query optimizations stay in place", () => {
   assert.ok(src.includes("crmSyncAt"), "CRM sync gated");
   assert.ok(!src.includes("text_body,500"), "last message previews capped at 140");
 });
+
+import { buildIndustryMenuTemplate, normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl, MENU_TEMPLATE_INDUSTRIES } from "../src/lib/menu-templates.ts";
+import { isMenuActionType } from "../src/lib/menu-actions.ts";
+
+test("industry menu templates cover all industries with valid actions", () => {
+  let n = 0;
+  for (const t of MENU_TEMPLATE_INDUSTRIES) {
+    const items = buildIndustryMenuTemplate(t.value, () => "id" + (++n));
+    assert.ok(items.length >= 5, t.value);
+    assert.ok(items.every(i => isMenuActionType(i.actionType)), t.value);
+    assert.ok(items.some(i => i.actionType === "human_support"), t.value);
+    assert.equal(new Set(items.map(i => i.title)).size, items.length, t.value);
+    assert.deepEqual(items.map(i => i.sortOrder), items.map((_, i) => i));
+  }
+  assert.ok(buildIndustryMenuTemplate("beauty", () => "x").some(i => i.actionType === "booking"));
+  assert.ok(buildIndustryMenuTemplate("unknown", () => "x").length >= 5);
+});
+
+test("menu link/phone/location normalization rejects unsafe values", () => {
+  assert.equal(normalizeMenuUrl("instagram.com/page"), "https://instagram.com/page");
+  assert.equal(normalizeMenuUrl("javascript:alert(1)"), "");
+  assert.equal(normalizeMenuUrl("not a url"), "");
+  assert.equal(normalizeMenuPhone("۰۹۱۲ ۳۴۵ ۶۷۸۹"), "09123456789");
+  assert.equal(normalizeMenuPhone("123"), "");
+  assert.match(menuLocationUrl("تهران، خیابان ولیعصر"), /google\.com\/maps/);
+  assert.equal(menuLocationUrl("https://maps.example.com/x"), "https://maps.example.com/x");
+});
+
+test("worker resolves new menu actions with handoff and link button", () => {
+  const src = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  for (const a of ['actionType==="url"', 'actionType==="phone"', 'actionType==="location"', 'actionType==="human_support"'])
+    assert.ok(src.includes(a), a);
+  assert.ok(src.includes("resolvedMenuAction?.handoff"));
+  assert.ok(src.includes("resolvedMenuAction?.linkUrl"));
+  assert.ok(src.includes("actionValue:text(x?.actionValue,500)"));
+});
