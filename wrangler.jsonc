@@ -27,6 +27,8 @@
     ],
     "not_found_handling": "single-page-application"
   },
+  // Fallback only: when the DATABASE_URL Worker secret is set, the Worker
+  // connects directly to Neon and this binding is unused (safe to remove).
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",

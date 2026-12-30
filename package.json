@@ -23,6 +23,7 @@
     "test:unit": "node --test tests/unit.test.mjs"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@radix-ui/react-switch": "^1.2.6",
     "better-auth": "1.7.29",
     "lucide-react": "^0.468.0",
@@ -32,14 +33,14 @@
     "three": "^0.182.0"
   },
   "devDependencies": {
+    "@types/node": "^22.15.30",
     "@types/pg": "^8.15.5",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
+    "@types/three": "^0.182.0",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "~5.7.2",
     "vite": "^6.0.7",
-    "@types/node": "^22.15.30",
-    "wrangler": "^4.135.0",
-    "@types/three": "^0.182.0"
+    "wrangler": "^4.135.0"
   }
 }
