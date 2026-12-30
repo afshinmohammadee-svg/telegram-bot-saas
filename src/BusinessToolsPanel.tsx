@@ -4,6 +4,7 @@ import {ArrowLeft,BookOpen,CalendarClock,Clock3,Contact,Plus,Save,Trash2,Package
 import IndustryModulesPanel from "./IndustryModulesPanel";
 import {PanelError,PanelLoading} from "./PanelStates";
 import {MENU_ACTION_OPTIONS} from "./lib/menu-actions";
+import {uploadWorkspaceImage} from "./lib/image-upload";
 import JalaliDatePicker from "./components/JalaliDatePicker";
 
 type MenuItem={id:string,title:string,description:string,parent:string,parentId?:string,actionType:string,sourceType?:string,sourceId?:string,titleOverride?:boolean,icon?:string,sortOrder?:number,enabled:boolean};
@@ -142,14 +143,14 @@ async function optimizeCatalogImage(file:File):Promise<string>{
   context.drawImage(source,0,0,canvas.width,canvas.height);
   for(let quality=.82;quality>=.28;quality-=.08){
    const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error("تبدیل تصویر ناموفق بود.")),"image/jpeg",quality));
-   if(blob.size<=100*1024)return await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("خواندن تصویر ناموفق بود."));reader.readAsDataURL(blob)});
+   if(blob.size<=100*1024)return uploadWorkspaceImage(await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("خواندن تصویر ناموفق بود."));reader.readAsDataURL(blob)}));
   }
   const smaller=document.createElement("canvas");smaller.width=Math.max(1,Math.round(canvas.width*.72));smaller.height=Math.max(1,Math.round(canvas.height*.72));
   const smallerContext=smaller.getContext("2d");if(!smallerContext)throw new Error("فشرده‌سازی تصویر انجام نشد.");
   smallerContext.drawImage(canvas,0,0,smaller.width,smaller.height);
   const blob=await new Promise<Blob>((resolve,reject)=>smaller.toBlob(value=>value?resolve(value):reject(new Error("تبدیل تصویر ناموفق بود.")),"image/jpeg",.45));
   if(blob.size>100*1024)throw new Error("این تصویر با کیفیت مناسب زیر ۱۰۰ کیلوبایت فشرده نشد؛ تصویر ساده‌تری انتخاب کن.");
-  return await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("خواندن تصویر ناموفق بود."));reader.readAsDataURL(blob)});
+  return uploadWorkspaceImage(await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("خواندن تصویر ناموفق بود."));reader.readAsDataURL(blob)}));
  }finally{source.close()}
 }
 export function BusinessToolsPanel({initialTab="overview",isSalon=false,salonSettingsOnly=false}:{initialTab?:string,isSalon?:boolean,salonSettingsOnly?:boolean}){
