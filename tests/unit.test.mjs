@@ -114,3 +114,24 @@ test("worker resolves new menu actions with handoff and link button", () => {
   assert.ok(src.includes("resolvedMenuAction?.linkUrl"));
   assert.ok(src.includes("actionValue:text(x?.actionValue,500)"));
 });
+
+import { mergeBusinessDataSection, sectionKeys, businessDataVersion, newBase64Images } from "../worker/business-data-sections.ts";
+
+test("business-data section merge touches only its keys", () => {
+  const existing = { menuItems: [1], catalogItems: [2], knowledgeItems: [3], booking: { a: 1 } };
+  const merged = mergeBusinessDataSection(existing, { menuItems: [9], catalogItems: [8] }, "menu");
+  assert.deepEqual(merged.menuItems, [9]);
+  assert.deepEqual(merged.catalogItems, [2]);
+  assert.deepEqual(merged.knowledgeItems, [3]);
+  assert.equal(sectionKeys("nope"), null);
+  assert.equal(businessDataVersion({ _version: 7 }), 7);
+  assert.equal(businessDataVersion({}), 0);
+});
+
+test("new base64 images rejected, legacy kept", () => {
+  const legacy = "data:image/jpeg;base64,AAAA";
+  const existing = { catalogItems: [{ image: legacy }] };
+  assert.deepEqual(newBase64Images(existing, { catalogItems: [{ image: legacy }] }), []);
+  assert.equal(newBase64Images(existing, { botBanner: "data:image/png;base64,BBBB" }).length, 1);
+  assert.deepEqual(newBase64Images(existing, { catalogItems: [{ image: "/api/workspace-images/123e4567-e89b-12d3-a456-426614174000" }] }), []);
+});
