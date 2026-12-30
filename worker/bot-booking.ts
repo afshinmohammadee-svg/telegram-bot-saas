@@ -208,3 +208,21 @@ export async function availableBusinessSlots(pool:Pool,workspaceId:string,data:a
   return rows.sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).slice(0,Math.max(1,Math.min(200,Number(maxResults)||12)));
 }
 
+
+// Day picker: only days that actually have a free slot, scanning up to
+// 14 days ahead. Closed/full days are hidden instead of shown then rejected.
+export async function availableBookingDates(pool:Pool,workspaceId:string,data:any,service:any,publicScope=false,resourceId=""){
+  const tz=bookingTimezone(data),today=localDateInZone(new Date(),tz);
+  const advance=Math.max(1,Math.min(14,Number(data?.booking?.advanceDays)||14));
+  const scanData={...data,booking:{...(data?.booking||{}),advanceDays:advance}};
+  const slots=await availableBusinessSlots(pool,workspaceId,scanData,service,undefined,publicScope,200);
+  const dates:{iso:string;label:string}[]=[];const seen=new Set<string>();
+  for(const slot of slots){
+    if(resourceId&&!(slot.resourceIds||[]).map(String).includes(String(resourceId)))continue;
+    if(seen.has(slot.iso))continue;
+    seen.add(slot.iso);
+    dates.push({iso:slot.iso,label:bookingDateLabel(slot.iso,today)});
+    if(dates.length>=7)break;
+  }
+  return dates;
+}

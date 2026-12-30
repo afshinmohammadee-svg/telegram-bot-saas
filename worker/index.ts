@@ -6,7 +6,7 @@ import { isMenuActionType } from "../src/lib/menu-actions";
 import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/lib/menu-templates";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates } from "./bot-booking";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus } from "./central-management";
 
 interface Env {
@@ -3893,9 +3893,9 @@ async function loadVerifiedPhone(pool:Pool,conversationId:string){
   const r=await pool.query("SELECT metadata->>'verifiedPhone' AS phone FROM public.channel_conversations WHERE id=$1",[conversationId]);
   return normalizeIranMobile(String(r.rows[0]?.phone||""));
 }
-function bookingDateOptions(data:any){
-  const tz=bookingTimezone(data),today=localDateInZone(new Date(),tz),advance=Math.max(1,Math.min(14,Number(data?.booking?.advanceDays)||14));
-  return Array.from({length:Math.min(7,advance+1)},(_,i)=>{const iso=addIsoDays(today,i);return {iso,label:bookingDateLabel(iso,today)}});
+// Only days with a free slot in the next 14 days; closed/full days hidden.
+async function bookingDateOptions(pool:Pool,workspaceId:string,data:any,service:any,resourceId=""){
+  return availableBookingDates(pool,workspaceId,data,service,false,resourceId);
 }
 async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId:string,channelAccountId:string,channel:"telegram"|"instagram"|"bale"|"rubika",externalCustomerId:string,customerName:string,text:string,data:any,env:Env,storefrontUrl:string="",contact?:{phone:string;invalid:boolean}){
   const normalized=normalizeBookingText(text);
@@ -3955,22 +3955,31 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     const resources=Array.from(new Map((groups[0]||[]).map((r:any)=>[String(r.id),r])).values());
     flow={stage:resources.length>1?"resource":"date",serviceId:String(selected.id||selected.name),serviceName:selected.name,service:selected,resourceOptions:resources.map((r:any)=>({id:String(r.id),name:String(r.name)}))};
     if(resources.length>1){await saveBookingFlow(pool,conversationId,flow);return {answer:"برای «"+selected.name+"» کدام گزینه را ترجیح می‌دهی؟",options:[...resources.slice(0,10).map((r:any)=>String(r.name)),"↩️ بازگشت","🏠 منوی اصلی"]};}
-    flow.dates=bookingDateOptions(data);await saveBookingFlow(pool,conversationId,flow);
-    return {answer:"برای «"+selected.name+"» کدام روز را می‌خواهی؟",options:[...flow.dates.map((d:any)=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]};
+    flow.dates=await bookingDateOptions(pool,workspaceId,data,selected);
+    if(!flow.dates.length){await saveBookingFlow(pool,conversationId,null);return {answer:"در ۱۴ روز آینده برای «"+selected.name+"» زمان آزادی نیست. برای هماهنگی با مجموعه تماس بگیر.",options:["تماس با ما","🏠 منوی اصلی"]};}
+    await saveBookingFlow(pool,conversationId,flow);
+    return {answer:"برای «"+selected.name+"» کدام روز را می‌خواهی؟ (فقط روزهای دارای نوبت آزاد)",options:[...flow.dates.map((d:any)=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]};
   }
   if(flow.stage==="resource"){
     const chosen=(flow.resourceOptions||[]).find((r:any)=>normalizeBookingText(r.name)===normalized);
     if(!chosen)return {answer:"یکی از گزینه‌ها را انتخاب کن:",options:(flow.resourceOptions||[]).map((r:any)=>r.name)};
-    flow={...flow,stage:"date",resourceId:chosen.id,resourceName:chosen.name,dates:bookingDateOptions(data)};
+    const dates=await bookingDateOptions(pool,workspaceId,data,flow.service,chosen.id);
+    if(!dates.length){await saveBookingFlow(pool,conversationId,null);return {answer:"در ۱۴ روز آینده برای این گزینه زمان آزادی نیست. برای هماهنگی با مجموعه تماس بگیر.",options:["تماس با ما","🏠 منوی اصلی"]};}
+    flow={...flow,stage:"date",resourceId:chosen.id,resourceName:chosen.name,dates};
     await saveBookingFlow(pool,conversationId,flow);
-    return {answer:"کدام روز را می‌خواهی؟",options:[...flow.dates.map((d:any)=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]};
+    return {answer:"کدام روز را می‌خواهی؟ (فقط روزهای دارای نوبت آزاد)",options:[...flow.dates.map((d:any)=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]};
   }
   if(flow.stage==="date"){
     const chosen=(flow.dates||[]).find((d:any)=>normalizeBookingText(d.label)===normalized);
     if(!chosen)return {answer:"یکی از روزها را انتخاب کن:",options:(flow.dates||[]).map((d:any)=>d.label)};
     let slots=await availableBusinessSlots(pool,workspaceId,data,flow.service,chosen.iso,false,48);
     if(flow.resourceId)slots=slots.filter((x:any)=>(x.resourceIds||[]).map(String).includes(String(flow.resourceId)));
-    if(!slots.length)return {answer:"در این روز زمان آزادی نیست. روز دیگری انتخاب کن:",options:[...(flow.dates||[]).map((d:any)=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]};
+    if(!slots.length){
+      const dates=await bookingDateOptions(pool,workspaceId,data,flow.service,flow.resourceId||"");
+      if(!dates.length){await saveBookingFlow(pool,conversationId,null);return {answer:"در ۱۴ روز آینده زمان آزادی نیست. برای هماهنگی با مجموعه تماس بگیر.",options:["تماس با ما","🏠 منوی اصلی"]};}
+      flow={...flow,dates};await saveBookingFlow(pool,conversationId,flow);
+      return {answer:"این روز دیگر زمان آزاد ندارد. یکی از روزهای دارای نوبت را انتخاب کن:",options:[...dates.map((d:any)=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]};
+    }
     flow={...flow,stage:"slot",dateIso:chosen.iso,slots:slots.slice(0,12)};
     await saveBookingFlow(pool,conversationId,flow);
     return {answer:"زمان‌های آزاد "+chosen.label+" برای «"+flow.serviceName+"»"+(flow.resourceName?" با "+flow.resourceName:"")+":",options:[...flow.slots.map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]};
@@ -4062,7 +4071,12 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       if(flow.depositRequired){await saveBookingFlow(pool,conversationId,{stage:"deposit_ref",reservationId:flow.reservationId});return {answer:"درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(data,flow.depositAmountMinor),options:["بعداً","رزروهای من","🏠 منوی اصلی"]};}
       await saveBookingFlow(pool,conversationId,null);
       return {answer:"درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:["رزرو","رزروهای من","🏠 منوی اصلی"]};
-    }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
+    }catch(error){
+      try{await client.query("ROLLBACK")}catch{}
+      console.error("Bot reservation insert failed",error);
+      await saveBookingFlow(pool,conversationId,{...flow,stage:"confirm"});
+      return {answer:"ثبت رزرو انجام نشد؛ ممکن است این زمان همین الان پر شده باشد. برای تلاش دوباره «بله» و برای بازگشت «🏠 منوی اصلی» را بزن.",options:["بله","خیر","🏠 منوی اصلی"]};
+    }finally{client.release()}
   }
   await saveBookingFlow(pool,conversationId,null);
   return {answer:"برای شروع دوباره، پیام «رزرو» را بفرست.",options:[]};
