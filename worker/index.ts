@@ -446,12 +446,13 @@ async function publicPlansApi(pool:Pool){
   return json({plans:result.rows});
 }
 
-async function adminDbMetricsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,db:NonNullable<Env["DB_METRICS"]>){
+async function adminDbMetricsApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool,db?:Env["DB_METRICS"]){
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   // Better Auth's admin plugin places the persisted user role on the verified session.
   // Reuse it instead of spending another Hyperdrive transaction just to authorize metrics.
   if(session.user.role!=="super_admin")return json({error:"دسترسی به این بخش مجاز نیست."},403);
+  if(!db)return json({error:"ذخیره‌ساز شمارنده‌ها در این محیط پیکربندی نشده است."},503);
   const requested=Number(new URL(request.url).searchParams.get("hours")||24);
   const hours=[1,6,24,168,720].includes(requested)?requested:24;
   const fromMinute=Math.floor((Date.now()-hours*60*60*1000)/60000);
@@ -5649,7 +5650,6 @@ export default {
         return await publicPlansApi(pool);
       }
       if (url.pathname === "/api/admin/db-metrics" && request.method === "GET") {
-        if(!env.DB_METRICS)return json({error:"ذخیره‌ساز شمارنده‌ها در این محیط پیکربندی نشده است."},503);
         const {auth,pool}=runtime();
         return await adminDbMetricsApi(request,auth,pool,env.DB_METRICS);
       }
