@@ -7,6 +7,7 @@ const SuperAdminPanel=lazy(()=>import("./SuperAdminPanel"));
 const CustomerPortalPage=lazy(()=>import("./CustomerPortalPage"));
 const PublicStorefrontPage=lazy(()=>import("./PublicStorefrontPage"));
 const LandingPage=lazy(()=>import("./LandingPage"));
+const themedLoading=<div className="auth-screen" dir="rtl" style={{background:"var(--portal-bg)",color:"var(--portal-text)"}}><div className="auth-card auth-card-vivid auth-role-loading"><Bot/><p>در حال ورود به فضای کاری…</p><span className="auth-loading-bar"/></div></div>;
 type AuthUser={id:string;name:string;email:string;role?:string};
 export default function AuthGate(){
  const {data:session,isPending,refetch}=authClient.useSession();
@@ -14,6 +15,7 @@ export default function AuthGate(){
  const [name,setName]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");
  const [error,setError]=useState("");const [success,setSuccess]=useState("");const [busy,setBusy]=useState(false);const [showPassword,setShowPassword]=useState(false);
  const user=session?.user as AuthUser|undefined;
+ useEffect(()=>{void import("./App")},[]);
  const [databaseRole,setDatabaseRole]=useState<string|undefined>(undefined);const [roleLoading,setRoleLoading]=useState(false);
  useEffect(()=>{let alive=true;if(!user){setDatabaseRole(undefined);setRoleLoading(false);return()=>{alive=false}}setRoleLoading(true);fetch("/api/account",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>{if(alive&&d?.role)setDatabaseRole(d.role)}).catch(()=>{}).finally(()=>{if(alive)setRoleLoading(false)});return()=>{alive=false}},[user?.id]);
  async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError("");setSuccess("");
@@ -60,7 +62,7 @@ export default function AuthGate(){
   <div className="auth-secure"><ShieldCheck size={16}/>{mode==="signup"?"سه روز رایگان · بدون نیاز به کارت بانکی":"ورود امن به فضای کاری"}</div>
   <button type="button" className="auth-mode-toggle" onClick={()=>{setMode(mode==="signup"?"login":"signup");setError("");setSuccess("")}}>{mode==="signup"?"قبلاً حساب ساختی؟ ورود":"حساب نداری؟ ثبت‌نام رایگان"}</button>
  </form></div>;
- if(roleLoading&&!databaseRole&&!user.role)return <div className="auth-screen" dir="rtl"><div className="auth-card auth-card-vivid auth-card-enter auth-role-loading"><Bot/><p>در حال بررسی سطح دسترسی…</p><span className="auth-loading-bar"/></div></div>;
+ if(busy||(roleLoading&&!databaseRole&&!user.role))return themedLoading;
  if((databaseRole??user.role)==="super_admin")return <Suspense fallback={null}><SuperAdminPanel user={{...user,role:"super_admin"}} onSignOut={signOut}/></Suspense>;
- return <Suspense fallback={null}><App user={user} onSignOut={signOut}/></Suspense>;
+ return <Suspense fallback={themedLoading}><App user={user} onSignOut={signOut}/></Suspense>;
 }
