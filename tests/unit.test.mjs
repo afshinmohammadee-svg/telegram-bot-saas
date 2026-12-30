@@ -163,3 +163,26 @@ test("in-bot booking and contact button wired in both bots", () => {
   assert.ok(central.includes("request_contact:true"));
   assert.ok(!central.includes("برای مشاهده زمان‌های آزاد و ثبت نوبت"));
 });
+
+import { availableBookingDates, bookingDayName } from "../worker/bot-booking.ts";
+
+test("day picker hides closed/full days, scans 14 days", async () => {
+  const pool = { query: async () => ({ rows: [] }) };
+  const days = ["شنبه","یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه"];
+  const data = {
+    businessInfo: { timezone: "Asia/Tehran" },
+    hours: days.map(day => ({ day, enabled: day === "جمعه", open: "09:00", close: "17:00" })),
+    booking: { enabled: true, slotMinutes: 30, advanceDays: 14, resources: [], exceptions: [] },
+  };
+  const dates = await availableBookingDates(pool, "ws", data, { id: "s1", name: "کوتاهی مو", duration: "30" }, true);
+  assert.ok(dates.length >= 1 && dates.length <= 3);
+  for (const d of dates) assert.equal(bookingDayName(d.iso), "جمعه");
+});
+
+test("central booking never goes silent on confirm", () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  assert.ok(central.includes("handlePublicBotMessageInner"));
+  assert.ok(central.includes("Public bot reservation insert failed"));
+  assert.ok(central.includes("availableBookingDates(pool,workspaceId,data,selected,true)"));
+  assert.ok(central.includes("retrying without keyboard"));
+});
