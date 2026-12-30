@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { createDbPool } from "./db-connection";
+import { sectionKeys, mergeBusinessDataSection, businessDataVersion, newBase64Images } from "./business-data-sections";
 import { createAuth } from "../src/lib/auth-core";
 import { isMenuActionType } from "../src/lib/menu-actions";
 import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/lib/menu-templates";
@@ -1187,6 +1188,7 @@ function normalizeBusinessData(input:unknown){
   const text=(v:unknown,max=1200)=>typeof v==="string"?v.trim().slice(0,max):"";
   const list=(v:unknown,max:number)=>Array.isArray(v)?v.slice(0,max):[];
   return {
+    _version:businessDataVersion(value),
     botBanner:isStoredImageRef(value.botBanner)?value.botBanner:"",catalogCategoriesManaged:value.catalogCategoriesManaged===true,
      serviceDefaultsSeeded:value.serviceDefaultsSeeded===true,
     menuItems:list(value.menuItems,100).map((x:any,index:number)=>({id:text(x?.id,40),title:text(x?.title,64),description:text(x?.description,1000),parent:text(x?.parent,64),parentId:text(x?.parentId,40),actionType:isMenuActionType(x?.actionType)?String(x.actionType):"custom_message",sourceType:text(x?.sourceType,40),sourceId:text(x?.sourceId,80),actionValue:text(x?.actionValue,500),titleOverride:typeof x?.titleOverride==="boolean"?x.titleOverride:x?.actionType==="catalog_category",icon:text(x?.icon,16),sortOrder:Number.isFinite(Number(x?.sortOrder))?Math.max(0,Math.min(10000,Number(x.sortOrder))):index,enabled:x?.enabled!==false})),
@@ -2927,21 +2929,31 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
     const isTester=row.plan_code==="tester";
     const maxMenus=isTester?2147483647:(Number.isFinite(Number(limits.max_menus))?Math.floor(Number(limits.max_menus)):Number(row.max_menus||0));
     const canEditMenus=isTester||row.features?.menuBuilder===true;
-    return json({hasBot,businessData,canManage:workspace.owner,canEditMenus,maxMenus});
+    return json({hasBot,businessData,version:businessDataVersion(businessData),canManage:workspace.owner,canEditMenus,maxMenus});
   }
   if(request.method!=="PUT")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
   if(!workspace.owner)return json({error:"فقط مدیر اصلی می‌تواند اطلاعات کسب‌وکار را ویرایش کند."},403);
   let body:Record<string,unknown>;
   try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
-  const rawData=body.businessData&&typeof body.businessData==="object"&&!Array.isArray(body.businessData)?body.businessData as Record<string,unknown>:{};
-  const data=normalizeBusinessData(rawData);
+  const section=typeof body.section==="string"?body.section:"";
+  if(section&&!sectionKeys(section))return json({error:"بخش اطلاعات معتبر نیست."},400);
+  const rawData=(section?(body.data&&typeof body.data==="object"&&!Array.isArray(body.data)?body.data:{}):(body.businessData&&typeof body.businessData==="object"&&!Array.isArray(body.businessData)?body.businessData:{})) as Record<string,unknown>;
+  const existingRow=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+  const existingRaw=existingRow.rows[0]?.business_data||{};
+  const existingNormalized=normalizeBusinessData(existingRaw);
+  if(body.baseVersion!==undefined&&Number(body.baseVersion)!==businessDataVersion(existingRaw)){
+    return json({error:"اطلاعات در جای دیگری تغییر کرده است؛ صفحه را تازه کن و دوباره ذخیره کن.",code:"VERSION_CONFLICT",version:businessDataVersion(existingRaw)},409);
+  }
+  if(newBase64Images(existingNormalized,rawData).length){
+    return json({error:"عکس جدید را از بخش آپلود تصویر اضافه کن؛ ذخیره عکس به‌صورت base64 دیگر پشتیبانی نمی‌شود.",code:"BASE64_IMAGE_REJECTED"},400);
+  }
+  const mergedRaw=section?mergeBusinessDataSection(existingNormalized,rawData as Record<string,any>,section):rawData;
+  const data=normalizeBusinessData(mergedRaw);
   data.catalogItems=data.catalogItems.map((item:any)=>{if(item.type!=="service")return item;const match=normalizeBookingText(item.duration).match(/[0-9]+/);return {...item,duration:match?.[0]||""};});
   const invalidService=data.catalogItems.find((item:any)=>item.type==="service"&&(!Number.isInteger(Number(item.duration))||Number(item.duration)<5||Number(item.duration)>480));
   if(invalidService)return json({error:"مدت هر خدمت باید عددی بین ۵ تا ۴۸۰ دقیقه باشد."},400);
-  const existing=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
-  const existingData=existing.rows[0]?.business_data||{};
-  const previousMenus=normalizeBusinessData(existingData).menuItems;
-  if(!Array.isArray(rawData.menuItems))data.menuItems=previousMenus;
+  const previousMenus=existingNormalized.menuItems;
+  if(!section&&!Array.isArray((rawData as any).menuItems))data.menuItems=previousMenus;
   const menuChanged=JSON.stringify(previousMenus)!==JSON.stringify(data.menuItems);
   if(menuChanged){
     const menuTreeError=validateBusinessMenuTree(data.menuItems);if(menuTreeError)return json({error:menuTreeError},400);
@@ -2954,6 +2966,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
       return json({error:"سهمیه تعداد منو در پلن فعلی تکمیل شده است."},403);
     }
   }
+  data._version=businessDataVersion(existingRaw)+1;
   const serialized=JSON.stringify(data);
   const imageTooLarge=(value:any)=>typeof value==="string"&&value.startsWith("data:image/")&&((value.split(",")[1]?.length||0)*3/4)>102400;
   if((data.catalogItems||[]).some((item:any)=>imageTooLarge(item.image))||(data.catalogCategories||[]).some((category:any)=>imageTooLarge(category.image))||imageTooLarge(data.botBanner))return json({error:"حجم هر تصویر نباید بیشتر از ۱۰۰ کیلوبایت باشد."},413);
@@ -2961,7 +2974,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const saved=await pool.query(`UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),workspace_id=$2,updated_at=now()
     WHERE workspace_id=$2 RETURNING id`,[serialized,workspaceId]);
   if(!saved.rowCount)return json({error:"ابتدا از بخش «دستیار من» یک دستیار بساز."},404);
-  return json({success:true,message:"اطلاعات کسب‌وکار ذخیره شد و به هوش مصنوعی متصل شد."});
+  return json({success:true,section:section||"all",version:data._version,message:"اطلاعات کسب‌وکار ذخیره شد و به هوش مصنوعی متصل شد."});
 }
 async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl="",entitlement:WorkspaceEntitlement|null){
   // Fetch the bot, workspace slug, and matching vertical profile in one round trip.
