@@ -11,7 +11,7 @@ const pool = globalForPool.botPool ?? new Pool({
   max: 5,
   idleTimeoutMillis: 10_000,
   connectionTimeoutMillis: 10_000,
-  ssl: connectionString.includes("sslmode=require") ? { rejectUnauthorized: false } : undefined,
+  ssl: connectionString.includes("sslmode=require") ? { rejectUnauthorized: true } : undefined,
 });
 if (process.env.NODE_ENV !== "production") globalForPool.botPool = pool;
 
