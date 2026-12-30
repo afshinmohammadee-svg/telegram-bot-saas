@@ -317,3 +317,29 @@ test("reservation lifecycle: notify all sources, source label, my bookings, depo
   assert.ok(pub.includes("receiptImage"), "public receipt upload");
   assert.ok(mig.includes("deposit_receipt_file_id") && mig.includes("source"), "migration 0050");
 });
+
+test("deposit code submission: flow-less capture, definer transition, distinct labels", async () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const booking = readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
+  const mig = readFileSync(new URL("../db/migrations/0051_submit_deposit_receipt.sql", import.meta.url), "utf8");
+  const { extractDepositReference, DEPOSIT_STATUS_LABELS } = await import("../worker/bot-booking.ts");
+  assert.equal(extractDepositReference("123456789"), "123456789");
+  assert.equal(extractDepositReference("کد پیگیری: 987654"), "987654");
+  assert.equal(extractDepositReference("سلام وقت بخیر"), null);
+  assert.equal(DEPOSIT_STATUS_LABELS.pending, "در انتظار پرداخت بیعانه");
+  assert.equal(DEPOSIT_STATUS_LABELS.submitted, "در انتظار بررسی بیعانه");
+  assert.ok(booking.includes("app_submit_deposit_receipt"), "definer submit");
+  assert.ok(booking.includes("update_matched_0_rows"), "0-row logging");
+  assert.ok(central.includes("central-flowless-code"), "central flow-less code");
+  assert.ok(central.includes('savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:String(pendingDepositRow.id)})'), "central my-bookings re-arms flow");
+  assert.ok(index.includes("dedicated-flowless-code"), "dedicated flow-less code");
+  assert.ok(central.includes("وضعیت نوبت: در انتظار بررسی بیعانه"), "customer confirmation central");
+  assert.ok(index.includes("وضعیت نوبت: در انتظار بررسی بیعانه"), "customer confirmation dedicated");
+  assert.ok(panel.includes('r.deposit_status==="submitted"?"در انتظار بررسی بیعانه"'), "panel distinct label");
+  assert.ok(panel.includes("کد پیگیری پرداخت"), "panel shows code");
+  assert.ok(mig.includes("SECURITY DEFINER") && mig.includes("deposit_status = 'submitted'"), "migration 0051");
+  assert.ok(mig.includes("verified_phone = r.customer_phone"), "central ownership check");
+  assert.ok(mig.includes("webhook_secret_hash"), "dedicated ownership check");
+});
