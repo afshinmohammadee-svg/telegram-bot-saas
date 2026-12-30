@@ -112,6 +112,7 @@ assert.equal(configured.status, 200, "Could not configure temporary Preview book
 let primaryReservationId = "";
 let multiReservationId = "";
 let depositReservationId = "";
+let percentageReservationId = "";
 let testFailure = null;
 try {
   const slug = ownerWorkspace.slug;
@@ -286,6 +287,52 @@ try {
   assert.equal(reviewed.body.reservation?.status, "confirmed", "Approved deposit-mode booking must become confirmed.");
   assert.ok(reviewed.body.reservation?.deposit_reviewed_at, "Deposit review timestamp must be recorded.");
 
+  // Percentage-deposit acceptance: 20% of the 250,000 toman service is 500,000 rial.
+  const percentageData = structuredClone(depositTestData);
+  percentageData.booking.deposit = { ...percentageData.booking.deposit, method: "percentage", amount: "20", unit: "تومان" };
+  const configuredPercentage = await ownerApi("/api/business-data", { method: "PUT", body: { businessData: percentageData } });
+  assert.equal(configuredPercentage.status, 200, "Could not configure percentage deposit: " + JSON.stringify(configuredPercentage.body));
+  const percentageDate = localDatePlusDays(5);
+  const percentageSlots = await api(`/api/storefront?slug=${encodeURIComponent(slug)}&action=slots&itemId=qa-haircut&date=${percentageDate}`);
+  assert.equal(percentageSlots.status, 200, "Percentage-deposit availability lookup failed: " + JSON.stringify(percentageSlots.body));
+  assert.ok(percentageSlots.body.slots?.length, "Percentage-deposit test requires an available slot.");
+  const percentageBooking = await api("/api/storefront", { method: "POST", body: JSON.stringify({
+    slug, requestType: "appointment", itemId: "qa-haircut", preferredAt: percentageSlots.body.slots[0].startsAt,
+    note: "QA percentage deposit; notifications suppressed.",
+  }) });
+  assert.equal(percentageBooking.status, 201, "Percentage-deposit booking must be created: " + JSON.stringify(percentageBooking.body));
+  percentageReservationId = percentageBooking.body.reservation?.id || "";
+  assert.ok(percentageReservationId, "Percentage-deposit reservation id is missing.");
+  assert.equal(Number(percentageBooking.body.reservation.deposit_amount_minor), 500000, "20% deposit must be calculated correctly in rial minor units.");
+  assert.equal(percentageBooking.body.reservation.deposit_status, "pending", "Percentage deposit must start pending.");
+
+  // Phone block must reject OTP and booking; unblock must restore the customer path.
+  const blockedPhone = phone;
+  const blockResponse = await ownerApi("/api/business-reservations", { method: "POST", body: {
+    action: "block_phone", phone: blockedPhone, reason: "Automated Preview QA block", days: 1,
+  } });
+  assert.equal(blockResponse.status, 200, "Owner could not block the synthetic customer phone: " + JSON.stringify(blockResponse.body));
+  const blockedOtp = await fetch(new URL("/api/storefront", base), {
+    method: "POST", headers: otpHeaders,
+    body: JSON.stringify({ action: "send_otp", slug, customerName, customerPhone: blockedPhone }),
+    signal: AbortSignal.timeout(60000),
+  });
+  const blockedOtpBody = await blockedOtp.json().catch(() => ({}));
+  assert.equal(blockedOtp.status, 403, "Blocked customer must not receive OTP: " + JSON.stringify(blockedOtpBody));
+  const unblockResponse = await ownerApi("/api/business-reservations", { method: "POST", body: {
+    action: "unblock_phone", phone: blockedPhone,
+  } });
+  assert.equal(unblockResponse.status, 200, "Owner could not unblock the synthetic customer phone: " + JSON.stringify(unblockResponse.body));
+  assert.equal(unblockResponse.body.unblocked, true, "Unblock action must deactivate the active block.");
+  const restoredOtp = await fetch(new URL("/api/storefront", base), {
+    method: "POST", headers: otpHeaders,
+    body: JSON.stringify({ action: "send_otp", slug, customerName, customerPhone: blockedPhone }),
+    signal: AbortSignal.timeout(60000),
+  });
+  const restoredOtpBody = await restoredOtp.json().catch(() => ({}));
+  assert.equal(restoredOtp.status, 200, "Unblocked customer must regain OTP access: " + JSON.stringify(restoredOtpBody));
+  assert.equal(restoredOtpBody.previewOnly, true, "Unblocked OTP must remain Preview-only.");
+
   const refreshedResponse = await api(`/api/storefront?slug=${encodeURIComponent(slug)}`);
   const refreshed = refreshedResponse.body;
   assert.equal(refreshedResponse.status, 200, "Public customer page must reload after booking.");
@@ -299,14 +346,14 @@ try {
     result: "passed", workspace: ownerWorkspace.name, template: page.business.templateKey,
     service: service.name, date, selectedSlot: selected.startsAt,
     bookingStatus: first.reservation.status, duplicateBookingStatus: duplicateResponse.status,
-    multiService: "passed", depositReview: "passed", customerHistory: "visible",
+    multiService: "passed", fixedDepositReview: "passed", percentageDeposit: "passed", phoneBlockUnblock: "passed", customerHistory: "visible",
     smsSent: false, externalNotifications: false,
   }, null, 2));
 } catch (error) {
   testFailure = error;
 } finally {
   const cleanupErrors = [];
-  for (const id of [multiReservationId, depositReservationId, primaryReservationId]) {
+  for (const id of [percentageReservationId, multiReservationId, depositReservationId, primaryReservationId]) {
     if (!id) continue;
     try {
       const cancelled = await ownerApi("/api/business-reservations", { method: "PUT", body: { id, status: "cancelled" } });
