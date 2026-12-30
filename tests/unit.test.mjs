@@ -299,3 +299,21 @@ test("save toast is centered, above bottom nav, auto-dismisses; no inline save m
   // Save bar clears the fixed mobile bottom nav
   assert.ok(css.includes(".business-savebar{bottom:calc(74px"), "savebar above nav");
 });
+
+test("reservation lifecycle: notify all sources, source label, my bookings, deposit receipt photo", () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
+  const pub = readFileSync(new URL("../src/PublicStorefrontPage.tsx", import.meta.url), "utf8");
+  const mig = readFileSync(new URL("../db/migrations/0050_reservation_source_and_deposit_receipt.sql", import.meta.url), "utf8");
+  assert.ok(central.includes("notifyReservationCustomer"), "unified notify");
+  assert.ok(central.includes("public_bot_sessions") && central.includes("central_bot_integrations"), "central route");
+  assert.ok(index.includes("notifyReservationCustomer(pool,env,workspaceId,id,message)"), "panel status notify unified");
+  assert.ok(central.includes("📋 رزروهای من"), "central my bookings button");
+  assert.ok(central.includes("deposit_receipt_file_id"), "central receipt photo stored");
+  assert.ok(index.includes("deposit_receipt_file_id"), "dedicated receipt photo stored");
+  assert.ok(panel.includes("منبع رزرو: {reservationSourceLabel(r)}"), "panel source");
+  assert.ok(panel.includes("deposit_receipt_image"), "panel receipt image");
+  assert.ok(pub.includes("receiptImage"), "public receipt upload");
+  assert.ok(mig.includes("deposit_receipt_file_id") && mig.includes("source"), "migration 0050");
+});
