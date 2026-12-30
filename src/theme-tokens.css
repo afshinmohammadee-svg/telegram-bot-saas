@@ -1526,11 +1526,11 @@
  --portal-hero-start:#193b55;--portal-hero-mid:#287fa8;--portal-hero-end:#55a5c7;
  --portal-success:#34785b;--portal-success-soft:#edf7f0;--portal-info:#287fa8;--portal-info-soft:#e3f2f9;
 }.portal-theme-clinic{
- --portal-bg:#f2f7fb;--portal-surface:#fff;--portal-surface-soft:#eaf3fa;
- --portal-sidebar-bg:#183b59;--portal-sidebar-text:#f3f9ff;--portal-sidebar-muted:#a8c6dc;
- --portal-text:#203b52;--portal-muted:#718da4;--portal-border:#dce9f2;
- --portal-accent:#287aa8;--portal-accent-strong:#1d5b80;--portal-accent-soft:#e4f2fa;
- --portal-hero-start:#183b59;--portal-hero-mid:#287aa8;--portal-hero-end:#5aa4ca;
+ --portal-bg:#f1f8f6;--portal-surface:#fff;--portal-surface-soft:#e7f3ef;
+ --portal-sidebar-bg:#173f3a;--portal-sidebar-text:#f2faf7;--portal-sidebar-muted:#a9c9c0;
+ --portal-text:#213f3a;--portal-muted:#6f8d86;--portal-border:#d9eae4;
+ --portal-accent:#1f8a70;--portal-accent-strong:#146653;--portal-accent-soft:#e0f2ec;
+ --portal-hero-start:#173f3a;--portal-hero-mid:#1f8a70;--portal-hero-end:#4cb39a;
  --portal-success:#34785b;--portal-success-soft:#edf7f0;--portal-info:#357c91;--portal-info-soft:#eaf4f7;
 }.portal-theme-education{
  --portal-bg:#f5f4fa;--portal-surface:#fff;--portal-surface-soft:#efedf8;
@@ -2063,41 +2063,99 @@
   .portal-top-left{gap:7px}
 }
 
-/* Mobile bottom navigation: pinned to the viewport bottom, theme-token colors.
-   Overrides the earlier transparent 120px notch bar, which looked floating,
-   blocked taps over page content, and painted the bar in accent-soft instead
-   of the theme surface (and a solid 120px block in dark mode). */
+/* Mobile bottom navigation: original animated Bézier notch design (as in
+   styles.css for the salon template), restored for every industry. Colors
+   come from the selected industry theme tokens (--portal-accent,
+   --portal-accent-soft, --portal-accent-strong), dark mode included.
+   The bar is fixed to the viewport bottom; the transparent container does
+   not block taps (pointer-events:none, buttons re-enable them). */
 @media(max-width:720px){
-  .portal.portal-salon .portal-body{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
-  .portal.portal-salon .portal-mobile-bottom-nav{
-    position:fixed!important;inset-inline:0;bottom:0;z-index:90;
-    height:calc(64px + env(safe-area-inset-bottom));min-height:calc(64px + env(safe-area-inset-bottom));
-    box-sizing:border-box;padding:6px 8px calc(6px + env(safe-area-inset-bottom));
-    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;align-items:stretch;
-    direction:rtl;overflow:visible;
-    background:var(--portal-surface)!important;border:0!important;border-top:1px solid var(--portal-border)!important;
-    box-shadow:0 -6px 24px color-mix(in srgb,var(--portal-text),transparent 88%)!important;
-    color:var(--portal-muted);
+  .portal .portal-body{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+  .portal .portal-mobile-bottom-nav{
+    position:fixed!important;z-index:90;right:0;left:0;bottom:0;
+    height:calc(120px + env(safe-area-inset-bottom));min-height:calc(120px + env(safe-area-inset-bottom));
+    box-sizing:border-box;padding:0 0 env(safe-area-inset-bottom);
+    display:flex;align-items:flex-end;justify-content:center;gap:10px;
+    direction:rtl;isolation:isolate;overflow:visible;pointer-events:none;
+    background:transparent!important;border:0!important;box-shadow:none!important;
   }
-  .portal.portal-salon .portal-mobile-nav-shape{display:none!important}
-  .portal.portal-salon .portal-mobile-bottom-nav>button{
-    position:relative;top:auto;z-index:1;
-    width:auto;height:auto;min-width:0;min-height:48px;max-height:none;flex:none;margin:0;padding:4px 2px;
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
-    border:0;border-radius:12px;background:transparent!important;
-    color:var(--portal-muted)!important;font:700 10px 'Estedad','Vazirmatn',sans-serif;cursor:pointer;
-    transition:background-color .2s ease,color .2s ease,transform .15s ease;
+  .portal .portal-mobile-nav-shape{
+    position:absolute;z-index:0;left:0;right:0;bottom:env(safe-area-inset-bottom);
+    display:block;width:100%;height:50px;overflow:visible;pointer-events:none;
+    filter:drop-shadow(0 -6px 18px color-mix(in srgb,var(--portal-accent),transparent 82%));
+  }
+  .portal .portal-mobile-nav-shape rect{fill:var(--portal-accent-soft)}
+  .portal .portal-mobile-notch-cutout{transition:transform .48s cubic-bezier(.22,1,.36,1)}
+  .portal .portal-mobile-bottom-nav:before,.portal .portal-mobile-bottom-nav:after,
+  .portal .portal-mobile-bottom-nav>button:before,.portal .portal-mobile-bottom-nav>button:after{display:none!important;content:none!important}
+  .portal .portal-mobile-bottom-nav>button{
+    position:relative;z-index:2;top:1px;left:auto;bottom:auto;pointer-events:auto;
+    width:60px;height:50px;min-width:60px;min-height:50px;max-height:50px;
+    flex:0 0 60px;margin:0;padding:0;
+    display:flex;align-items:center;justify-content:center;
+    border:0;border-radius:50%;background:transparent!important;
+    color:var(--portal-accent-strong)!important;overflow:visible;cursor:pointer;
+    transition:top .42s cubic-bezier(.22,1,.36,1),background-color .28s ease,color .28s ease,box-shadow .32s ease,transform .32s ease;
     -webkit-tap-highlight-color:transparent;
   }
-  .portal.portal-salon .portal-mobile-bottom-nav>button.active{
-    width:auto;height:auto;min-height:48px;max-height:none;top:auto;
-    background:var(--portal-accent-soft)!important;color:var(--portal-accent-strong)!important;
-    box-shadow:none!important;transform:none;
+  .portal .portal-mobile-bottom-nav>button.active{
+    z-index:3;width:60px;height:60px;min-height:60px;max-height:60px;
+    top:-32px;border-radius:50%!important;background:var(--portal-accent)!important;color:#fff!important;
+    box-shadow:0 7px 20px color-mix(in srgb,var(--portal-accent),transparent 72%)!important;
+    transform:scale(1.02);
   }
-  .portal.portal-salon .portal-mobile-nav-icon{width:auto;height:auto;flex:none;color:inherit!important}
-  .portal.portal-salon .portal-mobile-nav-icon svg{width:22px;height:22px}
-  .portal.portal-salon .portal-mobile-nav-label{display:block!important;line-height:1.4}
-  .portal.portal-salon .portal-mobile-bottom-nav>button:focus-visible{outline:2px solid var(--portal-accent);outline-offset:-2px}
-  .portal.portal-salon .portal-mobile-more-backdrop{z-index:96}
-  .portal.portal-salon .portal-scroll-top{bottom:calc(80px + env(safe-area-inset-bottom))}
+  .portal .portal-mobile-nav-icon{
+    display:flex;width:100%;height:100%;align-items:center;justify-content:center;
+    flex:1 1 auto;margin:0;padding:0;border:0;border-radius:inherit;
+    background:transparent!important;color:inherit!important;
+    transform:none!important;box-shadow:none!important;transition:none!important;
+  }
+  .portal .portal-mobile-nav-icon svg{width:24px;height:24px;stroke-width:1.9;transition:stroke-width .25s ease}
+  .portal .portal-mobile-bottom-nav>button.active .portal-mobile-nav-icon svg{stroke-width:2.1}
+  .portal .portal-mobile-nav-label{display:none!important}
+  .portal .portal-mobile-nav-follow{display:none!important}
+  .portal .portal-mobile-bottom-nav>button:active{transform:scale(.96)}
+  .portal .portal-mobile-bottom-nav>button:focus-visible{outline:2px solid var(--portal-accent);outline-offset:2px}
+  .portal .portal-mobile-more-backdrop{z-index:96;animation:salon-more-fade .18s ease-out both}
+  .portal .portal-mobile-more-sheet{animation:salon-more-rise .24s cubic-bezier(.22,1,.36,1) both}
+  .portal .portal-scroll-top{bottom:calc(132px + env(safe-area-inset-bottom))}
+}
+@media(prefers-reduced-motion:reduce){
+  .portal .portal-mobile-bottom-nav>button,.portal .portal-mobile-notch-cutout,
+  .portal .portal-mobile-nav-shape,.portal .portal-mobile-more-backdrop,
+  .portal .portal-mobile-more-sheet{transition:none!important;animation:none!important}
+}
+
+/* More sheet for every industry (was salon-only in styles.css); colors come
+   from the selected industry theme tokens, dark mode included. */
+@media(max-width:720px){
+  .portal .portal-mobile-more-backdrop{
+    position:fixed;inset:0;z-index:96;display:flex;align-items:flex-end;
+    background:color-mix(in srgb,var(--portal-text),transparent 55%);
+  }
+  .portal .portal-mobile-more-sheet{
+    width:100%;max-height:82dvh;overflow:auto;box-sizing:border-box;
+    padding:16px 16px calc(16px + env(safe-area-inset-bottom));
+    border-radius:20px 20px 0 0;border-top:3px solid var(--portal-accent);
+    background:var(--portal-surface)!important;color:var(--portal-text)!important;
+    box-shadow:0 -12px 40px color-mix(in srgb,var(--portal-text),transparent 78%);
+  }
+  .portal .portal-mobile-more-sheet>header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .portal .portal-mobile-more-sheet>header>b{font-size:15px;color:var(--portal-accent-strong)}
+  .portal .portal-mobile-more-sheet>header>button{width:34px;height:34px;border:0;border-radius:9px;background:var(--portal-accent-soft)!important;color:var(--portal-accent-strong)!important;cursor:pointer}
+  .portal .portal-mobile-more-sheet>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .portal .portal-mobile-more-sheet>div>button{
+    display:flex;align-items:center;gap:8px;min-height:48px;padding:10px 12px;
+    border:1px solid var(--portal-border)!important;border-radius:12px;
+    background:var(--portal-surface-soft)!important;color:var(--portal-text)!important;
+    font:600 12px 'Estedad','Vazirmatn',sans-serif;cursor:pointer;text-align:right;
+  }
+  .portal .portal-mobile-more-sheet>div>button>svg:first-child{color:var(--portal-accent)!important;flex:none}
+  .portal .portal-mobile-more-sheet>div>button>span{flex:1}
+  .portal .portal-mobile-more-help,.portal .portal-mobile-more-logout{
+    display:flex;align-items:center;gap:8px;width:100%;min-height:48px;margin-top:8px;padding:10px 12px;
+    border:0;border-radius:12px;font:600 12px 'Estedad','Vazirmatn',sans-serif;cursor:pointer;
+  }
+  .portal .portal-mobile-more-help{background:var(--portal-accent-soft)!important;color:var(--portal-accent-strong)!important}
+  .portal .portal-mobile-more-logout{background:var(--portal-danger-soft)!important;color:var(--portal-danger)!important}
 }
