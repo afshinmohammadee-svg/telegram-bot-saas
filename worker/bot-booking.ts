@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { resolveServiceDeposit, depositInstructionsText } from "../src/lib/deposit-settings.ts";
 
 // Shared in-bot booking helpers used by dedicated bots (worker/index.ts)
 // and the central public bot (worker/central-management.ts), so customers
@@ -9,30 +10,8 @@ export function normalizeIranMobile(value:string){
   const phone=digits.startsWith("0098")?"0"+digits.slice(4):digits.startsWith("98")?"0"+digits.slice(2):digits;
   return /^09\d{9}$/.test(phone)?phone:"";
 }
-export function bookingDeposit(data:any,service:any){
-  const confirmationMode=["manual","phone","deposit"].includes(String(data?.booking?.confirmationMode||""))?String(data.booking.confirmationMode):"manual";
-  const cfg=data?.booking?.deposit&&typeof data.booking.deposit==="object"?data.booking.deposit:{};
-  const required=confirmationMode==="deposit"||cfg.required===true;
-  if(!required)return {confirmationMode,required:false,amountMinor:null as number|null,error:""};
-  const digits=String(service?.price??"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"");
-  const price=digits?Number(digits)*(String(service?.priceUnit||"").includes("تومان")?10:1):null;
-  const configured=Number(String(cfg.amount??"").replace(/[^0-9]/g,""));
-  if(!price||price<=0)return {confirmationMode,required:true,amountMinor:null,error:"برای دریافت بیعانه ابتدا قیمت معتبر خدمت را در پنل ثبت کن."};
-  let amountMinor:number;
-  if(cfg.method==="percentage"){if(!Number.isFinite(configured)||configured<1||configured>100)return {confirmationMode,required:true,amountMinor:null,error:"درصد بیعانه معتبر نیست؛ با مجموعه تماس بگیر."};amountMinor=Math.round(price*configured/100)}
-  else{if(!Number.isSafeInteger(configured)||configured<1)return {confirmationMode,required:true,amountMinor:null,error:"مبلغ بیعانه معتبر نیست؛ با مجموعه تماس بگیر."};amountMinor=configured*(cfg.unit==="ریال"?1:10)}
-  if(!Number.isSafeInteger(amountMinor)||amountMinor<1||amountMinor>price)return {confirmationMode,required:true,amountMinor:null,error:"مبلغ بیعانه باید بیشتر از صفر و کمتر یا مساوی مبلغ خدمت باشد."};
-  return {confirmationMode,required:true,amountMinor,error:""};
-}
-export function depositInstructionsText(data:any,amountMinor:number|null){
-  const cfg=data?.booking?.deposit||{};
-  const lines=["💳 بیعانه این نوبت: "+Number(amountMinor||0).toLocaleString("fa-IR")+" ریال"];
-  if(cfg.cardNumber)lines.push("شماره کارت: "+cfg.cardNumber);
-  if(cfg.accountName)lines.push("به نام: "+cfg.accountName);
-  if(cfg.paymentInstructions)lines.push(String(cfg.paymentInstructions));
-  lines.push("پس از پرداخت، کد پیگیری را همین‌جا بفرست تا برای بررسی ثبت شود.");
-  return lines.join("\n");
-}
+export function bookingDeposit(data:any,service:any){return resolveServiceDeposit(data,service)}
+export { depositInstructionsText };
 
 export function normalizeBookingText(value:string){
   return value.replace(/[۰-۹]/g,(d)=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,(d)=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").replace(/[\u064B-\u065F\u0670]/g,"").replace(/\s+/g," ").trim().toLowerCase();

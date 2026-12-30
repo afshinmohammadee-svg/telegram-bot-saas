@@ -373,7 +373,7 @@ async function handlePublicBotMessageInner(
   let flow=state.flow;const verifiedPhone=state.verifiedPhone;
   const normalizedText=normalizeBookingText(update.text);
   const bookingStart=/رزرو|نوبت|وقت ملاقات|وقت بگیر/.test(normalizedText)&&!/رزروهای من/.test(normalizedText);
-  const sendFlow=async(answer:string,options:string[],requestContact=false)=>{await sendMessage(platform,token,update.chatId,answer,optionKeyboard(options,requestContact),requestContact);return true;};
+  const sendFlow=async(answer:string,options:string[],requestContact=false,linkUrl="")=>{await sendMessage(platform,token,update.chatId,answer,optionKeyboard(options,requestContact),requestContact);if(linkUrl){try{if(platform==="rubika")await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",inline_keypad:{rows:[{buttons:[{type:"Link",button_text:"💳 پرداخت بیعانه",button_link:linkUrl}]}]}});else await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",reply_markup:{inline_keyboard:[[{text:"💳 پرداخت بیعانه",url:linkUrl}]]}})}catch(error){console.error("Deposit gateway button failed",error)}}return true;};
   if(update.contact&&!flow){
     if(update.contact.invalid||!update.contact.phone)return sendFlow("شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",["🏠 منوی اصلی"],true);
     await storePublicVerifiedPhone(pool,platform,update.senderId,update.contact.phone);
@@ -449,7 +449,7 @@ async function handlePublicBotMessageInner(
       flow={...flow,stage:"confirm",customerName:name};
       await savePublicBookingFlow(pool,platform,update.senderId,flow);
       const dep=bookingDeposit(data,flow.service);
-      return sendFlow("درخواست رزرو ثبت شود؟\nنام: "+name+"\nخدمت: "+flow.serviceName+(flow.resourceName?"\nگزینه: "+flow.resourceName:"")+"\nزمان: "+flow.selectedSlot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه"+(dep.required?"\n"+depositInstructionsText(data,dep.amountMinor):"")+"\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",["بله","خیر","🏠 منوی اصلی"]);
+      return sendFlow("درخواست رزرو ثبت شود؟\nنام: "+name+"\nخدمت: "+flow.serviceName+(flow.resourceName?"\nگزینه: "+flow.resourceName:"")+"\nزمان: "+flow.selectedSlot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه"+(dep.required?"\n"+depositInstructionsText(dep,dep.amountMinor):"")+"\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",["بله","خیر","🏠 منوی اصلی"]);
     }
     else if(flow.stage==="confirm"){
       if(/^(خیر|نه|لغو|بیخیال)$/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("درخواست رزرو لغو شد.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
@@ -479,7 +479,7 @@ async function handlePublicBotMessageInner(
         const inserted=await client.query("INSERT INTO public.business_reservations(workspace_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'requested',$10,$11,$12,$13,$14,$15,now(),$16,$17,$18) RETURNING id",[workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required"]);
         await client.query("COMMIT");
         await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید").catch(()=>undefined);
-        if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:inserted.rows[0]?.id});return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(data,dep.amountMinor),["بعداً","🏠 منوی اصلی"]);}
+        if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:inserted.rows[0]?.id});return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);}
         await savePublicBookingFlow(pool,platform,update.senderId,null);
         return sendFlow("درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
       }catch(error){
