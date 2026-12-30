@@ -1,4 +1,5 @@
-import { Pool } from "pg";
+import type { Pool } from "pg";
+import { createDbPool } from "./db-connection";
 import { createAuth } from "../src/lib/auth-core";
 import { isMenuActionType } from "../src/lib/menu-actions";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
@@ -6,7 +7,10 @@ import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsIma
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus } from "./central-management";
 
 interface Env {
-  HYPERDRIVE: { connectionString: string };
+  // Direct Neon connection string (Worker secret, pooled endpoint).
+  // Preferred; HYPERDRIVE is only a fallback until the secret is set.
+  DATABASE_URL?: string;
+  HYPERDRIVE?: { connectionString: string };
   DB_METRICS?: {
     prepare(sql:string): {
       bind(...values:(string|number|null)[]): {
@@ -94,7 +98,7 @@ async function applyRequestRlsContext(client: any, context: RlsRequestContext) {
 }
 
 async function runRequestScopedQuery(client: any, context: RlsRequestContext, args: any[]) {
-  // Hyperdrive authenticates as the database owner; switch the active role
+  // The connection authenticates as the database owner; switch the active role
   // inside each transaction so RLS cannot be bypassed by the owner role.
   recordDbLogicalQuery(context);
   try {
@@ -102,7 +106,7 @@ async function runRequestScopedQuery(client: any, context: RlsRequestContext, ar
     await client.query("BEGIN");
     // Apply the runtime role, search path, and tenant context in one transaction-local
     // statement. This preserves the same RLS boundary while avoiding two extra
-    // Hyperdrive statements for every logical query.
+    // database statements for every logical query.
     await applyRequestRlsContext(client, context);
     recordDbStatement(context);
     const result = await client.query(...args);
@@ -235,14 +239,10 @@ async function getSessionWithRetry(request: Request, auth: ReturnType<typeof cre
 }
 
 function createRequestPool(env: Env, method: string, route: string): Pool {
-  // Hyperdrive uses transaction pooling. Apply role, search_path, and tenant
-  // context transaction-locally; connection/session state is never reused.
-  const rawPool = new Pool({
-    connectionString: env.HYPERDRIVE.connectionString,
-    max: 5,
-    idleTimeoutMillis: 1_000,
-    connectionTimeoutMillis: 8_000,
-  });
+  // Direct Neon (DATABASE_URL) or Hyperdrive fallback; both use transaction
+  // pooling. Apply role, search_path, and tenant context transaction-locally;
+  // connection/session state is never reused.
+  const rawPool = createDbPool(env);
   rawPool.on("error", error => {
     const message = error instanceof Error ? error.message : String(error);
     if (/^This socket has been closed\.?$/i.test(message.trim())) {
