@@ -27,3 +27,33 @@ test("auth hardening config", () => {
   assert.match(src, /"\/sign-up\/email": \{ window: 3600, max: 5 \}/);
   assert.doesNotMatch(src, /encode\(user\.id\)/);
 });
+
+import { validateImage, decodeImageDataUrl, isStoredImageRef, exceedsImageQuota, MAX_IMAGES_PER_WORKSPACE } from "../worker/image-assets.ts";
+
+test("workspace image validation uses magic bytes, not declared type", () => {
+  assert.equal(validateImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])).mimeType, "image/jpeg");
+  assert.equal(validateImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])).extension, "png");
+  assert.throws(() => validateImage(new Uint8Array([0x47, 0x49, 0x46, 0x38]))); // GIF rejected
+  assert.throws(() => validateImage(new Uint8Array(300 * 1024 + 1)));
+});
+
+test("stored image refs accept legacy data URLs and storage paths only", () => {
+  assert.ok(isStoredImageRef("data:image/jpeg;base64,AAAA"));
+  assert.ok(isStoredImageRef("/api/workspace-images/123e4567-e89b-12d3-a456-426614174000"));
+  assert.ok(!isStoredImageRef("https://evil.example/x.jpg"));
+  assert.ok(!isStoredImageRef("/api/workspace-images/../secret"));
+  assert.equal(decodeImageDataUrl("data:image/png;base64,iVBORw==")?.length, 4);
+  assert.equal(decodeImageDataUrl("not base64!!"), null);
+  assert.ok(exceedsImageQuota(MAX_IMAGES_PER_WORKSPACE));
+  assert.ok(!exceedsImageQuota(MAX_IMAGES_PER_WORKSPACE - 1));
+});
+
+test("license reminders are claimed idempotently in scheduled handler", () => {
+  const src = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  assert.ok(src.includes("app_claim_due_license_reminders"));
+  assert.ok(src.includes("app_release_license_reminder"));
+  const migration = readFileSync(
+    new URL("../db/migrations/0046_workspace_images_and_license_reminders.sql", import.meta.url), "utf8");
+  assert.match(migration, /UNIQUE \(subscription_id, reminder_days, scheduled_for\)/);
+  assert.match(migration, /ON CONFLICT \(subscription_id, reminder_days, scheduled_for\) DO NOTHING/);
+});
