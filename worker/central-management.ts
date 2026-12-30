@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, reservationSourceLabel, formatReservationLine, RESERVATION_STATUS_LABELS } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS } from "./bot-booking";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
@@ -389,6 +389,7 @@ async function handlePublicBotMessageInner(
     if(flow.stage==="confirm")return sendFlow("شماره موبایلت تأیید شد ✅\nبرای ثبت رزرو «بله» و برای لغو «خیر» را بفرست.",["بله","خیر","🏠 منوی اصلی"]);
     return sendFlow("شماره موبایلت تأیید و ثبت شد ✅ ادامه رزرو را از گزینه‌های زیر انجام بده.",["📅 رزرو وقت","🏠 منوی اصلی"]);
   }
+  if(flow&&flow.stage==="deposit_ref"&&/رزروهای من|رزروهایم|نوبت من|پیگیری رزرو/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);flow=null;}
   if(flow||bookingStart){
     if(!data.booking?.enabled){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("امکان رزرو آنلاین در حال حاضر فعال نیست. برای هماهنگی با مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
     if(!services.length){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("هنوز خدمتی برای رزرو ثبت نشده است.",["🏠 منوی اصلی"]);}
@@ -498,11 +499,25 @@ async function handlePublicBotMessageInner(
       if(/^(بعدا|بعداً|لغو|انصراف)$/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("اشکالی ندارد؛ هر وقت پرداخت کردی از «📋 رزروهای من» کد پیگیری یا اسکرین‌شات رسید را بفرست.",["📋 رزروهای من","🏠 منوی اصلی"]);}
       const reference=(update.attachment?.caption||update.text).trim().slice(0,120);
       if(!update.attachment&&reference.length<4)return sendFlow("کد پیگیری پرداخت را بفرست، یا اسکرین‌شات رسید را همین‌جا ارسال کن، یا «بعداً» را بزن:",["بعداً"]);
-      const upd=await pool.query("UPDATE public.business_reservations SET deposit_reference=COALESCE(NULLIF($3,''),deposit_reference),deposit_receipt_file_id=COALESCE($4,deposit_receipt_file_id),deposit_receipt_message_id=COALESCE($5,deposit_receipt_message_id),deposit_receipt_channel=$6,deposit_status='submitted',deposit_submitted_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status IN ('pending','rejected')",[flow.reservationId,workspaceId,reference,update.attachment?.fileId||null,update.attachment?.messageId||null,platform]);
-      if(!upd.rowCount)return sendFlow("رسید برای این نوبت قابل ثبت نبود؛ از «📋 رزروهای من» وضعیت را بررسی کن.",["📋 رزروهای من","🏠 منوی اصلی"]);
-      await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات مرکزی)\n"+(update.attachment?"اسکرین‌شات رسید ارسال شد.\n":"")+(reference?"کد پیگیری: "+reference+"\n":"")+"برای بررسی به بخش نوبت‌ها مراجعه کن.");
+      const submitted=await submitDepositReceipt(pool,{scope:"central-deposit-ref",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:flow.reservationId,reference,attachment:update.attachment||null});
+      if(!submitted.ok)return sendFlow("رسید برای این نوبت قابل ثبت نبود؛ از «📋 رزروهای من» وضعیت را بررسی کن و کد پیگیری را دوباره بفرست.",["📋 رزروهای من","🏠 منوی اصلی"]);
+      await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات مرکزی)\nمشتری: "+(submitted.customerName||update.displayName||"مشتری")+"\nخدمت: "+(submitted.serviceName||"نوبت")+"\n"+(update.attachment?"اسکرین‌شات رسید ارسال شد.\n":"")+(reference?"کد پیگیری: "+reference+"\n":"")+"وضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");
       await savePublicBookingFlow(pool,platform,update.senderId,null);
-      return sendFlow("رسید بیعانه ثبت شد و برای بررسی ارسال شد 🌷 وضعیت را از «📋 رزروهای من» ببین.",["📋 رزروهای من","🏠 منوی اصلی"]);
+      return sendFlow("✅ کد پیگیری بیعانه ثبت شد"+(reference?"\nکد پیگیری: "+reference:"")+"\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم. وضعیت را از «📋 رزروهای من» ببین.",["📋 رزروهای من","🏠 منوی اصلی"]);
+    }
+  }
+  // Flow-less tracking code: customer tapped «بعداً»/checked bookings first,
+  // then sent the code as a plain message. Attach it to their pending deposit.
+  const flowlessReference=!flow&&!update.attachment?extractDepositReference(update.text):null;
+  if(flowlessReference){
+    const pendingDeposit=await pool.query("SELECT id FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 AND deposit_status IN ('pending','rejected') ORDER BY starts_at DESC LIMIT 1",[workspaceId,platform,update.senderId]);
+    if(pendingDeposit.rowCount){
+      const submitted=await submitDepositReceipt(pool,{scope:"central-flowless-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:String(pendingDeposit.rows[0].id),reference:flowlessReference});
+      if(submitted.ok){
+        await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات مرکزی)\nمشتری: "+(submitted.customerName||update.displayName||"مشتری")+"\nخدمت: "+(submitted.serviceName||"نوبت")+"\nکد پیگیری: "+flowlessReference+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");
+        await sendMessage(platform,token,update.chatId,"✅ کد پیگیری بیعانه ثبت شد\nکد پیگیری: "+flowlessReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷",publicBotKeyboard(false,verifiedPhone));return true;
+      }
+      await sendMessage(platform,token,update.chatId,"ثبت کد پیگیری انجام نشد؛ از «📋 رزروهای من» وضعیت را بررسی کن و دوباره بفرست.",publicBotKeyboard(false,verifiedPhone));return true;
     }
   }
   if(/رزروهای من|رزروهایم|نوبت من|پیگیری رزرو/.test(normalizedText)||update.attachment){
@@ -510,14 +525,18 @@ async function handlePublicBotMessageInner(
     if(update.attachment){
       const pending=mine.rows.find((r:any)=>["pending","rejected"].includes(String(r.deposit_status)));
       if(pending){
-        await pool.query("UPDATE public.business_reservations SET deposit_receipt_file_id=$3,deposit_receipt_message_id=$4,deposit_receipt_channel=$5,deposit_reference=COALESCE(NULLIF($6,''),deposit_reference),deposit_status='submitted',deposit_submitted_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2",[pending.id,workspaceId,update.attachment.fileId,update.attachment.messageId,platform,update.attachment.caption.slice(0,120)]);
-        await notifyManagementWorkspace(pool,env,workspaceId,"💳 اسکرین‌شات رسید بیعانه جدید (ربات مرکزی)\nخدمت: "+pending.service_name+"\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");
-        await sendMessage(platform,token,update.chatId,"اسکرین‌شات رسید بیعانه ثبت شد و برای بررسی ارسال شد 🌷",publicBotKeyboard(false,verifiedPhone));return true;
+        const submitted=await submitDepositReceipt(pool,{scope:"central-receipt-photo",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:String(pending.id),reference:update.attachment.caption.slice(0,120),attachment:update.attachment});
+        if(submitted.ok){
+          await notifyManagementWorkspace(pool,env,workspaceId,"💳 اسکرین‌شات رسید بیعانه جدید (ربات مرکزی)\nمشتری: "+(submitted.customerName||"مشتری")+"\nخدمت: "+pending.service_name+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");
+          await sendMessage(platform,token,update.chatId,"✅ اسکرین‌شات رسید بیعانه ثبت شد\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷",publicBotKeyboard(false,verifiedPhone));return true;
+        }
       }
       await sendMessage(platform,token,update.chatId,"نوبتِ در انتظار بیعانه‌ای برای الصاق این عکس پیدا نشد. وضعیت نوبت‌ها:",publicBotKeyboard(false,verifiedPhone));
     }
     const tz=String(info.timezone||"Asia/Tehran");
-    const text=mine.rowCount?"📋 رزروهای شما:\n\n"+mine.rows.map((r:any)=>formatReservationLine(r,tz)).join("\n\n")+(mine.rows.some((r:any)=>["pending","rejected"].includes(String(r.deposit_status)))?"\n\nبرای بیعانه: کد پیگیری را بفرست یا اسکرین‌شات رسید را همین‌جا ارسال کن.":""):"هنوز رزروی با این حساب ثبت نشده است.";
+    const pendingDepositRow=mine.rows.find((r:any)=>["pending","rejected"].includes(String(r.deposit_status)));
+    if(pendingDepositRow)await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:String(pendingDepositRow.id)});
+    const text=mine.rowCount?"📋 رزروهای شما:\n\n"+mine.rows.map((r:any)=>formatReservationLine(r,tz)).join("\n\n")+(pendingDepositRow?"\n\nبرای بیعانه: کد پیگیری را بفرست یا اسکرین‌شات رسید را همین‌جا ارسال کن.":""):"هنوز رزروی با این حساب ثبت نشده است.";
     await sendMessage(platform,token,update.chatId,text,publicBotKeyboard(false,verifiedPhone));return true;
   }
   let answer="";
@@ -743,7 +762,7 @@ async function showOrders(pool: Pool, workspaceId: string, profileType: string) 
 async function showReservations(pool: Pool, workspaceId: string) {
   const result = await pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,channel,source,external_customer_id,conversation_id,channel_account_id,deposit_status,deposit_amount_minor,deposit_reference,deposit_receipt_file_id,deposit_receipt_image FROM public.business_reservations WHERE workspace_id=$1 AND status='requested' ORDER BY starts_at LIMIT 10", [workspaceId]);
   if (!result.rowCount) return "نوبت در انتظار تأیید وجود ندارد.";
-  const text="📅 نوبت‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `مشتری: ${r.customer_name}\nموبایل: ${r.customer_phone||"—"}\nخدمت: ${r.service_name}\nزمان: ${new Date(r.starts_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}${r.deposit_status&&r.deposit_status!=="not_required"?"\nبیعانه: "+Number(r.deposit_amount_minor||0).toLocaleString("fa-IR")+" ریال ("+r.deposit_status+")"+(r.deposit_reference?"\nکد پیگیری: "+r.deposit_reference:"")+((r.deposit_receipt_file_id||r.deposit_receipt_image)?"\n📎 اسکرین‌شات رسید ارسال شده":""):""}\nمنبع رزرو: ${reservationSourceLabel(r)}`).join("\n\n");
+  const text="📅 نوبت‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `مشتری: ${r.customer_name}\nموبایل: ${r.customer_phone||"—"}\nخدمت: ${r.service_name}\nزمان: ${new Date(r.starts_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}${r.deposit_status&&r.deposit_status!=="not_required"?"\nبیعانه: "+Number(r.deposit_amount_minor||0).toLocaleString("fa-IR")+" ریال ("+(DEPOSIT_STATUS_LABELS[r.deposit_status]||r.deposit_status)+")"+(r.deposit_reference?"\nکد پیگیری: "+r.deposit_reference:"")+((r.deposit_receipt_file_id||r.deposit_receipt_image)?"\n📎 اسکرین‌شات رسید ارسال شده":""):""}\nمنبع رزرو: ${reservationSourceLabel(r)}`).join("\n\n");
   const keyboardRows=result.rows.flatMap((r:any)=>[[{text:"تایید نوبت "+r.id}],[{text:"لغو نوبت "+r.id}]]);
   return {text,keyboard:[...keyboardRows,[{text:"📅 نوبت‌های در انتظار"},{text:"🏠 منوی اصلی"}]]};
 }

@@ -7,7 +7,7 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, reservationSourceLabel, formatReservationLine } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine } from "./bot-booking";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
 interface Env {
@@ -3906,8 +3906,20 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
   }
   if(attachment&&!flow){
     const pending=await pool.query("SELECT id,service_name FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 AND deposit_status IN ('pending','rejected') ORDER BY starts_at DESC LIMIT 1",[workspaceId,channel,externalCustomerId]);
-    if(pending.rowCount){await pool.query("UPDATE public.business_reservations SET deposit_receipt_file_id=$3,deposit_receipt_message_id=$4,deposit_receipt_channel=$5,deposit_reference=COALESCE(NULLIF($6,''),deposit_reference),deposit_status='submitted',deposit_submitted_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2",[pending.rows[0].id,workspaceId,attachment.fileId,attachment.messageId,channel,attachment.caption.slice(0,120)]);await notifyManagementWorkspace(pool,env,workspaceId,"💳 اسکرین‌شات رسید بیعانه جدید (ربات اختصاصی)\nخدمت: "+pending.rows[0].service_name+"\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");return {answer:"اسکرین‌شات رسید بیعانه ثبت شد و برای بررسی ارسال شد 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
+    if(pending.rowCount){const submitted=await submitDepositReceipt(pool,{scope:"dedicated-receipt-photo",workspaceId,channel,externalCustomerId,conversationId,reservationId:String(pending.rows[0].id),reference:attachment.caption.slice(0,120),attachment});if(submitted.ok){await notifyManagementWorkspace(pool,env,workspaceId,"💳 اسکرین‌شات رسید بیعانه جدید (ربات اختصاصی)\nمشتری: "+(submitted.customerName||customerName)+"\nخدمت: "+pending.rows[0].service_name+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");return {answer:"✅ اسکرین‌شات رسید بیعانه ثبت شد\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}}
     return {answer:"نوبتِ در انتظار بیعانه‌ای برای الصاق این عکس پیدا نشد. «رزروهای من» را بزن تا وضعیت نوبت‌ها را ببینی.",options:["رزروهای من","🏠 منوی اصلی"]};
+  }
+  // Flow-less tracking code sent as a plain message after «بعداً»/my-bookings.
+  if(!flow&&!attachment){
+    const flowlessReference=extractDepositReference(text);
+    if(flowlessReference){
+      const pending=await pool.query("SELECT id,service_name FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 AND deposit_status IN ('pending','rejected') ORDER BY starts_at DESC LIMIT 1",[workspaceId,channel,externalCustomerId]);
+      if(pending.rowCount){
+        const submitted=await submitDepositReceipt(pool,{scope:"dedicated-flowless-code",workspaceId,channel,externalCustomerId,conversationId,reservationId:String(pending.rows[0].id),reference:flowlessReference});
+        if(submitted.ok){await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات اختصاصی)\nمشتری: "+(submitted.customerName||customerName)+"\nخدمت: "+(submitted.serviceName||pending.rows[0].service_name)+"\nکد پیگیری: "+flowlessReference+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");return {answer:"✅ کد پیگیری بیعانه ثبت شد\nکد پیگیری: "+flowlessReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
+        return {answer:"ثبت کد پیگیری انجام نشد؛ از «رزروهای من» وضعیت را بررسی کن و دوباره بفرست.",options:["رزروهای من","🏠 منوی اصلی"]};
+      }
+    }
   }
   const startIntent=/رزرو|نوبت|وقت ملاقات|وقت بگیر|وقت میخوام|وقت می‌خوام|میخوام رزرو|می‌خوام رزرو/.test(normalized);
   if(!flow&&startIntent&&channel==="instagram"&&storefrontUrl&&data?.booking?.enabled){
@@ -3994,11 +4006,11 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     if(/^(بعدا|بعداً|لغو|انصراف)$/.test(normalized)){await saveBookingFlow(pool,conversationId,null);return {answer:"اشکالی ندارد؛ کد پیگیری بیعانه را هر وقت پرداخت کردی برای مجموعه بفرست.",options:["رزروهای من","🏠 منوی اصلی"]};}
     const reference=(attachment?.caption||text).trim().slice(0,120);
     if(!attachment&&reference.length<4)return {answer:"کد پیگیری پرداخت را بفرست، یا اسکرین‌شات رسید را همین‌جا ارسال کن، یا «بعداً» را بزن:",options:["بعداً"]};
-    const upd=await pool.query("UPDATE public.business_reservations SET deposit_reference=COALESCE(NULLIF($3,''),deposit_reference),deposit_receipt_file_id=COALESCE($4,deposit_receipt_file_id),deposit_receipt_message_id=COALESCE($5,deposit_receipt_message_id),deposit_receipt_channel=$6,deposit_status='submitted',deposit_submitted_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status IN ('pending','rejected')",[flow.reservationId,workspaceId,reference,attachment?.fileId||null,attachment?.messageId||null,channel]);
-    if(!upd.rowCount)return {answer:"رسید برای این نوبت قابل ثبت نبود؛ از «رزروهای من» وضعیت را بررسی کن.",options:["رزروهای من","🏠 منوی اصلی"]};
-    await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات اختصاصی)\n"+(attachment?"اسکرین‌شات رسید ارسال شد.\n":"")+(reference?"کد پیگیری: "+reference+"\n":"")+"برای بررسی به بخش نوبت‌ها مراجعه کن.");
+    const submitted=await submitDepositReceipt(pool,{scope:"dedicated-deposit-ref",workspaceId,channel,externalCustomerId,conversationId,reservationId:flow.reservationId,reference,attachment:attachment||null});
+    if(!submitted.ok)return {answer:"رسید برای این نوبت قابل ثبت نبود؛ از «رزروهای من» وضعیت را بررسی کن و کد پیگیری را دوباره بفرست.",options:["رزروهای من","🏠 منوی اصلی"]};
+    await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات اختصاصی)\nمشتری: "+(submitted.customerName||customerName)+"\nخدمت: "+(submitted.serviceName||"نوبت")+"\n"+(attachment?"اسکرین‌شات رسید ارسال شد.\n":"")+(reference?"کد پیگیری: "+reference+"\n":"")+"وضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");
     await saveBookingFlow(pool,conversationId,null);
-    return {answer:"رسید بیعانه ثبت شد و برای بررسی به مجموعه ارسال شد 🌷",options:["رزروهای من","🏠 منوی اصلی"]};
+    return {answer:"✅ کد پیگیری بیعانه ثبت شد"+(reference?"\nکد پیگیری: "+reference:"")+"\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",options:["رزروهای من","🏠 منوی اصلی"]};
   }
   if(flow.stage==="slot"){
     const requestedDate=normalized.includes("امروز")?"today":normalized.includes("فردا")?"tomorrow":null;
