@@ -182,7 +182,7 @@ test("day picker hides closed/full days, scans 14 days", async () => {
 test("central booking never goes silent on confirm", () => {
   const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
   assert.ok(central.includes("handlePublicBotMessageInner"));
-  assert.ok(central.includes("Public bot reservation insert failed"));
+  assert.ok(central.includes("logBookingInsertFailure"));
   assert.ok(central.includes("availableBookingDates(pool,workspaceId,data,selected,true)"));
   assert.ok(central.includes("retrying without keyboard"));
 });
@@ -241,4 +241,25 @@ test("bottom nav notch is concentric offset arc with constant 3px gap", () => {
     const gap = Math.hypot(30 * Math.cos(a), 30 * Math.sin(a)) - 27;
     assert.ok(Math.abs(gap - 3) < 0.5, `gap at ${deg}deg = ${gap}`);
   }
+});
+
+test("bot booking insert has no RETURNING and distinguishes slot-taken from system error", () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const idx = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const booking = readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../db/migrations/0048_public_bot_reservation_read.sql", import.meta.url), "utf8");
+  // INSERT ... RETURNING needs a SELECT policy the public-bot customer did
+  // not have (42501); id is generated client-side instead.
+  for (const src of [central, idx]) {
+    const insert = src.slice(src.indexOf("INSERT INTO public.business_reservations(id,"));
+    assert.ok(insert.length > 0, "client-generated reservation id insert");
+    assert.ok(!insert.slice(0, 900).includes("RETURNING"), "no RETURNING on bot reservation insert");
+    assert.ok(src.includes("logBookingInsertFailure"), "structured pg error logging");
+    assert.ok(src.includes("خطای سیستمی"), "system error message distinct from slot taken");
+    assert.ok(!src.includes("ممکن است این زمان همین الان پر شده باشد"), "old ambiguous message removed");
+  }
+  assert.ok(booking.includes('code==="23P01"') && booking.includes('code==="23505"'), "slot-taken codes");
+  assert.ok(booking.includes('code==="42501"'), "rls code classified");
+  assert.ok(migration.includes("business_reservations_public_bot_read"), "read policy migration");
+  assert.ok(migration.includes("FOR SELECT"), "select policy");
 });
