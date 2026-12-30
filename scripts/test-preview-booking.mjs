@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 
 const baseUrl = process.env.PREVIEW_BASE_URL;
 const ownerEmail = process.env.PREVIEW_OWNER_EMAIL;
@@ -17,7 +16,7 @@ async function ownerSignIn() {
     method: "POST",
     headers: { "content-type": "application/json", origin: base.origin },
     body: JSON.stringify({ email: ownerEmail, password: ownerPassword, rememberMe: true }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(20_000),
   });
   const body = await response.json().catch(() => ({}));
   assert.equal(response.status, 200, "Preview owner sign-in failed: " + JSON.stringify(body));
@@ -40,7 +39,7 @@ async function ownerApi(path, options = {}) {
       ...(options.body ? { "content-type": "application/json" } : {}),
     },
     ...(options.body ? { body: JSON.stringify(options.body) } : {}),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(20_000),
   });
   const body = await response.json().catch(() => ({}));
   return { status: response.status, body };
@@ -123,7 +122,7 @@ try {
     method: "POST",
     headers: otpHeaders,
     body: JSON.stringify({ action: "send_otp", slug, customerName, customerPhone: phone }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(20_000),
   });
   const otpBody = await otpRequest.json().catch(() => ({}));
   assert.equal(otpRequest.status, 200, "Could not create the synthetic Preview customer session: " + JSON.stringify(otpBody));
@@ -133,7 +132,7 @@ try {
     method: "POST",
     headers: otpHeaders,
     body: JSON.stringify({ action: "verify_otp", slug, customerName, customerPhone: phone, code: otpBody.previewCode }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(20_000),
   });
   const verifyBody = await verifyRequest.json().catch(() => ({}));
   assert.equal(verifyRequest.status, 200, "Could not verify the synthetic Preview customer: " + JSON.stringify(verifyBody));
@@ -144,23 +143,22 @@ try {
     .map(item => item.split(";")[0].trim()).filter(Boolean).join("; ");
   assert.match(customerCookie, /^storefront_customer=.+$/, "Verified Preview customer cookie was not created.");
 
-  const api = (path, options = {}) => {
-    const args = [
-      "--silent", "--show-error", "--max-time", "30", "--connect-timeout", "10",
-      "-w", "\\n%{http_code}",
-      "-H", `Cookie: ${customerCookie}`,
-      "-H", `Origin: ${base.origin}`,
-    ];
-    if (options.method === "POST") {
-      args.push("-X", "POST", "-H", "Content-Type: application/json", "-H", "x-preview-test-no-notifications: 1", "--data", options.body);
-    } else {
-      args.push("--retry", "10", "--retry-all-errors", "--retry-delay", "2");
-    }
-    args.push(new URL(path, base).toString());
-    const output = execFileSync("curl", args, { encoding: "utf8", maxBuffer: 1024 * 1024 });
-    const separator = output.lastIndexOf("\n");
-    assert.ok(separator >= 0, "Preview response did not include an HTTP status.");
-    return { status: Number(output.slice(separator + 1).trim()), body: JSON.parse(output.slice(0, separator)) };
+  const api = async (path, options = {}) => {
+    const response = await fetch(new URL(path, base), {
+      method: options.method || "GET",
+      headers: {
+        cookie: customerCookie,
+        origin: base.origin,
+        ...(options.method === "POST" ? {
+          "content-type": "application/json",
+          "x-preview-test-no-notifications": "1",
+        } : {}),
+      },
+      ...(options.method === "POST" ? { body: options.body } : {}),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const body = await response.json().catch(() => ({}));
+    return { status: response.status, body };
   };
   const localDatePlusDays = days => {
     const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
@@ -315,7 +313,7 @@ try {
   const blockedOtp = await fetch(new URL("/api/storefront", base), {
     method: "POST", headers: otpHeaders,
     body: JSON.stringify({ action: "send_otp", slug, customerName, customerPhone: blockedPhone }),
-    signal: AbortSignal.timeout(60000),
+    signal: AbortSignal.timeout(20_000),
   });
   const blockedOtpBody = await blockedOtp.json().catch(() => ({}));
   assert.equal(blockedOtp.status, 403, "Blocked customer must not receive OTP: " + JSON.stringify(blockedOtpBody));
@@ -327,7 +325,7 @@ try {
   const restoredOtp = await fetch(new URL("/api/storefront", base), {
     method: "POST", headers: otpHeaders,
     body: JSON.stringify({ action: "send_otp", slug, customerName, customerPhone: blockedPhone }),
-    signal: AbortSignal.timeout(60000),
+    signal: AbortSignal.timeout(20_000),
   });
   const restoredOtpBody = await restoredOtp.json().catch(() => ({}));
   assert.equal(restoredOtp.status, 200, "Unblocked customer must regain OTP access: " + JSON.stringify(restoredOtpBody));
