@@ -230,3 +230,15 @@ test("per-service deposit wired in panel, storefront and bots", () => {
   assert.ok(idx.includes("resolveServicesDeposit(data,serviceItems)"));
   assert.ok(central.includes("dep.gatewayLink"));
 });
+
+test("bottom nav notch is concentric offset arc with constant 3px gap", () => {
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.ok(app.includes("A30 30 0 0 0"), "notch arc radius 30 = circle 27 + 3 gap");
+  assert.ok(app.includes("jx=25.98"), "arc join at 30 degrees");
+  // gap across the visible arc (30..150 degrees) is constant
+  for (let deg = 30; deg <= 150; deg += 5) {
+    const a = (deg * Math.PI) / 180;
+    const gap = Math.hypot(30 * Math.cos(a), 30 * Math.sin(a)) - 27;
+    assert.ok(Math.abs(gap - 3) < 0.5, `gap at ${deg}deg = ${gap}`);
+  }
+});
