@@ -2074,7 +2074,7 @@
   .portal .portal-mobile-bottom-nav{
     --mobile-nav-body:color-mix(in srgb,var(--portal-accent) 30%,var(--portal-surface));
     position:fixed;z-index:45;right:0;left:0;bottom:0!important;margin:0!important;
-    height:calc(100px + env(safe-area-inset-bottom));min-height:calc(100px + env(safe-area-inset-bottom));
+    height:calc(66px + env(safe-area-inset-bottom))!important;min-height:calc(66px + env(safe-area-inset-bottom))!important;max-height:calc(66px + env(safe-area-inset-bottom))!important;
     box-sizing:border-box;padding:0 8px 0;
     display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;gap:0!important;
     direction:rtl;isolation:isolate;overflow:visible;
@@ -2082,7 +2082,7 @@
   }
   .portal .portal-mobile-nav-shape{
     position:absolute;z-index:0;left:0;right:0;bottom:0;
-    display:block!important;width:100%;height:calc(66px + env(safe-area-inset-bottom));overflow:hidden;pointer-events:none;
+    display:block!important;width:100%!important;height:calc(66px + env(safe-area-inset-bottom))!important;min-height:0!important;max-height:calc(66px + env(safe-area-inset-bottom))!important;overflow:hidden;pointer-events:none;
     filter:drop-shadow(0 -8px 20px color-mix(in srgb,var(--portal-accent),transparent 72%));
   }
   .portal .portal-mobile-nav-shape path{
