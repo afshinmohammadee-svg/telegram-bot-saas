@@ -1,6 +1,8 @@
 import { Pool } from "pg";
 import { createAuth } from "../src/lib/auth-core";
 import { isMenuActionType } from "../src/lib/menu-actions";
+import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
+import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus } from "./central-management";
 
 interface Env {
@@ -25,6 +27,11 @@ interface Env {
   META_APP_ID?: string;
   META_APP_SECRET?: string;
   META_WEBHOOK_VERIFY_TOKEN?: string;
+  NEON_S3_REGION?: string;
+  NEON_S3_ENDPOINT?: string;
+  NEON_S3_BUCKET?: string;
+  NEON_S3_ACCESS_KEY_ID?: string;
+  NEON_S3_SECRET_ACCESS_KEY?: string;
 }
 const AUTH_CONTEXT_TIMEOUT_MS = 10_000;
 // Preview QA bypasses require BOTH DEPLOY_ENV=preview and a workers.dev
@@ -1176,11 +1183,11 @@ function normalizeBusinessData(input:unknown){
   const text=(v:unknown,max=1200)=>typeof v==="string"?v.trim().slice(0,max):"";
   const list=(v:unknown,max:number)=>Array.isArray(v)?v.slice(0,max):[];
   return {
-    botBanner:typeof value.botBanner==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(value.botBanner)?value.botBanner:"",catalogCategoriesManaged:value.catalogCategoriesManaged===true,
+    botBanner:isStoredImageRef(value.botBanner)?value.botBanner:"",catalogCategoriesManaged:value.catalogCategoriesManaged===true,
      serviceDefaultsSeeded:value.serviceDefaultsSeeded===true,
     menuItems:list(value.menuItems,100).map((x:any,index:number)=>({id:text(x?.id,40),title:text(x?.title,64),description:text(x?.description,1000),parent:text(x?.parent,64),parentId:text(x?.parentId,40),actionType:isMenuActionType(x?.actionType)?String(x.actionType):"custom_message",sourceType:text(x?.sourceType,40),sourceId:text(x?.sourceId,80),titleOverride:typeof x?.titleOverride==="boolean"?x.titleOverride:x?.actionType==="catalog_category",icon:text(x?.icon,16),sortOrder:Number.isFinite(Number(x?.sortOrder))?Math.max(0,Math.min(10000,Number(x.sortOrder))):index,enabled:x?.enabled!==false})),
-    catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),priceFrom:x?.type==="service"&&x?.priceFrom===true,available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),resourceIds:list(x?.resourceIds,50).map((id:any)=>text(id,80)).filter(Boolean),resourceRequirements:list(x?.resourceRequirements,8).map((type:any)=>text(type,30)).filter((type:string)=>["staff","workstation","doctor","room","table","equipment","vehicle","other"].includes(type)),resourceGroups:(()=>{const groups=x?.resourceGroups&&typeof x.resourceGroups==="object"?x.resourceGroups as Record<string,unknown>:{};const result:Record<string,string[]>={};for(const type of ["staff","workstation","doctor","room","table","equipment","vehicle","other"])result[type]=list(groups[type],50).map((id:any)=>text(id,80)).filter(Boolean);return result})(),image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:""})),
-    catalogCategories:list(value.catalogCategories,100).map((x:any)=>({id:text(x?.id,40),name:text(x?.name,100),icon:text(x?.icon,16)||"📦",image:typeof x?.image==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(x.image)?x.image:"",enabled:x?.enabled!==false})).filter((x:any)=>x.id&&x.name),
+    catalogItems:list(value.catalogItems,200).map((x:any)=>({id:text(x?.id,40),type:x?.type==="service"?"service":"product",name:text(x?.name,120),description:text(x?.description,1200),price:text(x?.price,80),priceUnit:text(x?.priceUnit,40),priceFrom:x?.type==="service"&&x?.priceFrom===true,available:x?.available!==false,duration:text(x?.duration,80),capacity:text(x?.capacity,100),category:text(x?.category,100),subcategory:text(x?.subcategory,100),colors:Array.isArray(x?.colors)?x.colors.map((c:any)=>text(c,40)).filter(Boolean).slice(0,30):[],categoryId:text(x?.categoryId,40),resourceIds:list(x?.resourceIds,50).map((id:any)=>text(id,80)).filter(Boolean),resourceRequirements:list(x?.resourceRequirements,8).map((type:any)=>text(type,30)).filter((type:string)=>["staff","workstation","doctor","room","table","equipment","vehicle","other"].includes(type)),resourceGroups:(()=>{const groups=x?.resourceGroups&&typeof x.resourceGroups==="object"?x.resourceGroups as Record<string,unknown>:{};const result:Record<string,string[]>={};for(const type of ["staff","workstation","doctor","room","table","equipment","vehicle","other"])result[type]=list(groups[type],50).map((id:any)=>text(id,80)).filter(Boolean);return result})(),image:isStoredImageRef(x?.image)?x.image:""})),
+    catalogCategories:list(value.catalogCategories,100).map((x:any)=>({id:text(x?.id,40),name:text(x?.name,100),icon:text(x?.icon,16)||"📦",image:isStoredImageRef(x?.image)?x.image:"",enabled:x?.enabled!==false})).filter((x:any)=>x.id&&x.name),
     businessInfo:(()=>{const x=value.businessInfo&&typeof value.businessInfo==="object"?value.businessInfo as Record<string,unknown>:{};return {name:text(x.name,120),phone:text(x.phone,80),whatsapp:text(x.whatsapp,80),email:text(x.email,160),address:text(x.address,500),website:text(x.website,300),instagram:text(x.instagram,120),intro:text(x.intro,2000),timezone:text(x.timezone,80)||"Asia/Tehran"}})(),
     hours:list(value.hours,7).map((x:any)=>({day:text(x?.day,20),enabled:x?.enabled===true,open:text(x?.open,5),close:text(x?.close,5)})),
     booking:(()=>{const x=value.booking&&typeof value.booking==="object"?value.booking as Record<string,unknown>:{};const deposit=x.deposit&&typeof x.deposit==="object"?x.deposit as Record<string,unknown>:{};const resources=list(x.resources,50).map((r:any)=>({id:text(r?.id,80),name:text(r?.name,100),type:["staff","doctor","room","table","workstation","equipment","vehicle","other"].includes(String(r?.type))?String(r.type):"other",workstationKind:text(r?.workstationKind,30),enabled:r?.enabled!==false,capacity:Math.max(1,Math.min(100,Number(r?.capacity)||1)),serviceIds:list(r?.serviceIds,100).map((id:any)=>text(id,80)).filter(Boolean),workstationIds:list(r?.workstationIds,50).map((id:any)=>text(id,80)).filter(Boolean),bufferBeforeMinutes:Math.max(0,Math.min(240,Number(r?.bufferBeforeMinutes)||0)),bufferAfterMinutes:Math.max(0,Math.min(240,Number(r?.bufferAfterMinutes)||0)),hours:list(r?.hours,7).map((h:any)=>({day:text(h?.day,20),enabled:h?.enabled===true,open:text(h?.open,5),close:text(h?.close,5)})),exceptions:list(r?.exceptions,100).map((e:any)=>({date:text(e?.date,10),closed:e?.closed===true,open:text(e?.open,5),close:text(e?.close,5)}))})).filter((r:any)=>r.id&&r.name);const exceptions=list(x.exceptions,200).map((e:any)=>({date:text(e?.date,10),closed:e?.closed===true,open:text(e?.open,5),close:text(e?.close,5)})).filter((e:any)=>/^\d{4}-\d{2}-\d{2}$/.test(e.date));return {enabled:x.enabled===true,slotMinutes:text(x.slotMinutes,4),advanceDays:text(x.advanceDays,4),notes:text(x.notes,1000),confirmationMode:["manual","phone","deposit"].includes(String(x.confirmationMode||""))?String(x.confirmationMode):"manual",deposit:{required:deposit.required===true,method:deposit.method==="percentage"?"percentage":"fixed",amount:text(deposit.amount,40),unit:deposit.unit==="ریال"?"ریال":"تومان",paymentInstructions:text(deposit.paymentInstructions,1000),accountName:text(deposit.accountName,120),cardNumber:text(deposit.cardNumber,40)},resources,exceptions}})(),
@@ -5271,7 +5278,7 @@ async function notificationsApi(request: Request, auth: ReturnType<typeof create
       `SELECT n.id, n.kind, n.title, n.body, n.scheduled_for, n.sent_at, n.created_at,
         n.read_at, n.completed_at, n.dismissed_at, n.related_entity_id AS lead_id
        FROM public.notifications n
-       WHERE n.user_id = $1 AND n.kind = 'crm_followup_due'
+       WHERE n.user_id = $1 AND n.kind IN ('crm_followup_due','license_expiry')
          AND n.completed_at IS NULL AND n.dismissed_at IS NULL
        ORDER BY n.created_at DESC
        LIMIT 20`,
@@ -5294,7 +5301,7 @@ async function notificationsApi(request: Request, auth: ReturnType<typeof create
   if (action === "read") {
     const saved = await pool.query(
       `UPDATE public.notifications SET read_at = COALESCE(read_at, now())
-       WHERE id = $1 AND user_id = $2 AND kind = 'crm_followup_due'
+       WHERE id = $1 AND user_id = $2 AND kind IN ('crm_followup_due','license_expiry')
        RETURNING id, read_at`,
       [notificationId, userId],
     );
@@ -5517,12 +5524,120 @@ async function crmFollowupSettingsApi(request: Request, auth: ReturnType<typeof 
   return json({ success: true, settings: result.rows[0] || null });
 }
 
+
+// Object-storage menu/catalog images, ported from production
+// api/_lib/image-upload.ts. Upload/delete are workspace-scoped (owner/admin
+// via accessibleWorkspace + RLS app_can_manage_workspace); serving by id is
+// public because images appear on the public storefront.
+async function workspaceImagesApi(request: Request, env: Env, auth: ReturnType<typeof createAuth>, pool: Pool, imageId?: string) {
+  if (request.method === "GET" && imageId) {
+    if (!objectStorageConfigured(env)) return json({ error: "ذخیره‌سازی تصویر تنظیم نشده است." }, 503);
+    const found = await pool.query("SELECT object_key, mime_type FROM public.app_get_workspace_image($1::uuid)", [imageId]);
+    if (!found.rowCount) return json({ error: "تصویر پیدا نشد." }, 404);
+    const stored = await getImage(env, String(found.rows[0].object_key));
+    if (!stored.ok || !stored.body) return json({ error: "تصویر در ذخیره‌سازی پیدا نشد." }, 404);
+    return new Response(stored.body, {
+      headers: {
+        "Content-Type": String(found.rows[0].mime_type),
+        "Cache-Control": "public, max-age=31536000, immutable",
+        ...SECURITY_HEADERS,
+      },
+    });
+  }
+  const session = await getSessionWithRetry(request, auth);
+  if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  setRequestDbContext(pool, { userId: session.user.id, isSuperAdmin: session.user.role === "super_admin" });
+  const workspace = await accessibleWorkspace(pool, session.user.id, session.user.name || "فضای کاری");
+  if (!workspace.owner && workspace.role !== "admin") {
+    return json({ error: "مجوز مدیریت تصویر برای شما فعال نیست." }, 403);
+  }
+  if (!objectStorageConfigured(env)) {
+    return json({ error: "ذخیره‌سازی تصویر تنظیم نشده است.", storageConfigured: false }, 503);
+  }
+  const readiness = await pool.query("SELECT to_regclass('public.workspace_images') IS NOT NULL AS ready");
+  if (readiness.rows[0]?.ready !== true) {
+    return json({ error: "ذخیره‌سازی تصویر پس از اعمال مهاجرت پایگاه داده فعال می‌شود.", pendingMigration: true }, 503);
+  }
+  if (request.method === "DELETE" && imageId) {
+    const removed = await pool.query(
+      "DELETE FROM public.workspace_images WHERE id=$1 AND workspace_id=$2 RETURNING object_key",
+      [imageId, workspace.id],
+    );
+    if (!removed.rowCount) return json({ error: "تصویر پیدا نشد." }, 404);
+    await deleteImage(env, String(removed.rows[0].object_key)).catch(() => undefined);
+    return json({ success: true });
+  }
+  if (request.method !== "POST") return json({ error: "روش درخواست پشتیبانی نمی‌شود." }, 405);
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; }
+  catch { return json({ error: "اطلاعات ارسالی معتبر نیست." }, 400); }
+  const bytes = decodeImageDataUrl(body.imageDataUrl ?? body.imageBase64);
+  if (!bytes) return json({ error: "داده تصویر معتبر نیست یا بیش از حد بزرگ است." }, 400);
+  let detected: ReturnType<typeof validateImage>;
+  try { detected = validateImage(bytes); }
+  catch (error) { return json({ error: error instanceof Error ? error.message : "فرمت یا حجم تصویر معتبر نیست." }, 400); }
+  const quota = await pool.query(
+    "SELECT count(*)::int AS stored_count FROM public.workspace_images WHERE workspace_id=$1",
+    [workspace.id],
+  );
+  if (exceedsImageQuota(Number(quota.rows[0].stored_count))) {
+    return json({ error: `سقف ${MAX_IMAGES_PER_WORKSPACE} تصویر برای این فضای کاری تکمیل شده است.` }, 403);
+  }
+  const key = newImageKey(workspace.id, detected.extension);
+  await putImage(env, key, bytes, detected.mimeType);
+  try {
+    const saved = await pool.query(
+      "INSERT INTO public.workspace_images(workspace_id,object_key,mime_type,size_bytes,sha256,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
+      [workspace.id, key, detected.mimeType, bytes.length, await imageSha256(bytes), session.user.id],
+    );
+    const id = String(saved.rows[0].id);
+    return json({ success: true, id, url: `/api/workspace-images/${id}`, mimeType: detected.mimeType, sizeBytes: bytes.length }, 201);
+  } catch (error) {
+    await deleteImage(env, key).catch(() => undefined);
+    throw error;
+  }
+}
+
+// Subscription expiry reminders (30/7/1 days), ported from production
+// api/cron/license-reminders.ts. The claim function inserts the idempotency
+// log + in-app notification atomically; here we only announce via the
+// central management bot and release the claim if sending fails.
+async function processLicenseReminders(env: Env, pool: Pool): Promise<void> {
+  const readiness = await pool.query(
+    "SELECT to_regprocedure('public.app_claim_due_license_reminders()') IS NOT NULL AS ready",
+  );
+  if (readiness.rows[0]?.ready !== true) return;
+  const claimed = await pool.query("SELECT * FROM public.app_claim_due_license_reminders()");
+  for (const item of claimed.rows) {
+    const days = Number(item.days_left);
+    const date = new Date(item.expires_at).toLocaleDateString("fa-IR", { timeZone: "Asia/Tehran" });
+    const message = [
+      (days === 1 ? "⚠️" : "⏳") + " یادآوری تمدید اشتراک",
+      "",
+      `فقط ${days} روز تا پایان اشتراک «${item.plan_name}» فضای کاری «${item.workspace_name}» باقی مانده است.`,
+      "تاریخ انقضا: " + date,
+      "",
+      "برای جلوگیری از توقف پاسخ‌گویی ربات‌ها، اشتراک را تمدید کن.",
+    ].join("\n");
+    try {
+      await notifyManagementWorkspace(pool, env, String(item.workspace_id), message);
+      await pool.query("SELECT public.app_mark_license_reminder_sent($1::uuid)", [item.reminder_id]);
+    } catch (error) {
+      await pool.query("SELECT public.app_release_license_reminder($1::uuid)", [item.reminder_id])
+        .catch(() => undefined);
+      console.error("License reminder send failed", error instanceof Error ? error.message : String(error));
+    }
+  }
+  if (claimed.rowCount) console.log("License reminders claimed", { claimed: claimed.rowCount });
+}
+
 export default {
   async scheduled(_controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
-    if (env.DEPLOY_ENV !== "preview") return;
     const task = (async () => {
       const pool = createRequestPool(env, "SCHEDULED", "scheduled:crm-followups");
       try {
+        await processLicenseReminders(env, pool).catch(error =>
+          console.error("License reminder scheduler failed", error instanceof Error ? error.message : String(error)));
         const readiness = await pool.query(
           "SELECT to_regprocedure('public.app_claim_due_crm_followup_jobs(integer)') IS NOT NULL AS claim_ready, " +
           "to_regprocedure('public.app_process_crm_followup_reminder_job(uuid,uuid)') IS NOT NULL AS process_ready",
@@ -5599,6 +5714,15 @@ export default {
       if (url.pathname === "/api/account/bootstrap" && request.method === "POST") {
         const { auth, pool } = runtime();
         return await accountApi(request, auth, pool);
+      }
+      if (url.pathname === "/api/workspace-images" && request.method === "POST") {
+        const { auth, pool } = runtime();
+        return await workspaceImagesApi(request, env, auth, pool);
+      }
+      const workspaceImageMatch = url.pathname.match(/^\/api\/workspace-images\/([0-9a-f-]{36})$/i);
+      if (workspaceImageMatch && ["GET", "DELETE"].includes(request.method)) {
+        const { auth, pool } = runtime();
+        return await workspaceImagesApi(request, env, auth, pool, workspaceImageMatch[1]);
       }
       if (url.pathname === "/api/notifications" && ["GET", "POST"].includes(request.method)) {
         const { auth, pool } = runtime();
