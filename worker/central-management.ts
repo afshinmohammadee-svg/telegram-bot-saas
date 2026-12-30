@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText } from "./bot-booking";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
@@ -241,25 +242,33 @@ function normalizeUpdate(platform: Platform, body: Record<string, any>) {
   const text = String(message?.text ?? update.text ?? "").trim();
   const updateKey = String(update.update_id ?? message?.message_id ?? message?.id ?? update.message_id ?? `${chatId}:${message?.time ?? Date.now()}`);
   const isPrivate = chat.type === undefined || chat.type === "private";
+  const rawContact = message?.contact ?? message?.contact_message ?? update.contact_message ?? update.contact ?? null;
+  const contactOwnerId = rawContact?.user_id ?? rawContact?.user?.id ?? rawContact?.user?.user_id;
+  const contactPrivate = platform === "rubika" ? (/^u0/i.test(chatId) || chat.type === undefined || chat.type === "private") : (chat.type === undefined || chat.type === "private" || chatId === senderId);
+  const contactOwnerMatches = platform === "rubika" && rawContact ? (contactOwnerId === undefined || String(contactOwnerId) === senderId) : (contactOwnerId !== undefined && String(contactOwnerId) === senderId);
+  const contactPhone = rawContact && contactPrivate && contactOwnerMatches ? normalizeIranMobile(String(rawContact.phone_number ?? rawContact.phone ?? "")) : "";
+  const contact = rawContact ? { phone: contactPhone, invalid: !contactPrivate || !contactOwnerMatches || !contactPhone } : null;
   const username = typeof from.username === "string" ? from.username : null;
   const displayName = [from.first_name, from.last_name].filter(Boolean).join(" ") || username;
-  return { senderId, chatId, text, updateKey, isPrivate, username, displayName };
+  return { senderId, chatId, text: contact ? "__platform_contact_shared__" : text, updateKey, isPrivate, username, displayName, contact };
 }
-async function sendMessage(platform: Platform, token: string, chatId: string, text: string, customKeyboard: {text:string}[][] = keyboard) {
+async function sendMessage(platform: Platform, token: string, chatId: string, text: string, customKeyboard: {text:string;request_contact?:boolean}[][] = keyboard, requestContact = false) {
   const payload: Record<string, unknown> = { chat_id: chatId, text };
   if (platform === "rubika") {
     payload.chat_keypad_type = "New";
     payload.chat_keypad = { rows: customKeyboard.map((row, i) => ({ buttons: row.map((item, index) => ({ id: `m${i}_${index}`, type: "Simple", button_text: item.text })) })), resize_keyboard: true, on_time_keyboard: false };
+    if (requestContact) payload.inline_keypad = { rows: [{ buttons: [{ type: "AskMyPhoneNumber", button_text: "📱 ارسال شماره موبایل" }] }] };
   } else {
     payload.reply_markup = { keyboard: customKeyboard, resize_keyboard: true, is_persistent: true };
   }
   await callBot(platform, token, "sendMessage", payload);
 }
 
-function publicBotKeyboard(showManagementSwitch=false): {text:string}[][] {
-  const rows:{text:string}[][]=[
-    [{text:"🛍️ محصولات و خدمات"},{text:"📅 خدمات قابل رزرو"}],
+function publicBotKeyboard(showManagementSwitch=false,verifiedPhone=""): {text:string;request_contact?:boolean}[][] {
+  const rows:{text:string;request_contact?:boolean}[][]=[
+    [{text:"📅 رزرو وقت"},{text:"🛍️ محصولات و خدمات"}],
     [{text:"🕒 ساعات کاری"},{text:"☎️ تماس با ما"}],
+    ...(verifiedPhone?[]:[[{text:"📱 ارسال شماره موبایل",request_contact:true}]]),
     [{text:"🌐 باز کردن صفحه کسب‌وکار"},{text:"🏠 منوی اصلی"}],
   ];
   if(showManagementSwitch)rows.push([{text:"🔐 ورود به مدیریت کسب‌وکار"}]);
@@ -290,8 +299,30 @@ function publicStorefrontItemUrl(env:Env,slug:string,itemId:string) {
     return url.toString();
   } catch { return base; }
 }
+function optionKeyboard(options:string[],requestContact=false):{text:string;request_contact?:boolean}[][]{
+  const rows:{text:string;request_contact?:boolean}[][]=[];
+  for(let i=0;i<options.length;i+=2)rows.push(options.slice(i,i+2).map(text=>({text})));
+  if(requestContact)rows.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
+  return rows;
+}
+async function loadPublicSessionState(pool:Pool,platform:Platform,senderId:string){
+  try{
+    const r=await pool.query("SELECT metadata,verified_phone FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,senderId]);
+    return {flow:r.rows[0]?.metadata?.bookingFlow||null,verifiedPhone:normalizeIranMobile(String(r.rows[0]?.verified_phone||""))};
+  }catch{return {flow:null,verifiedPhone:""};}
+}
+async function savePublicBookingFlow(pool:Pool,platform:Platform,senderId:string,flow:any|null){
+  try{
+    if(flow)await pool.query("UPDATE public.public_bot_sessions SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{bookingFlow}',$3::jsonb,true) WHERE platform=$1 AND external_user_id=$2",[platform,senderId,JSON.stringify(flow)]);
+    else await pool.query("UPDATE public.public_bot_sessions SET metadata=COALESCE(metadata,'{}'::jsonb)-'bookingFlow' WHERE platform=$1 AND external_user_id=$2",[platform,senderId]);
+  }catch(error){console.error("Public booking flow save failed (migration 0047 applied?)",error);}
+}
+async function storePublicVerifiedPhone(pool:Pool,platform:Platform,senderId:string,phone:string){
+  try{await pool.query("UPDATE public.public_bot_sessions SET verified_phone=$3,phone_verified_at=now() WHERE platform=$1 AND external_user_id=$2",[platform,senderId,phone]);}
+  catch(error){console.error("Public verified phone save failed (migration 0047 applied?)",error);}
+}
 async function handlePublicBotMessage(
-  pool:Pool,platform:Platform,token:string,update:{senderId:string;chatId:string;text:string;username:string|null;displayName:string|null},
+  pool:Pool,platform:Platform,token:string,update:{senderId:string;chatId:string;text:string;username:string|null;displayName:string|null;contact?:{phone:string;invalid:boolean}|null},
   env:Env,slugHint?:string,setContext?:(patch:{publicSlug?:string})=>void
 ) {
   const normalized=normalizeText(update.text);
@@ -328,11 +359,122 @@ async function handlePublicBotMessage(
   const products=items.filter((item:any)=>item.type!=="service");
   const services=items.filter((item:any)=>item.type==="service");
   const hours=Array.isArray(data.hours)?data.hours.filter((item:any)=>item.enabled===true):[];
+  const state=await loadPublicSessionState(pool,platform,update.senderId);
+  let flow=state.flow;const verifiedPhone=state.verifiedPhone;
+  const normalizedText=normalizeBookingText(update.text);
+  const bookingStart=/رزرو|نوبت|وقت ملاقات|وقت بگیر/.test(normalizedText)&&!/رزروهای من/.test(normalizedText);
+  const sendFlow=async(answer:string,options:string[],requestContact=false)=>{await sendMessage(platform,token,update.chatId,answer,optionKeyboard(options,requestContact),requestContact);return true;};
+  if(update.contact&&!flow){
+    if(update.contact.invalid||!update.contact.phone)return sendFlow("شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",["🏠 منوی اصلی"],true);
+    await storePublicVerifiedPhone(pool,platform,update.senderId,update.contact.phone);
+    await sendMessage(platform,token,update.chatId,"شماره موبایلت تأیید و ثبت شد ✅ حالا برای رزرو دیگر لازم نیست دوباره شماره بفرستی.",publicBotKeyboard(false,update.contact.phone));
+    return true;
+  }
+  if(flow||bookingStart){
+    if(!data.booking?.enabled){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("امکان رزرو آنلاین در حال حاضر فعال نیست. برای هماهنگی با مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
+    if(!services.length){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("هنوز خدمتی برای رزرو ثبت نشده است.",["🏠 منوی اصلی"]);}
+    if(/^(منوی اصلی|🏠 منوی اصلی|خانه|شروع|\/start)$/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);}
+    else if(flow&&/^(بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedText)){
+      flow={stage:"service",options:services.slice(0,10).map((x:any)=>({label:String(x.name).slice(0,40),id:String(x.id||x.name)}))};
+      await savePublicBookingFlow(pool,platform,update.senderId,flow);
+      return sendFlow("خدمت موردنظرت را انتخاب کن:",[...flow.options.map((x:any)=>x.label),"🏠 منوی اصلی"]);
+    }
+    else if(!flow){
+      flow={stage:"service",options:services.slice(0,10).map((x:any)=>({label:String(x.name).slice(0,40),id:String(x.id||x.name)}))};
+      await savePublicBookingFlow(pool,platform,update.senderId,flow);
+      return sendFlow("حتماً، برای رزرو وقت ابتدا خدمت موردنظرت را انتخاب کن:",[...flow.options.map((x:any)=>x.label),"🏠 منوی اصلی"]);
+    }
+    else if(flow.stage==="service"){
+      const selected=services.find((x:any)=>normalizeBookingText(String(x.name))===normalizedText||flow.options?.some((o:any)=>o.id===String(x.id||x.name)&&normalizeBookingText(o.label)===normalizedText));
+      if(!selected)return sendFlow("یکی از خدمات زیر را انتخاب کن:",(flow.options||[]).map((x:any)=>x.label));
+      const groups=bookingResourceGroupsForService(data,selected);
+      const resources=Array.from(new Map((groups[0]||[]).map((r:any)=>[String(r.id),r])).values());
+      const tz=bookingTimezone(data),today=localDateInZone(new Date(),tz),advance=Math.max(1,Math.min(14,Number(data.booking?.advanceDays)||14));
+      const dates=Array.from({length:Math.min(7,advance+1)},(_,i)=>{const iso=addIsoDays(today,i);return {iso,label:bookingDateLabel(iso,today)}});
+      flow={stage:resources.length>1?"resource":"date",serviceId:String(selected.id||selected.name),serviceName:selected.name,service:selected,resourceOptions:resources.map((r:any)=>({id:String(r.id),name:String(r.name)})),dates};
+      await savePublicBookingFlow(pool,platform,update.senderId,flow);
+      if(resources.length>1)return sendFlow("برای «"+selected.name+"» کدام گزینه را ترجیح می‌دهی؟",[...resources.slice(0,10).map((r:any)=>String(r.name)),"↩️ بازگشت","🏠 منوی اصلی"]);
+      return sendFlow("برای «"+selected.name+"» کدام روز را می‌خواهی؟",[...dates.map(d=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]);
+    }
+    else if(flow.stage==="resource"){
+      const chosen=(flow.resourceOptions||[]).find((r:any)=>normalizeBookingText(r.name)===normalizedText);
+      if(!chosen)return sendFlow("یکی از گزینه‌ها را انتخاب کن:",(flow.resourceOptions||[]).map((r:any)=>r.name));
+      flow={...flow,stage:"date",resourceId:chosen.id,resourceName:chosen.name};
+      await savePublicBookingFlow(pool,platform,update.senderId,flow);
+      return sendFlow("کدام روز را می‌خواهی؟",[...(flow.dates||[]).map((d:any)=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]);
+    }
+    else if(flow.stage==="date"){
+      const chosen=(flow.dates||[]).find((d:any)=>normalizeBookingText(d.label)===normalizedText);
+      if(!chosen)return sendFlow("یکی از روزها را انتخاب کن:",(flow.dates||[]).map((d:any)=>d.label));
+      let slots=await availableBusinessSlots(pool,workspaceId,data,flow.service,chosen.iso,true,48);
+      if(flow.resourceId)slots=slots.filter((x:any)=>(x.resourceIds||[]).map(String).includes(String(flow.resourceId)));
+      if(!slots.length)return sendFlow("در این روز زمان آزادی نیست. روز دیگری انتخاب کن:",[...(flow.dates||[]).map((d:any)=>d.label),"🏠 منوی اصلی"]);
+      flow={...flow,stage:"slot",slots:slots.slice(0,12)};
+      await savePublicBookingFlow(pool,platform,update.senderId,flow);
+      return sendFlow("زمان‌های آزاد "+chosen.label+" برای «"+flow.serviceName+"»:",[...flow.slots.map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]);
+    }
+    else if(flow.stage==="slot"){
+      const slot=(flow.slots||[]).find((x:any)=>normalizeBookingText(x.label)===normalizedText);
+      if(!slot)return sendFlow("یکی از زمان‌های آزاد را انتخاب کن:",(flow.slots||[]).map((x:any)=>x.label));
+      flow={...flow,stage:"name",selectedSlot:slot};
+      await savePublicBookingFlow(pool,platform,update.senderId,flow);
+      return sendFlow("زمان انتخاب شد: "+slot.label+"\nنام و نام خانوادگی‌ات را بفرست:",update.displayName?["همین نام: "+update.displayName,"🏠 منوی اصلی"]:["🏠 منوی اصلی"]);
+    }
+    else if(flow.stage==="name"){
+      const name=update.text.trim().replace(/^همین نام:\s*/,"").slice(0,80);
+      if(name.length<2)return sendFlow("نام و نام خانوادگی را بفرست:",[]);
+      flow={...flow,stage:"confirm",customerName:name};
+      await savePublicBookingFlow(pool,platform,update.senderId,flow);
+      const dep=bookingDeposit(data,flow.service);
+      return sendFlow("درخواست رزرو ثبت شود؟\nنام: "+name+"\nخدمت: "+flow.serviceName+(flow.resourceName?"\nگزینه: "+flow.resourceName:"")+"\nزمان: "+flow.selectedSlot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه"+(dep.required?"\n"+depositInstructionsText(data,dep.amountMinor):"")+"\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",["بله","خیر","🏠 منوی اصلی"]);
+    }
+    else if(flow.stage==="confirm"){
+      if(/^(خیر|نه|لغو|بیخیال)$/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("درخواست رزرو لغو شد.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
+      if(!/^(بله|آره|اره|تایید|تأیید|ثبت)$/.test(normalizedText))return sendFlow("برای ثبت «بله» و برای لغو «خیر» را بفرست.",["بله","خیر"]);
+      flow={...flow,stage:"phone",...(verifiedPhone?{customerPhone:verifiedPhone}:{})};
+      await savePublicBookingFlow(pool,platform,update.senderId,flow);
+      if(!verifiedPhone)return sendFlow("برای نهایی‌کردن نوبت، دکمه «📱 ارسال شماره موبایل» را بزن تا شماره حسابت تأیید شود.",["لغو رزرو","🏠 منوی اصلی"],true);
+      // fall through to phone completion below
+      flow.stage="phone";
+    }
+    if(flow&&flow.stage==="phone"){
+      if(/^(لغو رزرو|لغو|انصراف)$/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("درخواست رزرو لغو شد.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
+      if(!update.contact&&!flow.customerPhone)return sendFlow("شماره را دستی وارد نکن؛ دکمه «📱 ارسال شماره موبایل» را بزن.",["لغو رزرو","🏠 منوی اصلی"],true);
+      const phone=update.contact?(update.contact.invalid?"":normalizeIranMobile(update.contact.phone)):normalizeIranMobile(String(flow.customerPhone||""));
+      if(!phone)return sendFlow("شماره ارسالی قابل تأیید نیست؛ دکمه ارسال شماره را دوباره بزن.",["لغو رزرو","🏠 منوی اصلی"],true);
+      if(update.contact)await storePublicVerifiedPhone(pool,platform,update.senderId,phone);
+      const slot=flow.selectedSlot,dep=bookingDeposit(data,flow.service);
+      if(dep.error){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow(dep.error,["🏠 منوی اصلی"]);}
+      const client=await pool.connect();
+      try{
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":booking-resources"]);
+        const groups=bookingResourceGroupsForService(data,flow.service);
+        const selectedResources=await findAvailableBookingResources(client,workspaceId,groups,new Date(slot.startsAt),new Date(slot.endsAt),true);
+        if(!selectedResources){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("این زمان همین الان رزرو شد. دوباره «رزرو وقت» را بزن.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
+        const primary=selectedResources[0];
+        const inserted=await client.query("INSERT INTO public.business_reservations(workspace_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'requested',$10,$11,$12,$13,$14,$15,now(),$16,$17,$18) RETURNING id",[workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required"]);
+        await client.query("COMMIT");
+        await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید").catch(()=>undefined);
+        if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:inserted.rows[0]?.id});return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(data,dep.amountMinor),["بعداً","🏠 منوی اصلی"]);}
+        await savePublicBookingFlow(pool,platform,update.senderId,null);
+        return sendFlow("درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
+      }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
+    }
+    else if(flow&&flow.stage==="deposit_ref"){
+      if(/^(بعدا|بعداً|لغو|انصراف)$/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("اشکالی ندارد؛ کد پیگیری را هر وقت پرداخت کردی بفرست.",["🏠 منوی اصلی"]);}
+      const reference=update.text.trim().slice(0,120);
+      if(reference.length<4)return sendFlow("کد پیگیری پرداخت را بفرست یا «بعداً» را بزن:",["بعداً"]);
+      await pool.query("UPDATE public.business_reservations SET deposit_reference=$3,deposit_status='submitted',deposit_submitted_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status IN ('pending','rejected')",[flow.reservationId,workspaceId,reference]);
+      await savePublicBookingFlow(pool,platform,update.senderId,null);
+      return sendFlow("کد پیگیری بیعانه ثبت شد و برای بررسی ارسال شد 🌷",["🏠 منوی اصلی"]);
+    }
+  }
   let answer="";
   if(/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی|خانه)$/.test(normalized)){
     answer="سلام "+(update.displayName||"دوست عزیز")+" 🌷\nبه "+businessName+" خوش آمدی.\n"+(String(info.intro||"").trim()?String(info.intro).trim()+"\n\n":"")+
       "از گزینه‌های زیر برای آشنایی با مجموعه استفاده کن.\n"+
-      (storefront?"صفحه کامل، سفارش و رزرو آنلاین:\n"+storefront:"");
+      "برای رزرو، دکمه «📅 رزرو وقت» را بزن؛ همه مراحل همین‌جا داخل ربات انجام می‌شود.";
   }else if(/^(?:🛍️?\s*)?(?:محصولات|محصولات و خدمات|کالاها|کاتالوگ)$/.test(normalized)){
     const lines=items.slice(0,18).map((item:any)=>{
       const price=String(item.price||"").trim();
@@ -346,7 +488,7 @@ async function handlePublicBotMessage(
       const itemUrl=publicStorefrontItemUrl(env,workspaceSlug,String(item.id||""));
       return "• "+String(item.name)+(item.duration?" — "+item.duration+" دقیقه":"")+(item.price?" — "+item.price+" "+String(item.priceUnit||""):"")+(itemUrl?"\n"+itemUrl:"");
     }).join("\n\n"):"در حال حاضر خدمتی برای رزرو آنلاین ثبت نشده است.";
-    if(storefront)answer+="\n\nبرای مشاهده زمان‌های آزاد و ثبت نوبت:\n"+storefront;
+    answer+="\n\nبرای ثبت نوبت دکمه «📅 رزرو وقت» را بزن.";
   }else if(/^(?:🕒\s*)?(?:ساعات کاری|ساعت کاری|زمان فعالیت)$/.test(normalized)){
     answer=hours.length?"ساعات کاری "+businessName+":\n"+hours.map((item:any)=>String(item.day||"")+" — "+String(item.open||"")+" تا "+String(item.close||"")).join("\n"):"ساعات کاری هنوز ثبت نشده است.";
   }else if(/^(?:☎️?\s*)?(?:تماس با ما|اطلاعات تماس|تماس)$/.test(normalized)){
@@ -371,7 +513,7 @@ async function handlePublicBotMessage(
     }
   }
   const managerAccount=await pool.query("SELECT 1 FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
-  await sendMessage(platform,token,update.chatId,answer,publicBotKeyboard(Boolean(managerAccount.rowCount)));
+  await sendMessage(platform,token,update.chatId,answer,publicBotKeyboard(Boolean(managerAccount.rowCount),verifiedPhone));
   return true;
 }
 

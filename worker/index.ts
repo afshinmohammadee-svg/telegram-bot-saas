@@ -6,6 +6,7 @@ import { isMenuActionType } from "../src/lib/menu-actions";
 import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/lib/menu-templates";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText } from "./bot-booking";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus } from "./central-management";
 
 interface Env {
@@ -3727,180 +3728,6 @@ function formatChannelAnswer(value:string){
 }
 function constantTimeEqual(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
 
-function normalizeBookingText(value:string){
-  return value.replace(/[۰-۹]/g,(d)=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,(d)=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").replace(/[\u064B-\u065F\u0670]/g,"").replace(/\s+/g," ").trim().toLowerCase();
-}
-function bookingTimezone(data:any){
-  const value=String(data?.businessInfo?.timezone||"Asia/Tehran");
-  try{new Intl.DateTimeFormat("en-US",{timeZone:value}).format(new Date());return value}catch{return "Asia/Tehran"}
-}
-function localDateInZone(date:Date,timezone:string){
-  const p=new Intl.DateTimeFormat("en-CA",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
-  const get=(k:string)=>p.find(x=>x.type===k)?.value||"";
-  return get("year")+"-"+get("month")+"-"+get("day");
-}
-function addIsoDays(iso:string,days:number){
-  const d=new Date(iso+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+days);
-  return d.toISOString().slice(0,10);
-}
-function localDateTimeToUtc(iso:string,clock:string,timezone:string){
-  const [y,m,d]=iso.split("-").map(Number),[hh,mm]=clock.split(":").map(Number);
-  const wanted=Date.UTC(y,m-1,d,hh,mm);
-  let candidate=wanted;
-  for(let i=0;i<3;i++){
-    const parts=new Intl.DateTimeFormat("en-GB",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(candidate));
-    const get=(k:string)=>Number(parts.find(x=>x.type===k)?.value||0);
-    const actual=Date.UTC(get("year"),get("month")-1,get("day"),get("hour"),get("minute"));
-    candidate+=wanted-actual;
-  }
-  return new Date(candidate);
-}
-function bookingDuration(service:any,fallback:number){
-  const raw=normalizeBookingText(String(service?.duration||""));
-  const match=raw.match(/\d+/);
-  const n=match?Number(match[0]):fallback;
-  return Number.isFinite(n)&&n>=5&&n<=480?n:fallback;
-}
-function bookingDayName(iso:string){
-  const day=new Date(iso+"T12:00:00Z").getUTCDay();
-  return ["یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه","شنبه"][day];
-}
-function bookingDateLabel(iso:string,today:string){
-  if(iso===today)return "امروز";
-  if(iso===addIsoDays(today,1))return "فردا";
-  const p=new Intl.DateTimeFormat("fa-IR-u-ca-persian",{timeZone:"UTC",day:"numeric"}).format(new Date(iso+"T12:00:00Z"));
-  return bookingDayName(iso)+" "+p;
-}
-function bookingResourcesForService(data:any,service:any){
-  const configuredRows=Array.isArray(data?.booking?.resources)?data.booking.resources.filter((r:any)=>r&&typeof r==="object"):[];
-  const configured=configuredRows.filter((r:any)=>r.enabled!==false&&r.id&&r.name);
-  if(!configuredRows.length){const match=normalizeBookingText(String(service?.capacity||"")).match(/\d+/);return [{id:"__default__",name:"",type:"other",capacity:match?Math.max(1,Math.min(100,Number(match[0]))):1,bufferBeforeMinutes:0,bufferAfterMinutes:0,hours:[]}];}
-  const assigned=Array.isArray(service?.resourceIds)?service.resourceIds.map(String):[];
-  return configured.filter((r:any)=>(!assigned.length||assigned.includes(String(r.id)))&&(!Array.isArray(r.serviceIds)||!r.serviceIds.length||r.serviceIds.includes(String(service?.id||"")))).map((r:any)=>({...r,capacity:Math.max(1,Math.min(100,Number(r.capacity)||1))}));
-}
-function bookingResourceGroupsForService(data:any,service:any){
-  const requirements=Array.isArray(service?.resourceRequirements)?Array.from(new Set(service.resourceRequirements.map((x:any)=>String(x)))):[];
-  if(!requirements.length)return [bookingResourcesForService(data,service)];
-  const configured=(Array.isArray(data?.booking?.resources)?data.booking.resources:[]).filter((r:any)=>r&&r.enabled!==false&&r.id&&r.name);
-  const groups=(requirements as string[]).map((type:string)=>{
-    const selected=Array.isArray(service?.resourceGroups?.[type])?service.resourceGroups[type].map(String):[];
-    return configured.filter((r:any)=>String(r.type||"other")===type&&(!selected.length||selected.includes(String(r.id)))&&(!Array.isArray(r.serviceIds)||!r.serviceIds.length||r.serviceIds.includes(String(service?.id||"")))).map((r:any)=>({...r,capacity:Math.max(1,Math.min(100,Number(r.capacity)||1))}));
-  });
-  return groups.some((group:any[])=>!group.length)?[]:groups;
-}
-function bookingResourceGroupsForServices(data:any,services:any[]){
- if(services.length===1)return bookingResourceGroupsForService(data,services[0]);
- const requirementLists:string[][]=services.map((service:any)=>Array.isArray(service?.resourceRequirements)?Array.from(new Set<string>(service.resourceRequirements.map((x:any)=>String(x)))):[]);
- if(requirementLists.every((list:string[])=>!list.length)){
-  const eligible=services.map((service:any)=>bookingResourcesForService(data,service));
-  const common=eligible[0].filter((resource:any)=>eligible.every((group:any[])=>group.some((candidate:any)=>String(candidate.id)===String(resource.id)))).map((resource:any)=>({...resource,capacity:Math.min(...eligible.map((group:any[])=>Number(group.find((candidate:any)=>String(candidate.id)===String(resource.id))?.capacity)||1))}));
-  return common.length?[common]:[];
- }
- const byType=new Map<string,any[][]>();
- services.forEach((service:any,index:number)=>{
-  if(!requirementLists[index].length){byType.set("__fallback_"+index,[bookingResourcesForService(data,service)]);return}
-  const groups=bookingResourceGroupsForService(data,service);
-  requirementLists[index].forEach((type:string,i:number)=>byType.set(type,[...(byType.get(type)||[]),groups[i]||[]]));
- });
- const result:any[][]=[];
- for(const [,lists] of byType){const common=lists[0].filter((resource:any)=>lists.every(group=>group.some((candidate:any)=>String(candidate.id)===String(resource.id)))).map((resource:any)=>({...resource,capacity:Math.min(...lists.map(group=>Number(group.find((candidate:any)=>String(candidate.id)===String(resource.id))?.capacity)||1))}));if(!common.length)return [];result.push(common)}
- return result;
-}
-function bookingHoursForDate(data:any,resource:any,iso:string){
-  const weekday=bookingDayName(iso),resourceHours=Array.isArray(resource?.hours)&&resource.hours.length?resource.hours:data?.hours||[];
-  const weekly=resourceHours.find((h:any)=>h.day===weekday&&h.enabled===true);
-  const globalException=(Array.isArray(data?.booking?.exceptions)?data.booking.exceptions:[]).find((e:any)=>e.date===iso);
-  const resourceException=(Array.isArray(resource?.exceptions)?resource.exceptions:[]).find((e:any)=>e.date===iso);
-  if(globalException?.closed||resourceException?.closed)return null;
-  if(!weekly&&!((globalException?.open||resourceException?.open)&&(globalException?.close||resourceException?.close)))return null;
-  const open=resourceException?.open||globalException?.open||weekly?.open,close=resourceException?.close||globalException?.close||weekly?.close;
-  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(open))||!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(close)))return null;
-  return {open:String(open),close:String(close)};
-}
-async function bookingConflictRows(db:any,workspaceId:string,resources:any[],rangeStart:Date,rangeEnd:Date,publicScope=false){
-  const ids=resources.map((r:any)=>String(r.id));
-  if(publicScope)return db.query("SELECT resource_id,starts_at,ends_at,buffer_before_minutes,buffer_after_minutes FROM public.app_get_booking_resource_conflicts($1,$2::text[],$3,$4)",[workspaceId,ids,rangeStart.toISOString(),rangeEnd.toISOString()]);
-  return db.query("SELECT assigned.resource_id,r.starts_at,r.ends_at,r.buffer_before_minutes,r.buffer_after_minutes FROM public.business_reservations r CROSS JOIN LATERAL unnest(CASE WHEN COALESCE(cardinality(r.resource_ids),0)>0 THEN r.resource_ids WHEN r.resource_id IS NOT NULL THEN ARRAY[r.resource_id] ELSE ARRAY[NULL::text] END) AS assigned(resource_id) WHERE r.workspace_id=$1 AND (assigned.resource_id=ANY($2::text[]) OR r.resource_id IS NULL) AND r.status IN ('requested','confirmed') AND r.starts_at<($4::timestamptz + interval '4 hours') AND r.ends_at>($3::timestamptz - interval '4 hours')",[workspaceId,ids,rangeStart.toISOString(),rangeEnd.toISOString()]);
-}
-function resourceHasCapacity(existing:any[],resource:any,starts:Date,ends:Date){
-  const before=Math.max(0,Math.min(240,Number(resource.bufferBeforeMinutes)||0)),after=Math.max(0,Math.min(240,Number(resource.bufferAfterMinutes)||0));
-  const candidateStart=starts.getTime()-before*60000,candidateEnd=ends.getTime()+after*60000;
-  const used=existing.filter((r:any)=>{
-    const rowResource=r.resource_id==null?"__legacy__":String(r.resource_id);if(rowResource!==String(resource.id)&&rowResource!=="__legacy__")return false;
-    const rowStart=new Date(r.starts_at).getTime()-Math.max(0,Number(r.buffer_before_minutes)||0)*60000,rowEnd=new Date(r.ends_at).getTime()+Math.max(0,Number(r.buffer_after_minutes)||0)*60000;
-    return rowStart<candidateEnd&&rowEnd>candidateStart;
-  }).length;
-  return used<Math.max(1,Number(resource.capacity)||1);
-}
-function canTransitionReservationStatus(current:string,next:string){
-  if(current===next)return true;
-  const transitions:Record<string,string[]>={requested:["confirmed","cancelled"],confirmed:["cancelled","completed"],cancelled:[],completed:[]};
-  return (transitions[current]||[]).includes(next);
-}
-function countAdditionalBookingCapacity(existing:any[],groups:any[][],starts:Date,ends:Date,limit=20){
-  const virtual:any[]=[];let count=0;const ceiling=Math.max(1,Math.min(50,Number(limit)||20));
-  while(count<ceiling){const selected=selectAvailableBookingResources([...existing,...virtual],groups,starts,ends);if(!selected)break;for(const resource of selected)virtual.push({resource_id:String(resource.id),starts_at:starts.toISOString(),ends_at:ends.toISOString(),buffer_before_minutes:Number(resource.bufferBeforeMinutes)||0,buffer_after_minutes:Number(resource.bufferAfterMinutes)||0});count++}
-  return count;
-}
-function selectAvailableBookingResources(existing:any[],groups:any[][],starts:Date,ends:Date){
-  if(!groups.length||groups.some(group=>!group.length))return null;
-  const selected:any[]=[];
-  const search=(index:number):boolean=>{
-    if(index>=groups.length){
-      const stations=selected.filter(resource=>resource.type==="workstation");
-      return selected.filter(resource=>resource.type==="staff"&&Array.isArray(resource.workstationIds)&&resource.workstationIds.length).every(staff=>stations.some(station=>staff.workstationIds.includes(String(station.id))));
-    }
-    for(const resource of groups[index]){
-      if(selected.some(item=>String(item.id)===String(resource.id))||!resourceHasCapacity(existing,resource,starts,ends))continue;
-      selected.push(resource);
-      if(search(index+1))return true;
-      selected.pop();
-    }
-    return false;
-  };
-  return search(0)?[...selected]:null;
-}
-async function findAvailableBookingResources(db:any,workspaceId:string,groups:any[][],startsAt:string|Date,endsAt:string|Date,publicScope=false){
-  if(!groups.length||groups.some(group=>!group.length))return null;
-  const resources=Array.from(new Map(groups.flat().map((resource:any)=>[String(resource.id),resource])).values());
-  const starts=new Date(startsAt),ends=new Date(endsAt),rows=await bookingConflictRows(db,workspaceId,resources,starts,ends,publicScope);
-  return selectAvailableBookingResources(rows.rows||[],groups,starts,ends);
-}
-async function availableBusinessSlots(pool:Pool,workspaceId:string,data:any,service:any,onlyDate?:string,publicScope=false,maxResults=12){
-  const booking=data?.booking||{},timezone=bookingTimezone(data),advance=Math.max(1,Math.min(90,Number(booking.advanceDays)||14));
-  const step=Math.max(5,Math.min(240,Number(booking.slotMinutes)||30)),services=Array.isArray(service)?service:[service],duration=services.reduce((sum:number,entry:any)=>sum+bookingDuration(entry,step),0),today=localDateInZone(new Date(),timezone);
-  if(!services.length||services.length>10||duration>720)return [];
-  const startDate=onlyDate||today,endDate=onlyDate||addIsoDays(today,advance),rangeStart=localDateTimeToUtc(startDate,"00:00",timezone),rangeEnd=localDateTimeToUtc(addIsoDays(endDate,1),"00:00",timezone);
-  const groups=services.length>1?bookingResourceGroupsForServices(data,services):bookingResourceGroupsForService(data,services[0]);if(!groups.length||groups.some((group:any[])=>!group.length))return [];
-  const resources=Array.from(new Map(groups.flat().map((resource:any)=>[String(resource.id),resource])).values());
-  const existing=await bookingConflictRows(pool,workspaceId,resources,rangeStart,rangeEnd,publicScope),rows:any[]=[],seenStarts=new Set<string>();
-  for(let offset=0;offset<=advance;offset++){
-    const iso=addIsoDays(today,offset);if(iso<startDate||iso>endDate)continue;
-    for(const seed of groups[0]){
-      const seedSchedule=bookingHoursForDate(data,seed,iso);if(!seedSchedule)continue;
-      const [oh,om]=seedSchedule.open.split(":").map(Number),[ch,cm]=seedSchedule.close.split(":").map(Number),open=oh*60+om,close=ch*60+cm;
-      for(let minute=open;minute+duration<=close;minute+=step){
-        const clock=String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0"),starts=localDateTimeToUtc(iso,clock,timezone),ends=new Date(starts.getTime()+duration*60000);
-        if(starts.getTime()<Date.now()+5*60000||seenStarts.has(starts.toISOString()))continue;
-        const parts=new Intl.DateTimeFormat("en-GB",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(starts),get=(key:string)=>parts.find((part:any)=>part.type===key)?.value||"";
-        if(get("year")+"-"+get("month")+"-"+get("day")!==iso||get("hour")+":"+get("minute")!==clock)continue;
-        const eligibleGroups=groups.map(group=>group.filter((resource:any)=>{
-          const hours=bookingHoursForDate(data,resource,iso);if(!hours)return false;
-          const openMinute=Number(hours.open.slice(0,2))*60+Number(hours.open.slice(3,5)),closeMinute=Number(hours.close.slice(0,2))*60+Number(hours.close.slice(3,5));
-          return minute>=openMinute&&minute+duration<=closeMinute;
-        }));
-        const selected=selectAvailableBookingResources(existing.rows||[],eligibleGroups,starts,ends);
-        if(!selected)continue;
-        seenStarts.add(starts.toISOString());
-        const displayTime=new Intl.DateTimeFormat("fa-IR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(starts);
-        const names=selected.map((resource:any)=>String(resource.name||"")).filter(Boolean),resourceLabel=names.length?" · "+names.join(" + "):"";
-        const remainingCapacity=countAdditionalBookingCapacity(existing.rows||[],eligibleGroups,starts,ends,50);rows.push({label:bookingDateLabel(iso,today)+" · "+displayTime+resourceLabel,iso,clock,startsAt:starts.toISOString(),endsAt:ends.toISOString(),resourceId:String(selected[0].id),resourceName:String(selected[0].name||""),resourceIds:selected.map((resource:any)=>String(resource.id)),resourceNames:names,remainingCapacity,bufferBeforeMinutes:Number(selected[0].bufferBeforeMinutes)||0,bufferAfterMinutes:Number(selected[0].bufferAfterMinutes)||0});
-      }
-    }
-  }
-  return rows.sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).slice(0,Math.max(1,Math.min(200,Number(maxResults)||12)));
-}
-
 function menuParentId(item:any,items:any[]){
   const explicit=String(item?.parentId||"").trim();if(explicit)return explicit;
   const legacy=String(item?.parent||"").trim();if(!legacy)return "";
@@ -4058,6 +3885,18 @@ async function saveBookingFlow(pool:Pool,conversationId:string,flow:any|null){
   if(flow)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{bookingFlow}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(flow)]);
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'bookingFlow',updated_at=now() WHERE id=$1",[conversationId]);
 }
+async function storeVerifiedPhone(pool:Pool,conversationId:string,phone:string){
+  await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(jsonb_set(COALESCE(metadata,'{}'::jsonb),'{verifiedPhone}',$2::jsonb,true),'{phoneVerifiedAt}',to_jsonb(now()::text),true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(phone)]);
+  await pool.query("UPDATE public.channel_contacts SET metadata=jsonb_set(jsonb_set(COALESCE(metadata,'{}'::jsonb),'{verifiedPhone}',$2::jsonb,true),'{phoneVerifiedAt}',to_jsonb(now()::text),true) WHERE id=(SELECT contact_id FROM public.channel_conversations WHERE id=$1)",[conversationId,JSON.stringify(phone)]);
+}
+async function loadVerifiedPhone(pool:Pool,conversationId:string){
+  const r=await pool.query("SELECT metadata->>'verifiedPhone' AS phone FROM public.channel_conversations WHERE id=$1",[conversationId]);
+  return normalizeIranMobile(String(r.rows[0]?.phone||""));
+}
+function bookingDateOptions(data:any){
+  const tz=bookingTimezone(data),today=localDateInZone(new Date(),tz),advance=Math.max(1,Math.min(14,Number(data?.booking?.advanceDays)||14));
+  return Array.from({length:Math.min(7,advance+1)},(_,i)=>{const iso=addIsoDays(today,i);return {iso,label:bookingDateLabel(iso,today)}});
+}
 async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId:string,channelAccountId:string,channel:"telegram"|"instagram"|"bale"|"rubika",externalCustomerId:string,customerName:string,text:string,data:any,env:Env,storefrontUrl:string="",contact?:{phone:string;invalid:boolean}){
   const normalized=normalizeBookingText(text);
   const current=await pool.query("SELECT metadata->'bookingFlow' AS flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
@@ -4094,7 +3933,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       await saveBookingFlow(pool,conversationId,flow);
       return {answer:"به انتخاب زمان برگشتی. یکی از زمان‌های آزاد را انتخاب کن:",options:[...(flow.slots||[]).slice(0,7).map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]};
     }
-    if(flow.stage==="slot"){
+    if(flow.stage==="slot"||flow.stage==="date"||flow.stage==="resource"||flow.stage==="name"){
       flow={stage:"service",options:services.slice(0,10).map((x:any)=>({label:String(x.name).slice(0,20),id:String(x.id||x.name)}))};
       await saveBookingFlow(pool,conversationId,flow);
       return {answer:"به انتخاب خدمت برگشتی. خدمت موردنظرت را انتخاب کن:",options:[...flow.options.map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]};
@@ -4112,12 +3951,45 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
   if(flow.stage==="service"){
     const selected=services.find((s:any)=>normalizeBookingText(s.name)===normalized||normalized.includes(normalizeBookingText(s.name))||flow.options?.some((o:any,i:number)=>o.id===String(s.id||s.name)&&(normalized===String(i+1)||normalized===normalizeBookingText(o.label))));
     if(!selected){return {answer:"لطفاً یکی از خدمات زیر را دقیقاً انتخاب کن:",options:flow.options?.map((x:any)=>x.label)||services.slice(0,10).map((x:any)=>String(x.name).slice(0,20))};}
-    flow={stage:"slot",serviceId:String(selected.id||selected.name),serviceName:selected.name,service:selected};
-    const slots=await availableBusinessSlots(pool,workspaceId,data,selected);
-    if(!slots.length){await saveBookingFlow(pool,conversationId,null);return {answer:"در روزهای آینده زمان آزادی برای این خدمت پیدا نکردم. ساعات کاری و مدت خدمت را بررسی کن یا با مجموعه تماس بگیر.",options:[]};}
-    flow.slots=slots;
+    const groups=bookingResourceGroupsForService(data,selected);
+    const resources=Array.from(new Map((groups[0]||[]).map((r:any)=>[String(r.id),r])).values());
+    flow={stage:resources.length>1?"resource":"date",serviceId:String(selected.id||selected.name),serviceName:selected.name,service:selected,resourceOptions:resources.map((r:any)=>({id:String(r.id),name:String(r.name)}))};
+    if(resources.length>1){await saveBookingFlow(pool,conversationId,flow);return {answer:"برای «"+selected.name+"» کدام گزینه را ترجیح می‌دهی؟",options:[...resources.slice(0,10).map((r:any)=>String(r.name)),"↩️ بازگشت","🏠 منوی اصلی"]};}
+    flow.dates=bookingDateOptions(data);await saveBookingFlow(pool,conversationId,flow);
+    return {answer:"برای «"+selected.name+"» کدام روز را می‌خواهی؟",options:[...flow.dates.map((d:any)=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]};
+  }
+  if(flow.stage==="resource"){
+    const chosen=(flow.resourceOptions||[]).find((r:any)=>normalizeBookingText(r.name)===normalized);
+    if(!chosen)return {answer:"یکی از گزینه‌ها را انتخاب کن:",options:(flow.resourceOptions||[]).map((r:any)=>r.name)};
+    flow={...flow,stage:"date",resourceId:chosen.id,resourceName:chosen.name,dates:bookingDateOptions(data)};
     await saveBookingFlow(pool,conversationId,flow);
-    return {answer:"برای «"+selected.name+"» نزدیک‌ترین زمان‌های آزاد این‌ها هستند. یکی را انتخاب کن:",options:[...slots.slice(0,7).map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]};
+    return {answer:"کدام روز را می‌خواهی؟",options:[...flow.dates.map((d:any)=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]};
+  }
+  if(flow.stage==="date"){
+    const chosen=(flow.dates||[]).find((d:any)=>normalizeBookingText(d.label)===normalized);
+    if(!chosen)return {answer:"یکی از روزها را انتخاب کن:",options:(flow.dates||[]).map((d:any)=>d.label)};
+    let slots=await availableBusinessSlots(pool,workspaceId,data,flow.service,chosen.iso,false,48);
+    if(flow.resourceId)slots=slots.filter((x:any)=>(x.resourceIds||[]).map(String).includes(String(flow.resourceId)));
+    if(!slots.length)return {answer:"در این روز زمان آزادی نیست. روز دیگری انتخاب کن:",options:[...(flow.dates||[]).map((d:any)=>d.label),"↩️ بازگشت","🏠 منوی اصلی"]};
+    flow={...flow,stage:"slot",dateIso:chosen.iso,slots:slots.slice(0,12)};
+    await saveBookingFlow(pool,conversationId,flow);
+    return {answer:"زمان‌های آزاد "+chosen.label+" برای «"+flow.serviceName+"»"+(flow.resourceName?" با "+flow.resourceName:"")+":",options:[...flow.slots.map((x:any)=>x.label),"↩️ بازگشت","🏠 منوی اصلی"]};
+  }
+  if(flow.stage==="name"){
+    const name=text.trim().replace(/^همین نام:\s*/,"").slice(0,80);
+    if(name.length<2)return {answer:"نام و نام خانوادگی را بفرست:",options:customerName&&customerName!=="مشتری"?["همین نام: "+customerName]:[]};
+    flow={...flow,stage:"confirm",customerName:name};
+    await saveBookingFlow(pool,conversationId,flow);
+    const dep=bookingDeposit(data,flow.service);
+    return {answer:"درخواست رزرو ثبت شود؟\nنام: "+name+"\nخدمت: "+flow.serviceName+(flow.resourceName?"\nگزینه: "+flow.resourceName:"")+"\nزمان: "+flow.selectedSlot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه"+(dep.required?"\n"+depositInstructionsText(data,dep.amountMinor):"")+"\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر","↩️ بازگشت","🏠 منوی اصلی"]};
+  }
+  if(flow.stage==="deposit_ref"){
+    if(/^(بعدا|بعداً|لغو|انصراف)$/.test(normalized)){await saveBookingFlow(pool,conversationId,null);return {answer:"اشکالی ندارد؛ کد پیگیری بیعانه را هر وقت پرداخت کردی برای مجموعه بفرست.",options:["رزروهای من","🏠 منوی اصلی"]};}
+    const reference=text.trim().slice(0,120);
+    if(reference.length<4)return {answer:"کد پیگیری پرداخت را بفرست یا «بعداً» را بزن:",options:["بعداً"]};
+    await pool.query("UPDATE public.business_reservations SET deposit_reference=$3,deposit_status='submitted',deposit_submitted_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status IN ('pending','rejected')",[flow.reservationId,workspaceId,reference]);
+    await saveBookingFlow(pool,conversationId,null);
+    return {answer:"کد پیگیری بیعانه ثبت شد و برای بررسی به مجموعه ارسال شد 🌷",options:["رزروهای من","🏠 منوی اصلی"]};
   }
   if(flow.stage==="slot"){
     const requestedDate=normalized.includes("امروز")?"today":normalized.includes("فردا")?"tomorrow":null;
@@ -4133,25 +4005,27 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       if(next.length){flow.slots=next;await saveBookingFlow(pool,conversationId,flow);return {answer:"زمان‌های آزاد "+(requestedDate==="today"?"امروز":"فردا")+" برای «"+flow.serviceName+"»:",options:next.slice(0,8).map((x:any)=>x.label)};}
     }
     if(!slot){return {answer:"یکی از زمان‌های پیشنهادی را انتخاب کن. این فهرست فقط زمان‌های آزاد و داخل ساعات کاری است:",options:(flow.slots||[]).slice(0,8).map((x:any)=>x.label)};}
-    flow.selectedSlot=slot;flow.stage="confirm";
+    flow.selectedSlot=slot;flow.stage="name";
     await saveBookingFlow(pool,conversationId,flow);
-    return {answer:"درخواست رزرو این زمان ثبت شود؟\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر","↩️ بازگشت","🏠 منوی اصلی"]};
+    return {answer:"زمان انتخاب شد: "+slot.label+"\nنام و نام خانوادگی‌ات را بفرست:",options:customerName&&customerName!=="مشتری"?["همین نام: "+customerName,"↩️ بازگشت","🏠 منوی اصلی"]:["↩️ بازگشت","🏠 منوی اصلی"]};
   }
   if(flow.stage==="confirm"){
     if(/^(خیر|نه|لغو|بیخیال|بی خیال)$/.test(normalized)){await saveBookingFlow(pool,conversationId,null);return {answer:"درخواست رزرو لغو شد. هر زمان خواستی دوباره پیام «رزرو» را بفرست.",options:[]};}
     if(!/^(بله|آره|اره|تایید|تأیید|ثبت|بله ثبت کن|تایید میکنم|تأیید می‌کنم)$/.test(normalized)){
       return {answer:"برای ثبت این درخواست «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر"]};
     }
-    flow={...flow,stage:"phone"};
+    const verified=await loadVerifiedPhone(pool,conversationId);
+    flow={...flow,stage:"phone",...(verified?{customerPhone:verified}:{})};
     await saveBookingFlow(pool,conversationId,flow);
-    return {answer:"برای نهایی‌کردن نوبت، دکمه «📱 ارسال شماره موبایل» را بزن. شماره فقط پس از دریافت مخاطب خودت ثبت می‌شود.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
+    if(!verified)return {answer:"برای نهایی‌کردن نوبت، دکمه «📱 ارسال شماره موبایل» را بزن. شماره فقط پس از دریافت مخاطب خودت ثبت می‌شود.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
   }
   if(flow.stage==="phone"){
     if(/^(لغو رزرو|لغو|انصراف)$/.test(normalized)){await saveBookingFlow(pool,conversationId,null);return {answer:"درخواست رزرو لغو شد.",options:["رزرو","🏠 منوی اصلی"]};}
-    if(!contact)return {answer:"برای ثبت نوبت، شماره را دستی وارد نکن؛ دکمه «📱 ارسال شماره موبایل» را در گفت‌وگوی خصوصی بزن تا شماره حساب خودت تأیید شود.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
-    const phone=contact.invalid?null:normalizeIranMobile(contact.phone);
+    if(!contact&&!flow.customerPhone)return {answer:"برای ثبت نوبت، شماره را دستی وارد نکن؛ دکمه «📱 ارسال شماره موبایل» را در گفت‌وگوی خصوصی بزن تا شماره حساب خودت تأیید شود.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
+    const phone=contact?(contact.invalid?null:normalizeIranMobile(contact.phone)):normalizeIranMobile(String(flow.customerPhone||""));
     if(!phone||!/^09\d{9}$/.test(phone))return {answer:"شماره ارسالی معتبر نیست یا مالکیت آن قابل تأیید نیست. دکمه «📱 ارسال شماره موبایل» را دوباره بزن.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
     flow={...flow,customerPhone:phone};
+    if(contact)await storeVerifiedPhone(pool,conversationId,phone);
   }
   if(flow.stage==="phone"){
     const slot=flow.selectedSlot;
@@ -4178,10 +4052,14 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       const groups=bookingResourceGroupsForService(data,flow.service),selectedResources=await findAvailableBookingResources(client,workspaceId,groups,new Date(slot.startsAt),new Date(slot.endsAt),false);
       if(!selectedResources){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"این زمان همین الان برای یکی از منابع موردنیاز رزرو شد. دوباره پیام «رزرو» را بفرست تا زمان‌های آزاد را ببینی.",options:[]};}
       const primary=selectedResources[0];
-      await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,now())",[workspaceId,channelAccountId,conversationId,channel,externalCustomerId,customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0]);
+      const dep=bookingDeposit(data,flow.service);
+      if(dep.error){await client.query("ROLLBACK");return {answer:dep.error,options:["🏠 منوی اصلی"]};}
+      const inserted=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,now(),$18,$19,$20) RETURNING id",[workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required"]);
+      flow.reservationId=inserted.rows[0]?.id;flow.depositRequired=dep.required;flow.depositAmountMinor=dep.amountMinor;
       await client.query("COMMIT");
       const bookingTime=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:data?.businessInfo?.timezone||"Asia/Tehran"}).format(new Date(slot.startsAt));
       await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید\nمشتری: "+(customerName||"مشتری")+"\nموبایل تأییدشده: "+String(flow.customerPhone||"")+"\nخدمت: "+flow.serviceName+"\nزمان: "+bookingTime+"\nوضعیت: در انتظار تأیید");
+      if(flow.depositRequired){await saveBookingFlow(pool,conversationId,{stage:"deposit_ref",reservationId:flow.reservationId});return {answer:"درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(data,flow.depositAmountMinor),options:["بعداً","رزروهای من","🏠 منوی اصلی"]};}
       await saveBookingFlow(pool,conversationId,null);
       return {answer:"درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:["رزرو","رزروهای من","🏠 منوی اصلی"]};
     }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
@@ -4368,11 +4246,6 @@ async function saveOrderFlow(pool:Pool,conversationId:string,flow:any|null){
 async function saveOrderTrackingFlow(pool:Pool,conversationId:string,flow:any|null){
   if(flow)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{orderTrackFlow}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(flow)]);
   else await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderTrackFlow',updated_at=now() WHERE id=$1",[conversationId]);
-}
-function normalizeIranMobile(value:string){
-  const digits=String(value||"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^0-9]/g,"");
-  const phone=digits.startsWith("0098")?"0"+digits.slice(4):digits.startsWith("98")?"0"+digits.slice(2):digits;
-  return /^09\d{9}$/.test(phone)?phone:"";
 }
 function orderStatusLabel(status:string){
   const labels:Record<string,string>={new:"در انتظار تأیید مجموعه",confirmed:"تأیید شده",processing:"در حال آماده‌سازی",ready:"آماده تحویل / ارسال",completed:"تحویل یا تکمیل شده",cancelled:"لغو شده"};
@@ -4972,6 +4845,11 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(!orderReply.options.includes("🏠 منوی اصلی"))orderReply.options.push("🏠 منوی اصلی");
   }
   const bookingReply=(orderReply||catalogReply||isMainMenuCommand||businessFactRequest)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,commandText,businessData,env,visitorStorefrontUrl?.toString()||"",message.contact||undefined);
+  let contactReply:any=null;
+  if(message.contact&&!orderReply&&!bookingReply){
+    if(message.contact.invalid||!normalizeIranMobile(message.contact.phone))contactReply={answer:"شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",options:buildBusinessRootMenu(businessData),requestContact:true};
+    else{await storeVerifiedPhone(pool,conversationId,normalizeIranMobile(message.contact.phone));contactReply={answer:"شماره موبایلت تأیید و ثبت شد ✅ حالا برای رزرو یا سفارش دیگر لازم نیست دوباره شماره بفرستی.",options:buildBusinessRootMenu(businessData)};}
+  }
   const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|صفحه عمومی|صفحه خدمات و سفارش|🌐 صفحه خدمات و سفارش|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizedIncoming);
   const isMenuNavigation=isMainMenuCommand||/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedIncoming);
   const catalogQuestion=isCatalogQuestion(commandText,businessData);
@@ -4983,7 +4861,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const catalogFactReply=!catalogReply&&!orderReply&&!bookingReply?buildCatalogFactReply(businessData,commandText):null;
   const industryFactReply=!catalogReply&&!orderReply&&!bookingReply?buildIndustryFactReply(businessData,commandText):null;
   const catalogListFallback=!catalogReply&&!orderReply&&!bookingReply&&isCatalogListRequest(commandText)&&!catalogFactReply&&!industryFactReply?"هنوز محصول فعالی در کاتالوگ این کسب‌وکار ثبت نشده است.":null;
-  let answer=resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||catalogFactReply?.answer||industryFactReply?.answer||catalogListFallback||menuReply?.answer||"";
+  let answer=contactReply?.answer||resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||catalogFactReply?.answer||industryFactReply?.answer||catalogListFallback||menuReply?.answer||"";
   let aiTrace:Record<string,unknown>|null=null;
   let aiModel=DEFAULT_WORKERS_AI_MODEL;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
@@ -5074,7 +4952,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   }
   if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
   const assistantMessageMetadata=aiTrace?{ai:aiTrace}:{response_source:"business_rules"};
-  const activeReply=orderReply||bookingReply;
+  const activeReply=orderReply||bookingReply||contactReply;
   // One keyboard contract for all channels: flow options stay exact; root menus never show Back.
   const replyLabels=activeReply?.options?.length?activeReply.options:(catalogReply?.options?.length?catalogReply.options:menuReply?.options||menuLabels);
   if(isMainMenuCommand&&visitorStorefrontUrl&&!replyLabels.some((label:string)=>/صفحه عمومی|صفحه خدمات و سفارش/.test(label)))replyLabels.push("🌐 صفحه خدمات و سفارش");
@@ -5094,7 +4972,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const useInlineKeyboard=false;
   const keyboardRows=Array.isArray((catalogReply as any)?.keyboardRows)?(catalogReply as any).keyboardRows: Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2));
   const regularKeyboard=keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label})));
-  if((channel==="telegram"||channel==="bale")&&!isGroupConversation&&activeReply?.requestContact===true)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
+  const showContactButton=!isGroupConversation&&(activeReply?.requestContact===true||(isMainMenuCommand&&!(await loadVerifiedPhone(pool,conversationId))));
+  if((channel==="telegram"||channel==="bale")&&showContactButton)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
   const rubikaRegularKeypad={rows:keyboardRows.map((row:string[],i:number)=>({buttons:row.map((label:string,j:number)=>({id:"home_"+i+"_"+j,type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
   const rubikaContactInlineKeypad={rows:[{buttons:[{type:"AskMyPhoneNumber",button_text:"📱 ارسال شماره موبایل"}]}]};
   try{
@@ -5102,7 +4981,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const formattedAnswer=formatChannelAnswer(answer);
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
     const sendBody=channel==="rubika"
-      ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad,...(!isGroupConversation&&activeReply?.requestContact===true?{inline_keypad:rubikaContactInlineKeypad}:{})})
+      ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad,...(showContactButton?{inline_keypad:rubikaContactInlineKeypad}:{})})
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     const sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     const rawSent=await sent.json() as any;
