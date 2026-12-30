@@ -278,3 +278,24 @@ test("reservation requests list is not limited to current week and owner notify 
   assert.ok(central.includes('"تایید نوبت "+reservationId'), "approve button");
   assert.ok(central.includes('"لغو نوبت "+reservationId'), "reject button");
 });
+
+test("save toast is centered, above bottom nav, auto-dismisses; no inline save message", () => {
+  const toast = readFileSync(new URL("../src/components/Toast.tsx", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  // Fixed mid-screen, portal on body, 2.5s auto-dismiss, success/error variants
+  assert.ok(toast.includes("createPortal") && toast.includes("document.body"), "portal to body");
+  assert.ok(toast.includes("duration=2500"), "2.5s auto-dismiss");
+  assert.ok(toast.includes("portal-toast-success") || toast.includes("portal-toast-${kind}"), "variants");
+  assert.ok(css.includes(".portal-toast{position:fixed;top:50%;left:50%"), "centered fixed");
+  assert.ok(css.includes("z-index:9999"), "above bottom nav z45");
+  // Inline persistent save messages replaced by toast in both panels
+  assert.ok(panel.includes("<Toast key={noticeKey}"), "business panel toast");
+  assert.ok(app.includes("<Toast key={noticeKey}"), "app toast");
+  assert.ok(!panel.includes("saveFeedback"), "no persistent save feedback in savebar");
+  assert.ok(!panel.includes('{notice&&<div className="portal-notice"'), "no inline notice in business panel");
+  assert.ok(panel.includes('setNotice("تغییرات با موفقیت ذخیره شد.")'), "single save success toast");
+  // Save bar clears the fixed mobile bottom nav
+  assert.ok(css.includes(".business-savebar{bottom:calc(74px"), "savebar above nav");
+});
