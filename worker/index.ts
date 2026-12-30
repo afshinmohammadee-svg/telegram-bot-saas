@@ -7,8 +7,8 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure } from "./bot-booking";
-import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus } from "./central-management";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, reservationSourceLabel, formatReservationLine } from "./bot-booking";
+import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
 interface Env {
   // Direct Neon connection string (Worker secret, pooled endpoint).
@@ -1952,7 +1952,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
         SELECT zone,local_today,local_today-((EXTRACT(DOW FROM local_today)::int+1)%7) AS week_start
         FROM (SELECT zone,(now() AT TIME ZONE zone)::date AS local_today FROM timezone) local_clock
       ), reservations AS (
-        SELECT r.id,r.service_id,r.customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,r.status,r.channel,r.resource_id,r.resource_name,r.resource_ids,r.buffer_before_minutes,r.buffer_after_minutes,r.created_at,r.confirmation_mode,r.deposit_amount_minor,r.deposit_status,r.deposit_reference,r.deposit_submitted_at,r.deposit_reviewed_at,r.deposit_reviewed_by,r.deposit_review_note,u.name AS deposit_reviewed_by_name
+        SELECT r.id,r.service_id,r.customer_id,r.customer_name,r.customer_phone,r.service_name,r.starts_at,r.ends_at,r.status,r.channel,r.resource_id,r.resource_name,r.resource_ids,r.buffer_before_minutes,r.buffer_after_minutes,r.created_at,r.confirmation_mode,r.deposit_amount_minor,r.deposit_status,r.deposit_reference,r.deposit_submitted_at,r.deposit_reviewed_at,r.deposit_reviewed_by,r.deposit_review_note,r.source,r.external_customer_id,r.conversation_id,r.channel_account_id,r.deposit_receipt_file_id,r.deposit_receipt_channel,(r.deposit_receipt_image IS NOT NULL) AS has_deposit_receipt_image,r.deposit_receipt_image,u.name AS deposit_reviewed_by_name
         FROM public.business_reservations r
         LEFT JOIN public."user" u ON u.id=r.deposit_reviewed_by
         CROSS JOIN timezone tz
@@ -2048,9 +2048,9 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
       if(!selectedResources){await client.query("ROLLBACK");return json({error:"در این ساعت پرسنل یا ایستگاه کاری آزاد پیدا نشد؛ ساعت دیگری انتخاب کن."},409);}
       if(!await monthlyReservationQuotaAvailable(client,workspaceId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
       const primary=selectedResources[0];
-      const result=await client.query(`INSERT INTO public.business_reservations(workspace_id,crm_lead_id,channel,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes)
-        VALUES($1,$2,'web',$3,$4,$5,$6,$7,$8,'confirmed',$9,$10,$11,$12,$13,$14) RETURNING id,crm_lead_id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,created_at`,
-        [workspaceId,crmLeadId||null,customerName,customerPhone,serviceId,String(service.name||"خدمت"),start.toISOString(),end.toISOString(),("ثبت توسط مدیر/اپراتور"+(notes?" — "+notes:"")).slice(0,2000),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0]);
+      const result=await client.query(`INSERT INTO public.business_reservations(workspace_id,crm_lead_id,channel,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,source)
+        VALUES($1,$2,'web',$3,$4,$5,$6,$7,$8,'confirmed',$9,$10,$11,$12,$13,$14,$15) RETURNING id,crm_lead_id,customer_name,customer_phone,service_name,starts_at,ends_at,status,channel,resource_id,resource_name,resource_ids,created_at`,
+        [workspaceId,crmLeadId||null,customerName,customerPhone,serviceId,String(service.name||"خدمت"),start.toISOString(),end.toISOString(),("ثبت توسط مدیر/اپراتور"+(notes?" — "+notes:"")).slice(0,2000),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,'panel']);
       saved=result.rows[0];
       if(crmLeadId)await client.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'reservation_created','ثبت نوبت دستی',$4,$5::jsonb)",[workspaceId,crmLeadId,session.user.id,"نوبت "+service.name+" توسط مدیر/اپراتور ثبت شد.",JSON.stringify({reservationId:saved.id,channel:"web",source:"manual"})]);
       await client.query("COMMIT");
@@ -2073,7 +2073,7 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
     await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,actor_user_id,event_type,metadata) VALUES($1,$2,$3,$4,$5::jsonb)",[workspaceId,id,session.user.id,decision==="approved"?"deposit_approved":"deposit_rejected",JSON.stringify({note:reviewNote,previousStatus:current.rows[0].status,nextStatus})]);
     if(current.rows[0].crm_lead_id&&hasWorkspacePermission(workspace,"crm.write"))await pool.query("INSERT INTO public.crm_activities(workspace_id,crm_lead_id,actor_user_id,activity_type,title,body,metadata) VALUES($1,$2,$3,'reservation_status_changed','بررسی بیعانه رزرو',$4,$5::jsonb)",[workspaceId,current.rows[0].crm_lead_id,session.user.id,"وضعیت بیعانه "+decision+" شد.",JSON.stringify({reservationId:id,depositStatus:decision,status:nextStatus})]);
     const message=decision==="approved"?(current.rows[0].confirmation_mode==="deposit"?"بیعانه نوبت شما تأیید شد و نوبت قطعی شد.":"بیعانه نوبت شما تأیید شد؛ برای قطعی‌شدن نوبت، تأیید نهایی مجموعه را دریافت کن."):"رسید بیعانه نوبت شما تأیید نشد."+(reviewNote?" توضیح: "+reviewNote:"")+" لطفاً با مجموعه تماس بگیر.";
-    if(!(isPreviewHostRequest(env,request)&&request.headers.get("x-preview-test-no-notifications")==="1")){try{await notifyCustomerByPhone(pool,env,workspaceId,String(current.rows[0].customer_phone||""),message)}catch(error){console.error("Deposit review customer notification failed",error)}}
+    if(!(isPreviewHostRequest(env,request)&&request.headers.get("x-preview-test-no-notifications")==="1")){try{await notifyReservationCustomer(pool,env,workspaceId,id,message)}catch(error){console.error("Deposit review customer notification failed",JSON.stringify({workspaceId,reservationId:id,error:error instanceof Error?error.message:String(error)}))}}
     return json({success:true,reservation:updated.rows[0]});
   }
   const id=typeof body.id==="string"?body.id:"",status=typeof body.status==="string"?body.status:"";
@@ -2094,11 +2094,8 @@ async function businessReservationsApi(request:Request,auth:ReturnType<typeof cr
   const notificationsSuppressed=isPreviewHostRequest(env,request)&&request.headers.get("x-preview-test-no-notifications")==="1";
   if(["confirmed","cancelled"].includes(status)&&!notificationsSuppressed){
     const message="وضعیت درخواست نوبت شما به‌روزرسانی شد: "+(status==="confirmed"?"تأیید شد":"لغو شد")+"\nخدمت: "+reservation.service_name+"\nزمان: "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:String(reservation.timezone||"Asia/Tehran")}).format(new Date(reservation.starts_at));
-    try{
-      if(reservation.conversation_id)await notifyCustomerConversation(pool,env,workspaceId,String(reservation.conversation_id),message);
-      else await notifyCustomerByPhone(pool,env,workspaceId,String(reservation.customer_phone||""),message);
-      notificationSent=true;
-    }catch(error){console.error("Reservation notification failed",error)}
+    try{notificationSent=await notifyReservationCustomer(pool,env,workspaceId,id,message);}
+    catch(error){console.error("Reservation notification failed",JSON.stringify({workspaceId,reservationId:id,status,error:error instanceof Error?error.message:String(error)}))}
   }
   return json({success:true,reservation:updated.rows[0],notificationSent});
 }
@@ -2282,7 +2279,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    const [orders,requests,reservations]=await Promise.all([
     pool.query("SELECT order_number,items,total_amount,currency,status,created_at FROM public.business_orders WHERE customer_id=$1 AND workspace_id=$2 ORDER BY created_at DESC LIMIT 50",[customerSession.id,workspaceId]),
     pool.query("SELECT request_number,request_type,item_name,status,preferred_at,created_at FROM public.public_storefront_requests WHERE customer_id=$1 AND workspace_id=$2 ORDER BY created_at DESC LIMIT 50",[customerSession.id,workspaceId]),
-    pool.query("SELECT id,service_name,starts_at,status,created_at,deposit_status,deposit_amount_minor,confirmation_mode,deposit_review_note FROM public.business_reservations WHERE workspace_id=$1 AND customer_id=$2 ORDER BY starts_at DESC LIMIT 50",[workspaceId,customerSession.id])
+    pool.query("SELECT id,service_name,starts_at,status,created_at,deposit_status,deposit_amount_minor,confirmation_mode,deposit_review_note,channel,source,external_customer_id,conversation_id,channel_account_id FROM public.business_reservations WHERE workspace_id=$1 AND customer_id=$2 ORDER BY starts_at DESC LIMIT 50",[workspaceId,customerSession.id])
    ]);
    const reservationRequests=reservations.rows.map((r:any)=>({id:r.id,request_number:"RES-"+String(r.id).slice(0,8).toUpperCase(),request_type:"appointment",item_name:r.service_name,status:r.status==="requested"?"new":r.status,preferred_at:r.starts_at,created_at:r.created_at,deposit_status:r.deposit_status,deposit_amount_minor:r.deposit_amount_minor,confirmation_mode:r.confirmation_mode,deposit_review_note:r.deposit_review_note}));
    customer={authenticated:true,name:String(customerSession.customer_name),phone:String(customerSession.phone),orders:orders.rows,requests:[...requests.rows,...reservationRequests].sort((a:any,b:any)=>new Date(b.created_at).getTime()-new Date(a.created_at).getTime()).slice(0,50)};
@@ -2387,9 +2384,9 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const customerPhone=customerSession?String(customerSession.phone||""):"";
  if(action==="submit_deposit"){
   if(!customerSession)return json({error:"برای ثبت رسید بیعانه ابتدا شماره موبایل را با کد پیامکی تأیید کن."},401);
-  const reservationId=typeof body.reservationId==="string"?body.reservationId:"",reference=typeof body.reference==="string"?body.reference.trim().slice(0,120):"";
-  if(!/^[0-9a-f-]{36}$/i.test(reservationId)||reference.length<4)return json({error:"شناسه نوبت یا کد پیگیری پرداخت معتبر نیست."},400);
-  const submitted=await pool.query("UPDATE public.business_reservations SET deposit_reference=$3,deposit_status='submitted',deposit_submitted_at=now(),deposit_reviewed_at=NULL,deposit_reviewed_by=NULL,deposit_review_note=NULL,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND customer_id=$4 AND deposit_status IN ('pending','rejected') AND deposit_amount_minor>0 RETURNING id,deposit_status",[reservationId,wsId,reference,customerSession.id]);
+  const reservationId=typeof body.reservationId==="string"?body.reservationId:"",reference=typeof body.reference==="string"?body.reference.trim().slice(0,120):"",receiptImage=typeof body.receiptImage==="string"&&/^data:image\/(png|jpeg|webp);base64,/.test(body.receiptImage)&&body.receiptImage.length<=900000?body.receiptImage:"";
+  if(!/^[0-9a-f-]{36}$/i.test(reservationId)||(reference.length<4&&!receiptImage))return json({error:"کد پیگیری پرداخت یا اسکرین‌شات رسید را ارسال کن."},400);
+  const submitted=await pool.query("UPDATE public.business_reservations SET deposit_reference=COALESCE(NULLIF($3,''),deposit_reference),deposit_receipt_image=COALESCE(NULLIF($5,''),deposit_receipt_image),deposit_receipt_channel='web',deposit_status='submitted',deposit_submitted_at=now(),deposit_reviewed_at=NULL,deposit_reviewed_by=NULL,deposit_review_note=NULL,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND customer_id=$4 AND deposit_status IN ('pending','rejected') AND deposit_amount_minor>0 RETURNING id,deposit_status",[reservationId,wsId,reference,customerSession.id,receiptImage]);
   if(!submitted.rowCount)return json({error:"این نوبت برای حساب شما پیدا نشد یا امکان ثبت مجدد رسید ندارد."},404);
   await pool.query("INSERT INTO public.business_reservation_events(workspace_id,reservation_id,event_type,metadata) VALUES($1,$2,'deposit_submitted',$3::jsonb)",[wsId,reservationId,JSON.stringify({reference})]);
   if(!(isPreviewHostRequest(env,request)&&request.headers.get("x-preview-test-no-notifications")==="1")){try{await notifyManagementWorkspace(pool,env,wsId,"💳 رسید بیعانه جدید\nمشتری: "+customerName+"\nشماره: "+customerPhone+"\nکد پیگیری: "+reference+"\nبرای بررسی به بخش نوبت‌ها مراجعه کن.")}catch(error){console.error("Deposit submission notification failed",error)}}
@@ -2481,7 +2478,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    }
    if(!await monthlyReservationQuotaAvailable(client,wsId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
    const primary=selectedResources[0];
-   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null]);
+   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null,visitor?'dedicated_bot':'public_page']);
    savedReservation=saved.rows[0];
    if(!savedReservation?.id)throw new Error("Public booking insert returned no reservation row.");
    const slotStep=Math.max(5,Math.min(240,Number(data.booking?.slotMinutes)||30));
@@ -3892,19 +3889,25 @@ async function loadVerifiedPhone(pool:Pool,conversationId:string){
 async function bookingDateOptions(pool:Pool,workspaceId:string,data:any,service:any,resourceId=""){
   return availableBookingDates(pool,workspaceId,data,service,false,resourceId);
 }
-async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId:string,channelAccountId:string,channel:"telegram"|"instagram"|"bale"|"rubika",externalCustomerId:string,customerName:string,text:string,data:any,env:Env,storefrontUrl:string="",contact?:{phone:string;invalid:boolean}){
+async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId:string,channelAccountId:string,channel:"telegram"|"instagram"|"bale"|"rubika",externalCustomerId:string,customerName:string,text:string,data:any,env:Env,storefrontUrl:string="",contact?:{phone:string;invalid:boolean},attachment?:{fileId:string;messageId:string;caption:string}|null){
   const normalized=normalizeBookingText(text);
   const current=await pool.query("SELECT metadata->'bookingFlow' AS flow FROM public.channel_conversations WHERE id=$1",[conversationId]);
   let flow=current.rows[0]?.flow||null;
   const myBookingsIntent=/رزروهای من|رزروهایم|رزرو قبلی|نوبت من|نوبت های من|نوبت‌های من|نوبتهای من|پیگیری رزرو|رزرو ثبت شده من/.test(normalized);
   if(myBookingsIntent){
     await saveBookingFlow(pool,conversationId,null);
-    const mine=await pool.query("SELECT service_name,starts_at,status,channel FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 ORDER BY starts_at DESC LIMIT 10",[workspaceId,channel,externalCustomerId]);
+    const mine=await pool.query("SELECT id,service_name,starts_at,status,channel,source,external_customer_id,conversation_id,channel_account_id,deposit_status,deposit_amount_minor FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 ORDER BY starts_at DESC LIMIT 10",[workspaceId,channel,externalCustomerId]);
     if(!mine.rowCount)return {answer:"هنوز رزروی با این حساب برایت ثبت نشده است. برای گرفتن وقت، «رزرو» را بفرست.",options:["رزرو"]};
-    const labels:Record<string,string>={requested:"در انتظار تأیید مجموعه",confirmed:"تأیید شده",cancelled:"لغو شده",completed:"انجام شده"};
     const timezone=data?.businessInfo?.timezone||"Asia/Tehran";
-    const rows=mine.rows.map((r:any)=>"• "+r.service_name+"\n  "+new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:timezone}).format(new Date(r.starts_at))+"\n  وضعیت: "+(labels[r.status]||"در حال بررسی"));
-    return {answer:"رزروهای ثبت‌شده شما 🌷\n\n"+rows.join("\n\n")+"\n\nبرای ثبت نوبت جدید، «رزرو» را بفرست.",options:["رزرو"]};
+    const rows=mine.rows.map((r:any)=>formatReservationLine(r,timezone));
+    const pending=mine.rows.find((r:any)=>["pending","rejected"].includes(String(r.deposit_status)));
+    if(pending)await saveBookingFlow(pool,conversationId,{stage:"deposit_ref",reservationId:pending.id});
+    return {answer:"📋 رزروهای ثبت‌شده شما 🌷\n\n"+rows.join("\n\n")+(pending?"\n\nبرای بیعانه نوبت در انتظار: کد پیگیری را بفرست یا اسکرین‌شات رسید را همین‌جا ارسال کن.":"")+"\n\nبرای ثبت نوبت جدید، «رزرو» را بفرست.",options:["رزرو","🏠 منوی اصلی"]};
+  }
+  if(attachment&&!flow){
+    const pending=await pool.query("SELECT id,service_name FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 AND deposit_status IN ('pending','rejected') ORDER BY starts_at DESC LIMIT 1",[workspaceId,channel,externalCustomerId]);
+    if(pending.rowCount){await pool.query("UPDATE public.business_reservations SET deposit_receipt_file_id=$3,deposit_receipt_message_id=$4,deposit_receipt_channel=$5,deposit_reference=COALESCE(NULLIF($6,''),deposit_reference),deposit_status='submitted',deposit_submitted_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2",[pending.rows[0].id,workspaceId,attachment.fileId,attachment.messageId,channel,attachment.caption.slice(0,120)]);await notifyManagementWorkspace(pool,env,workspaceId,"💳 اسکرین‌شات رسید بیعانه جدید (ربات اختصاصی)\nخدمت: "+pending.rows[0].service_name+"\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");return {answer:"اسکرین‌شات رسید بیعانه ثبت شد و برای بررسی ارسال شد 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
+    return {answer:"نوبتِ در انتظار بیعانه‌ای برای الصاق این عکس پیدا نشد. «رزروهای من» را بزن تا وضعیت نوبت‌ها را ببینی.",options:["رزروهای من","🏠 منوی اصلی"]};
   }
   const startIntent=/رزرو|نوبت|وقت ملاقات|وقت بگیر|وقت میخوام|وقت می‌خوام|میخوام رزرو|می‌خوام رزرو/.test(normalized);
   if(!flow&&startIntent&&channel==="instagram"&&storefrontUrl&&data?.booking?.enabled){
@@ -3989,11 +3992,13 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
   }
   if(flow.stage==="deposit_ref"){
     if(/^(بعدا|بعداً|لغو|انصراف)$/.test(normalized)){await saveBookingFlow(pool,conversationId,null);return {answer:"اشکالی ندارد؛ کد پیگیری بیعانه را هر وقت پرداخت کردی برای مجموعه بفرست.",options:["رزروهای من","🏠 منوی اصلی"]};}
-    const reference=text.trim().slice(0,120);
-    if(reference.length<4)return {answer:"کد پیگیری پرداخت را بفرست یا «بعداً» را بزن:",options:["بعداً"]};
-    await pool.query("UPDATE public.business_reservations SET deposit_reference=$3,deposit_status='submitted',deposit_submitted_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status IN ('pending','rejected')",[flow.reservationId,workspaceId,reference]);
+    const reference=(attachment?.caption||text).trim().slice(0,120);
+    if(!attachment&&reference.length<4)return {answer:"کد پیگیری پرداخت را بفرست، یا اسکرین‌شات رسید را همین‌جا ارسال کن، یا «بعداً» را بزن:",options:["بعداً"]};
+    const upd=await pool.query("UPDATE public.business_reservations SET deposit_reference=COALESCE(NULLIF($3,''),deposit_reference),deposit_receipt_file_id=COALESCE($4,deposit_receipt_file_id),deposit_receipt_message_id=COALESCE($5,deposit_receipt_message_id),deposit_receipt_channel=$6,deposit_status='submitted',deposit_submitted_at=now(),updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status IN ('pending','rejected')",[flow.reservationId,workspaceId,reference,attachment?.fileId||null,attachment?.messageId||null,channel]);
+    if(!upd.rowCount)return {answer:"رسید برای این نوبت قابل ثبت نبود؛ از «رزروهای من» وضعیت را بررسی کن.",options:["رزروهای من","🏠 منوی اصلی"]};
+    await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات اختصاصی)\n"+(attachment?"اسکرین‌شات رسید ارسال شد.\n":"")+(reference?"کد پیگیری: "+reference+"\n":"")+"برای بررسی به بخش نوبت‌ها مراجعه کن.");
     await saveBookingFlow(pool,conversationId,null);
-    return {answer:"کد پیگیری بیعانه ثبت شد و برای بررسی به مجموعه ارسال شد 🌷",options:["رزروهای من","🏠 منوی اصلی"]};
+    return {answer:"رسید بیعانه ثبت شد و برای بررسی به مجموعه ارسال شد 🌷",options:["رزروهای من","🏠 منوی اصلی"]};
   }
   if(flow.stage==="slot"){
     const requestedDate=normalized.includes("امروز")?"today":normalized.includes("فردا")?"tomorrow":null;
@@ -4059,7 +4064,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       const dep=bookingDeposit(data,flow.service);
       if(dep.error){await client.query("ROLLBACK");return {answer:dep.error,options:["🏠 منوی اصلی"]};}
       const reservationId=crypto.randomUUID();
-      await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,now(),$19,$20,$21)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required"]);
+      await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,now(),$19,$20,$21,$22)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","dedicated_bot"]);
       flow.reservationId=reservationId;flow.depositRequired=dep.required;flow.depositAmountMinor=dep.amountMinor;
       await client.query("COMMIT");
       const bookingTime=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:data?.businessInfo?.timezone||"Asia/Tehran"}).format(new Date(slot.startsAt));
@@ -4765,15 +4770,16 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     from:{...(rawMessage?.from||rawMessage?.sender||{}),id:callback?.from?.id??rawMessage?.from?.id??rawMessage?.from_user?.id??rawMessage?.sender?.id??rawMessage?.sender_id??inline?.sender_id??ru.sender_id??update.sender_id,
       first_name:callback?.from?.first_name??rawMessage?.from?.first_name??rawMessage?.from_user?.first_name??rawMessage?.sender?.first_name??"",last_name:callback?.from?.last_name??rawMessage?.from?.last_name??rawMessage?.from_user?.last_name??rawMessage?.sender?.last_name??"",
       username:callback?.from?.username??rawMessage?.from?.username??rawMessage?.from_user?.username??rawMessage?.sender?.username??""},
-    text:hasPlatformContact?"__platform_contact_shared__":(isButtonEvent?"__button__":(rawMessage?.text??rawMessage?.message?.text??ru.text??update.text)),
+    text:hasPlatformContact?"__platform_contact_shared__":(isButtonEvent?"__button__":(rawMessage?.text??rawMessage?.caption??rawMessage?.message?.text??ru.text??update.text??"")),
     contact:hasPlatformContact?{phone:contactPhone,invalid:!contactPrivate||!contactOwnerMatches||!contactPhone}:null,
+    attachment:(()=>{const ph=Array.isArray(rawMessage?.photo)?rawMessage.photo[rawMessage.photo.length-1]:(rawMessage?.photo||rawMessage?.document||rawMessage?.file||rawMessage?.message?.photo||null);const fid=ph&&(ph.file_id||ph.fileId||ph.id);return fid?{fileId:String(fid),messageId:String(rawMessage?.message_id??rawMessage?.id??""),caption:String(rawMessage?.caption||"").trim()}:null})(),
     message_id:callback?.message?.message_id??rawMessage?.message_id??rawMessage?.id??inline?.message_id??ru.message_id??update.message_id,
     date:Number(rawMessage?.date??rawMessage?.time??ru.time??update.time??Date.now()/1000),
     callbackQueryId:callback?.id??null,
     buttonId
   };
   if(channel==="rubika"&&rawMessage?.sender_type&&String(rawMessage.sender_type).toLowerCase()!=="user")return json({ok:true});
-  if(!message.chat.id||!message.from.id||(typeof message.text!=="string"&&!message.contact))return json({ok:true});
+  if(!message.chat.id||!message.from.id||(typeof message.text!=="string"&&!message.contact&&!message.attachment))return json({ok:true});
   const eventId=String(ru.update_id??update.update_id??message.callbackQueryId??(isButtonEvent?String(message.message_id)+":"+buttonId:message.message_id)??(String(message.chat.id)+":"+String(message.date)+":"+String(message.text)));
   const payloadHash=await sha256(JSON.stringify(update));
   const claim=await claimChannelWebhookEvent(pool,accountId,eventId,payloadHash);
@@ -4854,7 +4860,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(!isCancel&&!isComplete&&!isTracking&&!orderReply.options.includes("لغو سفارش"))orderReply.options.push("لغو سفارش");
     if(!orderReply.options.includes("🏠 منوی اصلی"))orderReply.options.push("🏠 منوی اصلی");
   }
-  const bookingReply=(orderReply||catalogReply||isMainMenuCommand||businessFactRequest)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,commandText,businessData,env,visitorStorefrontUrl?.toString()||"",message.contact||undefined);
+  const bookingReply=(orderReply||catalogReply||isMainMenuCommand||businessFactRequest)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,commandText,businessData,env,visitorStorefrontUrl?.toString()||"",message.contact||undefined,message.attachment||null);
   let contactReply:any=null;
   if(message.contact&&!orderReply&&!bookingReply){
     if(message.contact.invalid||!normalizeIranMobile(message.contact.phone))contactReply={answer:"شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",options:buildBusinessRootMenu(businessData),requestContact:true};

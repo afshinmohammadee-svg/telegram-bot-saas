@@ -133,6 +133,24 @@ export function resourceHasCapacity(existing:any[],resource:any,starts:Date,ends
   }).length;
   return used<Math.max(1,Number(resource.capacity)||1);
 }
+export const RESERVATION_STATUS_LABELS:Record<string,string>={requested:"در انتظار تأیید مجموعه",confirmed:"تأیید شده ✅",cancelled:"لغو شده ❌",completed:"انجام شده"};
+export const DEPOSIT_STATUS_LABELS:Record<string,string>={not_required:"بیعانه لازم نیست",pending:"در انتظار پرداخت بیعانه",submitted:"رسید بیعانه ارسال شده، در انتظار بررسی",approved:"بیعانه تأیید شده ✅",rejected:"رسید بیعانه رد شده، دوباره بفرست"};
+export function reservationSourceLabel(r:any){
+ const src=String(r?.source||""),ch=String(r?.channel||"");
+ const plat:Record<string,string>={telegram:"تلگرام",bale:"بله",rubika:"روبیکا",instagram:"اینستاگرام"};
+ if(src==="central_bot")return "ربات مرکزی "+(plat[ch]||ch);
+ if(src==="dedicated_bot")return "ربات اختصاصی "+(plat[ch]||ch);
+ if(src==="public_page")return "صفحه عمومی";
+ if(src==="panel")return "ثبت دستی در پنل";
+ if(r?.conversation_id||r?.channel_account_id)return "ربات اختصاصی "+(plat[ch]||ch);
+ if(plat[ch]&&r?.external_customer_id)return "ربات مرکزی "+plat[ch];
+ if(ch==="web")return "صفحه عمومی";
+ return ch||"نامشخص";
+}
+export function formatReservationLine(r:any,timezone="Asia/Tehran"){
+ const when=new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:timezone}).format(new Date(r.starts_at));
+ return "• "+r.service_name+"\n  زمان: "+when+"\n  وضعیت: "+(RESERVATION_STATUS_LABELS[r.status]||r.status)+(r.deposit_status&&r.deposit_status!=="not_required"?"\n  بیعانه: "+(DEPOSIT_STATUS_LABELS[r.deposit_status]||r.deposit_status):"")+"\n  منبع رزرو: "+reservationSourceLabel(r);
+}
 export function canTransitionReservationStatus(current:string,next:string){
   if(current===next)return true;
   const transitions:Record<string,string[]>={requested:["confirmed","cancelled"],confirmed:["cancelled","completed"],cancelled:[],completed:[]};
