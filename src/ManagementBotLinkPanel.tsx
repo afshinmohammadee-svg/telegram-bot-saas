@@ -153,7 +153,7 @@ export default function ManagementBotLinkPanel() {
           const qrUrl = platformQrUrl(item.url,item.platform);
           return <div className="management-link-public-card" key={key}>
             <div className="management-link-public-card-head"><b>{item.workspaceName}</b><span>{item.platformLabel}</span></div>
-            <div className="management-link-qr"><img src={qrUrl} alt={"QR لینک مشتریان با نشان "+item.platformLabel}/><a className="management-link-qr-download" href={qrUrl} download={"hirayar-"+item.platform+"-"+item.workspaceId+".png"} onClick={event=>{event.preventDefault();void downloadPlatformQr(qrUrl,"hirayar-"+item.platform+"-"+item.workspaceId+".png")}}>دانلود تصویر QR با آیکون {item.platformLabel}</a></div>
+            <div className="management-link-qr"><img loading="lazy" decoding="async" src={qrUrl} alt={"QR لینک مشتریان با نشان "+item.platformLabel}/><a className="management-link-qr-download" href={qrUrl} download={"hirayar-"+item.platform+"-"+item.workspaceId+".png"} onClick={event=>{event.preventDefault();void downloadPlatformQr(qrUrl,"hirayar-"+item.platform+"-"+item.workspaceId+".png")}}>دانلود تصویر QR با آیکون {item.platformLabel}</a></div>
             <div className="management-link-value"><small>لینک عمومی مشتریان — برای ارسال به بازدیدکنندگان</small><code dir="ltr">{item.url}</code></div>
             <div className="management-link-actions">
               <a className="management-link-open" href={item.url} target="_blank" rel="noopener noreferrer">بازکردن ربات <ExternalLink size={14}/></a>

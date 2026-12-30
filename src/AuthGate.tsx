@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { authClient } from "./lib/auth-client";
 import { Bot, LogIn, ShieldCheck, UserPlus, Sparkles, Eye, EyeOff } from "lucide-react";
-import App from "./App";
-import SuperAdminPanel from "./SuperAdminPanel";
-import CustomerPortalPage from "./CustomerPortalPage";
-import PublicStorefrontPage from "./PublicStorefrontPage";
-import LandingPage from "./LandingPage";
+const App=lazy(()=>import("./App"));
+const SuperAdminPanel=lazy(()=>import("./SuperAdminPanel"));
+const CustomerPortalPage=lazy(()=>import("./CustomerPortalPage"));
+const PublicStorefrontPage=lazy(()=>import("./PublicStorefrontPage"));
+const LandingPage=lazy(()=>import("./LandingPage"));
 type AuthUser={id:string;name:string;email:string;role?:string};
 export default function AuthGate(){
  const {data:session,isPending,refetch}=authClient.useSession();
@@ -43,10 +43,10 @@ export default function AuthGate(){
   finally{setBusy(false)}
  }
  async function signOut(){try{const result=await authClient.signOut();if(result?.error)throw new Error(result.error.message||"خروج از حساب انجام نشد.");}catch(error){console.error("Sign out failed",error);setError("خروج از حساب انجام نشد؛ اتصال را بررسی کن و دوباره بزن.");return;}try{await refetch()}catch(error){console.error("Session refresh after sign out failed",error)}window.location.replace("/") }
- if(window.location.pathname==="/customer")return <CustomerPortalPage/>;
- if(window.location.pathname.startsWith("/s/"))return <PublicStorefrontPage/>;
+ if(window.location.pathname==="/customer")return <Suspense fallback={null}><CustomerPortalPage/></Suspense>;
+ if(window.location.pathname.startsWith("/s/"))return <Suspense fallback={null}><PublicStorefrontPage/></Suspense>;
  if(isPending)return <div className="auth-screen auth-screen-animated" dir="rtl"><div className="auth-card"><Bot/><p>در حال بررسی نشست امن…</p></div></div>;
- if(!user&&window.location.pathname==="/")return <LandingPage/>;
+ if(!user&&window.location.pathname==="/")return <Suspense fallback={null}><LandingPage/></Suspense>;
  if(!user)return <div className="auth-screen auth-screen-animated" dir="rtl"><form className="auth-card auth-card-vivid auth-card-enter" onSubmit={submit}>
   <div className="auth-brand"><span><Bot size={25}/></span><div><b>هیرا همراه</b><small>دستیار هوشمند کسب‌وکار</small></div></div>
   <div className="auth-welcome-icon">{mode==="signup"?<UserPlus size={24}/>:<Sparkles size={24}/>}</div>
@@ -61,6 +61,6 @@ export default function AuthGate(){
   <button type="button" className="auth-mode-toggle" onClick={()=>{setMode(mode==="signup"?"login":"signup");setError("");setSuccess("")}}>{mode==="signup"?"قبلاً حساب ساختی؟ ورود":"حساب نداری؟ ثبت‌نام رایگان"}</button>
  </form></div>;
  if(roleLoading&&!databaseRole&&!user.role)return <div className="auth-screen" dir="rtl"><div className="auth-card auth-card-vivid auth-card-enter auth-role-loading"><Bot/><p>در حال بررسی سطح دسترسی…</p><span className="auth-loading-bar"/></div></div>;
- if((databaseRole??user.role)==="super_admin")return <SuperAdminPanel user={{...user,role:"super_admin"}} onSignOut={signOut}/>;
- return <App user={user} onSignOut={signOut}/>;
+ if((databaseRole??user.role)==="super_admin")return <Suspense fallback={null}><SuperAdminPanel user={{...user,role:"super_admin"}} onSignOut={signOut}/></Suspense>;
+ return <Suspense fallback={null}><App user={user} onSignOut={signOut}/></Suspense>;
 }
