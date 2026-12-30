@@ -364,3 +364,11 @@ test("deposit review notify: definer target lookup, panel surfaces failure", () 
   assert.ok(panel.includes("اعلان رد به مشتری ارسال نشد"), "panel reject failure toast");
   assert.ok(central.includes("hasCentralToken") && central.includes("all routes failed"), "structured notify logging");
 });
+
+test("panel action buttons show loading and prevent double click",()=>{
+ const btn=readFileSync("src/components/AsyncButton.tsx","utf8");
+ assert.match(btn,/useBusyActions/);assert.match(btn,/busyRef\.current\[key\]/);assert.match(btn,/btn-spinner/);assert.match(btn,/disabled=\{disabled\|\|busy\}/);
+ const panel=readFileSync("src/BusinessToolsPanel.tsx","utf8");
+ assert.match(panel,/runBusy\("deposit:"/);assert.match(panel,/runBusy\("reservation:"/);assert.match(panel,/AsyncButton/);
+ const admin=readFileSync("src/SuperAdminPanel.tsx","utf8");assert.match(admin,/AsyncButton busy=\{busy===s\.id\+"cancel"\}/);
+});
