@@ -109,7 +109,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       // list is behind the modal and does not need a parallel database request.
       if(selected)void loadDetail(selected,true);
       else void load(true);
-    },60000);
+    },120000);
     return()=>window.clearInterval(timer);
   },[load,loadDetail,selected,sending,saving]);
 
