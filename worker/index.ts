@@ -4063,7 +4063,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       flow.reservationId=reservationId;flow.depositRequired=dep.required;flow.depositAmountMinor=dep.amountMinor;
       await client.query("COMMIT");
       const bookingTime=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:data?.businessInfo?.timezone||"Asia/Tehran"}).format(new Date(slot.startsAt));
-      await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید\nمشتری: "+(customerName||"مشتری")+"\nموبایل تأییدشده: "+String(flow.customerPhone||"")+"\nخدمت: "+flow.serviceName+"\nزمان: "+bookingTime+"\nوضعیت: در انتظار تأیید");
+      await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید\nمشتری: "+(customerName||"مشتری")+"\nموبایل تأییدشده: "+String(flow.customerPhone||"")+"\nخدمت: "+flow.serviceName+"\nزمان: "+bookingTime+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId}],[{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);
       if(flow.depositRequired){await saveBookingFlow(pool,conversationId,{stage:"deposit_ref",reservationId:flow.reservationId});return {answer:"درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,flow.depositAmountMinor),options:["بعداً","رزروهای من","🏠 منوی اصلی"],...(dep.gatewayLink?{linkUrl:dep.gatewayLink,linkLabel:"💳 پرداخت بیعانه"}:{})};}
       await saveBookingFlow(pool,conversationId,null);
       return {answer:"درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:["رزرو","رزروهای من","🏠 منوی اصلی"]};

@@ -480,7 +480,7 @@ async function handlePublicBotMessageInner(
         const reservationId=crypto.randomUUID();
         await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11,$12,$13,$14,$15,$16,now(),$17,$18,$19)",[reservationId,workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required"]);
         await client.query("COMMIT");
-        await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید").catch(()=>undefined);
+        await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId}],[{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);
         if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId});return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);}
         await savePublicBookingFlow(pool,platform,update.senderId,null);
         return sendFlow("درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
@@ -721,9 +721,11 @@ async function showOrders(pool: Pool, workspaceId: string, profileType: string) 
   return {text,keyboard:[...actionRows,...managementKeyboard(profileType)],photos};
 }
 async function showReservations(pool: Pool, workspaceId: string) {
-  const result = await pool.query("SELECT id,customer_name,service_name,starts_at FROM public.business_reservations WHERE workspace_id=$1 AND status='requested' ORDER BY starts_at LIMIT 10", [workspaceId]);
+  const result = await pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,channel,deposit_status,deposit_amount_minor FROM public.business_reservations WHERE workspace_id=$1 AND status='requested' ORDER BY starts_at LIMIT 10", [workspaceId]);
   if (!result.rowCount) return "نوبت در انتظار تأیید وجود ندارد.";
-  return "📅 نوبت‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `کد: ${r.id}\nمشتری: ${r.customer_name}\nخدمت: ${r.service_name}\nزمان: ${new Date(r.starts_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}\nتأیید: تایید نوبت ${r.id}\nلغو: لغو نوبت ${r.id}`).join("\n\n");
+  const text="📅 نوبت‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `مشتری: ${r.customer_name}\nموبایل: ${r.customer_phone||"—"}\nخدمت: ${r.service_name}\nزمان: ${new Date(r.starts_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}${r.deposit_status&&r.deposit_status!=="not_required"?"\nبیعانه: "+Number(r.deposit_amount_minor||0).toLocaleString("fa-IR")+" ریال ("+r.deposit_status+")":""}`).join("\n\n");
+  const keyboardRows=result.rows.flatMap((r:any)=>[[{text:"تایید نوبت "+r.id}],[{text:"لغو نوبت "+r.id}]]);
+  return {text,keyboard:[...keyboardRows,[{text:"📅 نوبت‌های در انتظار"},{text:"🏠 منوی اصلی"}]]};
 }
 async function workspaceBotData(pool:Pool,workspaceId:string,userId?:string) {
   let result=await pool.query("SELECT id,config,template_key FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
@@ -945,14 +947,25 @@ export async function notifyCustomerByPhone(pool:Pool,env:Env,workspaceId:string
   }
   return false;
 }
-export async function notifyManagementWorkspace(pool:Pool,env:Env,workspaceId:string,message:string){
+export async function notifyManagementWorkspace(pool:Pool,env:Env,workspaceId:string,message:string,keyboardRows?:{text:string}[][]){
   try{
-    const recipients=await pool.query("SELECT DISTINCT m.platform,m.external_chat_id,i.encrypted_token FROM public.workspaces w JOIN (SELECT w.owner_user_id AS user_id FROM public.workspaces w WHERE w.id=$1 UNION SELECT wm.user_id FROM public.workspace_members wm WHERE wm.workspace_id=$1 AND wm.role IN ('owner','admin','manager')) users ON true JOIN public.management_channel_accounts m ON m.user_id=users.user_id JOIN public.central_bot_integrations i ON i.platform=m.platform AND i.status='active' WHERE w.id=$1",[workspaceId]);
+    // SECURITY DEFINER lookup (migration 0049): under a customer/public RLS
+    // context the owner's management_channel_accounts row is invisible, so a
+    // plain join returned zero recipients and owners never got notified.
+    let recipients;
+    try{
+      recipients=await pool.query("SELECT platform,external_chat_id,encrypted_token FROM public.app_management_notification_recipients($1)",[workspaceId]);
+    }catch(error){
+      console.error("Management recipient definer lookup failed, falling back",error instanceof Error?error.message:String(error));
+      recipients=await pool.query("SELECT DISTINCT m.platform,m.external_chat_id,i.encrypted_token FROM public.workspaces w JOIN (SELECT w.owner_user_id AS user_id FROM public.workspaces w WHERE w.id=$1 UNION SELECT wm.user_id FROM public.workspace_members wm WHERE wm.workspace_id=$1 AND wm.role IN ('owner','admin','manager')) users ON true JOIN public.management_channel_accounts m ON m.user_id=users.user_id JOIN public.central_bot_integrations i ON i.platform=m.platform AND i.status='active' WHERE w.id=$1",[workspaceId]);
+    }
+    if(!recipients.rowCount)console.error("Management notification: no linked management account for workspace",workspaceId);
+    let sent=0;
     for(const recipient of recipients.rows){
-      try{const platform=recipient.platform as Platform;await sendMessage(platform,decryptToken(String(recipient.encrypted_token),env),String(recipient.external_chat_id),message);}
+      try{const platform=recipient.platform as Platform;await sendMessage(platform,decryptToken(String(recipient.encrypted_token),env),String(recipient.external_chat_id),message,keyboardRows&&keyboardRows.length?keyboardRows:keyboard);sent++;}
       catch(error){console.error("Central management notification failed",recipient.platform,error instanceof Error?error.message:String(error));}
     }
-    return recipients.rowCount||0;
+    return sent;
   }catch(error){console.error("Central management recipient lookup failed",error instanceof Error?error.message:String(error));return 0;}
 }
 
@@ -1305,7 +1318,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     await sendMessage(platform,token,update.chatId,answer,addHome(managementKeyboard(profileType)));
   }else{
     await sendMessage(platform,token,update.chatId,answer.text,addHome(answer.keyboard||managementKeyboard(profileType)));
-    for(const photo of answer.photos||[]){
+    for(const photo of (answer as any).photos||[]){
       try{await sendOrderImage(platform,token,update.chatId,photo.image,photo.caption);}
       catch(error){console.error("Central management order image delivery failed",error instanceof Error?error.message:String(error));}
     }
