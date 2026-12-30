@@ -343,3 +343,24 @@ test("deposit code submission: flow-less capture, definer transition, distinct l
   assert.ok(mig.includes("verified_phone = r.customer_phone"), "central ownership check");
   assert.ok(mig.includes("webhook_secret_hash"), "dedicated ownership check");
 });
+
+test("deposit review notify: definer target lookup, panel surfaces failure", () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
+  const mig = readFileSync(new URL("../db/migrations/0052_reservation_customer_notification_target.sql", import.meta.url), "utf8");
+  // RLS-invisible session/token under panel context -> SECURITY DEFINER lookup
+  assert.ok(central.includes("app_reservation_customer_notification_target"), "definer target lookup");
+  assert.ok(mig.includes("SECURITY DEFINER") && mig.includes("public_bot_sessions") && mig.includes("central_bot_integrations"), "migration 0052");
+  assert.ok(mig.includes("app_can_access_workspace_private") && mig.includes("app_can_access_management_platform"), "caller authorization");
+  // session workspace may have moved to another business; chat is the same
+  assert.ok(!mig.includes("s.workspace_id = r.workspace_id"), "session join ignores current workspace");
+  // both decisions notify with appointment details, result returned to panel
+  assert.ok(index.includes("✅ بیعانه نوبت شما تأیید شد"), "approve message");
+  assert.ok(index.includes("❌ رسید بیعانه نوبت شما تأیید نشد"), "reject message");
+  assert.ok(index.includes("notificationSent=await notifyReservationCustomer(pool,env,workspaceId,id,message)"), "review notify result captured");
+  assert.ok(index.includes("reservation:updated.rows[0],notificationSent"), "review returns notificationSent");
+  assert.ok(panel.includes("اعلان تأیید به مشتری ارسال نشد"), "panel approve failure toast");
+  assert.ok(panel.includes("اعلان رد به مشتری ارسال نشد"), "panel reject failure toast");
+  assert.ok(central.includes("hasCentralToken") && central.includes("all routes failed"), "structured notify logging");
+});
