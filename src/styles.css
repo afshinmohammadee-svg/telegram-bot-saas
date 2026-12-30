@@ -3107,3 +3107,17 @@ p,small,label{letter-spacing:-.006em}
 .crm-jalali-followup input[type="time"]{width:100%;min-width:0;min-height:38px;padding:8px 9px;border:1px solid var(--portal-border,var(--hira-color-xdij05));border-radius:9px;background:var(--portal-surface,var(--hira-color-1bvk7jf));color:var(--portal-ink,var(--hira-color-13loptj));font:inherit;font-size:11px}
 .crm-jalali-followup input[type="time"]:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:480px){.crm-jalali-followup{grid-template-columns:minmax(0,1fr) 96px;gap:6px}}
+
+/* Centered save/notice toast: fixed mid-screen, above mobile bottom nav (z 45) */
+.portal-toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:9999;display:flex;align-items:center;gap:10px;width:max-content;max-width:min(92vw,440px);padding:14px 16px;border-radius:16px;border:1px solid var(--toast-accent,#4f46a5);background:#fff;color:#25263b;box-shadow:0 24px 60px rgba(20,16,40,.28);font:600 13px/1.9 'Estedad','Vazirmatn',Tahoma,sans-serif;text-align:right;animation:portal-toast-in .22s ease-out}
+.portal-toast-icon{flex:0 0 auto;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:color-mix(in srgb,var(--toast-accent,#4f46a5) 14%,white);color:var(--toast-accent,#4f46a5)}
+.portal-toast-text{flex:1;min-width:0}
+.portal-toast>button{flex:0 0 auto;display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;opacity:.65}
+.portal-toast>button:hover{opacity:1;background:rgba(0,0,0,.06)}
+.portal-toast-success{border-color:#34785b}.portal-toast-success .portal-toast-icon{background:#edf7f0;color:#34785b}
+.portal-toast-error{border-color:#a94e55}.portal-toast-error .portal-toast-icon{background:#fff1f1;color:#a94e55}
+.portal-toast.is-leaving{opacity:0;transform:translate(-50%,-46%);transition:opacity .22s ease,transform .22s ease}
+@keyframes portal-toast-in{from{opacity:0;transform:translate(-50%,-42%) scale(.96)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@media(prefers-reduced-motion:reduce){.portal-toast{animation:none}.portal-toast.is-leaving{transition:none}}
+/* Save bar must sit above the fixed mobile bottom nav, not under it */
+@media(max-width:900px){.business-savebar{bottom:calc(74px + min(env(safe-area-inset-bottom),8px))!important;z-index:20}}
