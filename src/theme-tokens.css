@@ -2062,3 +2062,42 @@
   .portal-theme-toggle span{display:none}
   .portal-top-left{gap:7px}
 }
+
+/* Mobile bottom navigation: pinned to the viewport bottom, theme-token colors.
+   Overrides the earlier transparent 120px notch bar, which looked floating,
+   blocked taps over page content, and painted the bar in accent-soft instead
+   of the theme surface (and a solid 120px block in dark mode). */
+@media(max-width:720px){
+  .portal.portal-salon .portal-body{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  .portal.portal-salon .portal-mobile-bottom-nav{
+    position:fixed!important;inset-inline:0;bottom:0;z-index:90;
+    height:calc(64px + env(safe-area-inset-bottom));min-height:calc(64px + env(safe-area-inset-bottom));
+    box-sizing:border-box;padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;align-items:stretch;
+    direction:rtl;overflow:visible;
+    background:var(--portal-surface)!important;border:0!important;border-top:1px solid var(--portal-border)!important;
+    box-shadow:0 -6px 24px color-mix(in srgb,var(--portal-text),transparent 88%)!important;
+    color:var(--portal-muted);
+  }
+  .portal.portal-salon .portal-mobile-nav-shape{display:none!important}
+  .portal.portal-salon .portal-mobile-bottom-nav>button{
+    position:relative;top:auto;z-index:1;
+    width:auto;height:auto;min-width:0;min-height:48px;max-height:none;flex:none;margin:0;padding:4px 2px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    border:0;border-radius:12px;background:transparent!important;
+    color:var(--portal-muted)!important;font:700 10px 'Estedad','Vazirmatn',sans-serif;cursor:pointer;
+    transition:background-color .2s ease,color .2s ease,transform .15s ease;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .portal.portal-salon .portal-mobile-bottom-nav>button.active{
+    width:auto;height:auto;min-height:48px;max-height:none;top:auto;
+    background:var(--portal-accent-soft)!important;color:var(--portal-accent-strong)!important;
+    box-shadow:none!important;transform:none;
+  }
+  .portal.portal-salon .portal-mobile-nav-icon{width:auto;height:auto;flex:none;color:inherit!important}
+  .portal.portal-salon .portal-mobile-nav-icon svg{width:22px;height:22px}
+  .portal.portal-salon .portal-mobile-nav-label{display:block!important;line-height:1.4}
+  .portal.portal-salon .portal-mobile-bottom-nav>button:focus-visible{outline:2px solid var(--portal-accent);outline-offset:-2px}
+  .portal.portal-salon .portal-mobile-more-backdrop{z-index:96}
+  .portal.portal-salon .portal-scroll-top{bottom:calc(80px + env(safe-area-inset-bottom))}
+}
