@@ -28,7 +28,9 @@ async function ownerSignIn() {
   assert.ok(value, "Preview owner session cookie was not returned.");
   return value;
 }
+console.log('[booking-qa] owner sign-in started');
 let ownerCookie = await ownerSignIn();
+console.log('[booking-qa] owner sign-in passed');
 async function ownerApi(path, options = {}) {
   const response = await fetch(new URL(path, base), {
     method: options.method || "GET",
@@ -45,6 +47,7 @@ async function ownerApi(path, options = {}) {
   return { status: response.status, body };
 }
 
+console.log('[booking-qa] resolving owner workspace');
 const workspaceList = await ownerApi("/api/workspaces");
 assert.equal(workspaceList.status, 200, "Owner workspace selector API failed: " + JSON.stringify(workspaceList.body));
 const ownerWorkspace = (workspaceList.body.workspaces || []).find(workspace => workspace.has_bot && workspace.is_owner && workspace.template_key === "beauty")
@@ -53,6 +56,7 @@ const ownerWorkspace = (workspaceList.body.workspaces || []).find(workspace => w
 assert.ok(ownerWorkspace?.id && ownerWorkspace?.slug, "Preview owner must have an accessible workspace with a bot: " + JSON.stringify(workspaceList.body.workspaces));
 ownerCookie += "; hirapp_workspace=" + ownerWorkspace.id;
 
+console.log('[booking-qa] reading baseline business data');
 const businessDataResponse = await ownerApi("/api/business-data");
 assert.equal(businessDataResponse.status, 200, "Owner business data read failed before booking test: " + JSON.stringify(businessDataResponse.body));
 assert.equal(businessDataResponse.body.canManage, true, "Booking acceptance requires an owner-managed Preview workspace.");
@@ -105,6 +109,7 @@ const testBusinessData = {
     makeService("qa-haircut", "خدمت آزمایشی رزرو", 30, 250000),
   ],
 };
+console.log('[booking-qa] applying temporary booking fixtures');
 const configured = await ownerApi("/api/business-data", { method: "PUT", body: { businessData: testBusinessData } });
 assert.equal(configured.status, 200, "Could not configure temporary Preview booking fixtures: " + JSON.stringify(configured.body));
 
@@ -118,6 +123,7 @@ try {
   const phone = "9890000000" + String(Date.now()).slice(-2);
   const customerName = "Preview Booking QA";
   const otpHeaders = { "content-type": "application/json", origin: base.origin, "x-preview-test-no-notifications": "1", "x-preview-test-otp-bypass": "1" };
+  console.log('[booking-qa] requesting synthetic customer OTP');
   const otpRequest = await fetch(new URL("/api/storefront", base), {
     method: "POST",
     headers: otpHeaders,
@@ -166,6 +172,7 @@ try {
     return new Date(Date.UTC(get("year"), get("month") - 1, get("day") + days)).toISOString().slice(0, 10);
   };
 
+  console.log('[booking-qa] loading storefront');
   const pageResponse = await api(`/api/storefront?slug=${encodeURIComponent(slug)}`);
   const page = pageResponse.body;
   assert.equal(pageResponse.status, 200, `Public owner storefront failed: ${JSON.stringify(page)}`);
@@ -177,6 +184,7 @@ try {
   assert.equal(service.price, "250000", "Service price must be returned to the storefront.");
 
   const date = localDatePlusDays(2);
+  console.log('[booking-qa] looking up first available slot');
   const slotsResponse = await api(`/api/storefront?slug=${encodeURIComponent(slug)}&action=slots&itemId=qa-haircut&date=${date}`);
   assert.equal(slotsResponse.status, 200, "Availability lookup failed: " + JSON.stringify(slotsResponse.body));
   assert.ok(Array.isArray(slotsResponse.body.slots) && slotsResponse.body.slots.length > 0, "At least one future slot must be available.");
@@ -185,6 +193,7 @@ try {
     slug, requestType: "appointment", itemId: "qa-haircut", preferredAt: selected.startsAt,
     note: "Automated Preview booking acceptance test; no SMS or channel notification.",
   };
+  console.log('[booking-qa] creating first booking');
   const firstResponse = await api("/api/storefront", { method: "POST", body: JSON.stringify(bookingBody) });
   const first = firstResponse.body;
   assert.equal(firstResponse.status, 201, "First booking must be created: " + JSON.stringify(first));
@@ -195,6 +204,7 @@ try {
   primaryReservationId = first.reservation?.id || "";
   assert.ok(primaryReservationId, "First booking must include its reservation id.");
 
+  console.log('[booking-qa] checking duplicate-slot rejection');
   const duplicateResponse = await api("/api/storefront", { method: "POST", body: JSON.stringify(bookingBody) });
   assert.equal(duplicateResponse.status, 409, "Duplicate booking must be rejected: " + JSON.stringify(duplicateResponse.body));
 
@@ -208,6 +218,7 @@ try {
   });
   const configuredMulti = await ownerApi("/api/business-data", { method: "PUT", body: { businessData: multiTestData } });
   assert.equal(configuredMulti.status, 200, "Could not configure the temporary second Preview service: " + JSON.stringify(configuredMulti.body));
+  console.log('[booking-qa] checking multi-service booking');
   const multiDate = localDatePlusDays(4);
   const multiSlots = await api(`/api/storefront?slug=${encodeURIComponent(slug)}&action=slots&itemIds=qa-haircut%2Cqa-hair-color&date=${multiDate}`);
   assert.equal(multiSlots.status, 200, "Multi-service availability lookup failed: " + JSON.stringify(multiSlots.body));
@@ -229,6 +240,7 @@ try {
   assert.deepEqual(multiBooking.body.reservation.items.map(item => item.service_id), ["qa-haircut","qa-hair-color"]);
   assert.equal(multiBooking.body.notificationsSuppressed, true, "Multi-service test must suppress external notifications.");
 
+  console.log('[booking-qa] checking fixed-deposit booking and review');
   const depositTestData = structuredClone(testBusinessData);
   const depositService = depositTestData.catalogItems.find(item => item.id === "qa-haircut" && item.type === "service");
   assert.ok(depositService, "Deposit test service must exist in the temporary Preview workspace.");
@@ -285,6 +297,7 @@ try {
   assert.equal(reviewed.body.reservation?.status, "confirmed", "Approved deposit-mode booking must become confirmed.");
   assert.ok(reviewed.body.reservation?.deposit_reviewed_at, "Deposit review timestamp must be recorded.");
 
+  console.log('[booking-qa] checking percentage deposit');
   // Percentage-deposit acceptance: 20% of the 250,000 toman service is 500,000 rial.
   const percentageData = structuredClone(depositTestData);
   percentageData.booking.deposit = { ...percentageData.booking.deposit, method: "percentage", amount: "20", unit: "تومان" };
@@ -304,6 +317,7 @@ try {
   assert.equal(Number(percentageBooking.body.reservation.deposit_amount_minor), 500000, "20% deposit must be calculated correctly in rial minor units.");
   assert.equal(percentageBooking.body.reservation.deposit_status, "pending", "Percentage deposit must start pending.");
 
+  console.log('[booking-qa] checking phone block and unblock');
   // Phone block must reject OTP and booking; unblock must restore the customer path.
   const blockedPhone = phone;
   const blockResponse = await ownerApi("/api/business-reservations", { method: "POST", body: {
@@ -331,6 +345,7 @@ try {
   assert.equal(restoredOtp.status, 200, "Unblocked customer must regain OTP access: " + JSON.stringify(restoredOtpBody));
   assert.equal(restoredOtpBody.previewOnly, true, "Unblocked OTP must remain Preview-only.");
 
+  console.log('[booking-qa] checking customer request history');
   const refreshedResponse = await api(`/api/storefront?slug=${encodeURIComponent(slug)}`);
   const refreshed = refreshedResponse.body;
   assert.equal(refreshedResponse.status, 200, "Public customer page must reload after booking.");
@@ -350,6 +365,7 @@ try {
 } catch (error) {
   testFailure = error;
 } finally {
+  console.log('[booking-qa] restoring Preview fixtures and cancelling QA reservations');
   const cleanupErrors = [];
   for (const id of [percentageReservationId, multiReservationId, depositReservationId, primaryReservationId]) {
     if (!id) continue;
