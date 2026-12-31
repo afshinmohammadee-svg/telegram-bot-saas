@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName } from "./bot-booking";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
@@ -243,15 +243,17 @@ function normalizeUpdate(platform: Platform, body: Record<string, any>) {
   const updateKey = String(update.update_id ?? message?.message_id ?? message?.id ?? update.message_id ?? `${chatId}:${message?.time ?? Date.now()}`);
   const isPrivate = chat.type === undefined || chat.type === "private";
   const rawContact = message?.contact ?? message?.contact_message ?? update.contact_message ?? update.contact ?? null;
-  const contactOwnerId = rawContact?.user_id ?? rawContact?.user?.id ?? rawContact?.user?.user_id;
-  const contactPrivate = platform === "rubika" ? (/^u0/i.test(chatId) || chat.type === undefined || chat.type === "private") : (chat.type === undefined || chat.type === "private" || chatId === senderId);
-  const contactOwnerMatches = platform === "rubika" && rawContact ? (contactOwnerId === undefined || String(contactOwnerId) === senderId) : (contactOwnerId !== undefined && String(contactOwnerId) === senderId);
-  const contactPhone = rawContact && contactPrivate && contactOwnerMatches ? normalizeIranMobile(String(rawContact.phone_number ?? rawContact.phone ?? "")) : "";
-  const contact = rawContact ? { phone: contactPhone, invalid: !contactPrivate || !contactOwnerMatches || !contactPhone } : null;
+  const foundPhone = platform === "rubika" ? findPhoneInPayload(body) : null;
+  if (platform === "rubika") logRubikaPayloadShape("central", body, {hasContact: Boolean(rawContact || foundPhone), phonePath: foundPhone?.path || null});
+  const contactOwnerId = rawContact?.user_id ?? rawContact?.user?.id ?? rawContact?.user?.user_id ?? foundPhone?.ownerId;
+  const contactPrivate = platform === "rubika" ? (/^u0/i.test(chatId) || chat.type === undefined || chat.type === "private" || String(chat.chat_type||"").toLowerCase()==="user") : (chat.type === undefined || chat.type === "private" || chatId === senderId);
+  const contactOwnerMatches = platform === "rubika" && (rawContact || foundPhone) ? (contactOwnerId === undefined || String(contactOwnerId) === senderId) : (contactOwnerId !== undefined && String(contactOwnerId) === senderId);
+  const contactPhone = (rawContact || foundPhone) && contactPrivate && contactOwnerMatches ? normalizeIranMobile(String(rawContact?.phone_number ?? rawContact?.phone ?? foundPhone?.phone ?? "")) : "";
+  const contact = (rawContact || foundPhone) ? { phone: contactPhone, invalid: !contactPrivate || !contactOwnerMatches || !contactPhone } : null;
   const rawPhoto=Array.isArray(message?.photo)?message.photo[message.photo.length-1]:(message?.photo||message?.document||message?.file||null);
   const attachment=rawPhoto&&(rawPhoto.file_id||rawPhoto.fileId||rawPhoto.id)?{fileId:String(rawPhoto.file_id||rawPhoto.fileId||rawPhoto.id),messageId:String(message?.message_id??message?.id??""),caption:String(message?.caption||"").trim()}:null;
   const username = typeof from.username === "string" ? from.username : null;
-  const displayName = [from.first_name, from.last_name].filter(Boolean).join(" ") || username;
+  const displayName = [from.first_name ?? from.firstName ?? foundPhone?.firstName, from.last_name ?? from.lastName ?? foundPhone?.lastName].filter(Boolean).join(" ") || (typeof from.name==="string"?from.name:"") || username;
   return { senderId, chatId, attachment, text: contact ? "__platform_contact_shared__" : text, updateKey, isPrivate, username, displayName, contact };
 }
 async function sendMessage(platform: Platform, token: string, chatId: string, text: string, customKeyboard: {text:string;request_contact?:boolean}[][] = keyboard, requestContact = false) {
@@ -333,6 +335,9 @@ async function storePublicVerifiedPhone(pool:Pool,platform:Platform,senderId:str
     if(!r.rowCount)console.error("Public verified phone save matched no session row",platform,senderId);
     return Boolean(r.rowCount);
   }catch(error){console.error("Public verified phone save failed (migration 0047 applied?)",error);return false;}
+}
+async function storePublicManualPhone(pool:Pool,platform:Platform,senderId:string,phone:string){
+  try{const r=await pool.query("UPDATE public.public_bot_sessions SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{manualPhone}',$3::jsonb,true) WHERE platform=$1 AND external_user_id=$2",[platform,senderId,JSON.stringify(phone)]);return Boolean(r.rowCount);}catch(error){console.error("Public manual phone save failed",error);return false;}
 }
 async function handlePublicBotMessageInner(
   pool:Pool,platform:Platform,token:string,update:{senderId:string;chatId:string;text:string;username:string|null;displayName:string|null;contact?:{phone:string;invalid:boolean}|null;attachment?:{fileId:string;messageId:string;caption:string}|null},
@@ -464,16 +469,19 @@ async function handlePublicBotMessageInner(
       }
       flow={...flow,stage:"phone",...(verifiedPhone?{customerPhone:verifiedPhone}:{})};
       await savePublicBookingFlow(pool,platform,update.senderId,flow);
-      if(!verifiedPhone)return sendFlow("برای نهایی‌کردن نوبت، دکمه «📱 ارسال شماره موبایل» را بزن تا شماره حسابت تأیید شود.",["لغو رزرو","🏠 منوی اصلی"],true);
+      if(!verifiedPhone)return sendFlow("برای نهایی‌کردن نوبت، دکمه «📱 ارسال شماره موبایل» را بزن؛ اگر کار نکرد شماره‌ات را تایپ کن.",["لغو رزرو","🏠 منوی اصلی"],true);
       // fall through to phone completion below
       flow.stage="phone";
     }
     if(flow&&flow.stage==="phone"){
       if(/^(لغو رزرو|لغو|انصراف)$/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("درخواست رزرو لغو شد.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
-      if(!update.contact&&!flow.customerPhone)return sendFlow("شماره را دستی وارد نکن؛ دکمه «📱 ارسال شماره موبایل» را بزن.",["لغو رزرو","🏠 منوی اصلی"],true);
-      const phone=update.contact?(update.contact.invalid?"":normalizeIranMobile(update.contact.phone)):normalizeIranMobile(String(flow.customerPhone||""));
-      if(!phone)return sendFlow("شماره ارسالی قابل تأیید نیست؛ دکمه ارسال شماره را دوباره بزن.",["لغو رزرو","🏠 منوی اصلی"],true);
-      const phoneStored=await storePublicVerifiedPhone(pool,platform,update.senderId,phone);
+      const manualPhone=!update.contact&&!flow.customerPhone?normalizeIranMobile(update.text):"";
+      if(!update.contact&&!flow.customerPhone&&!manualPhone)return sendFlow("دکمه «📱 ارسال شماره موبایل» را بزن؛ اگر کار نکرد، شماره موبایلت را همین‌جا تایپ کن (مثل 09123456789).",["لغو رزرو","🏠 منوی اصلی"],true);
+      const phone=update.contact?(update.contact.invalid?"":normalizeIranMobile(update.contact.phone)):normalizeIranMobile(String(flow.customerPhone||manualPhone||""));
+      if(!phone)return sendFlow("شماره معتبر نیست؛ دکمه ارسال شماره را بزن یا شماره را درست تایپ کن.",["لغو رزرو","🏠 منوی اصلی"],true);
+      const phoneManual=Boolean(manualPhone)||flow.phoneManual===true;
+      flow={...flow,customerPhone:phone,phoneManual};
+      const phoneStored=phoneManual?await storePublicManualPhone(pool,platform,update.senderId,phone):await storePublicVerifiedPhone(pool,platform,update.senderId,phone);
       if(!phoneStored&&verifiedPhone!==phone){console.error("Public bot booking aborted: verified phone not stored on session",JSON.stringify({platform,workspaceId}));await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
       const slot=flow.selectedSlot,dep=bookingDeposit(data,flow.service);
       if(!(new Date(slot.startsAt).getTime()>Date.now())){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("زمان انتخاب‌شده گذشته است؛ دوباره «📅 رزرو وقت» را بزن تا زمان‌های آزاد را ببینی.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
@@ -568,7 +576,7 @@ async function handlePublicBotMessageInner(
         // public-bot RLS policy itself, so try it even when the guard
         // context read 'forbidden'; a real denial surfaces in the catch.
         if(guardStatus!=="ok"&&guardStatus!=="forbidden"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
-        const insertReservation=(key:string|null)=>client.query("INSERT INTO public.business_reservations(id,workspace_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source"+(key?",idempotency_key":"")+") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11,$12,$13,$14,$15,$16,now(),$17,$18,$19,$20"+(key?",$21":"")+")",[reservationId,workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","central_bot",...(key?[key]:[])]);
+        const insertReservation=(key:string|null)=>client.query("INSERT INTO public.business_reservations(id,workspace_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source"+(key?",idempotency_key":"")+") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11,$12,$13,$14,$15,$16,"+(phoneManual?"NULL":"now()")+",$17,$18,$19,$20"+(key?",$21":"")+")",[reservationId,workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","central_bot",...(key?[key]:[])]);
         await client.query("SAVEPOINT booking_insert");
         try{
           await insertReservation(idempotencySupported?idempotencyKey:null);
@@ -1347,6 +1355,10 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   try { body = await request.json() as Record<string, any>; } catch { return json({ error: "Invalid update" }, 400); }
   const update = normalizeUpdate(platform, body);
   if (!update.senderId || !update.chatId || !update.isPrivate) return json({ ok: true });
+  if (platform === "rubika" && !update.displayName) {
+    try { const info = rubikaChatDisplayName(await callBot(platform, token, "getChat", { chat_id: update.chatId })); if (info.displayName) update.displayName = info.displayName; if (!update.username && info.username) update.username = info.username; }
+    catch (error) { console.error("Rubika getChat failed (central)", error instanceof Error ? error.message : String(error)); }
+  }
   setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
   const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_key", [platform, update.updateKey]);
   if (!dedupe.rowCount) return json({ ok: true, duplicate: true });

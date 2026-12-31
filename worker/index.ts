@@ -7,7 +7,7 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName } from "./bot-booking";
 import { generateEmailCode, hashEmailCode, isValidEmailCodeFormat, sendEmailCode, resolveEmailProvider } from "./email-otp";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
@@ -4254,15 +4254,16 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     const verified=await loadVerifiedPhone(pool,conversationId);
     flow={...flow,stage:"phone",...(verified?{customerPhone:verified}:{})};
     await saveBookingFlow(pool,conversationId,flow);
-    if(!verified)return {answer:"برای نهایی‌کردن نوبت، دکمه «📱 ارسال شماره موبایل» را بزن. شماره فقط پس از دریافت مخاطب خودت ثبت می‌شود.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
+    if(!verified)return {answer:"برای نهایی‌کردن نوبت، دکمه «📱 ارسال شماره موبایل» را بزن؛ اگر کار نکرد شماره‌ات را تایپ کن.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
   }
   if(flow.stage==="phone"){
     if(/^(لغو رزرو|لغو|انصراف)$/.test(normalized)){await saveBookingFlow(pool,conversationId,null);return {answer:"درخواست رزرو لغو شد.",options:["رزرو","🏠 منوی اصلی"]};}
-    if(!contact&&!flow.customerPhone)return {answer:"برای ثبت نوبت، شماره را دستی وارد نکن؛ دکمه «📱 ارسال شماره موبایل» را در گفت‌وگوی خصوصی بزن تا شماره حساب خودت تأیید شود.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
-    const phone=contact?(contact.invalid?null:normalizeIranMobile(contact.phone)):normalizeIranMobile(String(flow.customerPhone||""));
-    if(!phone||!/^09\d{9}$/.test(phone))return {answer:"شماره ارسالی معتبر نیست یا مالکیت آن قابل تأیید نیست. دکمه «📱 ارسال شماره موبایل» را دوباره بزن.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
-    flow={...flow,customerPhone:phone};
-    if(contact)await storeVerifiedPhone(pool,conversationId,phone);
+    const manualPhone=!contact&&!flow.customerPhone?normalizeIranMobile(text):"";
+    if(!contact&&!flow.customerPhone&&!manualPhone)return {answer:"دکمه «📱 ارسال شماره موبایل» را بزن؛ اگر کار نکرد، شماره موبایلت را همین‌جا تایپ کن (مثل 09123456789).",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
+    const phone=contact?(contact.invalid?null:normalizeIranMobile(contact.phone)):normalizeIranMobile(String(flow.customerPhone||manualPhone||""));
+    if(!phone||!/^09\d{9}$/.test(phone))return {answer:"شماره معتبر نیست؛ دکمه ارسال شماره را بزن یا شماره را درست تایپ کن.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
+    flow={...flow,customerPhone:phone,phoneManual:Boolean(manualPhone)||flow.phoneManual===true};
+    if(contact&&!flow.phoneManual)await storeVerifiedPhone(pool,conversationId,phone);
   }
   if(flow.stage==="phone"){
     const slot=flow.selectedSlot;
@@ -4303,12 +4304,12 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       try{
         const existing=await client.query("SELECT id FROM public.business_reservations WHERE workspace_id=$1 AND idempotency_key=$2 AND status<>'cancelled' LIMIT 1",[workspaceId,idempotencyKey]);
         if(existing.rowCount){await client.query("COMMIT");await saveBookingFlow(pool,conversationId,null);return {answer:"درخواستت قبلاً ثبت شده است 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
-        await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,now(),$19,$20,$21,$22,$23)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","dedicated_bot",idempotencyKey]);
+        await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,"+(flow.phoneManual?"NULL":"now()")+",$19,$20,$21,$22,$23)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","dedicated_bot",idempotencyKey]);
       }catch(insertError:any){
         await client.query("ROLLBACK TO SAVEPOINT booking_insert").catch(()=>{});
         if(isBookingIdempotencyConflict(insertError)){await client.query("COMMIT");await saveBookingFlow(pool,conversationId,null);return {answer:"درخواستت قبلاً ثبت شده است 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
         if(insertError?.code!=="42703")throw insertError;
-        await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,now(),$19,$20,$21,$22)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","dedicated_bot"]);
+        await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,"+(flow.phoneManual?"NULL":"now()")+",$19,$20,$21,$22)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","dedicated_bot"]);
       }
       flow.reservationId=reservationId;flow.depositRequired=dep.required;flow.depositAmountMinor=dep.amountMinor;
       await client.query("COMMIT");
@@ -4993,8 +4994,10 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const rawContact=channel==="telegram"||channel==="bale"
     ?rawMessage?.contact
     :(rawMessage?.contact_message??rawMessage?.contact??rawMessage?.message?.contact_message??rawMessage?.message?.contact??ru.contact_message??ru.contact);
+  const foundPhone=channel==="rubika"?findPhoneInPayload(update):null;
+  if(channel==="rubika")logRubikaPayloadShape("dedicated",update,{hasContact:Boolean(rawContact||foundPhone),phonePath:foundPhone?.path||null});
   const senderIdForContact=String(rawMessage?.from?.id??rawMessage?.from_user?.id??rawMessage?.sender?.id??rawMessage?.sender_id??inline?.sender_id??ru.sender_id??update.sender_id??"");
-  const contactOwnerId=rawContact?.user_id??rawContact?.user?.id??rawContact?.user?.user_id;
+  const contactOwnerId=rawContact?.user_id??rawContact?.user?.id??rawContact?.user?.user_id??foundPhone?.ownerId;
   const contactChatId=String(rawMessage?.chat?.id??rawMessage?.chat_id??ru.chat_id??update.chat_id??"");
   const contactChatType=String(rawMessage?.chat?.type??rawMessage?.chat?.chat_type??rawMessage?.chat_type??"").toLowerCase();
   const contactPrivate=channel==="telegram"
@@ -5002,18 +5005,18 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     :channel==="bale"
       ?(contactChatType==="private"||(!contactChatType&&contactChatId===senderIdForContact))
       :( /^u0/i.test(contactChatId)||["user","private","chattype.user"].includes(contactChatType));
-  const contactOwnerMatches=channel==="rubika"&&rawContact
+  const contactOwnerMatches=channel==="rubika"&&(rawContact||foundPhone)
     ?(contactOwnerId===undefined||String(contactOwnerId)===senderIdForContact)
     :(contactOwnerId!==undefined&&String(contactOwnerId)===senderIdForContact);
-  const contactPhone=rawContact&&contactPrivate&&contactOwnerMatches
-    ?normalizeIranMobile(String(rawContact.phone_number??rawContact.phone??"")):"";
-  const hasPlatformContact=Boolean(rawContact);
+  const contactPhone=(rawContact||foundPhone)&&contactPrivate&&contactOwnerMatches
+    ?normalizeIranMobile(String(rawContact?.phone_number??rawContact?.phone??foundPhone?.phone??"")):"";
+  const hasPlatformContact=Boolean(rawContact||foundPhone);
   const buttonId=String(callback?.data??inline?.aux_data?.button_id??"");
   const isButtonEvent=Boolean(callback||inline?.aux_data?.button_id);
   const message={
     chat:{...(rawMessage?.chat||{}),id:rawMessage?.chat?.id??rawMessage?.chat_id??inline?.chat_id??ru.chat_id??update.chat_id},
     from:{...(rawMessage?.from||rawMessage?.sender||{}),id:callback?.from?.id??rawMessage?.from?.id??rawMessage?.from_user?.id??rawMessage?.sender?.id??rawMessage?.sender_id??inline?.sender_id??ru.sender_id??update.sender_id,
-      first_name:callback?.from?.first_name??rawMessage?.from?.first_name??rawMessage?.from_user?.first_name??rawMessage?.sender?.first_name??"",last_name:callback?.from?.last_name??rawMessage?.from?.last_name??rawMessage?.from_user?.last_name??rawMessage?.sender?.last_name??"",
+      first_name:callback?.from?.first_name??rawMessage?.from?.first_name??rawMessage?.from?.firstName??rawMessage?.from_user?.first_name??rawMessage?.sender?.first_name??foundPhone?.firstName??"",last_name:callback?.from?.last_name??rawMessage?.from?.last_name??rawMessage?.from?.lastName??rawMessage?.from_user?.last_name??rawMessage?.sender?.last_name??foundPhone?.lastName??"",
       username:callback?.from?.username??rawMessage?.from?.username??rawMessage?.from_user?.username??rawMessage?.sender?.username??""},
     text:hasPlatformContact?"__platform_contact_shared__":(isButtonEvent?"__button__":(rawMessage?.text??rawMessage?.caption??rawMessage?.message?.text??ru.text??update.text??"")),
     contact:hasPlatformContact?{phone:contactPhone,invalid:!contactPrivate||!contactOwnerMatches||!contactPhone}:null,
@@ -5050,6 +5053,13 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     await completeChannelWebhookEvent(pool,activeEventId);
     activeEventId=null;
     return json({ok:true,stored:true,auto_reply_skipped:"group_replies_disabled"});
+  }
+  if(channel==="rubika"&&!from.first_name&&!from.username){
+    try{const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
+      const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/getChat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id)})});
+      const data=await response.json() as any;
+      if(response.ok&&data.status==="OK"){const info=rubikaChatDisplayName(data.data??data);if(info.firstName)from.first_name=info.firstName;if(info.lastName)from.last_name=info.lastName;if(!from.first_name&&info.displayName)from.first_name=info.displayName;if(info.username)from.username=info.username;}
+    }catch(error){console.error("Rubika getChat failed (dedicated)",error instanceof Error?error.message:String(error));}
   }
   const conversation=await pool.query(`WITH contact AS (
       INSERT INTO public.channel_contacts(workspace_id,channel,external_customer_id,username,display_name,first_name,last_name,language_code)

@@ -334,3 +334,56 @@ export async function availableBookingDates(pool:Pool,workspaceId:string,data:an
   }
   return dates;
 }
+
+// --- Rubika payload parsing (central + dedicated bots) ---
+// Rubika updates carry only sender_id/chat_id; the display name is not in
+// the message (fetch it with getChat), and the AskMyPhoneNumber/MyPhoneNumber
+// inline button answer may arrive as contact, contact_message, an
+// inline_message with aux_data, or nested message/contact objects with
+// phone_number/phone/mobile fields. Parse every known shape, bounded.
+export interface ParsedBotContact{phone:string;invalid:boolean;manual?:boolean;firstName?:string;lastName?:string}
+const PHONE_KEYS=new Set(["phone_number","phonenumber","phone","mobile","mobile_number","mobilenumber","contact_phone","contactphone","msisdn","cellphone","cell_phone"]);
+function isRecord(v:any){return v&&typeof v==="object"&&!Array.isArray(v)}
+export function findPhoneInPayload(root:any,maxDepth=6):{phone:string;ownerId?:string;firstName?:string;lastName?:string;path:string}|null{
+  const seen=new Set<any>();let best:any=null;
+  const walk=(node:any,path:string,depth:number)=>{
+    if(best||depth>maxDepth||!node||typeof node!=="object"||seen.has(node))return;seen.add(node);
+    if(Array.isArray(node)){node.slice(0,20).forEach((v,i)=>walk(v,path+"["+i+"]",depth+1));return}
+    for(const [key,value] of Object.entries(node)){
+      const lk=key.toLowerCase();
+      if(PHONE_KEYS.has(lk)&&(typeof value==="string"||typeof value==="number")){
+        const phone=normalizeIranMobile(String(value));
+        if(phone){best={phone,path:path+"."+key,ownerId:node.user_id??node.user?.id??node.user?.user_id??node.sender_id,firstName:typeof node.first_name==="string"?node.first_name:typeof node.firstName==="string"?node.firstName:undefined,lastName:typeof node.last_name==="string"?node.last_name:typeof node.lastName==="string"?node.lastName:undefined};return}
+      }
+    }
+    // Prefer contact-ish subtrees first, then everything else.
+    const entries=Object.entries(node).sort(([a],[b])=>Number(/contact|inline|aux|message|sender|user/i.test(b))-Number(/contact|inline|aux|message|sender|user/i.test(a)));
+    for(const [key,value] of entries){walk(value,path+"."+key,depth+1);if(best)return}
+  };
+  walk(root,"$",0);return best;
+}
+export function payloadShape(root:any,maxDepth=4,maxKeys=80):unknown{
+  let budget=maxKeys;
+  const shape=(node:any,depth:number):unknown=>{
+    if(node===null)return "null";if(Array.isArray(node))return depth>=maxDepth?"array":"array["+node.length+"]"+(node.length?":"+JSON.stringify(shape(node[0],depth+1)):"");
+    if(typeof node!=="object")return typeof node;
+    if(depth>=maxDepth)return "object";
+    const out:Record<string,unknown>={};
+    for(const key of Object.keys(node).slice(0,30)){if(budget--<=0){out["…"]="truncated";break}out[key]=shape(node[key],depth+1)}
+    return out;
+  };
+  return shape(root,0);
+}
+export function logRubikaPayloadShape(scope:string,body:any,extra:Record<string,unknown>={}){
+  try{console.log("Rubika payload shape",JSON.stringify({scope,...extra,shape:payloadShape(body)}))}catch{}
+}
+export function rubikaChatDisplayName(data:any):{displayName:string|null;username:string|null;firstName:string;lastName:string}{
+  const candidates=[data,data?.chat,data?.user,data?.data,data?.data?.chat,data?.data?.user].filter(isRecord);
+  for(const c of candidates){
+    const first=String(c.first_name??c.firstName??"").trim(),last=String(c.last_name??c.lastName??"").trim();
+    const name=[first,last].filter(Boolean).join(" ")||String(c.name??c.title??c.display_name??c.displayName??"").trim();
+    const username=typeof c.username==="string"&&c.username?c.username.replace(/^@/,""):null;
+    if(name||username)return {displayName:name||username,username,firstName:first,lastName:last};
+  }
+  return {displayName:null,username:null,firstName:"",lastName:""};
+}
