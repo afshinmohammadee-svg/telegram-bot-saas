@@ -197,7 +197,7 @@ test("central booking never goes silent on confirm", () => {
   assert.ok(central.includes("handlePublicBotMessageInner"));
   assert.ok(central.includes("logBookingInsertFailure"));
   assert.ok(central.includes("availableBookingDates(pool,workspaceId,data,selected,true)"));
-  assert.ok(central.includes("retrying without keyboard"));
+  assert.ok(central.includes("retrying with chat keypad only"));
 });
 
 import { resolveServiceDeposit, resolveServicesDeposit, normalizeCardNumber, depositInstructionsText } from "../src/lib/deposit-settings.ts";
@@ -600,4 +600,18 @@ test("Rubika phone/name: all payload shapes, getChat, manual fallback", async ()
   const migration = readFileSync(new URL("../db/migrations/0061_rubika_manual_phone_fallback.sql", import.meta.url), "utf8");
   assert.ok(migration.includes("manualPhone"));
   assert.ok(!/^\s+phone text :=/m.test(migration));
+});
+
+test("Rubika inline endpoint, button ids, keypad schema", () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  // Phone/inline answers arrive only via ReceiveInlineMessage.
+  assert.ok(central.includes('["ReceiveUpdate", "ReceiveInlineMessage"]'), "central registers both endpoints");
+  assert.ok(central.includes("inline_message"), "central parses inline_message");
+  assert.ok(central.includes("rubikaNameCache"), "getChat cached");
+  for (const src of [central, index]) {
+    assert.ok(src.includes('id:"ask_phone"') || src.includes('id: "ask_phone"'), "phone button has id");
+    assert.ok(!/on_time_keyboard\s*:/.test(src), "no telegram keypad fields");
+  }
+  assert.ok(central.includes("withoutInline"), "fallback keeps chat keypad");
 });
