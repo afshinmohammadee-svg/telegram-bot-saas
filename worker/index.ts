@@ -316,12 +316,23 @@ function getRuntime(env: Env, pool: Pool, requestOrigin?: string) {
 // not enough, because several checks (assignees, notifications, team lists)
 // look at workspace_members only. Idempotent; safe to call on every heal.
 async function ensureOwnerMembership(queryable:any,workspaceId:string,userId:string){
-  await queryable.query(
-    `INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by)
-     VALUES($1,$2,'owner','{}'::jsonb,$2)
-     ON CONFLICT(workspace_id,user_id) DO UPDATE SET role='owner'
-     WHERE public.workspace_members.role<>'owner'`,
-    [workspaceId,userId]);
+  await queryable.query("SAVEPOINT hira_provisioning").catch(()=>{});
+  try{
+    // SECURITY DEFINER (migration 0057): provisioning must not depend on
+    // the pooled connection retaining app.user_id; live fresh accounts
+    // failed with 42501 on every heal insert.
+    await queryable.query("SELECT public.app_ensure_owner_membership($1,$2)",[workspaceId,userId]);
+    await queryable.query("RELEASE SAVEPOINT hira_provisioning").catch(()=>{});
+  }catch(error:any){
+    if(error?.code!=="42883")throw error;
+    await queryable.query("ROLLBACK TO SAVEPOINT hira_provisioning").catch(()=>{});
+    await queryable.query(
+      `INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by)
+       VALUES($1,$2,'owner','{}'::jsonb,$2)
+       ON CONFLICT(workspace_id,user_id) DO UPDATE SET role='owner'
+       WHERE public.workspace_members.role<>'owner'`,
+      [workspaceId,userId]);
+  }
 }
 async function accountApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await getSessionWithRetry(request, auth);
@@ -334,9 +345,26 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query("SELECT set_config('app.user_id',$1,true)",[userId]);
       const user = await client.query('SELECT id,name,email,role FROM public."user" WHERE id=$1', [userId]);
       if (!user.rowCount) throw new Error("Account not found");
       const membership=await client.query("SELECT m.role,w.owner_user_id FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",[userId]);
+      let provisioned=false;
+      await client.query("SAVEPOINT hira_bootstrap").catch(()=>{});
+      if(!membership.rowCount||membership.rows[0].role==="owner"||String(membership.rows[0].owner_user_id)===userId){
+        try{
+          const digest0=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(userId));
+          const hash0=Array.from(new Uint8Array(digest0),byte=>byte.toString(16).padStart(2,"0")).join("");
+          const plan0=await client.query("SELECT id,features,max_bots,max_menus,max_visitors FROM public.license_plans WHERE code='trial-3d' AND is_active=true LIMIT 1");
+          if(!plan0.rowCount)throw new Error("پلن آزمایشی فعال نیست.");
+          const entitlement0=JSON.stringify({planCode:"trial-3d",planName:"رایگان ماهانه",...plan0.rows[0].features,limits:{maxBots:plan0.rows[0].max_bots,maxMenus:plan0.rows[0].max_menus,maxVisitors:plan0.rows[0].max_visitors}});
+          await client.query("SELECT public.app_bootstrap_owner_workspace($1,$2,$3,$4,$5::jsonb,$6,'active','one_time',NULL,false)",
+            [userId,(user.rows[0].name||"فضای کاری").slice(0,160),hash0,plan0.rows[0].id,entitlement0,"9999-12-31T23:59:59.999Z"]);
+          await client.query("RELEASE SAVEPOINT hira_bootstrap").catch(()=>{});
+          provisioned=true;
+        }catch(error:any){ if(error?.code!=="42883")throw error; await client.query("ROLLBACK TO SAVEPOINT hira_bootstrap").catch(()=>{}); }
+      }
+      if(!provisioned){
       let workspace = await client.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1 FOR UPDATE", [userId]);
       if (!workspace.rowCount && !membership.rowCount) workspace = await client.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) RETURNING id", [userId, (user.rows[0].name || "فضای کاری").slice(0,160)]);
       if(workspace.rowCount)await ensureOwnerMembership(client,String(workspace.rows[0].id),userId);
@@ -362,8 +390,9 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
         await client.query("INSERT INTO public.subscriptions(user_id,starts_at,expires_at,created_by,workspace_id) VALUES($1,now(),$2,$1,$3) ON CONFLICT(user_id) DO NOTHING", [userId,freePlanEnd,workspaceId]);
       }
       }
+      }
       await client.query("COMMIT");
-    } catch (error) { await client.query("ROLLBACK"); console.error("Account bootstrap failed",error); return json({error:"ساخت حساب انجام شد، اما فعال‌سازی پلن کامل نشد. دوباره تلاش کن."},500); }
+    } catch (error:any) { await client.query("ROLLBACK"); console.error("Account bootstrap failed",{code:error?.code,table:error?.table,constraint:error?.constraint,message:error?.message}); return json({error:"ساخت حساب انجام شد، اما فعال‌سازی پلن کامل نشد. دوباره تلاش کن."},500); }
     finally { client.release(); }
   }
   const result = await pool.query('SELECT id,name,email,role FROM public."user" WHERE id=$1', [userId]);
@@ -969,6 +998,10 @@ async function sha256(value: string) {
 }
 async function ownedWorkspace(pool: Pool,userId: string,name="فضای کاری") {
   const safeName=name.slice(0,160);
+  try{
+    const ensured=await pool.query("SELECT public.app_ensure_owned_workspace($1,$2) AS id",[userId,safeName]);
+    if(ensured.rows[0]?.id)return String(ensured.rows[0].id);
+  }catch(error:any){ if(error?.code!=="42883")throw error; }
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(userId));
   const slug="ws-"+Array.from(new Uint8Array(digest)).slice(0,10).map(byte=>byte.toString(16).padStart(2,"0")).join("");
 
