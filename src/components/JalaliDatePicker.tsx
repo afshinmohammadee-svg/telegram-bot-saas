@@ -76,7 +76,7 @@ export default function JalaliDatePicker({value,onChange,minDate,className="",ar
   <AsyncButton type="button" className="hira-jalali-compact-trigger" aria-label={ariaLabel} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(current=>!current)}>
    <CalendarDays size={17}/><span className="hira-jalali-trigger-label">{shortFormatted}</span><span aria-hidden="true">▾</span>
   </AsyncButton>
-  {open&&<div className="hira-jalali-picker-dropdown">{calendar}</div>}
+  {open&&<div className="hira-picker-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}><div className="hira-date-modal">{calendar}<div className="hira-picker-actions"><AsyncButton type="button" className="hira-picker-cancel" onClick={()=>setOpen(false)}>انصراف</AsyncButton></div></div></div>}
  </div>;
  return calendar;
 }
