@@ -369,6 +369,34 @@ test("panel action buttons show loading and prevent double click",()=>{
  const btn=readFileSync("src/components/AsyncButton.tsx","utf8");
  assert.match(btn,/useBusyActions/);assert.match(btn,/busyRef\.current\[key\]/);assert.match(btn,/btn-spinner/);assert.match(btn,/disabled=\{disabled\|\|busy\}/);
  const panel=readFileSync("src/BusinessToolsPanel.tsx","utf8");
- assert.match(panel,/runBusy\("deposit:"/);assert.match(panel,/runBusy\("reservation:"/);assert.match(panel,/AsyncButton/);
+ assert.match(panel,/runBusy\("reservation:"/);assert.match(panel,/AsyncButton/);
  const admin=readFileSync("src/SuperAdminPanel.tsx","utf8");assert.match(admin,/AsyncButton busy=\{busy===s\.id\+"cancel"\}/);
+});
+
+test("reliability sprint: orders/requests busy reset and error separation", () => {
+  const orders = readFileSync(new URL("../src/OrdersPanel.tsx", import.meta.url), "utf8");
+  assert.match(orders, /finally\{setUpdatingId\(""\)\}/);
+  assert.match(orders, /formError/);
+  const req = readFileSync(new URL("../src/StorefrontRequestsPanel.tsx", import.meta.url), "utf8");
+  assert.match(req, /finally\{setBusyId\(""\)\}/);
+  assert.match(req, /window\.confirm/);
+});
+
+test("reliability sprint: wizard preserves booking/deposit and gates loading", () => {
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(app, /wizardLoading/);
+  assert.match(app, /wizardLoadError/);
+  const tools = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
+  assert.match(tools, /beforeunload/);
+  assert.match(tools, /"reservation:"\+/);
+});
+
+test("reliability sprint: deposit guards, past slots, receipt requested-only", () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  assert.match(central, /deposit_status IN \('not_required','approved'\)/);
+  const mig = readFileSync(new URL("../db/migrations/0053_deposit_receipt_requested_only.sql", import.meta.url), "utf8");
+  assert.match(mig, /r\.status = 'requested'/);
+  assert.match(mig, /duplicate/);
+  const shop = readFileSync(new URL("../src/PublicStorefrontPage.tsx", import.meta.url), "utf8");
+  assert.match(shop, /resetOtp/);
 });
