@@ -495,8 +495,8 @@ async function handlePublicBotMessageInner(
             await client.query("RELEASE SAVEPOINT booking_idempotency_lookup");
             return r.rows[0]||null;
           }catch(error){
-            await client.query("ROLLBACK TO SAVEPOINT booking_idempotency_lookup");
-            await client.query("RELEASE SAVEPOINT booking_idempotency_lookup");
+            await client.query("ROLLBACK TO SAVEPOINT booking_idempotency_lookup").catch(()=>{});
+            await client.query("RELEASE SAVEPOINT booking_idempotency_lookup").catch(()=>{});
             if(String((error as any)?.code||"")==="42703"){idempotencySupported=false;return null;}
             throw error;
           }
@@ -546,8 +546,8 @@ async function handlePublicBotMessageInner(
           await client.query("RELEASE SAVEPOINT booking_definer_insert");
           definerResult=r.rows[0]||null;
         }catch(error){
-          await client.query("ROLLBACK TO SAVEPOINT booking_definer_insert");
-          await client.query("RELEASE SAVEPOINT booking_definer_insert");
+          await client.query("ROLLBACK TO SAVEPOINT booking_definer_insert").catch(()=>{});
+          await client.query("RELEASE SAVEPOINT booking_definer_insert").catch(()=>{});
           console.error("Definer reservation insert failed, legacy insert fallback",JSON.stringify({platform,workspaceId,code:String((error as any)?.code||""),constraint:String((error as any)?.constraint||""),message:String((error as any)?.message||error).slice(0,300)}));
         }
         if(definerResult){
@@ -574,8 +574,8 @@ async function handlePublicBotMessageInner(
           await insertReservation(idempotencySupported?idempotencyKey:null);
           await client.query("RELEASE SAVEPOINT booking_insert");
         }catch(error){
-          await client.query("ROLLBACK TO SAVEPOINT booking_insert");
-          await client.query("RELEASE SAVEPOINT booking_insert");
+          await client.query("ROLLBACK TO SAVEPOINT booking_insert").catch(()=>{});
+          await client.query("RELEASE SAVEPOINT booking_insert").catch(()=>{});
           if(isBookingIdempotencyConflict(error)){
             // Lost a race with a concurrent confirm of the same booking:
             // that row is the booking; anything else 23505 is slot-taken

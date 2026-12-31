@@ -170,7 +170,33 @@ function wrapRequestClient(client: any, context: RlsRequestContext) {
             }
             return result;
           }
-          if (/^(?:COMMIT|ROLLBACK)\b/i.test(sql)) {
+          // ROLLBACK TO [SAVEPOINT] / RELEASE [SAVEPOINT] / SAVEPOINT are
+          // intra-transaction statements, NOT transaction ends. The old
+          // /^(COMMIT|ROLLBACK)\b/ test matched "ROLLBACK TO SAVEPOINT",
+          // flipped inTransaction=false mid-booking, and every later
+          // statement ran in its own scoped BEGIN..COMMIT, so the next
+          // ROLLBACK TO/RELEASE hit 25P01/3B001 and masked the real error
+          // (Bale confirm, pg 42702 -> 25P01).
+          if (/^(?:SAVEPOINT\s+|RELEASE\s+(?:SAVEPOINT\s+)?|ROLLBACK\s+TO\s+(?:SAVEPOINT\s+)?)\S/i.test(sql)) {
+            recordDbLogicalQuery(context);
+            if (!inTransaction) {
+              // Savepoints only exist inside a transaction block: open one
+              // (with RLS context) instead of letting the scoped-query
+              // wrapper BEGIN..COMMIT around the savepoint alone.
+              recordDbStatement(context);
+              await target.query("BEGIN");
+              inTransaction = true;
+              try { await applyRequestRlsContext(target, context); }
+              catch (error) {
+                try { await target.query("ROLLBACK"); } catch {}
+                inTransaction = false;
+                throw error;
+              }
+            }
+            recordDbStatement(context);
+            return target.query(...args);
+          }
+          if (/^(?:COMMIT|ROLLBACK)(?:\s+(?:WORK|TRANSACTION))?\s*;?$/i.test(sql)) {
             recordDbStatement(context);
             const result = await target.query(...args);
             inTransaction = false;
@@ -2664,7 +2690,7 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
      if(existing.rowCount){await client.query("COMMIT");return json({success:true,reservation:existing.rows[0],alreadyExists:true,message:"درخواستت قبلاً ثبت شده است."},200);}
      saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at,source,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null,visitor?'dedicated_bot':'public_page',idempotencyKey]);
    }catch(insertError:any){
-     await client.query("ROLLBACK TO SAVEPOINT booking_insert");
+     await client.query("ROLLBACK TO SAVEPOINT booking_insert").catch(()=>{});
      if(insertError?.code!=="42703")throw insertError;
      // Migration 0055 not applied yet: insert without idempotency key.
      saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null,visitor?'dedicated_bot':'public_page']);
@@ -4279,7 +4305,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
         if(existing.rowCount){await client.query("COMMIT");await saveBookingFlow(pool,conversationId,null);return {answer:"درخواستت قبلاً ثبت شده است 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
         await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,now(),$19,$20,$21,$22,$23)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","dedicated_bot",idempotencyKey]);
       }catch(insertError:any){
-        await client.query("ROLLBACK TO SAVEPOINT booking_insert");
+        await client.query("ROLLBACK TO SAVEPOINT booking_insert").catch(()=>{});
         if(isBookingIdempotencyConflict(insertError)){await client.query("COMMIT");await saveBookingFlow(pool,conversationId,null);return {answer:"درخواستت قبلاً ثبت شده است 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
         if(insertError?.code!=="42703")throw insertError;
         await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,now(),$19,$20,$21,$22)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","dedicated_bot"]);

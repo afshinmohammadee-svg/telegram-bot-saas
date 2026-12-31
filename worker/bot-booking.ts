@@ -60,8 +60,10 @@ export async function checkBookingGuard(client:any,workspaceId:string,phone:stri
     const status=String(r.rows[0]?.status||"forbidden");
     return status==="ok"||status==="phone_blocked"||status==="quota_exceeded"?status:"forbidden";
   }catch(error){
-    await client.query("ROLLBACK TO SAVEPOINT booking_guard");
-    await client.query("RELEASE SAVEPOINT booking_guard");
+    // Never let savepoint cleanup (25P01/3B001 if the transaction already
+    // ended) mask the original guard error.
+    await client.query("ROLLBACK TO SAVEPOINT booking_guard").catch(()=>{});
+    await client.query("RELEASE SAVEPOINT booking_guard").catch(()=>{});
     if(String((error as any)?.code||"")==="42883"){
       console.error("Booking guard unavailable, proceeding without quota/block check (migration 0055 applied?)",JSON.stringify({workspaceId}));
       return "ok";
