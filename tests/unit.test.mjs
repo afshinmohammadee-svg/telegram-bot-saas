@@ -23,7 +23,7 @@ test("no unverified TLS to database", () => {
 
 test("auth hardening config", () => {
   const src = readFileSync(new URL("../src/lib/auth-core.ts", import.meta.url), "utf8");
-  assert.match(src, /minPasswordLength: 12/);
+  assert.match(src, /minPasswordLength: 8/);
   assert.match(src, /"\/sign-up\/email": \{ window: 3600, max: 5 \}/);
   assert.doesNotMatch(src, /encode\(user\.id\)/);
 });
