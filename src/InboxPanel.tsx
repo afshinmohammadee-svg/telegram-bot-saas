@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from "react";
+import AsyncButton from "./components/AsyncButton";
 import {createPortal} from "react-dom";
 import {MessageCircle,RefreshCw,Search,X,Send,CheckCheck,AlertCircle,NotebookPen,Tag} from "lucide-react";
 import {PanelEmpty,PanelError,PanelLoading} from "./PanelStates";
@@ -200,12 +201,12 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
   return <section className="portal-panel inbox-panel" dir="rtl">
     <div className="portal-panel-head">
       <div><h3>{handoffOnly?"درخواست‌های ارجاع‌شده":"صندوق ورودی یکپارچه"}</h3><p>{handoffOnly?"گفت‌وگوهایی که دستیار برای رسیدگی انسانی ارجاع داده است.":"گفت‌وگوهای مشتریان از کانال‌های متصل، در یک فهرست"}</p></div>
-      <button type="button" className="business-edit" onClick={()=>void load()} disabled={loading}><RefreshCw size={14}/> تازه‌سازی</button>
+      <AsyncButton type="button" className="business-edit" onClick={()=>load()} disabled={loading}><RefreshCw size={14}/> تازه‌سازی</AsyncButton>
     </div>
     <div className="inbox-toolbar">
       <form className="inbox-search" onSubmit={e=>{e.preventDefault();setAppliedSearch(search.trim())}}>
         <Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="جست‌وجوی مشتری یا متن پیام"/>
-        <button type="submit" aria-label="جست‌وجو"><Search size={14}/></button>
+        <AsyncButton type="submit" aria-label="جست‌وجو"><Search size={14}/></AsyncButton>
       </form>
       <select aria-label="نوع فهرست" value={handoffOnly?"handoff":"all"} onChange={e=>{setHandoffOnly(e.target.value==="handoff");setStatusFilter("");}}><option value="all">همه گفتگوها</option><option value="handoff">فقط ارجاع‌شده‌ها</option></select>
       <select aria-label="فیلتر وضعیت" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} disabled={handoffOnly}>
@@ -217,11 +218,11 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
     </div>
     {error&&<PanelError message={error} onRetry={()=>void load()}/>}
     {loading?<PanelLoading label="در حال دریافت گفتگوها…" rows={3}/>:error?null:items.length===0?<PanelEmpty icon={<MessageCircle size={28}/>} title={handoffOnly?"درخواست ارجاع‌شده‌ای در انتظار نیست":"گفت‌وگویی پیدا نشد"} description={handoffOnly?"هر زمان دستیار به کمک اپراتور نیاز داشته باشد، گفتگو در این فهرست قرار می‌گیرد.":"با دریافت پیام از کانال‌های متصل، گفتگوها اینجا نمایش داده می‌شوند."}/>:<div className="inbox-list" aria-live="polite">
-      {items.map(item=><button type="button" className="inbox-row" key={item.kind+":"+item.id} onClick={()=>void openConversation(item)}>
+      {items.map(item=><AsyncButton type="button" className="inbox-row" key={item.kind+":"+item.id} onClick={()=>openConversation(item)}>
         <span className={"inbox-channel inbox-channel-"+item.channel}>{channelLabel(item.channel)}</span>
         <span className="inbox-row-main"><b>{item.customer||"مشتری"}</b><small>{item.last_message||"هنوز پیامی ثبت نشده"}</small></span>
         <span className="inbox-row-meta"><em className={"inbox-status inbox-status-"+item.status}>{statusLabel(item.status)}</em>{item.priority&&item.priority!=="normal"&&<em className={"inbox-priority inbox-priority-"+item.priority}>{priorityLabel(item.priority)}</em>}<small>{timeLabel(item.last_message_at)}</small>{Number(item.unread_count)>0&&<i>{Number(item.unread_count).toLocaleString("fa-IR")}</i>}</span>
-      </button>)}
+      </AsyncButton>)}
     </div>}
     {!loading&&!error&&<div className="inbox-list-footer"><span>{items.length.toLocaleString("fa-IR")} گفتگو</span><span>{canReply?"امکان پاسخ‌گویی فعال":"مشاهده گفتگوها"}</span></div>}
 
@@ -229,11 +230,11 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
       <section className="inbox-modal" role="dialog" aria-modal="true" aria-labelledby="inbox-modal-title" dir="rtl">
         <header className="inbox-modal-head">
           <div><span className={"inbox-channel inbox-channel-"+selected.channel}>{channelLabel(selected.channel)}</span><h2 id="inbox-modal-title">{detail?.conversation.customer||selected.customer||"گفت‌وگو"}</h2><small>{detail?.conversation.username?("@"+detail.conversation.username+" · "):""}{detail?.conversation.account_name||selected.account_name||""}</small></div>
-          <button type="button" aria-label="بستن" onClick={closeConversation}><X size={18}/></button>
+          <AsyncButton type="button" aria-label="بستن" onClick={closeConversation}><X size={18}/></AsyncButton>
         </header>
         {detail?.conversation.crm_lead_id&&<section className="inbox-crm-link" aria-label="پرونده مشتری در CRM">
           <div><b>پرونده مشتری</b><span>مرحله: {crmStageLabels[detail.conversation.crm_stage||"new"]||"جدید"}{detail.conversation.crm_next_followup_at?" · پیگیری: "+timeLabel(detail.conversation.crm_next_followup_at):""}</span></div>
-          <button type="button" onClick={()=>onOpenCustomer?.(String(detail.conversation.crm_lead_id))}>مشاهده پرونده در CRM <MessageCircle size={13}/></button>
+          <AsyncButton type="button" onClick={()=>onOpenCustomer?.(String(detail.conversation.crm_lead_id))}>مشاهده پرونده در CRM <MessageCircle size={13}/></AsyncButton>
         </section>}
         <div className="inbox-modal-controls">
           {canAssign&&<label><span>مسئول گفتگو</span><select disabled={saving} value={detail?.conversation.assignee_id||""} onChange={e=>void updateConversation({assigneeId:e.target.value||null})}>
@@ -244,7 +245,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
           </select></label>}
           {canAssign&&selected.kind==="channel"&&<label><span>اولویت</span><select disabled={saving} value={detail?.conversation.priority||"normal"} onChange={e=>void updateConversation({priority:e.target.value})}><option value="low">کم</option><option value="normal">عادی</option><option value="high">زیاد</option><option value="urgent">فوری</option></select></label>}
           {canAssign&&selected.kind==="channel"&&<label className="inbox-tags-field"><span>برچسب‌ها · با ویرگول جدا کن</span><input value={tagDraft} onChange={e=>setTagDraft(e.target.value)} placeholder="مثلاً پیگیری، خرید"/></label>}
-          {canAssign&&selected.kind==="channel"&&<button type="button" className={"inbox-meta-save"+(saving?" is-busy":"")} disabled={saving} aria-busy={saving} onClick={()=>void saveMetadata()}><Tag size={13}/> ذخیره</button>}
+          {canAssign&&selected.kind==="channel"&&<AsyncButton type="button" className={"inbox-meta-save"+(saving?" is-busy":"")} disabled={saving} aria-busy={saving} onClick={()=>saveMetadata()}><Tag size={13}/> ذخیره</AsyncButton>}
           {detail?.conversation.status==="pending"&&detail?.conversation.handoff_reason&&<div className="inbox-handoff-reason"><b>ارجاع به اپراتور</b><span>{detail.conversation.handoff_reason}</span></div>}{detail?.conversation.ai_paused&&<span className="inbox-ai-paused">پاسخ خودکار متوقف است</span>}
         </div>
         {notice&&<div className="inbox-notice" role="status">{notice}</div>}
@@ -257,7 +258,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
             {(message.metadata?.ai?.sources||[]).length>0&&<small className="inbox-ai-sources">منابع پاسخ: {(message.metadata?.ai?.sources||[]).map((source:any)=>source.title).filter(Boolean).join("، ")}</small>}
             {message.metadata?.ai?.decision==="handoff"&&<small className="inbox-ai-sources">این پاسخ به‌دلیل کمبود اطلاعات به اپراتور ارجاع شده است.</small>}
             {message.metadata?.response_source==="business_rules"&&<small className="inbox-ai-sources">پاسخ خودکار بر اساس اطلاعات ثبت‌شده کسب‌وکار</small>}
-            {message.delivery_status==="failed"&&<><small className="inbox-delivery-error">ارسال ناموفق: {message.error_message||"خطای نامشخص"}</small>{canReply&&(selected.kind!=="legacy"||detail?.conversation.reply_account_available===true)&&<button type="button" className={"inbox-retry-button"+(sending?" is-busy":"")} disabled={sending} aria-busy={sending} onClick={()=>void retryFailedMessage(message)}><RefreshCw size={12}/>{sending?"در حال تلاش…":"ارسال مجدد"}</button>}</>}
+            {message.delivery_status==="failed"&&<><small className="inbox-delivery-error">ارسال ناموفق: {message.error_message||"خطای نامشخص"}</small>{canReply&&(selected.kind!=="legacy"||detail?.conversation.reply_account_available===true)&&<AsyncButton type="button" className={"inbox-retry-button"+(sending?" is-busy":"")} disabled={sending} aria-busy={sending} onClick={()=>retryFailedMessage(message)}><RefreshCw size={12}/>{sending?"در حال تلاش…":"ارسال مجدد"}</AsyncButton>}</>}
             {message.delivery_status==="queued"&&<small className="inbox-delivery-pending">در صف ارسال</small>}
             {message.delivery_status==="sent"&&message.direction==="outbound"&&<small className="inbox-delivery-sent"><CheckCheck size={12}/> ارسال‌شده</small>}
           </article>):<div className="inbox-empty"><MessageCircle size={24}/><b>هنوز پیامی ثبت نشده</b></div>}
@@ -266,7 +267,7 @@ export default function InboxPanel({onOpenCustomer,initialHandoffOnly=false}:Pro
         {selected.kind==="legacy"&&detail?.conversation.reply_account_available!==true?<div className="inbox-readonly-note">برای پاسخ به این گفت‌وگوی قدیمی، ربات تلگرام آن باید با همان توکن در بخش اتصال کانال‌ها به‌صورت فعال متصل باشد.</div>
         :!canReply?<div className="inbox-readonly-note">برای پاسخ‌گویی و یادداشت داخلی، مالک فضای کاری باید مجوز «پاسخ‌گویی به مشتری» را فعال کند.</div>
         :<div className="inbox-composer"><textarea value={draft} onChange={e=>setDraft(e.target.value)} placeholder="پاسخ را بنویس…" maxLength={4000} rows={2}/>
-          <div><small>{draft.length.toLocaleString("fa-IR")} / ۴۰۰۰</small><div className="inbox-composer-actions">{selected.kind==="channel"&&<button type="button" className={"inbox-note-button"+(sending?" is-busy":"")} disabled={sending||!draft.trim()} aria-busy={sending} onClick={()=>void sendNote()}><NotebookPen size={13}/> یادداشت داخلی</button>}<button type="button" disabled={sending||!draft.trim()} onClick={()=>void sendReply()}>{sending?"در حال ارسال…":<><Send size={14}/> ارسال پاسخ</>}</button></div></div>
+          <div><small>{draft.length.toLocaleString("fa-IR")} / ۴۰۰۰</small><div className="inbox-composer-actions">{selected.kind==="channel"&&<AsyncButton type="button" className={"inbox-note-button"+(sending?" is-busy":"")} disabled={sending||!draft.trim()} aria-busy={sending} onClick={()=>sendNote()}><NotebookPen size={13}/> یادداشت داخلی</AsyncButton>}<AsyncButton type="button" disabled={sending||!draft.trim()} onClick={()=>sendReply()}>{sending?"در حال ارسال…":<><Send size={14}/> ارسال پاسخ</>}</AsyncButton></div></div>
         </div>}
       </section>
     </div>,document.body)}

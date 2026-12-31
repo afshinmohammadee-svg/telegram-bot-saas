@@ -1,4 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
+import TimePicker from "./components/TimePicker";
+import AsyncButton from "./components/AsyncButton";
 import {Users,Search,RefreshCw,Save,CalendarClock,MessageCircle,Filter,Mail,Phone,Building2,UserRound,Link2,ClipboardList,ShoppingBag,CalendarDays,History,StickyNote,Merge} from "lucide-react";
 import {PanelEmpty,PanelError,PanelLoading} from "./PanelStates";
 import {CRMReminderQueuePanel} from "./CRMReminderQueuePanel";
@@ -114,7 +116,7 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
  return <section className="portal-panel crm-panel" dir="rtl">
   <div className="portal-panel-head"><div><h3>مشتریان</h3><p>پرونده مشتری، شناسه کانال‌ها، گفتگوها، سفارش‌ها و پیگیری فروش را یکجا مدیریت کن.</p></div>
    <span className="portal-data-count"><Users size={15}/>{leads.length.toLocaleString("fa-IR")} مشتری</span>
-   <button className="business-edit" onClick={()=>void load()} disabled={loading}><RefreshCw size={14}/> تازه‌سازی</button></div>
+   <AsyncButton className="business-edit" onClick={()=>load()} disabled={loading}><RefreshCw size={14}/> تازه‌سازی</AsyncButton></div>
   {notice&&<div className="portal-notice">{notice}</div>}{error&&<PanelError message={error} onRetry={()=>void load()}/>}
   <CRMReminderSettingsPanel/>
   <CRMReminderQueuePanel/>
@@ -123,15 +125,15 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
     <div className="crm-filters"><label><Search size={15}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="جست‌وجوی مشتری…"/></label>
      <select value={stageFilter} onChange={e=>setStageFilter(e.target.value)}><option value="all">همه مراحل</option>{stages.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></div>
     <div className="crm-quick-filters" aria-label="فیلترهای پیگیری">
-     <button type="button" className={attentionFilter==="overdue"?"active":""} onClick={()=>setAttentionFilter(x=>x==="overdue"?"all":"overdue")}><CalendarClock size={13}/> پیگیری معوق <b>{overdueCount.toLocaleString("fa-IR")}</b></button>
-     <button type="button" className={attentionFilter==="unassigned"?"active":""} onClick={()=>setAttentionFilter(x=>x==="unassigned"?"all":"unassigned")}><UserRound size={13}/> بدون مسئول <b>{unassignedCount.toLocaleString("fa-IR")}</b></button>
-     {attentionFilter!=="all"&&<button type="button" className="crm-quick-reset" onClick={()=>setAttentionFilter("all")}>پاک‌کردن فیلتر</button>}
+     <AsyncButton type="button" className={attentionFilter==="overdue"?"active":""} onClick={()=>setAttentionFilter(x=>x==="overdue"?"all":"overdue")}><CalendarClock size={13}/> پیگیری معوق <b>{overdueCount.toLocaleString("fa-IR")}</b></AsyncButton>
+     <AsyncButton type="button" className={attentionFilter==="unassigned"?"active":""} onClick={()=>setAttentionFilter(x=>x==="unassigned"?"all":"unassigned")}><UserRound size={13}/> بدون مسئول <b>{unassignedCount.toLocaleString("fa-IR")}</b></AsyncButton>
+     {attentionFilter!=="all"&&<AsyncButton type="button" className="crm-quick-reset" onClick={()=>setAttentionFilter("all")}>پاک‌کردن فیلتر</AsyncButton>}
     </div>
     {loading?<PanelLoading label="در حال دریافت مشتریان…" rows={4}/>:error?null:filtered.length?filtered.map(x=>
-     <button type="button" className={selected===x.id?"crm-lead active":"crm-lead"} key={x.id} onClick={()=>setSelected(x.id)}>
+     <AsyncButton type="button" className={selected===x.id?"crm-lead active":"crm-lead"} key={x.id} onClick={()=>setSelected(x.id)}>
       <span className="portal-data-avatar tone-blue"><Users size={17}/></span>
       <span className="crm-lead-main"><b>{x.display_name||"مشتری"}</b><small>{channelNames[x.channel]||x.channel} · {Number(x.conversations||0).toLocaleString("fa-IR")} گفتگو · {Number(x.orders_count||0).toLocaleString("fa-IR")} سفارش · {Number(x.requests_count||0).toLocaleString("fa-IR")} درخواست</small><small>{x.assigned_to_name?"مسئول: "+x.assigned_to_name:"بدون مسئول"}{x.next_action?" · اقدام بعدی: "+x.next_action:""}{x.next_followup_at?" · "+(new Date(x.next_followup_at).getTime()<Date.now()?"پیگیری معوق: ":"موعد پیگیری: ")+dateLabel(x.next_followup_at):""}</small></span>
-      <em>{stages.find(s=>s.value===x.stage)?.label||"جدید"}</em></button>
+      <em>{stages.find(s=>s.value===x.stage)?.label||"جدید"}</em></AsyncButton>
     ):<PanelEmpty icon={<Users size={25}/>} title={leads.length===0?"هنوز مشتری‌ای ثبت نشده است":"مشتری‌ای با این فیلتر پیدا نشد"} description={leads.length===0?"پس از دریافت پیام در کانال‌های متصل، مشتری به‌صورت خودکار اینجا ثبت می‌شود.":"فیلتر مرحله یا عبارت جست‌وجو را تغییر بده تا نتایج بیشتری ببینی."}/>}
    </div>
    <div className="crm-editor">
@@ -153,12 +155,12 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
        <label>مرحله فروش<select value={draft.stage} onChange={e=>setDraft(x=>({...x,stage:e.target.value}))}>{stages.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
        <label>مسئول پرونده<select value={draft.assignedToUserId} onChange={e=>setDraft(x=>({...x,assignedToUserId:e.target.value}))}><option value="">بدون مسئول</option>{assignees.map(a=><option key={a.id} value={a.id}>{a.name} · {a.role==="owner"?"مدیر اصلی":a.role==="admin"?"مدیر":"اپراتور"}</option>)}</select></label>
        <label className="full">اقدام بعدی<input value={draft.nextAction} maxLength={500} onChange={e=>setDraft(x=>({...x,nextAction:e.target.value}))} placeholder="مثلاً تماس برای اعلام قیمت نهایی"/></label>
-       <label>زمان پیگیری بعدی<div className="crm-jalali-followup"><JalaliDatePicker compact value={draft.nextFollowupAt.split("T")[0]||""} onChange={date=>setDraft(x=>({...x,nextFollowupAt:date+"T"+(x.nextFollowupAt.split("T")[1]||"09:00")}))}/><input type="time" aria-label="ساعت پیگیری" value={draft.nextFollowupAt.split("T")[1]||"09:00"} disabled={!draft.nextFollowupAt.split("T")[0]} onChange={e=>setDraft(x=>({...x,nextFollowupAt:(x.nextFollowupAt.split("T")[0]||"")+"T"+e.target.value}))}/></div></label>
+       <label>زمان پیگیری بعدی<div className="crm-jalali-followup"><JalaliDatePicker compact value={draft.nextFollowupAt.split("T")[0]||""} onChange={date=>setDraft(x=>({...x,nextFollowupAt:date+"T"+(x.nextFollowupAt.split("T")[1]||"09:00")}))}/><TimePicker value={draft.nextFollowupAt.split("T")[1]||"09:00"} onChange={value=>setDraft(x=>({...x,nextFollowupAt:(x.nextFollowupAt.split("T")[0]||"")+"T"+value}))} disabled={!draft.nextFollowupAt.split("T")[0]} ariaLabel="ساعت پیگیری"/></div></label>
        <label>ارزش احتمالی فروش<input type="number" min="0" step="0.01" value={draft.estimatedValue} onChange={e=>setDraft(x=>({...x,estimatedValue:e.target.value}))} placeholder="مبلغ به واحد پول کسب‌وکار"/></label>
        <label className="full">خلاصه / یادداشت پرونده<textarea rows={3} maxLength={5000} value={draft.notes} onChange={e=>setDraft(x=>({...x,notes:e.target.value}))} placeholder="خلاصه نیاز مشتری یا اطلاعاتی که باید همیشه در پرونده باشد…"/></label>
       </div>
       <div className="crm-last-seen"><CalendarClock size={14}/> آخرین فعالیت: {dateLabel(detail.lead.last_seen_at)}</div>
-      <button className="business-team-submit" disabled={saving} onClick={()=>void save()}><Save size={15}/>{saving?"در حال ذخیره…":"ذخیره پرونده مشتری"}</button>
+      <AsyncButton className="business-team-submit" disabled={saving} onClick={()=>save()}><Save size={15}/>{saving?"در حال ذخیره…":"ذخیره پرونده مشتری"}</AsyncButton>
      </>}
      <h4 className="crm-section-title"><Link2 size={15}/> شناسه‌های متصل و منبع جذب</h4>
      <div className="crm-identity-list">{detail.identities.length?detail.identities.map(identity=><div key={identity.id}><span>{channelNames[identity.channel]||identity.channel}</span><b dir="ltr">{identity.external_customer_id}</b><small>{identity.verification_method==="primary"?"شناسه اصلی":identity.verification_method==="customer_confirmed"?"تأیید مشتری":"تأیید مدیر"} · {dateLabel(identity.verified_at)}</small></div>):<p>شناسه‌ای ثبت نشده است.</p>}</div>
@@ -166,10 +168,10 @@ export function CRMPanel({initialLeadId}:{initialLeadId?:string|null}={}){
       <div className="business-form-grid"><label>پرونده مبدأ<select value={mergeSource} onChange={e=>setMergeSource(e.target.value)}><option value="">انتخاب مشتری</option>{leads.filter(x=>x.id!==detail.lead.id).map(x=><option key={x.id} value={x.id}>{x.display_name} · {channelNames[x.channel]||x.channel}</option>)}</select></label>
        <label>مبنای احراز هویت<select value={mergeMethod} onChange={e=>setMergeMethod(e.target.value)}><option value="customer_confirmed">تأیید مستقیم مشتری</option><option value="owner_verified">بررسی و تأیید مدیر با مدرک</option></select></label>
        <label className="full">دلیل / مدرک تطبیق<textarea rows={2} maxLength={500} value={mergeReason} onChange={e=>setMergeReason(e.target.value)} placeholder="مثلاً مشتری از هر دو حساب پیام داد و مالکیت هر دو شناسه را تأیید کرد…"/></label></div>
-      <button type="button" className="business-edit" disabled={mergeBusy||!mergeSource||mergeReason.trim().length<10} onClick={()=>void mergeProfiles()}>{mergeBusy?"در حال انتقال سوابق…":"تأیید و ادغام پرونده‌ها"}</button>
+      <AsyncButton type="button" className="business-edit" disabled={mergeBusy||!mergeSource||mergeReason.trim().length<10} onClick={()=>mergeProfiles()}>{mergeBusy?"در حال انتقال سوابق…":"تأیید و ادغام پرونده‌ها"}</AsyncButton>
      </div>}
-     {canCreatePortalLink&&<div className="crm-portal-tools"><button className="business-edit" disabled={portalBusy} onClick={()=>void createPortalLink()}>{portalBusy?"در حال ساخت لینک…":"ساخت لینک پنل مشتری"}</button>{portalLink&&<div className="crm-portal-link"><input readOnly dir="ltr" value={portalLink}/><button type="button" onClick={()=>{void navigator.clipboard.writeText(portalLink).then(()=>setNotice("لینک پنل مشتری کپی شد.")).catch(()=>setError("کپی خودکار ممکن نیست؛ لینک را دستی کپی کن."))}}>کپی لینک</button></div>}</div>}
-     {canManage&&<div className="crm-note-composer"><h4><StickyNote size={15}/> یادداشت داخلی جدید</h4><textarea rows={2} maxLength={3000} value={note} onChange={e=>setNote(e.target.value)} placeholder="نتیجه تماس، توافق یا نکته‌ای که باید در تاریخچه بماند…"/><button className="business-edit" disabled={noteBusy||!note.trim()} onClick={()=>void addNote()}>{noteBusy?"در حال ثبت…":"ثبت یادداشت در تاریخچه"}</button></div>}
+     {canCreatePortalLink&&<div className="crm-portal-tools"><AsyncButton className="business-edit" disabled={portalBusy} onClick={()=>createPortalLink()}>{portalBusy?"در حال ساخت لینک…":"ساخت لینک پنل مشتری"}</AsyncButton>{portalLink&&<div className="crm-portal-link"><input readOnly dir="ltr" value={portalLink}/><AsyncButton type="button" onClick={()=>navigator.clipboard.writeText(portalLink).then(()=>setNotice("لینک پنل مشتری کپی شد.")).catch(()=>setError("کپی خودکار ممکن نیست؛ لینک را دستی کپی کن."))}>کپی لینک</AsyncButton></div>}</div>}
+     {canManage&&<div className="crm-note-composer"><h4><StickyNote size={15}/> یادداشت داخلی جدید</h4><textarea rows={2} maxLength={3000} value={note} onChange={e=>setNote(e.target.value)} placeholder="نتیجه تماس، توافق یا نکته‌ای که باید در تاریخچه بماند…"/><AsyncButton className="business-edit" disabled={noteBusy||!note.trim()} onClick={()=>addNote()}>{noteBusy?"در حال ثبت…":"ثبت یادداشت در تاریخچه"}</AsyncButton></div>}
      <div className="crm-related-grid">
       <section><h4><MessageCircle size={15}/> گفتگوها ({detail.conversations.length})</h4>{detail.conversations.length?detail.conversations.map(x=><article key={x.kind+x.id}><b>{channelNames[x.channel]||x.channel} · {x.account_name||"کانال"}</b><small>{dateLabel(x.last_message_at)} · {x.status==="open"?"باز":x.status}</small><p>{x.last_message||"بدون متن پیام"}</p></article>):<p className="crm-muted">گفتگویی برای این پرونده ثبت نشده است.</p>}</section>
       <section><h4><ShoppingBag size={15}/> سفارش‌ها ({detail.orders.length})</h4>{detail.orders.length?detail.orders.map(x=><article key={x.id}><b>{x.order_number} · {orderNames[x.status]||x.status}</b><small>{dateLabel(x.created_at)} · {Number(x.total_amount||0).toLocaleString("fa-IR")} {x.currency==="IRR"?"ریال":x.currency}</small><p>{(x.items||[]).map((item:any)=>item.name+" × "+item.quantity).join("، ")}</p></article>):<p className="crm-muted">سفارشی به این پرونده متصل نیست.</p>}</section>

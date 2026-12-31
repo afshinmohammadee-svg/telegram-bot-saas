@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from "react";
+import AsyncButton from "./components/AsyncButton";
 import {Bot,ChevronLeft,Home,RotateCcw,Send} from "lucide-react";
 
 type PreviewEntry={id:string,title:string,actionType:string,description?:string};
@@ -66,15 +67,15 @@ export default function BotLivePreview({data}:{data:any}){
  };
  return <section className="bot-live-preview" aria-label="پیش‌نمایش زنده ربات">
   <div className="bot-live-device" dir="rtl">
-   <div className="bot-live-topbar"><span className="bot-live-avatar"><Bot size={20}/></span><span><b>{title}</b><small>ربات · پیش‌نمایش محلی</small></span><button type="button" onClick={reset} title="شروع دوباره"><RotateCcw size={16}/></button></div>
+   <div className="bot-live-topbar"><span className="bot-live-avatar"><Bot size={20}/></span><span><b>{title}</b><small>ربات · پیش‌نمایش محلی</small></span><AsyncButton type="button" onClick={reset} title="شروع دوباره"><RotateCcw size={16}/></AsyncButton></div>
    <div className="bot-live-chat">
     <div className="bot-live-messages" ref={messagesRef}>
      <div className="bot-live-date">امروز</div>
      <div className="bot-live-message bot-live-message-bot"><b>{title}</b><p>{greeting}</p>{business.phone&&<small>تماس: {business.phone}</small>}</div>
      {messages.map(message=><div key={message.id} className={"bot-live-message "+(message.kind==="user"?"bot-live-message-user":"bot-live-message-bot")}>{message.text}{message.image&&<img loading="lazy" decoding="async" className="bot-live-message-image" src={message.image} alt="تصویر محصول یا خدمت" onLoad={()=>{const container=messagesRef.current;if(container)container.scrollTop=container.scrollHeight}}/>}</div>)}
-     {path.length>0&&<div className="bot-live-breadcrumb"><button type="button" onClick={()=>setPath(old=>old.slice(0,-1))}><ChevronLeft size={14}/> بازگشت</button><button type="button" onClick={()=>setPath([])}><Home size={14}/> منوی اصلی</button></div>}
+     {path.length>0&&<div className="bot-live-breadcrumb"><AsyncButton type="button" onClick={()=>setPath(old=>old.slice(0,-1))}><ChevronLeft size={14}/> بازگشت</AsyncButton><AsyncButton type="button" onClick={()=>setPath([])}><Home size={14}/> منوی اصلی</AsyncButton></div>}
     </div>
-    <div className="bot-live-keyboard">{children.length?children.map((item:any)=><button type="button" key={item.id} onClick={()=>clickEntry({id:String(item.id),title:String(item.title),actionType:String(item.actionType||"custom_message"),description:String(item.description||"")})}>{item.title}<ChevronLeft size={14}/></button>):entries.map(entry=><button type="button" key={entry.id} onClick={()=>clickEntry(entry)}>{entry.title}<ChevronLeft size={14}/></button>)}</div>
+    <div className="bot-live-keyboard">{children.length?children.map((item:any)=><AsyncButton type="button" key={item.id} onClick={()=>clickEntry({id:String(item.id),title:String(item.title),actionType:String(item.actionType||"custom_message"),description:String(item.description||"")})}>{item.title}<ChevronLeft size={14}/></AsyncButton>):entries.map(entry=><AsyncButton type="button" key={entry.id} onClick={()=>clickEntry(entry)}>{entry.title}<ChevronLeft size={14}/></AsyncButton>)}</div>
     <div className="bot-live-input"><span>پیام خود را بنویسید…</span><i><Send size={15}/></i></div>
    </div>
    <div className="bot-live-bottom"><span/> <small>نمای آزمایشی هیرا همراه</small></div>
