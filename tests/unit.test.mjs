@@ -687,3 +687,29 @@ test("Rubika keypad stable, compact, single message", async () => {
   assert.ok(central.indexOf("const dedupe") < central.indexOf("updateBotEndpoints\", { url: String(stored.rows[0].webhook_url)"), "self-heal after dedupe");
   assert.ok(central.includes("updated_at<$2 RETURNING"), "self-heal atomic claim");
 });
+
+test("Rubika main menu has no phone button; duplicate endpoint shapes process once", async () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  // Phone only at booking/order step.
+  const publicKb = central.slice(central.indexOf("function publicBotKeyboard"), central.indexOf("function publicStorefrontUrl"));
+  assert.ok(!publicKb.includes("ارسال شماره موبایل"), "central main menu no phone");
+  assert.ok(index.includes("const showContactButton=!isGroupConversation&&activeReply?.requestContact===true;"), "dedicated main menu no phone");
+  assert.ok(central.includes("optionKeyboard(options,requestContact)"), "central phone step keeps button");
+  // Shape-independent dedupe key: same tap, both endpoint shapes, one key.
+  const { rubikaEventKey, rubikaEventSecond } = await import("../worker/bot-booking.ts");
+  const a = rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",eventSecond:rubikaEventSecond(1767225600),fallback:"msg-1"});
+  const b = rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",eventSecond:rubikaEventSecond("1767225600"),fallback:"msg-2"});
+  assert.equal(a, b);
+  assert.notEqual(a, rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",eventSecond:"1767225601",fallback:"msg-3"}));
+  assert.equal(rubikaEventKey({chatId:"u01",senderId:"u01",fallback:"msg-9"}), "msg-9");
+  for (const src of [central, index]) {
+    assert.ok(src.includes("rubikaEventKey({"), "shape-independent event key");
+    assert.ok(src.includes('endpoint:'), "endpoint kind logged");
+    assert.ok(src.includes("Rubika keypad decision"), "keypad decision logged");
+  }
+  // Central keypad signature persisted across isolates; notifications keep keypad.
+  assert.ok(central.includes('"rubika-keypad:"+chatId'), "central persisted keypad sig");
+  assert.ok(central.includes("keepKeypad"), "notifications keep keypad");
+  assert.ok(index.includes("Persist keypad signature only after a successful send"), "dedicated sig after send");
+});
