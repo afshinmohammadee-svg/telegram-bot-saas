@@ -37,6 +37,7 @@ export default function JalaliDatePicker({value,onChange,minDate,className="",ar
  const monthName=faDate(viewDate,{month:"long"});
  const yearLabel=current.year.toLocaleString("fa-IR",{useGrouping:false});
  const formatted=value?faDate(value,{weekday:"long",day:"numeric",month:"long",year:"numeric"}):"یک روز را انتخاب کن";
+ const shortFormatted=value?faDate(value,{weekday:"short",day:"numeric",month:"long",year:"numeric"}):"انتخاب تاریخ";
  const isDisabled=(iso:string)=>Boolean(minDate&&iso<minDate);
  function moveMonth(delta:number){let year=current.year,month=current.month+delta;if(month<1){year--;month=12}else if(month>12){year++;month=1}for(let offset=-40;offset<=40;offset++){const candidate=shiftDay(viewDate,offset),parts=jalaliParts(candidate);if(parts.year===year&&parts.month===month){setViewDate(candidate);return}}}
  const pick=(iso:string)=>{if(isDisabled(iso))return;onChange(iso);setViewDate(iso);setOpen(false)};
@@ -73,7 +74,7 @@ export default function JalaliDatePicker({value,onChange,minDate,className="",ar
 
  if(compact)return <div className={("hira-jalali-compact "+className).trim()} dir="rtl" ref={rootRef}>
   <AsyncButton type="button" className="hira-jalali-compact-trigger" aria-label={ariaLabel} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(current=>!current)}>
-   <CalendarDays size={17}/><span>{value?formatted:"انتخاب تاریخ"}</span><span aria-hidden="true">▾</span>
+   <CalendarDays size={17}/><span className="hira-jalali-trigger-label">{shortFormatted}</span><span aria-hidden="true">▾</span>
   </AsyncButton>
   {open&&<div className="hira-jalali-picker-dropdown">{calendar}</div>}
  </div>;

@@ -7,7 +7,7 @@ import AsyncButton from "./AsyncButton";
    panels a consistent structure: stat, section card, selectable chip. */
 
 export function StatCard({value,label,tone="accent"}:{value:ReactNode;label:string;tone?:"accent"|"success"|"warning"|"neutral"}){
-  return <div className={`hira-stat tone-${tone}`}><span className="hira-stat-dot" aria-hidden="true"/><div><b>{value}</b><span className="hira-check-mark" aria-hidden="true"><Check size={13} strokeWidth={3.5}/></span><span>{label}</span></div></div>;
+  return <div className={`hira-stat tone-${tone}`}><span className="hira-stat-dot" aria-hidden="true"/><div><b>{value}</b><span>{label}</span></div></div>;
 }
 
 export function SectionCard({title,description,action,children,className=""}:{title?:string;description?:string;action?:ReactNode;children:ReactNode;className?:string}){
@@ -20,7 +20,7 @@ export function SectionCard({title,description,action,children,className=""}:{ti
 export function CheckChip({checked,onChange,label,disabled}:{checked:boolean;onChange:(checked:boolean)=>void;label:string;disabled?:boolean}){
   return <label className={`hira-check-chip${checked?" is-checked":""}`}>
     <input type="checkbox" checked={checked} disabled={disabled} onChange={e=>onChange(e.target.checked)}/>
-    <span className="hira-check-mark" aria-hidden="true"><Check size={13} strokeWidth={3.5}/></span><span>{label}</span>
+    <span className="hira-check-mark" aria-hidden="true"><Check size={17} strokeWidth={4}/></span><span>{label}</span>
   </label>;
 }
 

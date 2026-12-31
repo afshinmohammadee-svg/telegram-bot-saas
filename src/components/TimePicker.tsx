@@ -29,6 +29,7 @@ export default function TimePicker({value,onChange,disabled=false,ariaLabel="Ø§Ù
     return()=>{document.removeEventListener("mousedown",close);document.removeEventListener("keydown",escape)};
   },[open]);
 
+  useEffect(()=>{if(open)rootRef.current?.querySelectorAll(".is-selected").forEach(el=>el.scrollIntoView({block:"center"}))},[open]);
   const pick=(h:number,m:number)=>onChange(pad(h)+":"+pad(m));
   return <div className={("hira-time-picker "+className).trim()} dir="rtl" ref={rootRef}>
     <AsyncButton type="button" className="hira-time-trigger" disabled={disabled} aria-label={ariaLabel}
