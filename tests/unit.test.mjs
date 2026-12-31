@@ -720,3 +720,28 @@ test("Worker placement near Neon Frankfurt and immutable asset cache", () => {
   const headers = readFileSync(new URL("../public/_headers", import.meta.url), "utf8");
   assert.ok(headers.includes("max-age=31536000, immutable"));
 });
+
+test("Panel query optimization: overview top-10 first, save round trips, indexes", () => {
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const overview = index.slice(index.indexOf("async function overviewApi"), index.indexOf("async function subscriptionInfo"));
+  // No redundant workspaces join: filter by workspace_id directly.
+  assert.ok(!overview.includes("JOIN public.workspaces"), "overview no workspaces join");
+  assert.ok(overview.includes("cc.workspace_id=$1"), "overview direct workspace filter");
+  // Top-10 rows are selected before the last-message lateral / customer count.
+  assert.ok(overview.indexOf("ORDER BY cc.last_message_at DESC NULLS LAST LIMIT 10") < overview.indexOf("LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages"), "channel lateral after limit");
+  assert.ok(overview.includes("cc.contact_id=top_rows.id::uuid"), "customer count only for top rows");
+  // Workspace resolution cached briefly per isolate.
+  assert.ok(index.includes("workspaceResolveCache"), "workspace resolve cache");
+  // Save: no duplicate ownership pre-check, entitlement fetched in parallel,
+  // single latest bot row updated with an atomic version guard.
+  const biz = index.slice(index.indexOf("async function businessDataApi"), index.indexOf("async function getWorkspaceBusinessData"));
+  assert.ok(!biz.includes("has_membership"), "no duplicate ownership query");
+  assert.ok(biz.includes("Promise.all(["), "existing + entitlement parallel");
+  assert.ok(biz.includes("speculativeEntitlement"), "speculative entitlement");
+  assert.ok(biz.includes("WHERE id=(SELECT id FROM public.bots WHERE workspace_id=$2 ORDER BY updated_at DESC LIMIT 1)"), "single bot row update");
+  assert.ok(biz.includes("COALESCE(NULLIF(config->'businessData'->>'_version','')::bigint,0)=$3"), "atomic version guard");
+  const migration = readFileSync(new URL("../db/migrations/0062_panel_query_indexes.sql", import.meta.url), "utf8");
+  for (const idx of ["idx_bots_workspace_updated", "idx_conversations_bot_last_message", "idx_messages_conversation_created", "idx_bot_visitors_bot_last_seen", "idx_channel_conversations_workspace_open", "idx_workspace_members_user_covering"]) {
+    assert.ok(migration.includes(idx), idx);
+  }
+});
