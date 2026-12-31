@@ -713,3 +713,10 @@ test("Rubika main menu has no phone button; duplicate endpoint shapes process on
   assert.ok(central.includes("keepKeypad"), "notifications keep keypad");
   assert.ok(index.includes("Persist keypad signature only after a successful send"), "dedicated sig after send");
 });
+
+test("Worker placement near Neon Frankfurt and immutable asset cache", () => {
+  const wrangler = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+  assert.ok(wrangler.includes('"placement": { "region": "aws:eu-central-1" }'));
+  const headers = readFileSync(new URL("../public/_headers", import.meta.url), "utf8");
+  assert.ok(headers.includes("max-age=31536000, immutable"));
+});
