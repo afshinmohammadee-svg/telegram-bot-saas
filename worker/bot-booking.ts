@@ -374,6 +374,27 @@ export function payloadShape(root:any,maxDepth=4,maxKeys=80):unknown{
   };
   return shape(root,0);
 }
+// Shape-independent Rubika event key. The same tap can be delivered as a
+// ReceiveUpdate new_message (aux_data.button_id + text) AND as a
+// ReceiveInlineMessage inline_message (aux_data.button_id, different
+// message_id); keying dedupe on message_id alone processed it twice —
+// two replies, keypad rebuilt twice = menu flicker. Button/contact events
+// key on chat+sender+button/phone+event second instead, so both shapes
+// collapse to one processing. Plain messages keep their message id.
+export function rubikaEventSecond(...values:any[]):string{
+  for(const v of values){
+    if(v===undefined||v===null||v==="")continue;
+    const n=typeof v==="number"?v:/^\d+(\.\d+)?$/.test(String(v).trim())?Number(v):Date.parse(String(v))/1000;
+    if(Number.isFinite(n)&&n>0)return String(Math.floor(n>1e12?n/1000:n));
+  }
+  return "";
+}
+export function rubikaEventKey(input:{chatId:string;senderId:string;buttonId?:string;contactHash?:string;eventSecond?:string;fallback:string}):string{
+  const second=input.eventSecond||"";
+  if(input.contactHash)return "rubika:contact:"+input.chatId+":"+input.senderId+":"+input.contactHash+(second?":"+second:":"+input.fallback);
+  if(input.buttonId&&second)return "rubika:btn:"+input.chatId+":"+input.senderId+":"+input.buttonId+":"+second;
+  return input.fallback;
+}
 export function logRubikaPayloadShape(scope:string,body:any,extra:Record<string,unknown>={}){
   try{console.log("Rubika payload shape",JSON.stringify({scope,...extra,shape:payloadShape(body)}))}catch{}
 }

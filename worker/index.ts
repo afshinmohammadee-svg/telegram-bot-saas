@@ -7,7 +7,7 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaInlineKeypad as makeRubikaInlineKeypad } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaInlineKeypad as makeRubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
 import { generateEmailCode, hashEmailCode, isValidEmailCodeFormat, sendEmailCode, resolveEmailProvider } from "./email-otp";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
@@ -5018,7 +5018,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     ?rawMessage?.contact
     :(rawMessage?.contact_message??rawMessage?.contact??rawMessage?.message?.contact_message??rawMessage?.message?.contact??ru.contact_message??ru.contact);
   const foundPhone=channel==="rubika"?findPhoneInPayload(update):null;
-  if(channel==="rubika")logRubikaPayloadShape("dedicated",update,{hasContact:Boolean(rawContact||foundPhone),phonePath:foundPhone?.path||null});
+  if(channel==="rubika")logRubikaPayloadShape("dedicated",update,{endpoint:inline?"ReceiveInlineMessage":"ReceiveUpdate",auxButton:Boolean(inline?.aux_data?.button_id??rawMessage?.aux_data?.button_id),hasContact:Boolean(rawContact||foundPhone),phonePath:foundPhone?.path||null});
   const senderIdForContact=String(rawMessage?.from?.id??rawMessage?.from_user?.id??rawMessage?.sender?.id??rawMessage?.sender_id??inline?.sender_id??ru.sender_id??update.sender_id??"");
   const contactOwnerId=rawContact?.user_id??rawContact?.user?.id??rawContact?.user?.user_id??foundPhone?.ownerId;
   const contactChatId=String(rawMessage?.chat?.id??rawMessage?.chat_id??ru.chat_id??update.chat_id??"");
@@ -5034,7 +5034,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const contactPhone=(rawContact||foundPhone)&&contactPrivate&&contactOwnerMatches
     ?normalizeIranMobile(String(rawContact?.phone_number??rawContact?.phone??foundPhone?.phone??"")):"";
   const hasPlatformContact=Boolean(rawContact||foundPhone);
-  const buttonId=String(callback?.data??inline?.aux_data?.button_id??"");
+  const buttonId=String(callback?.data??inline?.aux_data?.button_id??rawMessage?.aux_data?.button_id??"");
   const isButtonEvent=Boolean(callback||inline?.aux_data?.button_id);
   const message={
     chat:{...(rawMessage?.chat||{}),id:rawMessage?.chat?.id??rawMessage?.chat_id??inline?.chat_id??ru.chat_id??update.chat_id},
@@ -5053,7 +5053,11 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!message.chat.id||!message.from.id||(typeof message.text!=="string"&&!message.contact&&!message.attachment))return json({ok:true});
   const baseEventId=String(ru.update_id??update.update_id??message.callbackQueryId??(isButtonEvent?String(message.message_id)+":"+buttonId:message.message_id)??(String(message.chat.id)+":"+String(message.date)+":"+String(message.text)));
   const payloadHash=await sha256(JSON.stringify(update));
-  const eventId=message.contact?baseEventId+":contact:"+(await sha256(message.contact.phone||"invalid")).slice(0,16):baseEventId;
+  // Same tap via ReceiveUpdate (new_message+aux_data) and ReceiveInlineMessage
+  // (inline_message, different message_id) must claim ONE event.
+  const eventId=channel==="rubika"
+    ? rubikaEventKey({chatId:String(message.chat.id),senderId:String(message.from.id),buttonId,contactHash:message.contact?(await sha256(message.contact.phone||"invalid")).slice(0,16):"",eventSecond:rubikaEventSecond(ru.update_time,rawMessage?.time,inline?.time,update.update_time),fallback:message.contact?baseEventId+":contact:"+(await sha256(message.contact.phone||"invalid")).slice(0,16):baseEventId})
+    : message.contact?baseEventId+":contact:"+(await sha256(message.contact.phone||"invalid")).slice(0,16):baseEventId;
   const claim=await claimChannelWebhookEvent(pool,accountId,eventId,payloadHash);
   if(!claim.id)return claim.retry?json({error:"پردازش رویداد قبلی هنوز کامل نشده است."},503):json({ok:true});
   activeEventId=claim.id;
@@ -5268,12 +5272,17 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   // as giant buttons filling half the Rubika screen.
   const keyboardRows=Array.isArray((catalogReply as any)?.keyboardRows)?(catalogReply as any).keyboardRows: compactKeypadRows(replyLabels);
   const regularKeyboard=keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label})));
-  const showContactButton=!isGroupConversation&&(activeReply?.requestContact===true||(isMainMenuCommand&&!(await loadVerifiedPhone(pool,conversationId))));
+  // Phone button only at the booking/order phone step, never on main menu.
+  const showContactButton=!isGroupConversation&&activeReply?.requestContact===true;
   if((channel==="telegram"||channel==="bale")&&showContactButton)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
   const rubikaKeyboard:{text:string;request_contact?:boolean}[][]=[...keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label}))),...(showContactButton?[[{text:"📱 ارسال شماره موبایل",request_contact:true}]]:[])];
   const rubikaSig=rubikaKeypadSignature(rubikaKeyboard);
   const rubikaKeypadType=rubikaKeypadDecision(accountId,String(message.chat.id),rubikaSig,conversation.rows[0]?.keypad_sig||null);
-  await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),'{rubikaKeypadSig}',$3::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons),JSON.stringify(channel==="rubika"?rubikaSig:(conversation.rows[0]?.keypad_sig||""))]);
+  // Persist keypad signature only after a successful send (below): storing
+  // it first meant a failed "New" was remembered as applied and every later
+  // reply used "None" with no/stale keypad.
+  await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
+  if(channel==="rubika")console.log("Rubika keypad decision",JSON.stringify({scope:"dedicated",decision:rubikaKeypadType}));
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
@@ -5297,7 +5306,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       const callbackBase=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
       await fetch(callbackBase+credential.token+"/answerCallbackQuery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callback_query_id:message.callbackQueryId})}).catch(()=>undefined);
     }
-    if(channel==="rubika"&&sentData.ok)rubikaKeypadCommitted(accountId,String(message.chat.id),rubikaSig);
+    if(channel==="rubika"&&sentData.ok){rubikaKeypadCommitted(accountId,String(message.chat.id),rubikaSig);await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{rubikaKeypadSig}',$2::jsonb,true) WHERE id=$1",[conversationId,JSON.stringify(rubikaSig)]).catch(()=>undefined);}
     if(sentData.ok&&sentData.result&&replyLinkUrl&&channel!=="rubika"){
       try{
         const linkLabel=String(replyLinkLabel||"🔗 باز کردن لینک"),linkUrl=String(replyLinkUrl);
