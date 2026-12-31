@@ -465,3 +465,26 @@ test("email code endpoints and guard wiring present", () => {
   const migration = readFileSync(new URL("../db/migrations/0054_email_verification_codes.sql", import.meta.url), "utf8");
   assert.match(migration, /email_verified = true/);
 });
+
+test("workspace provisioning creates owner membership and self-heals orphans", () => {
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const authCore = readFileSync(new URL("../src/lib/auth-core.ts", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const migration = readFileSync(
+    new URL("../db/migrations/0056_owner_workspace_membership_backfill.sql", import.meta.url), "utf8");
+  // Signup hook and every worker creation/resolution path ensure the row.
+  assert.match(authCore, /INSERT INTO public\.workspace_members \(workspace_id, user_id, role, permissions, invited_by\)/);
+  assert.ok(index.includes("async function ensureOwnerMembership"));
+  assert.ok((index.match(/ensureOwnerMembership\(/g) || []).length >= 6);
+  assert.match(index, /ON CONFLICT\(workspace_id,user_id\) DO UPDATE SET role='owner'/);
+  // Orphan accounts heal on account load; stale workspace cookie falls back
+  // instead of throwing, while explicit selection still 403s.
+  assert.ok(index.includes("x-hira-self-heal"));
+  assert.ok(index.includes("workspaceIdExplicit"));
+  assert.match(index, /selectedWorkspaceId&&explicitSelection\)throw/);
+  // Bootstrap/workspace-reload guards are per account, not per tab, and the
+  // wizard auto-open does not read stale canManage state.
+  assert.ok(app.includes('"hira-bootstrapped:"+(user?.id||user?.email||"")'));
+  assert.ok(app.includes("void edit(undefined,true)"));
+  assert.match(migration, /ON CONFLICT \(workspace_id, user_id\) DO UPDATE SET role = 'owner'/);
+});
