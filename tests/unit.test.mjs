@@ -520,3 +520,24 @@ test("provisioning uses SECURITY DEFINER helpers, not RLS session context", () =
   assert.ok(authCore.includes("set_config('app.user_id',$1,true)"));
   assert.ok(index.includes("ROLLBACK TO SAVEPOINT hira_bootstrap"));
 });
+
+test("central bot booking confirm uses SECURITY DEFINER insert (Bale/Rubika)", () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const migration = readFileSync(
+    new URL("../db/migrations/0058_public_bot_reservation_security_definer.sql", import.meta.url), "utf8");
+  assert.match(migration, /app_create_public_bot_reservation[\s\S]*SECURITY DEFINER/);
+  assert.ok(migration.includes("public_bot_sessions"), "validates verified-phone session itself");
+  assert.ok(migration.includes("verified_phone = p_customer_phone"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION public.app_create_public_bot_reservation"));
+  assert.ok(central.includes("app_create_public_bot_reservation"));
+  // Guard 'forbidden' (RLS context missing on pooled tx) must not abort
+  // before the definer insert, and must not roll back the transaction.
+  assert.ok(central.includes('guardStatus==="forbidden")console.error'));
+  assert.ok(!central.includes('if(guardStatus!=="ok"){\n          await client.query("ROLLBACK");\n          if(guardStatus==="phone_blocked")'));
+  // 42883 fallback keeps legacy insert working pre-migration.
+  assert.ok(central.includes("ROLLBACK TO SAVEPOINT booking_definer_insert"));
+  // Monthly-limit lookup failure must not poison the booking transaction.
+  assert.ok(central.includes("SAVEPOINT monthly_limit_lookup"));
+  // Notification failure after COMMIT must not report booking as failed.
+  assert.ok(central.includes("Management notification failed after booking commit"));
+});
