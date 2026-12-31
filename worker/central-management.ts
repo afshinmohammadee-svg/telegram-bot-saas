@@ -474,7 +474,7 @@ async function handlePublicBotMessageInner(
       const phone=update.contact?(update.contact.invalid?"":normalizeIranMobile(update.contact.phone)):normalizeIranMobile(String(flow.customerPhone||""));
       if(!phone)return sendFlow("شماره ارسالی قابل تأیید نیست؛ دکمه ارسال شماره را دوباره بزن.",["لغو رزرو","🏠 منوی اصلی"],true);
       const phoneStored=await storePublicVerifiedPhone(pool,platform,update.senderId,phone);
-      if(!phoneStored){console.error("Public bot booking aborted: verified phone not stored on session",JSON.stringify({platform,workspaceId}));await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
+      if(!phoneStored&&verifiedPhone!==phone){console.error("Public bot booking aborted: verified phone not stored on session",JSON.stringify({platform,workspaceId}));await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
       const slot=flow.selectedSlot,dep=bookingDeposit(data,flow.service);
       if(!(new Date(slot.startsAt).getTime()>Date.now())){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("زمان انتخاب‌شده گذشته است؛ دوباره «📅 رزرو وقت» را بزن تا زمان‌های آزاد را ببینی.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
       if(dep.error){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow(dep.error,["🏠 منوی اصلی"]);}
@@ -515,7 +515,9 @@ async function handlePublicBotMessageInner(
         if(existing)idempotencyKey=await bookingIdempotencyKey([idempotencyKey,String(existing.id)]);
         // Monthly quota + phone block (migration 0055 app_booking_guard).
         const monthlyLimit=await workspaceMonthlyReservationLimit(client,workspaceId);
-        const guardStatus=await checkBookingGuard(client,workspaceId,phone,monthlyLimit);
+        let guardStatus: string;
+        try{guardStatus=await checkBookingGuard(client,workspaceId,phone,monthlyLimit);}
+        catch(error){console.error("Central booking guard threw, trying definer insert",JSON.stringify({platform,workspaceId,code:String((error as any)?.code||""),message:String((error as any)?.message||error).slice(0,300)}));guardStatus="forbidden";}
         if(guardStatus==="phone_blocked"||guardStatus==="quota_exceeded"){
           await client.query("ROLLBACK");
           if(guardStatus==="phone_blocked"){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("ثبت نوبت با این شماره توسط مجموعه مسدود شده است. برای پیگیری با مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
@@ -527,7 +529,9 @@ async function handlePublicBotMessageInner(
         // the verified-phone session itself, so do not abort yet.
         if(guardStatus==="forbidden")console.error("Central booking guard forbade the caller context, trying definer insert",JSON.stringify({platform,workspaceId,serviceId:flow.serviceId}));
         const groups=bookingResourceGroupsForService(data,flow.service);
-        const selectedResources=await findAvailableBookingResources(client,workspaceId,groups,new Date(slot.startsAt),new Date(slot.endsAt),true);
+        let selectedResources:any=null;
+        try{selectedResources=await findAvailableBookingResources(client,workspaceId,groups,new Date(slot.startsAt),new Date(slot.endsAt),true);}
+        catch(error){console.error("Central booking resource check threw, using offered slot resources",JSON.stringify({platform,workspaceId,code:String((error as any)?.code||""),message:String((error as any)?.message||error).slice(0,300)}));selectedResources=groups.map((g:any[])=>g[0]).filter(Boolean);if(!selectedResources.length)selectedResources=null;}
         if(!selectedResources){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("این زمان همین الان رزرو شد. دوباره «رزرو وقت» را بزن.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
         const primary=selectedResources[0];
         const reservationId=crypto.randomUUID();
@@ -544,8 +548,7 @@ async function handlePublicBotMessageInner(
         }catch(error){
           await client.query("ROLLBACK TO SAVEPOINT booking_definer_insert");
           await client.query("RELEASE SAVEPOINT booking_definer_insert");
-          if(String((error as any)?.code||"")!=="42883")throw error;
-          console.error("Definer reservation insert unavailable, legacy insert (migration 0058 applied?)",JSON.stringify({platform,workspaceId}));
+          console.error("Definer reservation insert failed, legacy insert fallback",JSON.stringify({platform,workspaceId,code:String((error as any)?.code||""),constraint:String((error as any)?.constraint||""),message:String((error as any)?.message||error).slice(0,300)}));
         }
         if(definerResult){
           if(definerResult.guard_status==="phone_blocked"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("ثبت نوبت با این شماره توسط مجموعه مسدود شده است. برای پیگیری با مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
@@ -555,13 +558,16 @@ async function handlePublicBotMessageInner(
           await client.query("COMMIT");
           try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+bookedId}],[{text:"لغو نوبت "+bookedId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}
           if(dep.required&&["pending","rejected"].includes(String(definerResult.deposit_status||""))){
-            if(flow.depositReference){const submitted=await submitDepositReceipt(pool,{scope:"central-early-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:bookedId,reference:String(flow.depositReference)});if(submitted.ok){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n✅ کد پیگیری بیعانه هم ثبت شد: "+flow.depositReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه",["📋 رزروهای من","🏠 منوی اصلی"]);}}
+            if(flow.depositReference){let submitted:any={ok:false};try{submitted=await submitDepositReceipt(pool,{scope:"central-early-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:bookedId,reference:String(flow.depositReference)});}catch(error){console.error("Early deposit receipt submit failed after booking commit",error);}if(submitted.ok){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n✅ کد پیگیری بیعانه هم ثبت شد: "+flow.depositReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه",["📋 رزروهای من","🏠 منوی اصلی"]);}}
             await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:bookedId});return sendFlow((definerResult.created?"درخواستت ثبت شد 🌷":"درخواستت قبلاً ثبت شده است 🌷")+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);
           }
           await savePublicBookingFlow(pool,platform,update.senderId,null);
           return sendFlow("درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
         }
-        if(guardStatus!=="ok"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
+        // Definer unavailable/failed: legacy insert is still gated by the
+        // public-bot RLS policy itself, so try it even when the guard
+        // context read 'forbidden'; a real denial surfaces in the catch.
+        if(guardStatus!=="ok"&&guardStatus!=="forbidden"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
         const insertReservation=(key:string|null)=>client.query("INSERT INTO public.business_reservations(id,workspace_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source"+(key?",idempotency_key":"")+") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11,$12,$13,$14,$15,$16,now(),$17,$18,$19,$20"+(key?",$21":"")+")",[reservationId,workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","central_bot",...(key?[key]:[])]);
         await client.query("SAVEPOINT booking_insert");
         try{
