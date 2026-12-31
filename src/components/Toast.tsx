@@ -1,4 +1,5 @@
 import {useEffect,useState} from "react";
+import AsyncButton from "./AsyncButton";
 import {createPortal} from "react-dom";
 import {CheckCircle2,Info,X,XCircle} from "lucide-react";
 
@@ -41,7 +42,7 @@ export default function Toast({message,type,onClose,duration=2500}:{message:stri
     <div className={`portal-toast portal-toast-${kind}${leaving?" is-leaving":""}`} role={kind==="error"?"alert":"status"} aria-live={kind==="error"?"assertive":"polite"} dir="rtl" style={accent?{"--toast-accent":accent} as React.CSSProperties:undefined}>
       <span className="portal-toast-icon"><Icon size={20}/></span>
       <span className="portal-toast-text">{message}</span>
-      <button type="button" aria-label="بستن پیام" onClick={onClose}><X size={15}/></button>
+      <AsyncButton type="button" aria-label="بستن پیام" onClick={onClose}><X size={15}/></AsyncButton>
     </div>,
     document.body,
   );
