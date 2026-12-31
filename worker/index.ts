@@ -7,7 +7,8 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict } from "./bot-booking";
+import { generateEmailCode, hashEmailCode, isValidEmailCodeFormat, sendEmailCode, resolveEmailProvider } from "./email-otp";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
 interface Env {
@@ -40,6 +41,12 @@ interface Env {
   NEON_S3_BUCKET?: string;
   NEON_S3_ACCESS_KEY_ID?: string;
   NEON_S3_SECRET_ACCESS_KEY?: string;
+  // Email verification codes (Resend preferred, Brevo fallback).
+  RESEND_API_KEY?: string;
+  BREVO_API_KEY?: string;
+  EMAIL_FROM?: string;
+  EMAIL_FROM_NAME?: string;
+  EMAIL_OTP_PEPPER?: string;
 }
 const AUTH_CONTEXT_TIMEOUT_MS = 10_000;
 // Preview QA bypasses require BOTH DEPLOY_ENV=preview and a workers.dev
@@ -352,10 +359,79 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
   const sub=workspaceRole&&workspaceRole!=="owner"?{rows:[]}:workspace?await pool.query("SELECT s.status,s.current_period_ends_at,p.name AS plan_name,CASE WHEN s.current_period_ends_at IS NULL THEN NULL ELSE GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int END AS days_remaining FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 ORDER BY s.created_at DESC LIMIT 1",[workspace.workspace_id]):{rows:[]};
   return json({user:result.rows[0],role:result.rows[0].role,workspaceRole,workspace:workspace?{id:workspace.workspace_id,name:workspace.workspace_name}:null,subscription:sub.rows[0]||null});
 }
+
+// ---- Email verification by 6-digit code (not link) ----
+async function issueAndSendEmailCode(env:Env,pool:Pool,user:{id:string;email:string;name?:string}){
+  if(!resolveEmailProvider(env)){
+    console.error("Email verification code NOT sent: no email provider configured (set RESEND_API_KEY or BREVO_API_KEY plus EMAIL_FROM)");
+    return {sent:false,reason:"not_configured" as const,retryAfterSeconds:0};
+  }
+  const code=generateEmailCode();
+  const pepper=env.EMAIL_OTP_PEPPER||env.BETTER_AUTH_SECRET;
+  const codeHash=await hashEmailCode(code,pepper);
+  let issued:any;
+  try{
+    issued=await pool.query("SELECT status,retry_after_seconds FROM public.app_email_code_issue($1,$2,$3)",[user.id,user.email,codeHash]);
+  }catch(error){
+    // 42883 = migration 0054 not applied yet; never fake a sent code.
+    console.error("Email code issue failed",error instanceof Error?error.message:String(error));
+    return {sent:false,reason:"send_failed" as const,retryAfterSeconds:0};
+  }
+  const row=issued.rows[0]||{};
+  if(row.status==="cooldown")return {sent:false,reason:"cooldown" as const,retryAfterSeconds:Number(row.retry_after_seconds)||60};
+  if(row.status!=="issued"){console.error("Email code issue rejected",row.status);return {sent:false,reason:"send_failed" as const,retryAfterSeconds:0};}
+  const result=await sendEmailCode(env,user.email,code,user.name);
+  if(!result.ok){console.error("Email code delivery failed",result.reason);return {sent:false,reason:result.reason==="not_configured"?"not_configured" as const:"send_failed" as const,retryAfterSeconds:0};}
+  return {sent:true,reason:"sent" as const,retryAfterSeconds:60};
+}
+async function emailCodeApi(request:Request,env:Env,auth:ReturnType<typeof createAuth>,pool:Pool,action:"verify"|"resend"){
+  let body:Record<string,unknown>;
+  try{body=await request.json() as Record<string,unknown>}catch{return json({error:"اطلاعات ارسالی معتبر نیست."},400)}
+  const email=typeof body.email==="string"?body.email.trim().toLowerCase():"";
+  const session=await getSessionWithRetry(request,auth).catch(()=>null);
+  let user:{id:string;email:string;name?:string}|null=null;
+  if(session?.user?.id){
+    user={id:session.user.id,email:session.user.email,name:session.user.name};
+    setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
+  }else if(email){
+    try{
+      const found=await pool.query("SELECT user_id,email,name FROM public.app_email_code_user($1)",[email]);
+      if(found.rowCount)user={id:String(found.rows[0].user_id),email:String(found.rows[0].email),name:found.rows[0].name||undefined};
+    }catch(error){console.error("Email code user lookup failed",error instanceof Error?error.message:String(error));return json({status:"send_failed",error:"سرویس تأیید ایمیل موقتاً در دسترس نیست."},503)}
+  }
+  if(action==="resend"){
+    // Generic success for unknown/verified emails: no account enumeration.
+    if(!user)return json({ok:true,retryAfterSeconds:60});
+    const result=await issueAndSendEmailCode(env,pool,user);
+    if(result.reason==="cooldown")return json({status:"cooldown",retryAfterSeconds:result.retryAfterSeconds,error:"برای ارسال دوباره کد کمی صبر کن."},429);
+    if(!result.sent)return json({status:result.reason,error:result.reason==="not_configured"?"سرویس ارسال ایمیل هنوز پیکربندی نشده است؛ مدیر سامانه باید آن را فعال کند.":"ارسال کد انجام نشد؛ دوباره تلاش کن."},503);
+    return json({ok:true,retryAfterSeconds:result.retryAfterSeconds});
+  }
+  const code=typeof body.code==="string"?body.code.replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/\D/g,""):"";
+  if(!isValidEmailCodeFormat(code))return json({status:"invalid",error:"کد تأیید باید ۶ رقم باشد."},400);
+  if(!user)return json({status:"invalid",error:"کد تأیید درست نیست."},400);
+  const pepper=env.EMAIL_OTP_PEPPER||env.BETTER_AUTH_SECRET;
+  const codeHash=await hashEmailCode(code,pepper);
+  let status="none";
+  try{
+    const verified=await pool.query("SELECT public.app_email_code_verify($1,$2) AS status",[user.id,codeHash]);
+    status=String(verified.rows[0]?.status||"none");
+  }catch(error){console.error("Email code verify failed",error instanceof Error?error.message:String(error));return json({status:"send_failed",error:"سرویس تأیید ایمیل موقتاً در دسترس نیست."},503)}
+  if(status==="ok")return json({ok:true,emailVerified:true});
+  const messages:Record<string,string>={expired:"کد تأیید منقضی شده است؛ کد جدید بگیر.",invalid:"کد تأیید درست نیست.",too_many_attempts:"تلاش‌های اشتباه زیاد شد؛ کد جدید بگیر.",none:"کد فعالی وجود ندارد؛ کد جدید بگیر."};
+  return json({status,error:messages[status]||messages.invalid},400);
+}
+
+// Short per-isolate cache: dashboard counts tolerate ~15s staleness and this
+// keeps repeated panel loads off the DB/CPU budget (overview previously hit
+// the Workers CPU cap). Keyed by user; permissions are part of the payload.
+const overviewCache=new Map<string,{at:number;body:unknown}>();
 async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
+  const cachedOverview=overviewCache.get(userId);
+  if(cachedOverview&&Date.now()-cachedOverview.at<15_000)return json(cachedOverview.body,200,{"X-Overview-Cache":"hit"});
   setRequestDbContext(pool,{userId,isSuperAdmin:session?.user?.role==="super_admin"});
   const client=await pool.connect();
   let workspace:{id:string;owner:boolean;role:string;permissions:Record<string,unknown>};
@@ -379,8 +455,8 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
             +(SELECT count(*) FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
           )::int ELSE 0 END AS customers,
           CASE WHEN $4::boolean THEN (
-            (SELECT count(*) FROM public.channel_messages m JOIN public.channel_conversations c ON c.id=m.conversation_id JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
-            +(SELECT count(*) FROM public.messages m JOIN public.conversations c ON c.id=m.conversation_id JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
+            (SELECT count(*) FROM (SELECT 1 FROM public.channel_messages m JOIN public.channel_conversations c ON c.id=m.conversation_id JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1 LIMIT 10001) capped)
+            +(SELECT count(*) FROM (SELECT 1 FROM public.messages m JOIN public.conversations c ON c.id=m.conversation_id JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')) LIMIT 10001) capped)
           )::int ELSE 0 END AS messages,
           CASE WHEN $4::boolean THEN (
             (SELECT count(*) FROM public.channel_conversations c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1 AND c.status='open')
@@ -399,7 +475,7 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
           LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)m ON true
           WHERE $4::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
         ) conversation_rows
-        ORDER BY last_message_at DESC NULLS LAST LIMIT 20
+        ORDER BY last_message_at DESC NULLS LAST LIMIT 10
       ), customers AS (
         SELECT * FROM (
           SELECT c.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS name,c.username,c.last_seen_at,
@@ -411,7 +487,7 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
           FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
           WHERE $5::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
         ) customer_rows
-        ORDER BY last_seen_at DESC NULLS LAST LIMIT 20
+        ORDER BY last_seen_at DESC NULLS LAST LIMIT 10
       ), requests AS (
         SELECT cc.id,cc.handoff_reason,cc.handoff_requested_at,cc.last_message_at,
           COALESCE(c.display_name,'گفت‌وگوی ورودی') AS customer
@@ -437,7 +513,10 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
   const canReadCustomers=hasWorkspacePermission(workspace,"customers.read");
   const rawCounts=result.rows[0]?.counts||{conversations:0,customers:0,messages:0,open_conversations:0};
   const safeCounts={...rawCounts,conversations:canReadInbox?rawCounts.conversations:0,messages:canReadInbox?rawCounts.messages:0,open_conversations:canReadInbox?rawCounts.open_conversations:0,customers:canReadCustomers?rawCounts.customers:0};
-  return json({counts:safeCounts,conversations:canReadInbox?(result.rows[0]?.conversations||[]):[],customers:canReadCustomers?(result.rows[0]?.customers||[]):[],requests:canReadInbox?(result.rows[0]?.requests||[]):[],workspaceRole:workspace.role,canManage:workspace.owner});
+  const overviewBody={counts:safeCounts,conversations:canReadInbox?(result.rows[0]?.conversations||[]):[],customers:canReadCustomers?(result.rows[0]?.customers||[]):[],requests:canReadInbox?(result.rows[0]?.requests||[]):[],workspaceRole:workspace.role,canManage:workspace.owner};
+  if(overviewCache.size>200)overviewCache.clear();
+  overviewCache.set(userId,{at:Date.now(),body:overviewBody});
+  return json(overviewBody,200,{"X-Overview-Cache":"miss"});
 }
 
 async function subscriptionInfo(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
@@ -1034,12 +1113,28 @@ async function instagramOAuthComplete(request:Request,auth:ReturnType<typeof cre
   const active=subscribe.ok&&subscribeData.success===true;
   const encrypted=await encryptCredential(env,{accessToken:selected.accessToken,accountId:selected.accountId,pageId:selected.pageId});
   const displayName=selected.username?"@"+selected.username:selected.pageName||"حساب اینستاگرام";
+  if(await channelAccountOwnedElsewhere(pool,"instagram",String(selected.accountId),String(result.rows[0].workspace_id)))return json({error:"این حساب اینستاگرام قبلاً در فضای کاری دیگری متصل شده است؛ ابتدا آنجا قطعش کن."},409);
   const saved=await pool.query(`INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,status,last_error)
     VALUES($1,'instagram',$2,$3,$4,$5,$6)
     ON CONFLICT(workspace_id,channel,external_account_id) DO UPDATE SET display_name=EXCLUDED.display_name,credentials_ciphertext=EXCLUDED.credentials_ciphertext,status=EXCLUDED.status,last_error=EXCLUDED.last_error,connected_at=CASE WHEN EXCLUDED.status='active' THEN now() ELSE public.channel_accounts.connected_at END,updated_at=now()
     RETURNING id,status`,[result.rows[0].workspace_id,selected.accountId,displayName,encrypted,active?"active":"pending",active?null:(subscribeData.error?.message||"ثبت اشتراک وب‌هوک Meta کامل نشد.")]);
   await pool.query("UPDATE public.instagram_oauth_sessions SET status='completed',credentials_ciphertext=NULL WHERE id=$1",[result.rows[0].id]);
   return json({success:true,message:active?"اینستاگرام با موفقیت متصل شد.":"ورود موفق بود؛ اما ثبت وب‌هوک Meta کامل نشد. مدیر سامانه باید تنظیمات اپلیکیشن را بررسی کند.",integration:{id:saved.rows[0].id,channel:"instagram",display_name:displayName,status:saved.rows[0].status}},active?201:202);
+}
+
+
+// True when this bot/account is already active in a DIFFERENT workspace:
+// connecting it here would silently steal its webhook. Pre-migration (42883)
+// returns false so connects keep working until 0055 is applied.
+async function channelAccountOwnedElsewhere(pool:Pool,channel:string,externalId:string,workspaceId:string){
+  try{
+    const result=await pool.query("SELECT public.app_channel_account_owner($1,$2) AS owner",[channel,externalId]);
+    const owner=result.rows[0]?.owner;
+    return Boolean(owner&&String(owner)!==String(workspaceId));
+  }catch(error:any){
+    if(error?.code!=="42883")console.error("Channel owner check failed",error instanceof Error?error.message:String(error));
+    return false;
+  }
 }
 
 async function integrationsApi(request: Request,auth: ReturnType<typeof createAuth>,pool: Pool,env: Env) {
@@ -1134,6 +1229,7 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
     const check=await fetch("https://api.telegram.org/bot"+token+"/getMe");
     const info=await check.json() as {ok?:boolean;result?:{id:number;username?:string;first_name?:string};description?:string};
     if(!check.ok||!info.ok||!info.result) return json({error:info.description||"توکن از طرف تلگرام تأیید نشد."},400);
+    if(await channelAccountOwnedElsewhere(pool,"telegram",String(info.result.id),workspaceId))return json({error:"این ربات قبلاً در فضای کاری دیگری متصل شده است؛ ابتدا آنجا قطعش کن تا وب‌هوکش دزدیده نشود."},409);
     const webhookSecret=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");
     const encrypted=await encryptCredential(env,{token});
     const saved=await pool.query(`INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,webhook_secret_hash,status)
@@ -1163,6 +1259,7 @@ async function integrationsApi(request: Request,auth: ReturnType<typeof createAu
     const externalId=String(identity.id??identity.bot_id??identity.user_id??"");
     if(!externalId)return json({error:"شناسه ربات از پیام‌رسان دریافت نشد."},400);
     const displayName=identity.username?"@"+identity.username:(identity.first_name||identity.bot_title||identity.name||(rubika?"ربات روبیکا":"ربات بله"));
+    if(await channelAccountOwnedElsewhere(pool,channel,externalId,workspaceId))return json({error:"این ربات قبلاً در فضای کاری دیگری متصل شده است؛ ابتدا آنجا قطعش کن تا وب‌هوکش دزدیده نشود."},409);
     const secret=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");
     const encrypted=await encryptCredential(env,{token});
     const saved=await pool.query("INSERT INTO public.channel_accounts(workspace_id,channel,external_account_id,display_name,credentials_ciphertext,webhook_secret_hash,status) VALUES($1,$2,$3,$4,$5,$6,'pending') ON CONFLICT(workspace_id,channel,external_account_id) DO UPDATE SET display_name=EXCLUDED.display_name,credentials_ciphertext=EXCLUDED.credentials_ciphertext,webhook_secret_hash=EXCLUDED.webhook_secret_hash,status='pending',last_error=NULL,updated_at=now() RETURNING id",[workspaceId,channel,externalId,displayName,encrypted,await sha256(secret)]);
@@ -2480,9 +2577,23 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
     await client.query("ROLLBACK");
     return json({error:"این زمان دیگر برای منابع موردنیاز آزاد نیست؛ زمان‌های آزاد را تازه‌سازی کن."},409);
    }
-   if(!await monthlyReservationQuotaAvailable(client,wsId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
+   const guardStatus=await checkBookingGuard(client,wsId,customerPhone,monthlyReservationLimit);
+   if(guardStatus==="phone_blocked"){await client.query("ROLLBACK");return json({error:"ثبت نوبت با این شماره توسط مجموعه مسدود شده است."},403);}
+   if(guardStatus==="quota_exceeded"||!await monthlyReservationQuotaAvailable(client,wsId,monthlyReservationLimit)){await client.query("ROLLBACK");return json({error:"سهمیه رزرو ماهانه پلن تکمیل شده است.",limit:monthlyReservationLimit},429);}
    const primary=selectedResources[0];
-   const saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null,visitor?'dedicated_bot':'public_page']);
+   const idempotencyKey=await bookingIdempotencyKey([wsId,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):customerPhone,serviceItems[0].id,selectedSlot.startsAt,customerPhone]);
+   let saved:any;
+   await client.query("SAVEPOINT booking_insert");
+   try{
+     const existing=await client.query("SELECT id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status FROM public.business_reservations WHERE workspace_id=$1 AND idempotency_key=$2 AND status<>'cancelled' LIMIT 1",[wsId,idempotencyKey]);
+     if(existing.rowCount){await client.query("COMMIT");return json({success:true,reservation:existing.rows[0],alreadyExists:true,message:"درخواستت قبلاً ثبت شده است."},200);}
+     saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at,source,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null,visitor?'dedicated_bot':'public_page',idempotencyKey]);
+   }catch(insertError:any){
+     await client.query("ROLLBACK TO SAVEPOINT booking_insert");
+     if(insertError?.code!=="42703")throw insertError;
+     // Migration 0055 not applied yet: insert without idempotency key.
+     saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null,visitor?'dedicated_bot':'public_page']);
+   }
    savedReservation=saved.rows[0];
    if(!savedReservation?.id)throw new Error("Public booking insert returned no reservation row.");
    const slotStep=Math.max(5,Math.min(240,Number(data.booking?.slotMinutes)||30));
@@ -4077,14 +4188,27 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     try{
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":booking-resources"]);
-      if(!await monthlyReservationQuotaAvailable(client,workspaceId,monthlyReservationLimit)){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"سهمیه رزرو ماهانه این کسب‌وکار تکمیل شده است. برای ادامه با مدیر مجموعه تماس بگیر.",options:[]};}
+      const guardStatus=await checkBookingGuard(client,workspaceId,String(flow.customerPhone||""),monthlyReservationLimit);
+      if(guardStatus==="phone_blocked"){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"ثبت نوبت با این شماره توسط مجموعه مسدود شده است. برای ادامه با مدیر مجموعه تماس بگیر.",options:[]};}
+      if(guardStatus==="quota_exceeded"||!await monthlyReservationQuotaAvailable(client,workspaceId,monthlyReservationLimit)){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"سهمیه رزرو ماهانه این کسب‌وکار تکمیل شده است. برای ادامه با مدیر مجموعه تماس بگیر.",options:[]};}
       const groups=bookingResourceGroupsForService(data,flow.service),selectedResources=await findAvailableBookingResources(client,workspaceId,groups,new Date(slot.startsAt),new Date(slot.endsAt),false);
       if(!selectedResources){await client.query("ROLLBACK");await saveBookingFlow(pool,conversationId,null);return {answer:"این زمان همین الان برای یکی از منابع موردنیاز رزرو شد. دوباره پیام «رزرو» را بفرست تا زمان‌های آزاد را ببینی.",options:[]};}
       const primary=selectedResources[0];
       const dep=bookingDeposit(data,flow.service);
       if(dep.error){await client.query("ROLLBACK");return {answer:dep.error,options:["🏠 منوی اصلی"]};}
       const reservationId=crypto.randomUUID();
-      await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,now(),$19,$20,$21,$22)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","dedicated_bot"]);
+      const idempotencyKey=await bookingIdempotencyKey([workspaceId,channel,externalCustomerId,flow.serviceId,slot.startsAt,String(flow.customerPhone||"")]);
+      await client.query("SAVEPOINT booking_insert");
+      try{
+        const existing=await client.query("SELECT id FROM public.business_reservations WHERE workspace_id=$1 AND idempotency_key=$2 AND status<>'cancelled' LIMIT 1",[workspaceId,idempotencyKey]);
+        if(existing.rowCount){await client.query("COMMIT");await saveBookingFlow(pool,conversationId,null);return {answer:"درخواستت قبلاً ثبت شده است 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
+        await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,now(),$19,$20,$21,$22,$23)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","dedicated_bot",idempotencyKey]);
+      }catch(insertError:any){
+        await client.query("ROLLBACK TO SAVEPOINT booking_insert");
+        if(isBookingIdempotencyConflict(insertError)){await client.query("COMMIT");await saveBookingFlow(pool,conversationId,null);return {answer:"درخواستت قبلاً ثبت شده است 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
+        if(insertError?.code!=="42703")throw insertError;
+        await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'requested',$13,$14,$15,$16,$17,$18,now(),$19,$20,$21,$22)",[reservationId,workspaceId,channelAccountId,conversationId,channel,externalCustomerId,flow.customerName||customerName||"مشتری",String(flow.customerPhone||""),flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","dedicated_bot"]);
+      }
       flow.reservationId=reservationId;flow.depositRequired=dep.required;flow.depositAmountMinor=dep.amountMinor;
       await client.query("COMMIT");
       const bookingTime=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:data?.businessInfo?.timezone||"Asia/Tehran"}).format(new Date(slot.startsAt));
@@ -5653,12 +5777,31 @@ export default {
       return getRuntime(env,pool,url.origin);
     };
     try {
+      if ((url.pathname === "/api/auth/email-code/verify" || url.pathname === "/api/auth/email-code/resend") && request.method === "POST") {
+        const { auth, pool } = runtime();
+        return await emailCodeApi(request, env, auth, pool, url.pathname.endsWith("/verify") ? "verify" : "resend");
+      }
       if (url.pathname.startsWith("/api/auth/")) {
-        const { auth } = runtime();
+        const { auth, pool } = runtime();
         // Email sign-in is read-only: retry once when Neon drops a transient connection.
         const retryRequest = url.pathname === "/api/auth/sign-in/email" && request.method === "POST" ? request.clone() : null;
         try {
-          return await withAuthTimeout(auth.handler(request), "handler");
+          const response = await withAuthTimeout(auth.handler(request), "handler");
+          // After signup (or login of an unverified account) send a 6-digit
+          // email code. The UI holds unverified users on the code step.
+          if (request.method === "POST" && response.ok && (url.pathname === "/api/auth/sign-up/email" || url.pathname === "/api/auth/sign-in/email")) {
+            try {
+              const data:any = await response.clone().json().catch(()=>null);
+              const authUser = data?.user;
+              if (authUser?.id && authUser?.email && authUser.emailVerified === false) {
+                const sent = await issueAndSendEmailCode(env, pool, { id:String(authUser.id), email:String(authUser.email), name:authUser.name });
+                const headers = new Headers(response.headers);
+                headers.set("x-email-code", sent.sent ? "sent" : sent.reason);
+                return new Response(response.body, { status: response.status, headers });
+              }
+            } catch (error) { console.error("Email code send after auth failed", error instanceof Error ? error.message : String(error)); }
+          }
+          return response;
         } catch (error) {
           if (retryRequest && isTransientDatabaseError(error)) {
             await new Promise(resolve => setTimeout(resolve, 250));

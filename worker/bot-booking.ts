@@ -28,6 +28,48 @@ export function logBookingInsertFailure(scope:string,error:any,ids:Record<string
   return info;
 }
 
+// Deterministic idempotency key for a booking confirm (migration 0055:
+// unique partial index on business_reservations(workspace_id,idempotency_key)).
+// Same parts -> same key, so a retried «بله»/double-tap/webhook redelivery
+// collides on the index instead of creating a second reservation. Callers
+// pass e.g. [workspaceId, channel, senderId, serviceId, slot.startsAt, phone].
+// Unit-separator join keeps part boundaries unambiguous ("ab"+"c" != "a"+"bc").
+export async function bookingIdempotencyKey(parts:readonly (string|number|null|undefined)[]):Promise<string>{
+  const value="booking:v1\u001f"+parts.map(part=>part==null?"":String(part)).join("\u001f");
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+export const BOOKING_IDEMPOTENCY_CONSTRAINT="business_reservations_idempotency_unique";
+export function isBookingIdempotencyConflict(error:any){
+  return String(error?.code||"")==="23505"&&String(error?.constraint||"")===BOOKING_IDEMPOTENCY_CONSTRAINT;
+}
+
+// Quota + phone-block guard (migration 0055 app_booking_guard). Call inside
+// the insert transaction, before the INSERT, with the plan entitlement
+// 'reservations_monthly' limit (null = unlimited). Returns
+// 'ok'|'phone_blocked'|'quota_exceeded'|'forbidden'. If the migration is not
+// applied yet (42883 undefined_function) it logs and returns 'ok' so booking
+// keeps working pre-migration, matching the deposit-receipt fallback pattern;
+// the savepoint keeps the caller's transaction usable after that error.
+export type BookingGuardStatus="ok"|"phone_blocked"|"quota_exceeded"|"forbidden";
+export async function checkBookingGuard(client:any,workspaceId:string,phone:string,monthlyLimit:number|null):Promise<BookingGuardStatus>{
+  await client.query("SAVEPOINT booking_guard");
+  try{
+    const r=await client.query("SELECT public.app_booking_guard($1,$2,$3) AS status",[workspaceId,phone||null,monthlyLimit]);
+    await client.query("RELEASE SAVEPOINT booking_guard");
+    const status=String(r.rows[0]?.status||"forbidden");
+    return status==="ok"||status==="phone_blocked"||status==="quota_exceeded"?status:"forbidden";
+  }catch(error){
+    await client.query("ROLLBACK TO SAVEPOINT booking_guard");
+    await client.query("RELEASE SAVEPOINT booking_guard");
+    if(String((error as any)?.code||"")==="42883"){
+      console.error("Booking guard unavailable, proceeding without quota/block check (migration 0055 applied?)",JSON.stringify({workspaceId}));
+      return "ok";
+    }
+    throw error;
+  }
+}
+
 export function normalizeBookingText(value:string){
   return value.replace(/[۰-۹]/g,(d)=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,(d)=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[ي]/g,"ی").replace(/[ك]/g,"ک").replace(/[\u064B-\u065F\u0670]/g,"").replace(/\s+/g," ").trim().toLowerCase();
 }

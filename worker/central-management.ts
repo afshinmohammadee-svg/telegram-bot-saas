@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS } from "./bot-booking";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
@@ -478,12 +478,75 @@ async function handlePublicBotMessageInner(
       try{
         await client.query("BEGIN");
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))",[workspaceId+":booking-resources"]);
+        // Idempotency (migration 0055): a retried confirm for the same
+        // sender+service+slot+phone must land on the existing reservation,
+        // not create a second one. Checked before the quota guard so a
+        // duplicate retry at the monthly limit still reads as booked.
+        let idempotencyKey=await bookingIdempotencyKey([workspaceId,platform,update.senderId,flow.serviceId,slot.startsAt,phone]);
+        let idempotencySupported=true;
+        const findByIdempotencyKey=async(key:string)=>{
+          await client.query("SAVEPOINT booking_idempotency_lookup");
+          try{
+            const r=await client.query("SELECT id,status,deposit_status FROM public.business_reservations WHERE workspace_id=$1 AND idempotency_key=$2 LIMIT 1",[workspaceId,key]);
+            await client.query("RELEASE SAVEPOINT booking_idempotency_lookup");
+            return r.rows[0]||null;
+          }catch(error){
+            await client.query("ROLLBACK TO SAVEPOINT booking_idempotency_lookup");
+            await client.query("RELEASE SAVEPOINT booking_idempotency_lookup");
+            if(String((error as any)?.code||"")==="42703"){idempotencySupported=false;return null;}
+            throw error;
+          }
+        };
+        const alreadyBooked=async(existing:any)=>{
+          await client.query("COMMIT");
+          console.error("Central booking confirm was a duplicate, returning existing reservation",JSON.stringify({platform,workspaceId,reservationId:String(existing.id),status:String(existing.status||"")}));
+          if(dep.required&&["pending","rejected"].includes(String(existing.deposit_status||""))){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:String(existing.id)});return sendFlow("درخواستت قبلاً ثبت شده است 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);}
+          await savePublicBookingFlow(pool,platform,update.senderId,null);
+          return sendFlow("درخواستت قبلاً ثبت شده است 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت را از «📋 رزروهای من» ببین.",["📋 رزروهای من","🏠 منوی اصلی"]);
+        };
+        const existing=await findByIdempotencyKey(idempotencyKey);
+        if(existing&&String(existing.status)!=="cancelled")return alreadyBooked(existing);
+        // Rebooking the same slot after a cancellation: derive a fresh key
+        // chained from the cancelled row so the unique index allows it.
+        if(existing)idempotencyKey=await bookingIdempotencyKey([idempotencyKey,String(existing.id)]);
+        // Monthly quota + phone block (migration 0055 app_booking_guard).
+        const monthlyLimit=await workspaceMonthlyReservationLimit(client,workspaceId);
+        const guardStatus=await checkBookingGuard(client,workspaceId,phone,monthlyLimit);
+        if(guardStatus!=="ok"){
+          await client.query("ROLLBACK");
+          if(guardStatus==="phone_blocked"){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("ثبت نوبت با این شماره توسط مجموعه مسدود شده است. برای پیگیری با مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
+          if(guardStatus==="quota_exceeded"){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("سهمیه رزرو ماهانه این کسب‌وکار تکمیل شده است. برای ادامه با مدیر مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
+          console.error("Central booking guard forbade the caller context",JSON.stringify({platform,workspaceId,serviceId:flow.serviceId}));
+          await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});
+          return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);
+        }
         const groups=bookingResourceGroupsForService(data,flow.service);
         const selectedResources=await findAvailableBookingResources(client,workspaceId,groups,new Date(slot.startsAt),new Date(slot.endsAt),true);
         if(!selectedResources){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("این زمان همین الان رزرو شد. دوباره «رزرو وقت» را بزن.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
         const primary=selectedResources[0];
         const reservationId=crypto.randomUUID();
-        await client.query("INSERT INTO public.business_reservations(id,workspace_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11,$12,$13,$14,$15,$16,now(),$17,$18,$19,$20)",[reservationId,workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","central_bot"]);
+        const insertReservation=(key:string|null)=>client.query("INSERT INTO public.business_reservations(id,workspace_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source"+(key?",idempotency_key":"")+") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11,$12,$13,$14,$15,$16,now(),$17,$18,$19,$20"+(key?",$21":"")+")",[reservationId,workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","central_bot",...(key?[key]:[])]);
+        await client.query("SAVEPOINT booking_insert");
+        try{
+          await insertReservation(idempotencySupported?idempotencyKey:null);
+          await client.query("RELEASE SAVEPOINT booking_insert");
+        }catch(error){
+          await client.query("ROLLBACK TO SAVEPOINT booking_insert");
+          await client.query("RELEASE SAVEPOINT booking_insert");
+          if(isBookingIdempotencyConflict(error)){
+            // Lost a race with a concurrent confirm of the same booking:
+            // that row is the booking; anything else 23505 is slot-taken
+            // and falls through to the outer catch below.
+            const raced=await findByIdempotencyKey(idempotencyKey);
+            if(raced&&String(raced.status)!=="cancelled")return alreadyBooked(raced);
+            if(raced){idempotencyKey=await bookingIdempotencyKey([idempotencyKey,String(raced.id)]);await insertReservation(idempotencyKey);}
+            else throw error;
+          }else if(String((error as any)?.code||"")==="42703"){
+            // Migration 0055 not applied yet: book without the key.
+            console.error("Idempotency column missing, booking without key (migration 0055 applied?)",JSON.stringify({platform,workspaceId}));
+            await insertReservation(null);
+          }else throw error;
+        }
         await client.query("COMMIT");
         await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId}],[{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);
         if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId});return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);}
@@ -1051,6 +1114,24 @@ async function managementWorkspaceFeatureEnabled(pool:Pool,workspaceId:string,fe
     [workspaceId],
   );
   return Boolean(result.rowCount&&result.rows[0].features?.[feature]===true);
+}
+// Plan entitlement 'reservations_monthly' for the booking guard (migration
+// 0055), mirroring workspaceEntitlements/configuredEntitlementLimit in
+// worker/index.ts: only an enabled entitlement with a non-null quantity_limit
+// caps bookings; anything else (tester plan, no row, lookup failure) is
+// unlimited. The phone-block half of the guard applies regardless.
+async function workspaceMonthlyReservationLimit(client:any,workspaceId:string):Promise<number|null>{
+  try{
+    const result=await client.query(
+      "SELECT e.quantity_limit FROM public.workspace_subscriptions s JOIN public.plan_entitlements e ON e.plan_id=s.plan_id AND e.entitlement_key='reservations_monthly' AND e.enabled=true AND e.quantity_limit IS NOT NULL WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now()) AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1",
+      [workspaceId],
+    );
+    const value=Number(result.rows[0]?.quantity_limit);
+    return result.rowCount&&Number.isFinite(value)&&value>=0?Math.floor(value):null;
+  }catch(error){
+    console.error("Monthly reservation limit lookup failed, treating as unlimited",JSON.stringify({workspaceId,code:String((error as any)?.code||""),message:String((error as any)?.message||error).slice(0,300)}));
+    return null;
+  }
 }
 async function canManageWorkspace(pool:Pool,workspaceId:string,userId:string) {
   const result=await pool.query(`SELECT EXISTS(SELECT 1 FROM public.workspaces w WHERE w.id=$1 AND w.owner_user_id=$2)
