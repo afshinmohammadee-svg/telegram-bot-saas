@@ -484,3 +484,27 @@
 .hira-time-list>button{min-height:38px;border-radius:10px;background:var(--ds-surface-2,#fafafa);font-size:13px}
 .hira-time-list>button.is-selected{background:var(--portal-accent);color:#fff}
 .business-hour-row .hira-time-picker{min-width:118px;flex:1}
+
+/* ---------- Final contrast + centered request popup ---------- */
+/* This block is intentionally last in modern-ui.css (the last portal
+   import), and uses !important on the tick/fill so no earlier themed
+   label/input rule can wash the tick out. Fill is the DARK industry
+   accent-strong darkened further; tick is pure white and thick. */
+.portal input[type="checkbox"]:checked{
+  background-color:color-mix(in srgb,var(--portal-accent-strong) 82%,#000)!important;
+  border-color:color-mix(in srgb,var(--portal-accent-strong) 82%,#000)!important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 14'%3E%3Cpath d='M1.5 7.5 5.5 11.5 14.5 2' fill='none' stroke='%23ffffff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")!important;
+  background-repeat:no-repeat!important;background-position:center!important;background-size:17px!important;
+  opacity:1!important;filter:none!important;color:#fff!important}
+.portal .hira-check-chip.is-checked .hira-check-mark{
+  background-color:color-mix(in srgb,var(--portal-accent-strong) 82%,#000)!important;
+  border-color:color-mix(in srgb,var(--portal-accent-strong) 82%,#000)!important;
+  color:#ffffff!important;opacity:1!important;filter:none!important}
+.portal .hira-check-chip.is-checked .hira-check-mark svg{
+  color:#ffffff!important;stroke:#ffffff!important;opacity:1!important}
+.portal .hira-check-chip.is-checked .hira-check-mark svg path{stroke:#ffffff!important;stroke-width:4!important}
+/* Request detail popup: always centered in the viewport (not bottom sheet) */
+.hira-request-popup-backdrop{position:fixed!important;inset:0!important;z-index:120!important;
+  display:grid!important;place-items:center!important;padding:16px!important}
+.hira-request-popup{width:min(560px,100%)!important;max-height:calc(100dvh - 32px)!important;
+  border-radius:24px!important;margin:auto!important}
