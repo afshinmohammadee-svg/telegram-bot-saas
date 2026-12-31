@@ -610,8 +610,11 @@ test("Rubika inline endpoint, button ids, keypad schema", () => {
   assert.ok(central.includes("inline_message"), "central parses inline_message");
   assert.ok(central.includes("rubikaNameCache"), "getChat cached");
   for (const src of [central, index]) {
-    assert.ok(src.includes('id:"ask_phone"') || src.includes('id: "ask_phone"'), "phone button has id");
+    assert.ok(src.includes('"ask_phone"'), "phone button has id");
     assert.ok(!/on_time_keyboard\s*:/.test(src), "no telegram keypad fields");
   }
   assert.ok(central.includes("withoutInline"), "fallback keeps chat keypad");
+  // AskMyPhoneNumber must sit in chat_keypad; inline returns button_id only.
+  for (const src of [central, index]) assert.ok(!/inline_keypad[^\n]*AskMyPhoneNumber|rubikaContactInlineKeypad/.test(src), "phone button not inline");
+  assert.ok(central.includes('item.request_contact ? "AskMyPhoneNumber"'), "central chat_keypad phone type");
 });
