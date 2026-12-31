@@ -746,7 +746,7 @@ test("Panel query optimization: overview top-10 first, save round trips, indexes
   }
 });
 
-test("Modern industry themes and booking calendar, bottom nav untouched", () => {
+test("Design system v2 components calendar wizard, bottom nav untouched", () => {
   const css = readFileSync(new URL("../src/modern-ui.css", import.meta.url), "utf8");
   for (const theme of ["beauty","clinic","shop","restaurant","education","insurance","realestate","general"]) {
     assert.ok(css.includes(".portal-theme-"+theme), theme+" theme personality");
@@ -761,4 +761,14 @@ test("Modern industry themes and booking calendar, bottom nav untouched", () => 
   assert.ok(panel.includes("business-calendar-summary"), "summary rendered");
   assert.ok(panel.includes("business-calendar-date-num"), "date number rendered");
   assert.ok(panel.includes("is-friday"), "friday tint");
+  assert.ok(css.includes('input[type="checkbox"]:checked'), "custom themed checkbox");
+  assert.ok(css.includes(".hira-stat"), "stat component");
+  assert.ok(css.includes(".hira-segmented"), "segmented component");
+  assert.ok(css.includes("grid-template-columns:1fr;gap:10px"), "mobile calendar timeline");
+  assert.ok(css.includes(".portal-wizard-catalog-card"), "wizard full-width rows");
+  assert.ok(!css.includes("linear-gradient(120deg,var(--portal-accent)"), "no gradient blocks");
+  const ui = readFileSync(new URL("../src/components/ui.tsx", import.meta.url), "utf8");
+  for (const c of ["StatCard","SectionCard","CheckChip","Segmented"]) assert.ok(ui.includes("function "+c), c);
+  assert.ok(panel.includes("<StatCard"), "calendar uses StatCard component");
+
 });
