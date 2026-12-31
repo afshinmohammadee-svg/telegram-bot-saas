@@ -415,3 +415,72 @@
   .portal .business-calendar-cell-head small{display:none}
   .portal .business-calendar-summary.is-compact .hira-stat{flex-basis:calc(50% - 4px);padding:8px 12px}
 }
+
+/* ---------- 2026-12-31 fix: wizard exit, tick, requests, calendar ---------- */
+.portal .portal-wizard-exit-actions{display:grid;gap:10px}
+.portal .portal-wizard-exit-actions .is-discard{color:#c0392b;border-color:#e5b4ae;background:#fdf1f0;font-weight:800}
+/* Tick inside the box: large, thick, white on accent */
+.portal input[type="checkbox"]{width:24px!important;height:24px!important;min-width:24px;border-radius:8px}
+.portal input[type="checkbox"]:checked{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 14'%3E%3Cpath d='M1.5 7.5 5.5 11.5 14.5 2' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size:16px}
+.portal .hira-check-mark{width:24px;height:24px;border-radius:8px}
+/* Requests: status filter chips + pretty list + detail popup */
+.hira-request-filters{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:none}
+.hira-request-filters::-webkit-scrollbar{display:none}
+.hira-request-filters>button{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 16px;
+  border-radius:999px;border:1.5px solid var(--ds-border,#e6e6ec);background:var(--ds-surface,#fff);
+  color:var(--ds-muted,#6e6e7a);font:inherit;font-weight:750;font-size:13px;cursor:pointer}
+.hira-request-filters>button em{font-style:normal;font-size:11px;font-weight:800;background:#ececf1;color:var(--ds-muted,#6e6e7a);
+  border-radius:999px;min-width:22px;height:22px;display:grid;place-items:center;padding:0 6px}
+.hira-request-filters>button.active{background:var(--portal-accent);border-color:var(--portal-accent);color:#fff}
+.hira-request-filters>button.active em{background:rgba(255,255,255,.25);color:#fff}
+.hira-request-list{display:grid;gap:10px}
+.hira-request-row{display:flex;align-items:center;gap:12px;width:100%;text-align:right;cursor:pointer;
+  padding:14px 16px;border-radius:18px;border:1px solid var(--ds-border,#e6e6ec);background:var(--ds-surface,#fff);
+  font:inherit;color:var(--ds-text,#1c1c22);box-shadow:0 6px 18px -14px rgba(20,20,35,.35);transition:border-color .15s ease,transform .15s ease}
+.hira-request-row:hover{border-color:var(--portal-accent);transform:translateY(-1px)}
+.hira-request-avatar{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;
+  font-weight:800;font-size:17px;background:var(--portal-accent-soft);color:var(--portal-accent-strong)}
+.hira-request-main{flex:1;min-width:0;display:grid;gap:3px}
+.hira-request-main b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hira-request-main small{font-size:12px;color:var(--ds-muted,#6e6e7a);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hira-request-status{flex:none;font-size:11.5px;font-weight:800;border-radius:999px;padding:5px 11px;background:#ececf1;color:var(--ds-muted,#6e6e7a)}
+.hira-request-status.status-requested,.hira-request-status.status-new{background:#fdeed3;color:#9a6206}
+.hira-request-status.status-confirmed{background:#dcf3e5;color:#1d6b44}
+.hira-request-status.status-completed{background:var(--portal-accent-soft);color:var(--portal-accent-strong)}
+.hira-request-status.status-cancelled{background:#fbe3e0;color:#b03a2e}
+.hira-request-chevron{flex:none;font-size:22px;color:var(--ds-faint,#9a9aa6);line-height:1}
+.hira-request-popup-backdrop{position:fixed;inset:0;z-index:90;background:rgba(18,18,28,.5);backdrop-filter:blur(4px);
+  display:grid;place-items:end center;padding:0}
+.hira-request-popup{width:min(560px,100%);max-height:88dvh;overflow-y:auto;background:var(--ds-surface,#fff);
+  border-radius:24px 24px 0 0;padding:18px;box-shadow:0 -18px 50px rgba(20,20,35,.3)}
+@media(min-width:641px){.hira-request-popup-backdrop{place-items:center;padding:20px}.hira-request-popup{border-radius:24px}}
+.hira-request-popup>header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.hira-request-popup>header b{font-size:16px;font-weight:800}
+.hira-request-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.hira-request-detail-grid p{display:grid;gap:3px;margin:0;font-size:14px;font-weight:650}
+.hira-request-detail-grid p.full{grid-column:1/-1}
+.hira-request-detail-grid small{font-size:11.5px;color:var(--ds-faint,#9a9aa6);font-weight:800}
+/* Calendar toolbar: one compact row, date never wraps/overlaps */
+.portal .business-calendar-navigation{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;flex-wrap:nowrap}
+.portal .business-calendar-navigation .business-edit{min-height:46px;padding:0 14px;white-space:nowrap}
+.portal .business-calendar-navigation .hira-jalali-compact{min-width:0}
+.hira-jalali-compact-trigger{min-height:46px;padding:0 12px;gap:7px}
+.hira-jalali-trigger-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.portal .business-calendar-filters .business-subnav{display:grid;grid-template-columns:repeat(3,1fr);width:100%}
+.portal .business-calendar-filters .business-subnav button{min-height:42px}
+@media(max-width:480px){
+  .portal .business-calendar-navigation{grid-template-columns:auto minmax(0,1fr) auto}
+  .portal .business-calendar-navigation .business-edit:last-child{grid-column:1/-1;min-height:40px}
+  .hira-jalali-compact-trigger{font-size:12.5px}
+}
+/* Time picker: compact chip grids, no long scrolling columns */
+.hira-time-popover{width:min(92vw,340px);padding:14px}
+.hira-time-columns{grid-template-columns:1fr;gap:14px}
+.hira-time-column small{text-align:right;margin-bottom:7px}
+.hira-time-list{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;max-height:none;overflow:visible;padding:0}
+.hira-time-column:last-child .hira-time-list{grid-template-columns:repeat(4,1fr)}
+.hira-time-list>button{min-height:38px;border-radius:10px;background:var(--ds-surface-2,#fafafa);font-size:13px}
+.hira-time-list>button.is-selected{background:var(--portal-accent);color:#fff}
+.business-hour-row .hira-time-picker{min-width:118px;flex:1}
