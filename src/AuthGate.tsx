@@ -73,7 +73,7 @@ export default function AuthGate(){
    }catch{
     if(mode==="signup")setSuccess("حساب ساخته شد؛ فعال‌سازی پلن کامل نشد. پس از ورود، راه‌اندازی دوباره تلاش می‌کند.");
    }
-  }catch(cause){const message=cause instanceof Error?cause.message:"";setError(message.includes("already")||message.includes("unique")?"این ایمیل قبلاً ثبت شده است.":message.includes("password")?"رمز عبور باید حداقل ۱۲ نویسه باشد.":message||"ارتباط با سامانه برقرار نشد؛ دوباره تلاش کن.");}
+  }catch(cause){const message=cause instanceof Error?cause.message:"";setError(message.includes("already")||message.includes("unique")?"این ایمیل قبلاً ثبت شده است.":message.includes("password")?"رمز عبور باید حداقل ۸ نویسه باشد.":message||"ارتباط با سامانه برقرار نشد؛ دوباره تلاش کن.");}
   finally{setBusy(false)}
  }
  async function verifyCode(e:FormEvent){e.preventDefault();if(code.length!==6||codeBusy)return;setCodeBusy(true);setCodeError("");setCodeSuccess("");
@@ -138,7 +138,7 @@ export default function AuthGate(){
   <p className="auth-subtitle">{mode==="signup"?"حساب بساز و بدون پرداخت، سه روز امکانات آزمایشی را امتحان کن.":"برای ورود، اطلاعات حساب خودت را وارد کن."}</p>
   {mode==="signup"&&<><label htmlFor="signup-name">نام و نام خانوادگی</label><input id="signup-name" autoComplete="name" value={name} onChange={e=>setName(e.target.value)} placeholder="مثلاً علی رضایی" required maxLength={80}/></>}
   <label htmlFor="login-email">ایمیل</label><input id="login-email" type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required/>
-  <label htmlFor="login-password">رمز عبور</label><div className="auth-password-wrap"><input id="login-password" type={showPassword?"text":"password"} autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} minLength={mode==="signup"?12:8} maxLength={72} placeholder={mode==="signup"?"حداقل ۱۲ نویسه":"رمز عبور"} required/><button type="button" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?"پنهان کردن رمز":"نمایش رمز"}>{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button></div>
+  <label htmlFor="login-password">رمز عبور</label><div className="auth-password-wrap"><input id="login-password" type={showPassword?"text":"password"} autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} minLength={8} maxLength={72} placeholder={mode==="signup"?"حداقل ۸ نویسه":"رمز عبور"} required/><button type="button" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?"پنهان کردن رمز":"نمایش رمز"}>{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button></div>
   {error&&<div className="auth-error" role="alert">{error}</div>}{success&&<div className="auth-success" role="status">{success}</div>}
   <button className="auth-submit" disabled={busy}>{mode==="signup"?<UserPlus size={17}/>:<LogIn size={17}/>}{busy?"لطفاً صبر کن…":mode==="signup"?"ساخت حساب رایگان":"ورود به پنل"}</button>
   <div className="auth-secure"><ShieldCheck size={16}/>{mode==="signup"?"سه روز رایگان · بدون نیاز به کارت بانکی":"ورود امن به فضای کاری"}</div>
