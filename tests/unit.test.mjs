@@ -94,6 +94,19 @@ test("industry menu templates cover all industries with valid actions", () => {
   }
   assert.ok(buildIndustryMenuTemplate("beauty", () => "x").some(i => i.actionType === "booking"));
   assert.ok(buildIndustryMenuTemplate("unknown", () => "x").length >= 5);
+  // Booking industries must expose booking in their menu template.
+  for (const ind of ["beauty", "clinic", "restaurant", "realestate"])
+    assert.ok(buildIndustryMenuTemplate(ind, () => "x").some(i => i.actionType === "booking"), ind);
+  for (const ind of ["shop", "restaurant"])
+    assert.ok(buildIndustryMenuTemplate(ind, () => "x").some(i => i.actionType === "order"), ind);
+});
+
+test("wizard booking step reachable for all booking industries", () => {
+  const src = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.ok(src.includes('bookingRelevant=["beauty","clinic","realestate","restaurant"].includes(template)'));
+  assert.ok(src.includes('nextStep===4&&!["beauty","clinic","realestate","restaurant"].includes(template)?5'));
+  assert.ok(src.includes("wizardTotalSteps=bookingRelevant?8:7"));
+  assert.ok(src.includes('bookingEnabled&&["beauty","clinic","realestate","restaurant"].includes(template)'));
 });
 
 test("menu link/phone/location normalization rejects unsafe values", () => {
