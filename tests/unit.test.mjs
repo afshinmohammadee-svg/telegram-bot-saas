@@ -488,3 +488,22 @@ test("workspace provisioning creates owner membership and self-heals orphans", (
   assert.ok(app.includes("void edit(undefined,true)"));
   assert.match(migration, /ON CONFLICT \(workspace_id, user_id\) DO UPDATE SET role = 'owner'/);
 });
+
+test("provisioning uses SECURITY DEFINER helpers, not RLS session context", () => {
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const authCore = readFileSync(new URL("../src/lib/auth-core.ts", import.meta.url), "utf8");
+  const migration = readFileSync(
+    new URL("../db/migrations/0057_owner_provisioning_security_definer.sql", import.meta.url), "utf8");
+  assert.match(migration, /app_bootstrap_owner_workspace[\s\S]*SECURITY DEFINER/);
+  assert.match(migration, /app_ensure_owned_workspace[\s\S]*SECURITY DEFINER/);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.app_bootstrap_owner_workspace/);
+  assert.ok(index.includes("app_bootstrap_owner_workspace"));
+  assert.ok(index.includes("app_ensure_owned_workspace"));
+  assert.ok(index.includes("app_ensure_owner_membership"));
+  assert.ok(authCore.includes("app_bootstrap_owner_workspace"));
+  // Explicit identity inside provisioning transactions, savepoint fallback
+  // when migration 0057 is not applied yet (42883 must not abort the tx).
+  assert.ok(index.includes("set_config('app.user_id',$1,true)\",[userId]"));
+  assert.ok(authCore.includes("set_config('app.user_id',$1,true)"));
+  assert.ok(index.includes("ROLLBACK TO SAVEPOINT hira_bootstrap"));
+});
