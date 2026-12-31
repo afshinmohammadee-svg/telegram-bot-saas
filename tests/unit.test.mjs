@@ -574,3 +574,30 @@ test("Bale confirm: no 42702 phone ambiguity, no 25P01 savepoint masking", () =>
   assert.ok(central.includes('ROLLBACK TO SAVEPOINT booking_definer_insert").catch'));
   assert.ok(botBooking.includes('ROLLBACK TO SAVEPOINT booking_guard").catch'));
 });
+
+test("Rubika phone/name: all payload shapes, getChat, manual fallback", async () => {
+  const { findPhoneInPayload, payloadShape, rubikaChatDisplayName } = await import("../worker/bot-booking.ts");
+  const shapes = [
+    { update: { new_message: { sender_id: "u01", chat_id: "u01", contact_message: { phone_number: "+989123456789", first_name: "علی" } } } },
+    { inline_message: { sender_id: "u01", chat_id: "u01", aux_data: { button_id: "x", phone_number: "09123456789" } } },
+    { update: { inline_message: { sender_id: "u01", aux_data: { contact: { mobile: "989123456789" } } } } },
+    { message: { contact: { phone: "۰۹۱۲۳۴۵۶۷۸۹" } } },
+  ];
+  for (const s of shapes) assert.equal(findPhoneInPayload(s)?.phone, "09123456789");
+  assert.equal(findPhoneInPayload({ text: "09123456789" }), null, "plain text is manual, not contact");
+  const shape = JSON.stringify(payloadShape(shapes[0]));
+  assert.ok(!shape.includes("9123456789"), "shape log must not contain raw phone");
+  assert.equal(rubikaChatDisplayName({ chat: { first_name: "علی", last_name: "رضایی", username: "@ali" } }).displayName, "علی رضایی");
+  assert.equal(rubikaChatDisplayName({ data: { user: { name: "سارا" } } }).displayName, "سارا");
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  for (const src of [central, index]) {
+    assert.ok(src.includes("findPhoneInPayload"), "parse all shapes");
+    assert.ok(src.includes("getChat"), "name via getChat");
+    assert.ok(src.includes("manualPhone"), "manual fallback");
+    assert.ok(src.includes("logRubikaPayloadShape"), "shape logging");
+  }
+  const migration = readFileSync(new URL("../db/migrations/0061_rubika_manual_phone_fallback.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("manualPhone"));
+  assert.ok(!/^\s+phone text :=/m.test(migration));
+});
