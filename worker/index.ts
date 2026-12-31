@@ -529,53 +529,69 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
       WITH counts AS (
         SELECT
           CASE WHEN $4::boolean THEN (
-            (SELECT count(*) FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id WHERE w.id=$1)
+            (SELECT count(*) FROM public.channel_conversations cc WHERE cc.workspace_id=$1)
             +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
           )::int ELSE 0 END AS conversations,
           CASE WHEN $5::boolean THEN (
-            (SELECT count(*) FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1)
+            (SELECT count(*) FROM public.channel_contacts c WHERE c.workspace_id=$1)
             +(SELECT count(*) FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')))
           )::int ELSE 0 END AS customers,
           CASE WHEN $4::boolean THEN (
-            (SELECT count(*) FROM (SELECT 1 FROM public.channel_messages m JOIN public.channel_conversations c ON c.id=m.conversation_id JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1 LIMIT 10001) capped)
+            (SELECT count(*) FROM (SELECT 1 FROM public.channel_messages m JOIN public.channel_conversations c ON c.id=m.conversation_id WHERE c.workspace_id=$1 LIMIT 10001) capped)
             +(SELECT count(*) FROM (SELECT 1 FROM public.messages m JOIN public.conversations c ON c.id=m.conversation_id JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')) LIMIT 10001) capped)
           )::int ELSE 0 END AS messages,
           CASE WHEN $4::boolean THEN (
-            (SELECT count(*) FROM public.channel_conversations c JOIN public.workspaces w ON w.id=c.workspace_id WHERE w.id=$1 AND c.status='open')
+            (SELECT count(*) FROM public.channel_conversations c WHERE c.workspace_id=$1 AND c.status='open')
             +(SELECT count(*) FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id WHERE (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner')) AND c.status='open')
           )::int ELSE 0 END AS open_conversations
       ), conversations AS (
         SELECT * FROM (
-          SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at,left(m.text_body,140) AS last_message
-          FROM public.channel_conversations cc JOIN public.workspaces w ON w.id=cc.workspace_id
-          LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
-          LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages WHERE conversation_id=cc.id ORDER BY created_at DESC LIMIT 1)m ON true
-          WHERE $4::boolean AND w.id=$1
+          SELECT top_rows.id,top_rows.customer,top_rows.status,top_rows.last_message_at,left(m.text_body,140) AS last_message
+          FROM (
+            SELECT cc.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS customer,cc.status::text AS status,cc.last_message_at
+            FROM public.channel_conversations cc
+            LEFT JOIN public.channel_contacts c ON c.id=cc.contact_id
+            WHERE $4::boolean AND cc.workspace_id=$1
+            ORDER BY cc.last_message_at DESC NULLS LAST LIMIT 10
+          ) top_rows
+          LEFT JOIN LATERAL(SELECT text_body FROM public.channel_messages WHERE conversation_id=top_rows.id::uuid ORDER BY created_at DESC LIMIT 1)m ON true
           UNION ALL
-          SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at,left(m.text_body,140) AS last_message
-          FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
-          LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)m ON true
-          WHERE $4::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
+          SELECT top_rows.id,top_rows.customer,top_rows.status,top_rows.last_message_at,left(m.text_body,140) AS last_message
+          FROM (
+            SELECT c.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'مشتری تلگرام') AS customer,c.status::text AS status,c.last_message_at
+            FROM public.conversations c JOIN public.bots b ON b.id=c.bot_id LEFT JOIN public.bot_visitors v ON v.id=c.visitor_id
+            WHERE $4::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
+            ORDER BY c.last_message_at DESC NULLS LAST LIMIT 10
+          ) top_rows
+          LEFT JOIN LATERAL(SELECT text_body FROM public.messages WHERE conversation_id=top_rows.id::uuid ORDER BY created_at DESC LIMIT 1)m ON true
         ) conversation_rows
         ORDER BY last_message_at DESC NULLS LAST LIMIT 10
       ), customers AS (
         SELECT * FROM (
-          SELECT c.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS name,c.username,c.last_seen_at,
-            (SELECT count(*)::int FROM public.channel_conversations cc WHERE cc.contact_id=c.id) AS conversations
-          FROM public.channel_contacts c JOIN public.workspaces w ON w.id=c.workspace_id WHERE $5::boolean AND w.id=$1
+          SELECT top_rows.id,top_rows.name,top_rows.username,top_rows.last_seen_at,
+            (SELECT count(*)::int FROM public.channel_conversations cc WHERE cc.contact_id=top_rows.id::uuid) AS conversations
+          FROM (
+            SELECT c.id::text AS id,COALESCE(NULLIF(c.display_name,''),c.username,'مشتری') AS name,c.username,c.last_seen_at
+            FROM public.channel_contacts c WHERE $5::boolean AND c.workspace_id=$1
+            ORDER BY c.last_seen_at DESC NULLS LAST LIMIT 10
+          ) top_rows
           UNION ALL
-          SELECT v.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'کاربر تلگرام') AS name,v.username,v.last_seen_at,
-            (SELECT count(*)::int FROM public.conversations c WHERE c.visitor_id=v.id) AS conversations
-          FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
-          WHERE $5::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
+          SELECT top_rows.id,top_rows.name,top_rows.username,top_rows.last_seen_at,
+            (SELECT count(*)::int FROM public.conversations c WHERE c.visitor_id=top_rows.id::uuid) AS conversations
+          FROM (
+            SELECT v.id::text AS id,COALESCE(NULLIF(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.username,'کاربر تلگرام') AS name,v.username,v.last_seen_at
+            FROM public.bot_visitors v JOIN public.bots b ON b.id=v.bot_id
+            WHERE $5::boolean AND (b.workspace_id=$1 OR (b.workspace_id IS NULL AND b.owner_id=$2 AND $3='owner'))
+            ORDER BY v.last_seen_at DESC NULLS LAST LIMIT 10
+          ) top_rows
         ) customer_rows
         ORDER BY last_seen_at DESC NULLS LAST LIMIT 10
       ), requests AS (
         SELECT cc.id,cc.handoff_reason,cc.handoff_requested_at,cc.last_message_at,
           COALESCE(c.display_name,'گفت‌وگوی ورودی') AS customer
-        FROM public.channel_conversations cc JOIN public.workspaces ws ON ws.id=cc.workspace_id
+        FROM public.channel_conversations cc
         JOIN public.channel_contacts c ON c.id=cc.contact_id
-        WHERE $4::boolean AND ws.id=$1 AND cc.handoff_requested_at IS NOT NULL AND cc.status='pending'
+        WHERE $4::boolean AND cc.workspace_id=$1 AND cc.handoff_requested_at IS NOT NULL AND cc.status='pending'
         ORDER BY cc.handoff_requested_at DESC LIMIT 10
       )
       SELECT
@@ -1387,6 +1403,10 @@ function normalizeBusinessData(input:unknown){
     knowledgeItems:list(value.knowledgeItems,200).map((x:any)=>({id:text(x?.id,40),title:text(x?.title,180),content:text(x?.content,5000),category:text(x?.category,60)||"faq",sourceLabel:text(x?.sourceLabel,160)||"ثبت‌شده توسط مدیر",updatedAt:text(x?.updatedAt,40)||new Date().toISOString(),enabled:x?.enabled!==false})).filter((x:any)=>x.id&&x.title&&x.content)
   };
 }
+// Panel loads resolve the workspace on nearly every API call; a 15s
+// per-isolate cache removes one logical query (BEGIN+context+SELECT+COMMIT)
+// from each. Role/permission changes take effect within 15s.
+const workspaceResolveCache=new Map<string,{at:number;value:{id:string;owner:boolean;role:string;permissions:Record<string,unknown>}}>();
 async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کاری",requestedWorkspaceId?:string,queryable:any=pool){
   // Every workspace lookup must carry the authenticated user into the RLS context,
   // including endpoints that do not otherwise call setRequestDbContext themselves.
@@ -1399,6 +1419,9 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
     selectedWorkspaceId=undefined; // stale/garbled cookie: ignore, do not brick the dashboard
     if(context)context.workspaceId=undefined;
   }
+  const resolveCacheKey=userId+":"+(selectedWorkspaceId||"");
+  const cachedResolve=workspaceResolveCache.get(resolveCacheKey);
+  if(cachedResolve&&Date.now()-cachedResolve.at<15_000)return {...cachedResolve.value,permissions:{...cachedResolve.value.permissions}};
   // An explicitly selected workspace is honored only when the user is its owner or a member.
   const member=await queryable.query(
     `WITH request_context AS MATERIALIZED (
@@ -1424,7 +1447,10 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
     const isOwner=role==="owner"||String(member.rows[0].owner_user_id)===userId;
     // Self-heal accounts provisioned before owner membership existed.
     if(isOwner&&!member.rows[0].role)await ensureOwnerMembership(queryable,String(member.rows[0].id),userId);
-    return {id:member.rows[0].id as string,owner:isOwner,role:isOwner?"owner":role,permissions:(member.rows[0].permissions||{}) as Record<string,unknown>};
+    const resolved={id:member.rows[0].id as string,owner:isOwner,role:isOwner?"owner":role,permissions:(member.rows[0].permissions||{}) as Record<string,unknown>};
+    if(workspaceResolveCache.size>500)workspaceResolveCache.clear();
+    workspaceResolveCache.set(resolveCacheKey,{at:Date.now(),value:resolved});
+    return {...resolved,permissions:{...resolved.permissions}};
   }
   if(selectedWorkspaceId&&explicitSelection)throw Object.assign(new Error("The selected workspace is not accessible to this account."),{code:"WORKSPACE_FORBIDDEN"});
   if(selectedWorkspaceId){
@@ -3078,16 +3104,6 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const session=await getSessionWithRetry(request,auth);
   if(!session?.user?.id)return json({error:"برای ادامه ابتدا وارد حساب شو."},401);
   setRequestDbContext(pool,{userId:session.user.id,isSuperAdmin:session.user.role==="super_admin"});
-  // Reject a read-only Workspace member before the heavier workspace resolver.
-  // This keeps an owner-only write denial cheap on the Free Worker CPU budget.
-  if(request.method==="PUT"){
-    const ownership=await pool.query(`SELECT
-      EXISTS(SELECT 1 FROM public.workspace_members WHERE user_id=$1) AS has_membership,
-      EXISTS(SELECT 1 FROM public.workspaces WHERE owner_user_id=$1) AS owns_workspace`,[session.user.id]);
-    if(ownership.rows[0]?.has_membership===true&&ownership.rows[0]?.owns_workspace!==true){
-      return json({error:"فقط مدیر اصلی می‌تواند اطلاعات کسب‌وکار را ویرایش کند."},403);
-    }
-  }
   const workspace=await accessibleWorkspace(pool,session.user.id,session.user.name||"فضای کاری");
   const workspaceId=workspace.id;
   if(request.method==="GET"){
@@ -3134,7 +3150,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
       ];
       businessData={...current,catalogItems:[...items,...defaults],serviceDefaultsSeeded:true};
       // A read-only GET may derive defaults for display, but only the owner may persist them.
-      if(workspace.owner)await pool.query("UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),updated_at=now() WHERE workspace_id=$2",[JSON.stringify(businessData),workspaceId]);
+      if(workspace.owner)await pool.query("UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),updated_at=now() WHERE id=$2",[JSON.stringify(businessData),row.bot_id]);
     }
     const limits=row.limits&&typeof row.limits==="object"?row.limits:{};
     const isTester=row.plan_code==="tester";
@@ -3149,7 +3165,13 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const section=typeof body.section==="string"?body.section:"";
   if(section&&!sectionKeys(section))return json({error:"بخش اطلاعات معتبر نیست."},400);
   const rawData=(section?(body.data&&typeof body.data==="object"&&!Array.isArray(body.data)?body.data:{}):(body.businessData&&typeof body.businessData==="object"&&!Array.isArray(body.businessData)?body.businessData:{})) as Record<string,unknown>;
-  const existingRow=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+  // Entitlement is only needed when the menu changed, but fetching it in
+  // parallel with the existing data hides its latency on menu/full saves
+  // instead of adding a sequential round trip after the merge.
+  const [existingRow,speculativeEntitlement]=await Promise.all([
+    pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]),
+    (!section||section==="menu")?workspaceEntitlements(pool,workspaceId):Promise.resolve(null),
+  ]);
   const existingRaw=existingRow.rows[0]?.business_data||{};
   const existingNormalized=normalizeBusinessData(existingRaw);
   if(body.baseVersion!==undefined&&Number(body.baseVersion)!==businessDataVersion(existingRaw)){
@@ -3168,7 +3190,7 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const menuChanged=JSON.stringify(previousMenus)!==JSON.stringify(data.menuItems);
   if(menuChanged){
     const menuTreeError=validateBusinessMenuTree(data.menuItems);if(menuTreeError)return json({error:menuTreeError},400);
-    const entitlement=await workspaceEntitlements(pool,workspaceId);
+    const entitlement=speculativeEntitlement;
     const removalOnly=data.menuItems.length<=previousMenus.length&&data.menuItems.every((item:any)=>previousMenus.some((previous:any)=>previous.id&&previous.id===item.id&&JSON.stringify(previous)===JSON.stringify(item)));
     if(!entitlement||!hasWorkspaceFeature(entitlement,"menuBuilder")){
       if(!removalOnly)return json({error:"ویرایش منو در پلن فعلی فعال نیست؛ برای افزودن یا تغییر منو پلن را ارتقا بده."},403);
@@ -3182,9 +3204,19 @@ async function businessDataApi(request:Request,auth:ReturnType<typeof createAuth
   const imageTooLarge=(value:any)=>typeof value==="string"&&value.startsWith("data:image/")&&((value.split(",")[1]?.length||0)*3/4)>102400;
   if((data.catalogItems||[]).some((item:any)=>imageTooLarge(item.image))||(data.catalogCategories||[]).some((category:any)=>imageTooLarge(category.image))||imageTooLarge(data.botBanner))return json({error:"حجم هر تصویر نباید بیشتر از ۱۰۰ کیلوبایت باشد."},413);
   if(serialized.length>24_000_000)return json({error:"حجم کل اطلاعات بیش از حد مجاز است؛ تعداد تصاویر را کمتر کن."},413);
+  // Update only the latest bot row (every reader uses ORDER BY updated_at
+  // DESC LIMIT 1) instead of rewriting the full JSONB config on every bot
+  // in the workspace, and guard the version atomically so a concurrent
+  // save cannot be silently overwritten between read and write.
   const saved=await pool.query(`UPDATE public.bots SET config=COALESCE(config,'{}'::jsonb)||jsonb_build_object('businessData',$1::jsonb),workspace_id=$2,updated_at=now()
-    WHERE workspace_id=$2 RETURNING id`,[serialized,workspaceId]);
-  if(!saved.rowCount)return json({error:"ابتدا از بخش «دستیار من» یک دستیار بساز."},404);
+    WHERE id=(SELECT id FROM public.bots WHERE workspace_id=$2 ORDER BY updated_at DESC LIMIT 1)
+      AND COALESCE(NULLIF(config->'businessData'->>'_version','')::bigint,0)=$3
+    RETURNING id`,[serialized,workspaceId,businessDataVersion(existingRaw)]);
+  if(!saved.rowCount){
+    const stillThere=await pool.query("SELECT config->'businessData' AS business_data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[workspaceId]);
+    if(!stillThere.rowCount)return json({error:"ابتدا از بخش «دستیار من» یک دستیار بساز."},404);
+    return json({error:"اطلاعات در جای دیگری تغییر کرده است؛ صفحه را تازه کن و دوباره ذخیره کن.",code:"VERSION_CONFLICT",version:businessDataVersion(stillThere.rows[0]?.business_data)},409);
+  }
   return json({success:true,section:section||"all",version:data._version,message:"اطلاعات کسب‌وکار ذخیره شد و به هوش مصنوعی متصل شد."});
 }
 async function getWorkspaceBusinessData(pool:Pool,workspaceId:string,appUrl="",entitlement:WorkspaceEntitlement|null){
