@@ -816,21 +816,24 @@ test("Declutter nav search, global button lock, themed pickers, compact calendar
     assert.ok(picker.includes(cls), cls);
   }
   const time = readFileSync(new URL("../src/components/TimePicker.tsx", import.meta.url), "utf8");
-  assert.ok(time.includes("hira-time-popover") && time.includes("is-selected"), "time picker component");
+  assert.ok(time.includes("hira-picker-backdrop") && time.includes("hira-wheel") && time.includes("انصراف") && time.includes("تأیید"), "centered modal wheel time picker");
   for (const name of ["App","BusinessToolsPanel","CRMPanel","CRMReminderSettingsPanel"]) {
     const src = readFileSync(new URL("../src/"+name+".tsx", import.meta.url), "utf8");
     assert.ok(!src.includes('type="time"'), name+" no native time input");
     assert.ok(src.includes("<TimePicker"), name+" uses TimePicker");
   }
 
-  // Compact month/week overview: status dots, click to day, no long timeline.
+  // Week-only calendar: default one week, prev/next week, clear status text.
   const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
-  assert.ok(panel.includes('useState<"month"|"week"|"day">("month")'), "month default");
-  assert.ok(panel.includes("business-calendar-overview"), "compact overview");
+  assert.ok(panel.includes('useState<"week"|"day">("week")'), "week default, no month");
+  assert.ok(!panel.includes('setCalendarView("month")') && !panel.includes("length:42"), "no month grid");
+  assert.ok(panel.includes("هفته قبل") && panel.includes("هفته بعد"), "prev/next week buttons");
+  assert.ok(panel.includes("business-calendar-overview"), "week overview");
   assert.ok(panel.includes("business-calendar-legend"), "status legend");
-  assert.ok(panel.includes("business-calendar-dots"), "status dots");
+  assert.ok(panel.includes("بدون نوبت") && panel.includes("بررسی بیعانه"), "clear status text");
   assert.ok(panel.includes('setCalendarView("day")'), "click day opens detail");
-  assert.ok(css.includes(".business-calendar-overview.is-month .business-calendar-cell"), "compact month cells");
+  assert.ok(panel.includes("business-calendar-agenda") && panel.includes("business-calendar-agenda-bar"), "week strip plus agenda with colored bars");
+  assert.ok(css.includes(".business-calendar-overview.is-week{grid-template-columns:repeat(7"), "seven-day strip");
 
   // Wizard exit without save, clear tick, request filter/list/popup, compact calendar.
   const wizardAppSrc = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
