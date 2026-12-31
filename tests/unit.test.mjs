@@ -380,7 +380,7 @@ test("deposit review notify: definer target lookup, panel surfaces failure", () 
 
 test("panel action buttons show loading and prevent double click",()=>{
  const btn=readFileSync("src/components/AsyncButton.tsx","utf8");
- assert.match(btn,/useBusyActions/);assert.match(btn,/busyRef\.current\[key\]/);assert.match(btn,/btn-spinner/);assert.match(btn,/disabled=\{disabled\|\|busy\}/);
+ assert.match(btn,/useBusyActions/);assert.match(btn,/busyRef\.current\[key\]/);assert.match(btn,/btn-spinner/);assert.match(btn,/disabled=\{disabled\|\|locked\}/);
  const panel=readFileSync("src/BusinessToolsPanel.tsx","utf8");
  assert.match(panel,/runBusy\("reservation:"/);assert.match(panel,/AsyncButton/);
  const admin=readFileSync("src/SuperAdminPanel.tsx","utf8");assert.match(admin,/AsyncButton busy=\{busy===s\.id\+"cancel"\}/);
@@ -771,4 +771,64 @@ test("Design system v2 components calendar wizard, bottom nav untouched", () => 
   for (const c of ["StatCard","SectionCard","CheckChip","Segmented"]) assert.ok(ui.includes("function "+c), c);
   assert.ok(panel.includes("<StatCard"), "calendar uses StatCard component");
 
+});
+
+test("Declutter nav search, global button lock, themed pickers, compact calendar", () => {
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  // Clearer groups + search with keywords in sidebar and mobile more sheet.
+  for (const label of ["امروز و مشتری‌ها","کسب‌وکار و ربات","حساب و اشتراک"]) assert.ok(app.includes(label), label);
+  assert.ok(app.includes("portal-nav-search"), "nav search");
+  assert.ok(app.includes("navMatches"), "nav matcher");
+  assert.ok(app.includes("keywords:"), "nav keywords");
+  assert.ok(app.includes("portal-mobile-more-group"), "mobile more grouped");
+  // Bottom nav bar itself untouched: plain buttons, Circle CTA markup intact.
+  assert.ok(app.includes('className={"portal-mobile-bottom-nav "'), "bottom nav bar intact");
+  assert.ok(app.includes("portal-mobile-nav-center"), "bottom nav center intact");
+  // Dashboard declutter: duplicate stats strip removed.
+  assert.ok(!app.includes('className="portal-stats"'), "duplicate stats removed");
+  const setup = readFileSync(new URL("../src/SetupGuide.tsx", import.meta.url), "utf8");
+  assert.ok(setup.includes("if(!hasDraft&&!next)return null"), "setup guide hides when complete");
+
+  // Every button locks: AsyncButton self-locks, async handlers return work.
+  const btn = readFileSync(new URL("../src/components/AsyncButton.tsx", import.meta.url), "utf8");
+  assert.ok(btn.includes("lockedRef"), "sync click lock");
+  assert.ok(btn.includes("MIN_LOCK_MS"), "minimum lock");
+  assert.ok(btn.includes("allowRepeat"), "repeat opt-out");
+  const srcFiles = ["App","BusinessToolsPanel","InboxPanel","CRMPanel","OrdersPanel","IntegrationsPanel","SuperAdminPanel","AuthGate","PublicStorefrontPage"];
+  for (const name of srcFiles) {
+    const src = readFileSync(new URL("../src/"+name+".tsx", import.meta.url), "utf8");
+    const plain = (src.match(/<button[\s>]/g)||[]).length;
+    if (name === "App") assert.ok(plain <= 3, "App plain buttons only bottom nav + preview fab: "+plain);
+    else assert.equal(plain, 0, name+" all buttons AsyncButton");
+    assert.ok(!src.includes("onClick={()=>void "), name+" async handlers return promise to lock");
+  }
+
+  // Checkbox selected state unmistakable + industry-themed components.
+  const css = readFileSync(new URL("../src/modern-ui.css", import.meta.url), "utf8");
+  assert.ok(css.includes('label:has(>input[type="checkbox"]:checked)'), "checked label themed");
+  assert.ok(css.includes(".hira-check-chip.is-checked .hira-check-mark"), "chip check mark filled");
+  assert.ok(css.includes(".business-subnav button.active"), "segmented accent");
+  assert.ok(!css.includes("portal-mobile-bottom-nav") && !css.includes("portal-mobile-nav"), "bottom nav untouched in css");
+
+  // Professional calendar/time components, no native time inputs.
+  const picker = readFileSync(new URL("../src/components/JalaliDatePicker.tsx", import.meta.url), "utf8");
+  for (const cls of ["hira-jalali-head","hira-jalali-quick","hira-jalali-days","hira-jalali-footer","is-selected","is-today"]) {
+    assert.ok(picker.includes(cls), cls);
+  }
+  const time = readFileSync(new URL("../src/components/TimePicker.tsx", import.meta.url), "utf8");
+  assert.ok(time.includes("hira-time-popover") && time.includes("is-selected"), "time picker component");
+  for (const name of ["App","BusinessToolsPanel","CRMPanel","CRMReminderSettingsPanel"]) {
+    const src = readFileSync(new URL("../src/"+name+".tsx", import.meta.url), "utf8");
+    assert.ok(!src.includes('type="time"'), name+" no native time input");
+    assert.ok(src.includes("<TimePicker"), name+" uses TimePicker");
+  }
+
+  // Compact month/week overview: status dots, click to day, no long timeline.
+  const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
+  assert.ok(panel.includes('useState<"month"|"week"|"day">("month")'), "month default");
+  assert.ok(panel.includes("business-calendar-overview"), "compact overview");
+  assert.ok(panel.includes("business-calendar-legend"), "status legend");
+  assert.ok(panel.includes("business-calendar-dots"), "status dots");
+  assert.ok(panel.includes('setCalendarView("day")'), "click day opens detail");
+  assert.ok(css.includes(".business-calendar-overview.is-month .business-calendar-cell"), "compact month cells");
 });
