@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import AsyncButton from "./components/AsyncButton";
 import type { FormEvent } from "react";
 import { authClient } from "./lib/auth-client";
 import { Bot, LogIn, ShieldCheck, UserPlus, Sparkles, Eye, EyeOff } from "lucide-react";
@@ -125,10 +126,10 @@ export default function AuthGate(){
   <p className="auth-subtitle">کد شش‌رقمی را که به <span dir="ltr">{verifyEmail}</span> فرستادیم وارد کن تا حسابت فعال شود.</p>
   <label htmlFor="email-code">کد تأیید</label><input id="email-code" dir="ltr" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(normalizeCodeInput(e.target.value))} placeholder="------" required autoFocus style={{textAlign:"center",letterSpacing:"8px",fontSize:"20px"}}/>
   {codeError&&<div className="auth-error" role="alert">{codeError}</div>}{codeSuccess&&<div className="auth-success" role="status">{codeSuccess}</div>}
-  <button className="auth-submit" disabled={codeBusy||code.length!==6}><ShieldCheck size={17}/>{codeBusy?"در حال بررسی…":"تأیید ایمیل"}</button>
+  <AsyncButton className="auth-submit" disabled={codeBusy||code.length!==6}><ShieldCheck size={17}/>{codeBusy?"در حال بررسی…":"تأیید ایمیل"}</AsyncButton>
   <div className="auth-secure"><ShieldCheck size={16}/>کد تا ۱۰ دقیقه معتبر است</div>
-  <button type="button" className="auth-mode-toggle" onClick={resendCode} disabled={resendBusy||resendIn>0}>{resendBusy?"در حال ارسال…":resendIn>0?`ارسال دوبارهٔ کد تا ${resendIn.toLocaleString("fa-IR")} ثانیهٔ دیگر`:"کد را نگرفتی؟ ارسال دوباره"}</button>
-  <button type="button" className="auth-mode-toggle" onClick={leaveVerification}>{user?"خروج از حساب":"بازگشت به ورود"}</button>
+  <AsyncButton type="button" className="auth-mode-toggle" onClick={resendCode} disabled={resendBusy||resendIn>0}>{resendBusy?"در حال ارسال…":resendIn>0?`ارسال دوبارهٔ کد تا ${resendIn.toLocaleString("fa-IR")} ثانیهٔ دیگر`:"کد را نگرفتی؟ ارسال دوباره"}</AsyncButton>
+  <AsyncButton type="button" className="auth-mode-toggle" onClick={leaveVerification}>{user?"خروج از حساب":"بازگشت به ورود"}</AsyncButton>
  </form></div>;
  if(!user&&window.location.pathname==="/")return <Suspense fallback={null}><LandingPage/></Suspense>;
  if(!user)return <div className="auth-screen auth-screen-animated" dir="rtl"><form className="auth-card auth-card-vivid auth-card-enter" onSubmit={submit}>
@@ -138,11 +139,11 @@ export default function AuthGate(){
   <p className="auth-subtitle">{mode==="signup"?"حساب بساز و بدون پرداخت، سه روز امکانات آزمایشی را امتحان کن.":"برای ورود، اطلاعات حساب خودت را وارد کن."}</p>
   {mode==="signup"&&<><label htmlFor="signup-name">نام و نام خانوادگی</label><input id="signup-name" autoComplete="name" value={name} onChange={e=>setName(e.target.value)} placeholder="مثلاً علی رضایی" required maxLength={80}/></>}
   <label htmlFor="login-email">ایمیل</label><input id="login-email" type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required/>
-  <label htmlFor="login-password">رمز عبور</label><div className="auth-password-wrap"><input id="login-password" type={showPassword?"text":"password"} autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} minLength={8} maxLength={72} placeholder={mode==="signup"?"حداقل ۸ نویسه":"رمز عبور"} required/><button type="button" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?"پنهان کردن رمز":"نمایش رمز"}>{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button></div>
+  <label htmlFor="login-password">رمز عبور</label><div className="auth-password-wrap"><input id="login-password" type={showPassword?"text":"password"} autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} minLength={8} maxLength={72} placeholder={mode==="signup"?"حداقل ۸ نویسه":"رمز عبور"} required/><AsyncButton type="button" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?"پنهان کردن رمز":"نمایش رمز"}>{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</AsyncButton></div>
   {error&&<div className="auth-error" role="alert">{error}</div>}{success&&<div className="auth-success" role="status">{success}</div>}
-  <button className="auth-submit" disabled={busy}>{mode==="signup"?<UserPlus size={17}/>:<LogIn size={17}/>}{busy?"لطفاً صبر کن…":mode==="signup"?"ساخت حساب رایگان":"ورود به پنل"}</button>
+  <AsyncButton className="auth-submit" disabled={busy}>{mode==="signup"?<UserPlus size={17}/>:<LogIn size={17}/>}{busy?"لطفاً صبر کن…":mode==="signup"?"ساخت حساب رایگان":"ورود به پنل"}</AsyncButton>
   <div className="auth-secure"><ShieldCheck size={16}/>{mode==="signup"?"سه روز رایگان · بدون نیاز به کارت بانکی":"ورود امن به فضای کاری"}</div>
-  <button type="button" className="auth-mode-toggle" onClick={()=>{setMode(mode==="signup"?"login":"signup");setError("");setSuccess("")}}>{mode==="signup"?"قبلاً حساب ساختی؟ ورود":"حساب نداری؟ ثبت‌نام رایگان"}</button>
+  <AsyncButton type="button" className="auth-mode-toggle" onClick={()=>{setMode(mode==="signup"?"login":"signup");setError("");setSuccess("")}}>{mode==="signup"?"قبلاً حساب ساختی؟ ورود":"حساب نداری؟ ثبت‌نام رایگان"}</AsyncButton>
  </form></div>;
  if(busy||(roleLoading&&!databaseRole&&!user.role))return themedLoading;
  if((databaseRole??user.role)==="super_admin")return <Suspense fallback={null}><SuperAdminPanel user={{...user,role:"super_admin"}} onSignOut={signOut}/></Suspense>;
