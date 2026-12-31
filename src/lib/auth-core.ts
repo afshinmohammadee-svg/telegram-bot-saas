@@ -77,7 +77,7 @@ export function createAuth(options: {
       disableSignUp: false,
       autoSignIn: true,
       requireEmailVerification: false,
-      minPasswordLength: 12,
+      minPasswordLength: 8,
       maxPasswordLength: 72,
     },
     databaseHooks: {
