@@ -41,7 +41,10 @@ interface Env {
   NEON_S3_BUCKET?: string;
   NEON_S3_ACCESS_KEY_ID?: string;
   NEON_S3_SECRET_ACCESS_KEY?: string;
-  // Email verification codes (Resend preferred, Brevo fallback).
+  // Email verification codes (Gmail preferred, Resend/Brevo fallback).
+  GMAIL_CLIENT_ID?: string;
+  GMAIL_CLIENT_SECRET?: string;
+  GMAIL_REFRESH_TOKEN?: string;
   RESEND_API_KEY?: string;
   BREVO_API_KEY?: string;
   EMAIL_FROM?: string;
@@ -363,7 +366,7 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
 // ---- Email verification by 6-digit code (not link) ----
 async function issueAndSendEmailCode(env:Env,pool:Pool,user:{id:string;email:string;name?:string}){
   if(!resolveEmailProvider(env)){
-    console.error("Email verification code NOT sent: no email provider configured (set RESEND_API_KEY or BREVO_API_KEY plus EMAIL_FROM)");
+    console.error("Email verification code NOT sent: no email provider configured (set GMAIL_CLIENT_ID/GMAIL_CLIENT_SECRET/GMAIL_REFRESH_TOKEN, RESEND_API_KEY or BREVO_API_KEY plus EMAIL_FROM)");
     return {sent:false,reason:"not_configured" as const,retryAfterSeconds:0};
   }
   const code=generateEmailCode();

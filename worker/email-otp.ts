@@ -1,6 +1,6 @@
 // Email verification one-time codes (6 digits) for panel accounts.
 //
-// Pure/testable helpers plus a thin provider abstraction over the Resend and
+// Pure/testable helpers plus a thin provider abstraction over the Gmail, Resend and
 // Brevo HTTP APIs. The worker endpoints (worker/index.ts) own session handling
 // and persistence (db/migrations/0054_email_verification_codes.sql); this
 // module only generates/hashes codes and delivers them by email.
@@ -26,6 +26,10 @@ export const EMAIL_CODE_MAX_ATTEMPTS = 5;
 export const EMAIL_CODE_RESEND_COOLDOWN_SECONDS = 60;
 
 export interface EmailOtpEnv {
+  /** Gmail API OAuth (preferred; sends from the owner's own Gmail). */
+  GMAIL_CLIENT_ID?: string;
+  GMAIL_CLIENT_SECRET?: string;
+  GMAIL_REFRESH_TOKEN?: string;
   RESEND_API_KEY?: string;
   BREVO_API_KEY?: string;
   /** Sender address, bare ("no-reply@example.com") or "Name <addr>". */
@@ -34,7 +38,7 @@ export interface EmailOtpEnv {
   EMAIL_FROM_NAME?: string;
 }
 
-export type EmailProvider = "resend" | "brevo";
+export type EmailProvider = "gmail" | "resend" | "brevo";
 
 export type SendEmailCodeResult =
   | { ok: true; provider: EmailProvider; id?: string }
@@ -179,11 +183,12 @@ export function parseEmailFrom(from: string): { name?: string; email: string } {
 
 /**
  * Which provider would send, or null when email is not configured.
- * Resend wins when both are configured. A provider API key without
- * EMAIL_FROM counts as not configured (there is no valid sender).
+ * Gmail wins when fully configured, then Resend, then Brevo. Credentials
+ * without EMAIL_FROM count as not configured (there is no valid sender).
  */
 export function resolveEmailProvider(env: EmailOtpEnv): EmailProvider | null {
   if (!env.EMAIL_FROM?.trim()) return null;
+  if (env.GMAIL_CLIENT_ID?.trim() && env.GMAIL_CLIENT_SECRET?.trim() && env.GMAIL_REFRESH_TOKEN?.trim()) return "gmail";
   if (env.RESEND_API_KEY?.trim()) return "resend";
   if (env.BREVO_API_KEY?.trim()) return "brevo";
   return null;
@@ -191,8 +196,111 @@ export function resolveEmailProvider(env: EmailOtpEnv): EmailProvider | null {
 
 type FetchFn = typeof fetch;
 
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** RFC 2047 encoded-word for non-ASCII header values (Persian subject/name). */
+function encodeHeader(value: string): string {
+  if (/^[\x20-\x7e]*$/.test(value)) return value;
+  return `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(value)))}?=`;
+}
+
+/** Build the base64url RFC 822 message the Gmail API `raw` field expects. */
+export function buildGmailRawMessage(fromName: string, fromEmail: string, to: string, message: EmailCodeMessage): string {
+  const boundary = "hira-email-otp-boundary";
+  const lines = [
+    `From: ${encodeHeader(fromName)} <${fromEmail}>`,
+    `To: ${to}`,
+    `Subject: ${encodeHeader(message.subject)}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    btoa(String.fromCharCode(...new TextEncoder().encode(message.text))),
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    btoa(String.fromCharCode(...new TextEncoder().encode(message.html))),
+    `--${boundary}--`,
+    "",
+  ];
+  return base64UrlEncode(new TextEncoder().encode(lines.join("\r\n")));
+}
+
+async function sendViaGmail(
+  env: EmailOtpEnv,
+  fromName: string,
+  fromEmail: string,
+  to: string,
+  message: EmailCodeMessage,
+  fetchFn: FetchFn,
+): Promise<SendEmailCodeResult> {
+  let tokenResponse: Response;
+  try {
+    tokenResponse = await fetchFn("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: env.GMAIL_CLIENT_ID as string,
+        client_secret: env.GMAIL_CLIENT_SECRET as string,
+        refresh_token: env.GMAIL_REFRESH_TOKEN as string,
+        grant_type: "refresh_token",
+      }).toString(),
+    });
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    console.error(`[email-otp] gmail token request failed (network): ${detail}`);
+    return { ok: false, reason: "network_error", provider: "gmail", message: detail };
+  }
+  const tokenBody = await tokenResponse.text().catch(() => "");
+  let accessToken: string | undefined;
+  try {
+    const parsed = JSON.parse(tokenBody) as { access_token?: unknown };
+    if (typeof parsed.access_token === "string") accessToken = parsed.access_token;
+  } catch { /* handled below */ }
+  if (!tokenResponse.ok || !accessToken) {
+    console.error(`[email-otp] gmail token exchange rejected: HTTP ${tokenResponse.status} ${tokenBody.slice(0, 300)}`);
+    return { ok: false, reason: "provider_error", provider: "gmail", status: tokenResponse.status, message: `gmail token HTTP ${tokenResponse.status}` };
+  }
+
+  let response: Response;
+  try {
+    response = await fetchFn("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ raw: buildGmailRawMessage(fromName, fromEmail, to, message) }),
+    });
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    console.error(`[email-otp] gmail send request failed (network): ${detail}`);
+    return { ok: false, reason: "network_error", provider: "gmail", message: detail };
+  }
+  const bodyText = await response.text().catch(() => "");
+  if (!response.ok) {
+    console.error(`[email-otp] gmail rejected the verification email: HTTP ${response.status} ${bodyText.slice(0, 300)}`);
+    return { ok: false, reason: "provider_error", provider: "gmail", status: response.status, message: `gmail HTTP ${response.status}` };
+  }
+  let id: string | undefined;
+  try {
+    const parsed = JSON.parse(bodyText) as { id?: unknown };
+    if (typeof parsed.id === "string") id = parsed.id;
+  } catch { /* 2xx still means accepted */ }
+  return { ok: true, provider: "gmail", id };
+}
+
 /**
- * Send `code` to `to` via Resend (RESEND_API_KEY + EMAIL_FROM) or Brevo
+ * Send `code` to `to` via Gmail (GMAIL_CLIENT_ID/SECRET/REFRESH_TOKEN +
+ * EMAIL_FROM), Resend (RESEND_API_KEY + EMAIL_FROM) or Brevo
  * (BREVO_API_KEY + EMAIL_FROM[/EMAIL_FROM_NAME]). Never fakes success:
  * unconfigured or failing providers return ok:false and log the cause
  * (without the code or any secret) via console.error.
@@ -208,10 +316,10 @@ export async function sendEmailCode(
   if (!provider) {
     const missing = !env.EMAIL_FROM?.trim()
       ? "EMAIL_FROM is not set"
-      : "neither RESEND_API_KEY nor BREVO_API_KEY is set";
+      : "neither Gmail OAuth (GMAIL_CLIENT_ID/GMAIL_CLIENT_SECRET/GMAIL_REFRESH_TOKEN), RESEND_API_KEY nor BREVO_API_KEY is set";
     console.error(
       `[email-otp] cannot send verification code: email provider not configured (${missing}). ` +
-        "Set RESEND_API_KEY or BREVO_API_KEY plus EMAIL_FROM in the worker environment.",
+        "Set Gmail OAuth, RESEND_API_KEY or BREVO_API_KEY plus EMAIL_FROM in the worker environment.",
     );
     return { ok: false, reason: "not_configured", message: `Email provider not configured: ${missing}` };
   }
@@ -219,6 +327,8 @@ export async function sendEmailCode(
   const message = buildEmailCodeMessage(code, name);
   const from = parseEmailFrom(env.EMAIL_FROM as string);
   const fromName = env.EMAIL_FROM_NAME?.trim() || from.name || DEFAULT_FROM_NAME;
+
+  if (provider === "gmail") return sendViaGmail(env, fromName, from.email, to, message, fetchFn);
 
   let url: string;
   let init: RequestInit;
