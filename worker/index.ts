@@ -7,7 +7,7 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted } from "./bot-booking";
 import { generateEmailCode, hashEmailCode, isValidEmailCodeFormat, sendEmailCode, resolveEmailProvider } from "./email-otp";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
@@ -1955,7 +1955,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       }else if(channel==="rubika"){
         if(!credential.token)throw new Error("توکن اتصال روبیکا پیدا نشد.");
         response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{
-          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(conversation.external_conversation_id),text:textBody})
+          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(conversation.external_conversation_id),text:textBody,chat_keypad_type:"None"})
         });
         data=await response.json() as any;
         providerMessageId=String(data.data?.message_id||data.message_id||"");
@@ -5052,7 +5052,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(!message.chat.id||!message.from.id||(typeof message.text!=="string"&&!message.contact&&!message.attachment))return json({ok:true});
   const baseEventId=String(ru.update_id??update.update_id??message.callbackQueryId??(isButtonEvent?String(message.message_id)+":"+buttonId:message.message_id)??(String(message.chat.id)+":"+String(message.date)+":"+String(message.text)));
   const payloadHash=await sha256(JSON.stringify(update));
-  const eventId=message.contact?baseEventId+":contact:"+payloadHash.slice(0,16):baseEventId;
+  const eventId=message.contact?baseEventId+":contact:"+(await sha256(message.contact.phone||"invalid")).slice(0,16):baseEventId;
   const claim=await claimChannelWebhookEvent(pool,accountId,eventId,payloadHash);
   if(!claim.id)return claim.retry?json({error:"پردازش رویداد قبلی هنوز کامل نشده است."},503):json({ok:true});
   activeEventId=claim.id;
@@ -5093,9 +5093,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
       SELECT $1,$9,contact.id,$10,'open',now() FROM contact
       ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND (channel_conversations.last_operator_activity_at IS NULL OR channel_conversations.last_operator_activity_at<=channel_conversations.handoff_requested_at) THEN channel_conversations.status WHEN channel_conversations.ai_paused AND NOT (channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at) THEN channel_conversations.status ELSE 'open' END,ai_paused=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN false ELSE channel_conversations.ai_paused END,handoff_requested_at=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN NULL ELSE channel_conversations.handoff_requested_at END,handoff_reason=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN NULL ELSE channel_conversations.handoff_reason END,updated_at=now()
-      RETURNING id,metadata->'interactiveButtons' AS buttons
+      RETURNING id,metadata->'interactiveButtons' AS buttons,metadata->>'rubikaKeypadSig' AS keypad_sig
     )
-    SELECT id,buttons FROM conversation`,[
+    SELECT id,buttons,keypad_sig FROM conversation`,[
       workspaceId,channel,String(from.id),from.username||null,
       [from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||(channel==="bale"?"کاربر بله":channel==="rubika"?"کاربر روبیکا":"کاربر تلگرام"),
       from.first_name||null,from.last_name||null,from.language_code||null,accountId,String(message.chat.id)
@@ -5107,7 +5107,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(typeof selectedLabel!=="string"){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
     message.text=selectedLabel;
   }
-  const inboundMessageId=message.contact?String(message.callbackQueryId||message.message_id||"contact")+":contact:"+payloadHash.slice(0,16):String(message.callbackQueryId||message.message_id);
+  const inboundMessageId=message.contact?String(message.callbackQueryId||message.message_id||"contact")+":contact:"+(await sha256(message.contact.phone||"invalid")).slice(0,16):String(message.callbackQueryId||message.message_id);
   const storedMessage=await pool.query(`WITH inserted AS (
     INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
     VALUES($1,$2,'inbound','customer',$3,to_timestamp($4),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING conversation_id
@@ -5257,31 +5257,38 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const previousButtons=conversation.rows[0]?.buttons||{};
   const mergedButtons={...previousButtons,...buttonMap};
   const retainedButtons=Object.fromEntries(Object.entries(mergedButtons).slice(-120));
-  await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
   const inlineRows=(labels:string[])=>Array.from({length:Math.ceil(labels.length/2)},(_,i)=>labels.slice(i*2,i*2+2).map((label:string)=>({text:label,callback_data:buttonIds[label]})));
   const inlineKeyboard={inline_keyboard:inlineRows(replyLabels)};
   const rubikaInlineKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:buttonIds[label],type:"Simple",button_text:label}))}))};
   // All navigation and flow options use the regular reply keyboard.
   // The only inline buttons are attached separately to each catalog product photo below.
   const useInlineKeyboard=false;
-  const keyboardRows=Array.isArray((catalogReply as any)?.keyboardRows)?(catalogReply as any).keyboardRows: Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>replyLabels.slice(i*2,i*2+2));
+  // Compact rows: بله/خیر/منوی اصلی share one row; 1-2 row keypads render
+  // as giant buttons filling half the Rubika screen.
+  const keyboardRows=Array.isArray((catalogReply as any)?.keyboardRows)?(catalogReply as any).keyboardRows: compactKeypadRows(replyLabels);
   const regularKeyboard=keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label})));
   const showContactButton=!isGroupConversation&&(activeReply?.requestContact===true||(isMainMenuCommand&&!(await loadVerifiedPhone(pool,conversationId))));
   if((channel==="telegram"||channel==="bale")&&showContactButton)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
-  const rubikaRegularKeypad={rows:[...keyboardRows.map((row:string[],i:number)=>({buttons:row.map((label:string,j:number)=>({id:"home_"+i+"_"+j,type:"Simple",button_text:label}))})),...(showContactButton?[{buttons:[{id:"ask_phone",type:"AskMyPhoneNumber",button_text:"📱 ارسال شماره موبایل"}]}]:[])]};
+  const rubikaKeyboard:{text:string;request_contact?:boolean}[][]=[...keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label}))),...(showContactButton?[[{text:"📱 ارسال شماره موبایل",request_contact:true}]]:[])];
+  const rubikaSig=rubikaKeypadSignature(rubikaKeyboard);
+  const rubikaKeypadType=rubikaKeypadDecision(accountId,String(message.chat.id),rubikaSig,conversation.rows[0]?.keypad_sig||null);
+  await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),'{rubikaKeypadSig}',$3::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons),JSON.stringify(channel==="rubika"?rubikaSig:(conversation.rows[0]?.keypad_sig||""))]);
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
+    const replyLinkUrl=resolvedMenuAction?.linkUrl||(activeReply as any)?.linkUrl,replyLinkLabel=resolvedMenuAction?.linkLabel||(activeReply as any)?.linkLabel;
+    const rubikaInlineLink=channel==="rubika"&&(replyLinkUrl||(isMainMenuCommand&&visitorStorefrontUrl))
+      ?{label:String(replyLinkLabel||"🛍️ مشاهده فروشگاه و ثبت سفارش"),url:String(replyLinkUrl||visitorStorefrontUrl)}:null;
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
     const sendBody=channel==="rubika"
-      ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad})
+      ?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:rubikaKeypadType,...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaKeyboard)}:{}),...(rubikaInlineLink?{inline_keypad:{rows:[{buttons:[{id:"menu_link",type:"Link",button_text:rubikaInlineLink.label,button_link:rubikaInlineLink.url}]}]}}:{})}
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     let sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     let rawSent=await sent.json() as any;
     let sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
     if(!sentData.ok){
       console.error("Channel sendMessage failed, retrying plain text",{channel,description:sentData.description||"unknown"});
-      sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:channel==="rubika"?String(message.chat.id):message.chat.id,text:formattedAnswer})});
+      sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(channel==="rubika"?{chat_id:String(message.chat.id),text:formattedAnswer+(rubikaInlineLink?"\n"+rubikaInlineLink.url:""),chat_keypad_type:"None"}:{chat_id:message.chat.id,text:formattedAnswer})});
       rawSent=await sent.json() as any;
       sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
     }
@@ -5289,27 +5296,19 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       const callbackBase=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
       await fetch(callbackBase+credential.token+"/answerCallbackQuery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callback_query_id:message.callbackQueryId})}).catch(()=>undefined);
     }
-    const replyLinkUrl=resolvedMenuAction?.linkUrl||(activeReply as any)?.linkUrl,replyLinkLabel=resolvedMenuAction?.linkLabel||(activeReply as any)?.linkLabel;
-    if(sentData.ok&&sentData.result&&replyLinkUrl){
+    if(channel==="rubika"&&sentData.ok)rubikaKeypadCommitted(accountId,String(message.chat.id),rubikaSig);
+    if(sentData.ok&&sentData.result&&replyLinkUrl&&channel!=="rubika"){
       try{
         const linkLabel=String(replyLinkLabel||"🔗 باز کردن لینک"),linkUrl=String(replyLinkUrl);
-        if(channel==="rubika"){
-          await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),text:linkLabel,inline_keypad:{rows:[{buttons:[{id:"menu_link",type:"Link",button_text:linkLabel,button_link:linkUrl}]}]}})});
-        }else{
           const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
           await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:linkLabel,reply_markup:{inline_keyboard:[[{text:linkLabel,url:linkUrl}]]}})});
-        }
       }catch(error){console.error("Menu link button delivery failed",{channel,error:error instanceof Error?error.message:String(error)});}
     }
-    if(sentData.ok&&sentData.result&&isMainMenuCommand&&visitorStorefrontUrl){
+    if(sentData.ok&&sentData.result&&isMainMenuCommand&&visitorStorefrontUrl&&channel!=="rubika"){
       try{
         const storeButtonText="🛍️ مشاهده فروشگاه و ثبت سفارش",storeUrl=visitorStorefrontUrl.toString();
-        if(channel==="rubika"){
-          await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),text:"برای انتخاب محصولات و ثبت سفارش، فروشگاه را باز کن:",inline_keypad:{rows:[{buttons:[{id:"store_link",type:"Link",button_text:storeButtonText,button_link:storeUrl}]}]}})});
-        }else{
           const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
           await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:"برای انتخاب محصولات و ثبت سفارش، فروشگاه را باز کن:",reply_markup:{inline_keyboard:[[{text:storeButtonText,url:storeUrl}]]}})});
-        }
       }catch(error){console.error("Storefront URL button delivery failed",{channel,error:error instanceof Error?error.message:String(error)});}
     }
     if(sentData.ok&&sentData.result){
@@ -5338,7 +5337,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             const uploadData=await uploaded.json() as any;
             const fileId=uploadData.file_id??uploadData.data?.file_id;
             if(!uploaded.ok||!fileId)throw new Error("بارگذاری بنر در روبیکا ناموفق بود");
-            const sentBanner=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption})});
+            const sentBanner=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption,chat_keypad_type:"None"})});
             const bannerResult=await sentBanner.json() as any;
             if(!sentBanner.ok||bannerResult.status!=="OK")throw new Error(bannerResult.status_det||"ارسال بنر روبیکا ناموفق بود");
           }else{
@@ -5372,7 +5371,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             if(!uploaded.ok||!fileId)throw new Error("بارگذاری تصویر در روبیکا ناموفق بود");
             const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];
             const photoInlineKeypad={rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"مشاهده و سفارش"}]}]};
-            const sendPayload:any={chat_id:String(message.chat.id),file_id:fileId,text:caption};if(item.type!=="service")sendPayload.inline_keypad=photoInlineKeypad;
+            const sendPayload:any={chat_id:String(message.chat.id),file_id:fileId,text:caption,chat_keypad_type:"None"};if(item.type!=="service")sendPayload.inline_keypad=photoInlineKeypad;
             const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendPayload)});
             const fileResult=await sentFile.json() as any;
             if(!sentFile.ok||fileResult.status!=="OK")throw new Error(fileResult.status_det||"ارسال تصویر در روبیکا ناموفق بود");

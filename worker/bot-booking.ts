@@ -387,3 +387,51 @@ export function rubikaChatDisplayName(data:any):{displayName:string|null;usernam
   }
   return {displayName:null,username:null,firstName:"",lastName:""};
 }
+
+// --- Rubika keypad stability / compactness (central + dedicated bots) ---
+// Rubika rebuilds the chat keypad on every sendMessage carrying
+// chat_keypad_type:"New" — menus visibly flicker (appear/disappear/reappear),
+// and a keypad with 1-2 rows renders giant buttons filling half the screen.
+// Rules: (1) pack short labels 3-per-row, medium 2-per-row so rows stay
+// compact; (2) button ids are a stable hash of the label, not the position,
+// so the same button keeps its id across menus; (3) only send "New" when the
+// keypad actually changed — otherwise chat_keypad_type:"None" keeps the
+// existing keypad untouched. Auxiliary sends (links, photos, notifications)
+// must also use "None", never a bare send that resets the keypad.
+export function rubikaButtonId(label:string):string{
+  let h=0x811c9dc5;const s=String(label||"");
+  for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}
+  return "b"+h.toString(36);
+}
+export function compactKeypadRows(labels:string[]):string[][]{
+  const rows:string[][]=[];let row:string[]=[],width=0;
+  const flush=()=>{if(row.length)rows.push(row);row=[];width=0};
+  for(const label of labels.map(String).filter(Boolean)){
+    const w=[...label].length;
+    // Width budget ~34 chars/row, max 3 buttons: بله/خیر/🏠 منوی اصلی share
+    // one compact row instead of two giant ones; long labels get their own.
+    if(row.length&&(row.length>=3||width+w>34))flush();
+    row.push(label);width+=w;
+    if(w>24)flush();
+  }
+  flush();return rows;
+}
+export type KeypadButtonLike={text:string;request_contact?:boolean};
+export function rubikaKeypadSignature(rows:KeypadButtonLike[][]):string{
+  return rows.map(row=>row.map(b=>(b.request_contact?"phone:":"")+b.text).join("|")).join("/");
+}
+export function rubikaChatKeypad(rows:KeypadButtonLike[][]){
+  return {rows:rows.map(row=>({buttons:row.map(item=>({id:item.request_contact?"ask_phone":rubikaButtonId(item.text),type:item.request_contact?"AskMyPhoneNumber":"Simple",button_text:item.text}))}))};
+}
+// In-isolate memory of the last keypad sent per chat. A cold isolate sends
+// one "New" and then stays stable; callers with DB state (dedicated bot)
+// pass the persisted signature instead.
+const rubikaKeypadSent=new Map<string,string>();
+export function rubikaKeypadDecision(scope:string,chatId:string,signature:string,persistedSignature?:string|null):"New"|"None"{
+  const known=persistedSignature??rubikaKeypadSent.get(scope+":"+chatId);
+  return known===signature?"None":"New";
+}
+export function rubikaKeypadCommitted(scope:string,chatId:string,signature:string){
+  if(rubikaKeypadSent.size>2000)rubikaKeypadSent.clear();
+  rubikaKeypadSent.set(scope+":"+chatId,signature);
+}

@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaButtonId } from "./bot-booking";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
@@ -242,7 +242,11 @@ function normalizeUpdate(platform: Platform, body: Record<string, any>) {
   const chat = message?.chat ?? {};
   const senderId = String(from.id ?? message?.sender_id ?? inlineMessage?.sender_id ?? update.sender_id ?? "");
   const chatId = String(chat.id ?? message?.chat_id ?? inlineMessage?.chat_id ?? update.chat_id ?? "");
-  const text = String(message?.text ?? inlineMessage?.text ?? update.text ?? "").trim();
+  const auxButtonId = String(message?.aux_data?.button_id ?? inlineMessage?.aux_data?.button_id ?? update.aux_data?.button_id ?? "");
+  const auxCommand = /^mgmt_confirm_([0-9a-f-]{36})$/i.test(auxButtonId) ? "تایید نوبت "+auxButtonId.slice(13)
+    : /^mgmt_cancel_([0-9a-f-]{36})$/i.test(auxButtonId) ? "لغو نوبت "+auxButtonId.slice(12)
+    : auxButtonId==="mgmt_pending" ? "📅 نوبت‌های در انتظار" : "";
+  const text = auxCommand || String(message?.text ?? inlineMessage?.text ?? update.text ?? "").trim();
   const baseUpdateKey = String(update.update_id ?? message?.message_id ?? message?.id ?? update.message_id ?? `${chatId}:${message?.time ?? Date.now()}`);
   const isPrivate = chat.type === undefined || chat.type === "private";
   const rawContact = message?.contact ?? message?.contact_message ?? update.contact_message ?? update.contact ?? null;
@@ -257,32 +261,39 @@ function normalizeUpdate(platform: Platform, body: Record<string, any>) {
   const attachment=rawPhoto&&(rawPhoto.file_id||rawPhoto.fileId||rawPhoto.id)?{fileId:String(rawPhoto.file_id||rawPhoto.fileId||rawPhoto.id),messageId:String(message?.message_id??message?.id??""),caption:String(message?.caption||"").trim()}:null;
   const username = typeof from.username === "string" ? from.username : null;
   const displayName = [from.first_name ?? from.firstName ?? foundPhone?.firstName, from.last_name ?? from.lastName ?? foundPhone?.lastName].filter(Boolean).join(" ") || (typeof from.name==="string"?from.name:"") || username;
-  const updateKey = contact ? baseUpdateKey+":contact:"+sha256(contact.phone||"invalid").slice(0,16)+":"+String(message?.time ?? update.update_time ?? "") : baseUpdateKey;
+  const updateKey = contact ? baseUpdateKey+":contact:"+sha256(contact.phone||"invalid").slice(0,16) : baseUpdateKey;
   return { senderId, chatId, attachment, text: contact ? "__platform_contact_shared__" : text, updateKey, isPrivate, username, displayName, contact };
 }
-async function sendMessage(platform: Platform, token: string, chatId: string, text: string, customKeyboard: {text:string;request_contact?:boolean}[][] = keyboard, requestContact = false) {
+async function sendMessage(platform: Platform, token: string, chatId: string, text: string, customKeyboard: {text:string;request_contact?:boolean}[][] = keyboard, requestContact = false, inlineLink?: {label:string;url:string}) {
   const payload: Record<string, unknown> = { chat_id: chatId, text };
+  let signature = "";
   if (platform === "rubika") {
-    payload.chat_keypad_type = "New";
-    // Rubika keypad schema is rows/buttons only; Telegram fields
-    // (resize_keyboard/on_time_keyboard) can get the whole send rejected,
-    // and every button needs a string id.
-    // AskMyPhoneNumber only returns the phone from chat_keypad (reply keyboard);
-    // as inline it yields aux_data.button_id only, no phone (verified live).
-    payload.chat_keypad = { rows: customKeyboard.map((row, i) => ({ buttons: row.map((item, index) => ({ id: item.request_contact ? "ask_phone" : `m${i}_${index}`, type: item.request_contact ? "AskMyPhoneNumber" : "Simple", button_text: item.text })) })) };
+    // One stable keypad: "New" only when it actually changed, else "None"
+    // keeps the existing keypad (re-sending "New" every message is what made
+    // menus flicker appear/disappear). Link button rides the SAME message
+    // as inline_keypad instead of a second bare send that resets the keypad.
+    signature = rubikaKeypadSignature(customKeyboard);
+    const decision = rubikaKeypadDecision("central", chatId, signature);
+    payload.chat_keypad_type = decision;
+    if (decision === "New") payload.chat_keypad = rubikaChatKeypad(customKeyboard);
+    if (inlineLink) payload.inline_keypad = { rows: [{ buttons: [{ id: "deposit_link", type: "Link", button_text: inlineLink.label, button_link: inlineLink.url }] }] };
   } else {
-    payload.reply_markup = { keyboard: customKeyboard, resize_keyboard: true, is_persistent: true };
+    payload.reply_markup = inlineLink
+      ? { inline_keyboard: [[{ text: inlineLink.label, url: inlineLink.url }]] }
+      : { keyboard: customKeyboard, resize_keyboard: true, is_persistent: true };
   }
   try {
     await callBot(platform, token, "sendMessage", payload);
+    if (platform === "rubika") rubikaKeypadCommitted("central", chatId, signature);
   } catch (error) {
-    // Some platforms reject request_contact buttons; never leave the user
-    // without a reply because of the keyboard.
-    console.error("Public bot sendMessage failed, retrying with chat keypad only", error);
-    // Keep the menu: drop only the inline keypad first, plain text last.
-    const { inline_keypad: _dropped, ...withoutInline } = payload as Record<string, unknown>;
-    try { await callBot(platform, token, "sendMessage", withoutInline); }
-    catch { await callBot(platform, token, "sendMessage", { chat_id: chatId, text }); }
+    // Exactly one retry, plain text with the keypad explicitly untouched.
+    // (The old path re-sent the identical payload, then a bare message:
+    // up to 3 sends per reply, keypad rebuilt then dropped = flicker, and a
+    // delivered-but-errored first send duplicated the message.)
+    console.error("Public bot sendMessage failed, retrying once plain", platform, error instanceof Error ? error.message : String(error));
+    const retry: Record<string, unknown> = { chat_id: chatId, text: inlineLink ? text+"\n"+inlineLink.url : text };
+    if (platform === "rubika") retry.chat_keypad_type = "None";
+    await callBot(platform, token, "sendMessage", retry);
   }
 }
 
@@ -323,8 +334,9 @@ function publicStorefrontItemUrl(env:Env,slug:string,itemId:string) {
   } catch { return base; }
 }
 function optionKeyboard(options:string[],requestContact=false):{text:string;request_contact?:boolean}[][]{
-  const rows:{text:string;request_contact?:boolean}[][]=[];
-  for(let i=0;i<options.length;i+=2)rows.push(options.slice(i,i+2).map(text=>({text})));
+  // Compact rows (بله/خیر/منوی اصلی in ONE row): 1-2 row keypads render as
+  // giant buttons filling half the Rubika screen.
+  const rows:{text:string;request_contact?:boolean}[][]=compactKeypadRows(options).map(row=>row.map(text=>({text})));
   if(requestContact)rows.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
   return rows;
 }
@@ -392,7 +404,7 @@ async function handlePublicBotMessageInner(
   let flow=state.flow;const verifiedPhone=state.verifiedPhone;
   const normalizedText=normalizeBookingText(update.text);
   const bookingStart=/رزرو|نوبت|وقت ملاقات|وقت بگیر/.test(normalizedText)&&!/رزروهای من/.test(normalizedText);
-  const sendFlow=async(answer:string,options:string[],requestContact=false,linkUrl="")=>{await sendMessage(platform,token,update.chatId,answer,optionKeyboard(options,requestContact),requestContact);if(linkUrl){try{if(platform==="rubika")await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",inline_keypad:{rows:[{buttons:[{id:"deposit_link",type:"Link",button_text:"💳 پرداخت بیعانه",button_link:linkUrl}]}]}});else await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",reply_markup:{inline_keyboard:[[{text:"💳 پرداخت بیعانه",url:linkUrl}]]}})}catch(error){console.error("Deposit gateway button failed",error)}}return true;};
+  const sendFlow=async(answer:string,options:string[],requestContact=false,linkUrl="")=>{await sendMessage(platform,token,update.chatId,answer,optionKeyboard(options,requestContact),requestContact,platform==="rubika"&&linkUrl?{label:"💳 پرداخت بیعانه",url:linkUrl}:undefined);if(linkUrl&&platform!=="rubika"){try{await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",reply_markup:{inline_keyboard:[[{text:"💳 پرداخت بیعانه",url:linkUrl}]]}})}catch(error){console.error("Deposit gateway button failed",error)}}return true;};
   if(update.contact&&!flow){
     if(update.contact.invalid||!update.contact.phone)return sendFlow("شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",["🏠 منوی اصلی"],true);
     await storePublicVerifiedPhone(pool,platform,update.senderId,update.contact.phone);
@@ -576,13 +588,14 @@ async function handlePublicBotMessageInner(
           if(definerResult.guard_status!=="ok"||!definerResult.id){await client.query("ROLLBACK");console.error("Definer reservation insert forbade caller",JSON.stringify({platform,workspaceId,guardStatus:String(definerResult.guard_status||"")}));await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
           const bookedId=String(definerResult.id);
           await client.query("COMMIT");
-          try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+bookedId}],[{text:"لغو نوبت "+bookedId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}
+          const notifyManager=async()=>{try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+bookedId},{text:"لغو نوبت "+bookedId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}};
           if(dep.required&&["pending","rejected"].includes(String(definerResult.deposit_status||""))){
-            if(flow.depositReference){let submitted:any={ok:false};try{submitted=await submitDepositReceipt(pool,{scope:"central-early-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:bookedId,reference:String(flow.depositReference)});}catch(error){console.error("Early deposit receipt submit failed after booking commit",error);}if(submitted.ok){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n✅ کد پیگیری بیعانه هم ثبت شد: "+flow.depositReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه",["📋 رزروهای من","🏠 منوی اصلی"]);}}
-            await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:bookedId});return sendFlow("شماره موبایل دریافت شد ✅\n"+(definerResult.created?"درخواستت ثبت شد 🌷":"درخواستت قبلاً ثبت شده است 🌷")+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);
+            if(flow.depositReference){let submitted:any={ok:false};try{submitted=await submitDepositReceipt(pool,{scope:"central-early-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:bookedId,reference:String(flow.depositReference)});}catch(error){console.error("Early deposit receipt submit failed after booking commit",error);}if(submitted.ok){await savePublicBookingFlow(pool,platform,update.senderId,null);await sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n✅ کد پیگیری بیعانه هم ثبت شد: "+flow.depositReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه",["📋 رزروهای من","🏠 منوی اصلی"]);await notifyManager();return true;}}
+            await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:bookedId});await sendFlow("شماره موبایل دریافت شد ✅\n"+(definerResult.created?"درخواستت ثبت شد 🌷":"درخواستت قبلاً ثبت شده است 🌷")+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);await notifyManager();return true;
           }
           await savePublicBookingFlow(pool,platform,update.senderId,null);
-          return sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
+          await sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
+          await notifyManager();return true;
         }
         // Definer unavailable/failed: legacy insert is still gated by the
         // public-bot RLS policy itself, so try it even when the guard
@@ -611,10 +624,11 @@ async function handlePublicBotMessageInner(
           }else throw error;
         }
         await client.query("COMMIT");
-        try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId}],[{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}
-        if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId});return sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);}
+        const notifyManagerLegacy=async()=>{try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId},{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}};
+        if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId});await sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);await notifyManagerLegacy();return true;}
         await savePublicBookingFlow(pool,platform,update.senderId,null);
-        return sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
+        await sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
+        await notifyManagerLegacy();return true;
       }catch(error){
         try{await client.query("ROLLBACK")}catch{}
         const info=logBookingInsertFailure("central-public-bot",error,{platform,workspaceId,serviceId:flow.serviceId});
@@ -742,7 +756,7 @@ async function sendOrderImage(platform:Platform,token:string,chatId:string,dataU
     const uploaded=await fetch(uploadUrl,{method:"POST",body:form});
     const result=await uploaded.json() as Record<string,any>;
     if(!uploaded.ok||!result.file_id)throw new Error("بارگذاری تصویر سفارش در روبیکا انجام نشد.");
-    await callBot(platform,token,"sendFile",{chat_id:chatId,file_id:result.file_id,text:caption});
+    await callBot(platform,token,"sendFile",{chat_id:chatId,file_id:result.file_id,text:caption,chat_keypad_type:"None"});
     return;
   }
   const form=new FormData();form.append("chat_id",chatId);form.append("photo",blob,`order-item.${match[1]==="jpeg"?"jpg":match[1]}`);form.append("caption",caption);
@@ -830,8 +844,9 @@ async function createFirstWorkspace(pool:Pool,userId:string,platform:Platform,ex
   finally{client.release();}
 }
 function managementKeyboard(profileType: string): {text:string}[][] {
+  const compact=(rows:{text:string}[][])=>compactKeypadRows(rows.flatMap(r=>r.map(x=>x.text))).map(row=>row.map(text=>({text})));
   // Root keyboard: do not show a Home button inside the Home menu itself.
-  if (profileType === "shop") return [
+  if (profileType === "shop") return compact([
     [{ text: "📦 سفارش‌های جدید" }],
     [{ text: "📊 گزارش فروش امروز" }],
     [{ text: "📚 فهرست کالاها" }, { text: "📘 دانش کسب‌وکار" }],
@@ -839,8 +854,8 @@ function managementKeyboard(profileType: string): {text:string}[][] {
     [{ text: "🏢 اطلاعات کسب‌وکار" }],
     [{ text: "💬 صندوق پیام" }, { text: "👥 اعضای تیم" }],
     [{ text: "🏢 فضاهای کاری" }, { text: "ℹ️ راهنما" }],
-  ];
-  if (profileType === "beauty") return [
+  ]);
+  if (profileType === "beauty") return compact([
     [{ text: "📅 نوبت‌های در انتظار" }],
     [{ text: "📊 گزارش نوبت‌های امروز" }],
     [{ text: "📚 فهرست کالاها" }, { text: "📘 دانش کسب‌وکار" }],
@@ -848,15 +863,15 @@ function managementKeyboard(profileType: string): {text:string}[][] {
     [{ text: "🏢 اطلاعات کسب‌وکار" }],
     [{ text: "💬 صندوق پیام" }, { text: "👥 اعضای تیم" }],
     [{ text: "🏢 فضاهای کاری" }, { text: "ℹ️ راهنما" }],
-  ];
-  return [
+  ]);
+  return compact([
     ...keyboard,
     [{ text: "📚 فهرست کالاها" }, { text: "📘 دانش کسب‌وکار" }],
     [{ text: "🤖 پاسخ هوشمند" }],
     [{ text: "🏢 اطلاعات کسب‌وکار" }],
     [{ text: "💬 صندوق پیام" }, { text: "👥 اعضای تیم" }],
     [{ text: "🏢 فضاهای کاری" }],
-  ];
+  ]);
 }
 async function workspaceProfileType(pool: Pool, workspaceId: string): Promise<string> {
   const result = await pool.query(`SELECT COALESCE(
@@ -890,7 +905,7 @@ async function showReservations(pool: Pool, workspaceId: string) {
   const result = await pool.query("SELECT id,customer_name,customer_phone,service_name,starts_at,channel,source,external_customer_id,conversation_id,channel_account_id,deposit_status,deposit_amount_minor,deposit_reference,deposit_receipt_file_id,deposit_receipt_image FROM public.business_reservations WHERE workspace_id=$1 AND status='requested' ORDER BY starts_at LIMIT 10", [workspaceId]);
   if (!result.rowCount) return "نوبت در انتظار تأیید وجود ندارد.";
   const text="📅 نوبت‌های در انتظار تأیید:\n\n" + result.rows.map((r: any) => `مشتری: ${r.customer_name}\nموبایل: ${r.customer_phone||"—"}\nخدمت: ${r.service_name}\nزمان: ${new Date(r.starts_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}${r.deposit_status&&r.deposit_status!=="not_required"?"\nبیعانه: "+Number(r.deposit_amount_minor||0).toLocaleString("fa-IR")+" ریال ("+(DEPOSIT_STATUS_LABELS[r.deposit_status]||r.deposit_status)+")"+(r.deposit_reference?"\nکد پیگیری: "+r.deposit_reference:"")+((r.deposit_receipt_file_id||r.deposit_receipt_image)?"\n📎 اسکرین‌شات رسید ارسال شده":""):""}\nمنبع رزرو: ${reservationSourceLabel(r)}`).join("\n\n");
-  const keyboardRows=result.rows.flatMap((r:any)=>[[{text:"تایید نوبت "+r.id}],[{text:"لغو نوبت "+r.id}]]);
+  const keyboardRows=result.rows.flatMap((r:any)=>[[{text:"تایید نوبت "+r.id},{text:"لغو نوبت "+r.id}]]);
   return {text,keyboard:[...keyboardRows,[{text:"📅 نوبت‌های در انتظار"},{text:"🏠 منوی اصلی"}]]};
 }
 async function workspaceBotData(pool:Pool,workspaceId:string,userId?:string) {
@@ -1044,7 +1059,7 @@ async function sendToChannelTarget(channel:string,credential:Record<string,strin
     const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
     const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"Customer message failed");
   }else if(channel==="rubika"){
-    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
+    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message,chat_keypad_type:"None"})});
     const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
   }else if(channel==="instagram"){
     const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||externalAccountId||"")+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text:message}})});
@@ -1094,7 +1109,7 @@ export async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,ki
   const message="سلام "+(row.customer_name||"")+" 🌷\nوضعیت سفارش شما: "+(labels[status]||status)+"\nشماره سفارش: "+row.order_number;
   const credential=await decryptChannelCredentials(String(row.credentials_ciphertext),env),channel=String(row.channel);
   if(channel==="telegram"||channel==="bale"){const base=channel==="telegram"?"https://api.telegram.org/bot":"https://tapi.bale.ai/bot";const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:row.external_conversation_id,text:message})});const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"ارسال پیام مشتری ناموفق بود.");}
-  else if(channel==="rubika"){const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:row.external_conversation_id,text:message})});const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"ارسال پیام روبیکا ناموفق بود.");}
+  else if(channel==="rubika"){const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:row.external_conversation_id,text:message,chat_keypad_type:"None"})});const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"ارسال پیام روبیکا ناموفق بود.");}
   else if(channel==="instagram"){const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:row.external_conversation_id},message:{text:message}})});const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"ارسال پیام اینستاگرام ناموفق بود.");}
   return true;
 }
@@ -1112,7 +1127,7 @@ export async function notifyCustomerConversation(pool:Pool,env:Env,workspaceId:s
     const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
     const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"Customer message failed");
   }else if(channel==="rubika"){
-    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
+    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message,chat_keypad_type:"None"})});
     const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
   }else if(channel==="instagram"){
     const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text:message}})});
@@ -1138,7 +1153,7 @@ export async function notifyCustomerByPhone(pool:Pool,env:Env,workspaceId:string
         const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
         const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"Customer message failed");
       }else if(channel==="rubika"){
-        const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
+        const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message,chat_keypad_type:"None"})});
         const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
       }else if(channel==="instagram"){
         const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text:message}})});
@@ -1164,7 +1179,18 @@ export async function notifyManagementWorkspace(pool:Pool,env:Env,workspaceId:st
     if(!recipients.rowCount)console.error("Management notification: no linked management account for workspace",workspaceId);
     let sent=0;
     for(const recipient of recipients.rows){
-      try{const platform=recipient.platform as Platform;await sendMessage(platform,decryptToken(String(recipient.encrypted_token),env),String(recipient.external_chat_id),message,keyboardRows&&keyboardRows.length?keyboardRows:keyboard);sent++;}
+      try{
+        const platform=recipient.platform as Platform;
+        const token=decryptToken(String(recipient.encrypted_token),env),chatId=String(recipient.external_chat_id);
+        if(platform==="rubika"&&keyboardRows&&keyboardRows.length){
+          const idFor=(label:string)=>{const m=label.match(/^(تایید|تأیید) نوبت ([0-9a-f-]{36})$/i);if(m)return "mgmt_confirm_"+m[2];const c=label.match(/^لغو نوبت ([0-9a-f-]{36})$/i);if(c)return "mgmt_cancel_"+c[1];if(label.includes("نوبت‌های در انتظار"))return "mgmt_pending";return rubikaButtonId(label)};
+          const short=(label:string)=>label.replace(/ [0-9a-f-]{36}$/i,"");
+          await callBot(platform,token,"sendMessage",{chat_id:chatId,text:message,chat_keypad_type:"None",inline_keypad:{rows:compactKeypadRows(keyboardRows.flatMap(r=>r.map(x=>x.text))).map(row=>({buttons:row.map(label=>({id:idFor(label),type:"Simple",button_text:short(label)}))}))}});
+        }else{
+          await sendMessage(platform,token,chatId,message,keyboardRows&&keyboardRows.length?keyboardRows:keyboard);
+        }
+        sent++;
+      }
       catch(error){console.error("Central management notification failed",recipient.platform,error instanceof Error?error.message:String(error));}
     }
     return sent;
@@ -1369,12 +1395,6 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   const update = normalizeUpdate(platform, body);
   if (!update.senderId || !update.chatId || !update.isPrivate) return json({ ok: true });
   if (platform === "rubika") {
-    // One-time self-heal: bots registered before ReceiveInlineMessage was
-    // added never receive inline/phone answers; register both once.
-    if (stored.rows[0].webhook_url && new Date(stored.rows[0].updated_at).getTime() < Date.parse("2026-12-31T16:45:00Z")) {
-      try { for (const type of ["ReceiveUpdate", "ReceiveInlineMessage"]) await callBot(platform, token, "updateBotEndpoints", { url: String(stored.rows[0].webhook_url), type }); await pool.query("UPDATE public.central_bot_integrations SET updated_at=now() WHERE platform=$1", [platform]); }
-      catch (error) { console.error("Rubika endpoint self-heal failed", error); }
-    }
     if (!update.displayName) {
       const cached = rubikaNameCache.get(update.chatId);
       if (cached && cached.expires > Date.now()) { update.displayName = cached.displayName; if (!update.username) update.username = cached.username; }
@@ -1385,200 +1405,218 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
   const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_key", [platform, update.updateKey]);
   if (!dedupe.rowCount) return json({ ok: true, duplicate: true });
-  const publicStart = update.text.match(/^(?:\/start(?:@[a-z0-9_]+)?|start|شروع)\s+biz_([A-Za-z0-9_-]{3,100})$/i);
-  if (publicStart) {
-    await handlePublicBotMessage(pool,platform,token,update,env,publicStart[1],patch=>setRequestContext?.(patch));
-    return json({ok:true,publicBusiness:true});
+  if (platform === "rubika" && stored.rows[0].webhook_url && new Date(stored.rows[0].updated_at).getTime() < Date.parse("2026-12-31T16:45:00Z")) {
+    // One-time self-heal, atomically claimed: exactly one request registers
+    // ReceiveUpdate+ReceiveInlineMessage; concurrent/duplicate deliveries
+    // skip it instead of re-registering endpoints on every message.
+    const claim = await pool.query("UPDATE public.central_bot_integrations SET updated_at=now() WHERE platform=$1 AND updated_at<$2 RETURNING platform", [platform, new Date("2026-12-31T16:45:00Z")]).catch(() => ({ rowCount: 0 }));
+    if (claim.rowCount) {
+      try { for (const type of ["ReceiveUpdate", "ReceiveInlineMessage"]) await callBot(platform, token, "updateBotEndpoints", { url: String(stored.rows[0].webhook_url), type }); }
+      catch (error) { console.error("Rubika endpoint self-heal failed", error); }
+    }
   }
-  const linkMatch = update.text.match(/^(?:\/start|\/link|link)\s+((?!biz_)[A-Za-z0-9_-]{20,100})$/i);
-  if (linkMatch) {
-    const tokenHash = sha256(linkMatch[1]);
-    setRequestContext?.({managementTokenHash:tokenHash});
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      const challenge = await client.query("SELECT id,user_id FROM public.telegram_link_challenges WHERE token_hash=$1 AND platform=$2 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE", [tokenHash, platform]);
-      if (!challenge.rowCount) { await client.query("ROLLBACK"); await sendMessage(platform, token, update.chatId, "کد اتصال معتبر نیست یا منقضی شده است. از پنل یک کد تازه بساز."); return json({ ok: true }); }
-      const userId = String(challenge.rows[0].user_id);
-      setRequestContext?.({userId});
-      await client.query("SELECT set_config('app.user_id',$1,true)",[userId]);
-      const existing = await client.query("SELECT user_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2 FOR UPDATE", [platform, update.senderId]);
-      if (existing.rowCount && String(existing.rows[0].user_id) !== userId) { await client.query("ROLLBACK"); await sendMessage(platform, token, update.chatId, "این حساب پیام‌رسان قبلاً به حساب دیگری متصل شده است."); return json({ ok: true }); }
-      await client.query("UPDATE public.telegram_link_challenges SET consumed_at=now() WHERE id=$1", [challenge.rows[0].id]);
-      await client.query(`INSERT INTO public.management_channel_accounts(platform,external_user_id,external_chat_id,user_id,username,display_name)
-        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(platform,external_user_id) DO UPDATE SET external_chat_id=EXCLUDED.external_chat_id,username=EXCLUDED.username,display_name=EXCLUDED.display_name,last_seen_at=now()`,
-        [platform, update.senderId, update.chatId, userId, update.username, update.displayName]);
-      if (platform === "telegram" && /^\d+$/.test(update.senderId)) {
-        const legacy = await client.query("SELECT user_id FROM public.customer_telegram_accounts WHERE telegram_user_id=$1 FOR UPDATE", [update.senderId]);
-        if (!legacy.rowCount || String(legacy.rows[0].user_id) === userId) {
-          await client.query(`INSERT INTO public.customer_telegram_accounts(user_id,telegram_user_id,telegram_username,linked_at,last_seen_at)
-            VALUES($1,$2::bigint,$3,now(),now()) ON CONFLICT(telegram_user_id) DO UPDATE SET telegram_username=EXCLUDED.telegram_username,last_seen_at=now()`,
-            [userId, update.senderId, update.username]);
+  try {
+    const publicStart = update.text.match(/^(?:\/start(?:@[a-z0-9_]+)?|start|شروع)\s+biz_([A-Za-z0-9_-]{3,100})$/i);
+    if (publicStart) {
+      await handlePublicBotMessage(pool,platform,token,update,env,publicStart[1],patch=>setRequestContext?.(patch));
+      return json({ok:true,publicBusiness:true});
+    }
+    const linkMatch = update.text.match(/^(?:\/start|\/link|link)\s+((?!biz_)[A-Za-z0-9_-]{20,100})$/i);
+    if (linkMatch) {
+      const tokenHash = sha256(linkMatch[1]);
+      setRequestContext?.({managementTokenHash:tokenHash});
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const challenge = await client.query("SELECT id,user_id FROM public.telegram_link_challenges WHERE token_hash=$1 AND platform=$2 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE", [tokenHash, platform]);
+        if (!challenge.rowCount) { await client.query("ROLLBACK"); await sendMessage(platform, token, update.chatId, "کد اتصال معتبر نیست یا منقضی شده است. از پنل یک کد تازه بساز."); return json({ ok: true }); }
+        const userId = String(challenge.rows[0].user_id);
+        setRequestContext?.({userId});
+        await client.query("SELECT set_config('app.user_id',$1,true)",[userId]);
+        const existing = await client.query("SELECT user_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2 FOR UPDATE", [platform, update.senderId]);
+        if (existing.rowCount && String(existing.rows[0].user_id) !== userId) { await client.query("ROLLBACK"); await sendMessage(platform, token, update.chatId, "این حساب پیام‌رسان قبلاً به حساب دیگری متصل شده است."); return json({ ok: true }); }
+        await client.query("UPDATE public.telegram_link_challenges SET consumed_at=now() WHERE id=$1", [challenge.rows[0].id]);
+        await client.query(`INSERT INTO public.management_channel_accounts(platform,external_user_id,external_chat_id,user_id,username,display_name)
+          VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(platform,external_user_id) DO UPDATE SET external_chat_id=EXCLUDED.external_chat_id,username=EXCLUDED.username,display_name=EXCLUDED.display_name,last_seen_at=now()`,
+          [platform, update.senderId, update.chatId, userId, update.username, update.displayName]);
+        if (platform === "telegram" && /^\d+$/.test(update.senderId)) {
+          const legacy = await client.query("SELECT user_id FROM public.customer_telegram_accounts WHERE telegram_user_id=$1 FOR UPDATE", [update.senderId]);
+          if (!legacy.rowCount || String(legacy.rows[0].user_id) === userId) {
+            await client.query(`INSERT INTO public.customer_telegram_accounts(user_id,telegram_user_id,telegram_username,linked_at,last_seen_at)
+              VALUES($1,$2::bigint,$3,now(),now()) ON CONFLICT(telegram_user_id) DO UPDATE SET telegram_username=EXCLUDED.telegram_username,last_seen_at=now()`,
+              [userId, update.senderId, update.username]);
+          }
         }
+        await client.query("COMMIT");
+        const existingPublicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+        if(existingPublicSession.rowCount){
+          setRequestContext?.({publicSlug:String(existingPublicSession.rows[0].workspace_slug)});
+          await pool.query("UPDATE public.public_bot_sessions SET bot_mode='management',last_seen_at=now() WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
+        }
+        const linkedWorkspaces=await workspacesForUser(pool,userId);
+        if(linkedWorkspaces.length>1){
+          const selectionKeyboard=linkedWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
+          selectionKeyboard.push([{text:"فضاهای کاری"},{text:"راهنما"}]);
+          const workspaceNames=linkedWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}`).join("\n");
+          await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد.\n\nاین حساب اکنون به پنل شما متصل است. برای مدیریت، یکی از فضاهای کاری زیر را انتخاب کن. فضای کاری محیط مستقل هر کسب‌وکار است و محصولات، سفارش‌ها و تنظیمات آن جداست:\n\n"+workspaceNames,selectionKeyboard);
+        }else if(linkedWorkspaces.length===1){
+          await pool.query("UPDATE public.management_channel_accounts SET active_workspace_id=$3 WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId,linkedWorkspaces[0].id]);
+          const type=await workspaceProfileType(pool,String(linkedWorkspaces[0].id));
+          await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد و فضای کاری «"+linkedWorkspaces[0].name+"» انتخاب شد.\nاز این پس /start را بفرست تا منوی مدیریت کسب‌وکار نمایش داده شود.",managementKeyboard(type));
+        }else{
+          await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد. برای شروع، دستور «ساخت فضای کاری نام کسب‌وکار» را بفرست.");
+        }
+        return json({ ok: true, linked: true });
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      } finally { client.release(); }
+    }
+    if(update.contact){
+      const contactSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+      if(contactSession.rowCount){
+        await handlePublicBotMessage(pool,platform,token,update,env,String(contactSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
+        return json({ok:true,publicBusiness:true,contact:true});
       }
-      await client.query("COMMIT");
-      const existingPublicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
-      if(existingPublicSession.rowCount){
-        setRequestContext?.({publicSlug:String(existingPublicSession.rows[0].workspace_slug)});
+      if(update.contact.invalid||!update.contact.phone)await sendMessage(platform,token,update.chatId,"شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",publicBotKeyboard(false,""));
+      else await sendMessage(platform,token,update.chatId,"شماره موبایل دریافت شد ✅\nبرای رزرو یا سفارش، لینک اختصاصی کسب‌وکار را باز کن؛ شماره برای ادامه لازم است و بدون آن ثبت انجام نمی‌شود.",publicBotKeyboard(false,update.contact.phone));
+      return json({ok:true,contact:true});
+    }
+    const incomingCommand=normalizeText(update.text);
+    const switchToPublic=/^(?:🛍️\s*)?(?:بازگشت به ربات عمومی|ورود به ربات عمومی|حالت مشتری)$/.test(incomingCommand);
+    const switchToManagement=/^(?:🔐\s*)?(?:ورود به مدیریت کسب‌وکار|ورود به مدیریت|مدیریت کسب‌وکار|مدیریت)$/.test(incomingCommand);
+    if(switchToPublic){
+      const publicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+      if(publicSession.rowCount){
+        await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
+        return json({ok:true,publicBusiness:true});
+      }
+      await sendMessage(platform,token,update.chatId,"هنوز وارد صفحه عمومی هیچ کسب‌وکاری نشده‌ای. لینک عمومی کسب‌وکار را باز کن تا این گزینه فعال شود.");
+      return json({ok:true,publicBusiness:false});
+    }
+    if(!switchToManagement){
+      const publicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 AND bot_mode='public' LIMIT 1",[platform,update.senderId]);
+      if(publicSession.rowCount){
+        await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
+        return json({ok:true,publicBusiness:true});
+      }
+    }
+    const linked = await pool.query("SELECT user_id,active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
+    if (!linked.rowCount) {
+      if(switchToManagement){
+        await sendMessage(platform,token,update.chatId,"این حساب هنوز به پنل مدیریت متصل نیست. وارد پنل کسب‌وکار شو، بخش «اتصال حساب مدیر به ربات مدیریت مرکزی» را باز کن و کد یک‌بارمصرف را بساز؛ سپس دستور اتصال را همین‌جا بفرست.",publicBotKeyboard());
+        return json({ok:true,linked:false,managementLinkRequired:true});
+      }
+      const publicSession = await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+      if(publicSession.rowCount){
+        await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
+        return json({ok:true,publicBusiness:true});
+      }
+      await sendMessage(platform, token, update.chatId, "برای استفاده از ربات عمومی، لینک اختصاصی کسب‌وکار را باز کن. برای مدیریت کسب‌وکار خودت، ابتدا حساب پیام‌رسان را از پنل به ربات مدیریت مرکزی متصل کن.");
+      return json({ ok: true, linked: false });
+    }
+    const userId=String(linked.rows[0].user_id);
+    setRequestContext?.({userId});
+    if(switchToManagement){
+      const modeSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+      if(modeSession.rowCount){
+        setRequestContext?.({publicSlug:String(modeSession.rows[0].workspace_slug)});
         await pool.query("UPDATE public.public_bot_sessions SET bot_mode='management',last_seen_at=now() WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
       }
-      const linkedWorkspaces=await workspacesForUser(pool,userId);
-      if(linkedWorkspaces.length>1){
-        const selectionKeyboard=linkedWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
-        selectionKeyboard.push([{text:"فضاهای کاری"},{text:"راهنما"}]);
-        const workspaceNames=linkedWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}`).join("\n");
-        await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد.\n\nاین حساب اکنون به پنل شما متصل است. برای مدیریت، یکی از فضاهای کاری زیر را انتخاب کن. فضای کاری محیط مستقل هر کسب‌وکار است و محصولات، سفارش‌ها و تنظیمات آن جداست:\n\n"+workspaceNames,selectionKeyboard);
-      }else if(linkedWorkspaces.length===1){
-        await pool.query("UPDATE public.management_channel_accounts SET active_workspace_id=$3 WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId,linkedWorkspaces[0].id]);
-        const type=await workspaceProfileType(pool,String(linkedWorkspaces[0].id));
-        await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد و فضای کاری «"+linkedWorkspaces[0].name+"» انتخاب شد.\nاز این پس /start را بفرست تا منوی مدیریت کسب‌وکار نمایش داده شود.",managementKeyboard(type));
+      await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
+      const activeWorkspace=await workspaceForUser(pool,userId,platform,update.senderId);
+      if(!activeWorkspace){
+        await sendMessage(platform,token,update.chatId,"حالت مدیریت فعال شد. برای شروع، دستور «ساخت فضای کاری نام کسب‌وکار» را بفرست.");
       }else{
-        await sendMessage(platform,token,update.chatId,"اتصال حساب مدیر با موفقیت انجام شد. برای شروع، دستور «ساخت فضای کاری نام کسب‌وکار» را بفرست.");
+        const activeType=await workspaceProfileType(pool,String(activeWorkspace.id));
+        const managementMenu=managementKeyboard(activeType);
+        if(modeSession.rowCount)managementMenu.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
+        await sendMessage(platform,token,update.chatId,`حالت مدیریت فعال شد. فضای کاری فعال: «${activeWorkspace.name}».\nبرای تغییر فضای کاری، «فضاهای کاری» را انتخاب کن.`,managementMenu);
       }
-      return json({ ok: true, linked: true });
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => undefined);
-      throw error;
-    } finally { client.release(); }
-  }
-  if(update.contact){
-    const contactSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
-    if(contactSession.rowCount){
-      await handlePublicBotMessage(pool,platform,token,update,env,String(contactSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
-      return json({ok:true,publicBusiness:true,contact:true});
-    }
-    if(update.contact.invalid||!update.contact.phone)await sendMessage(platform,token,update.chatId,"شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",publicBotKeyboard(false,""));
-    else await sendMessage(platform,token,update.chatId,"شماره موبایل دریافت شد ✅\nبرای رزرو یا سفارش، لینک اختصاصی کسب‌وکار را باز کن؛ شماره برای ادامه لازم است و بدون آن ثبت انجام نمی‌شود.",publicBotKeyboard(false,update.contact.phone));
-    return json({ok:true,contact:true});
-  }
-  const incomingCommand=normalizeText(update.text);
-  const switchToPublic=/^(?:🛍️\s*)?(?:بازگشت به ربات عمومی|ورود به ربات عمومی|حالت مشتری)$/.test(incomingCommand);
-  const switchToManagement=/^(?:🔐\s*)?(?:ورود به مدیریت کسب‌وکار|ورود به مدیریت|مدیریت کسب‌وکار|مدیریت)$/.test(incomingCommand);
-  if(switchToPublic){
-    const publicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
-    if(publicSession.rowCount){
-      await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
-      return json({ok:true,publicBusiness:true});
-    }
-    await sendMessage(platform,token,update.chatId,"هنوز وارد صفحه عمومی هیچ کسب‌وکاری نشده‌ای. لینک عمومی کسب‌وکار را باز کن تا این گزینه فعال شود.");
-    return json({ok:true,publicBusiness:false});
-  }
-  if(!switchToManagement){
-    const publicSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 AND bot_mode='public' LIMIT 1",[platform,update.senderId]);
-    if(publicSession.rowCount){
-      await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
-      return json({ok:true,publicBusiness:true});
-    }
-  }
-  const linked = await pool.query("SELECT user_id,active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
-  if (!linked.rowCount) {
-    if(switchToManagement){
-      await sendMessage(platform,token,update.chatId,"این حساب هنوز به پنل مدیریت متصل نیست. وارد پنل کسب‌وکار شو، بخش «اتصال حساب مدیر به ربات مدیریت مرکزی» را باز کن و کد یک‌بارمصرف را بساز؛ سپس دستور اتصال را همین‌جا بفرست.",publicBotKeyboard());
-      return json({ok:true,linked:false,managementLinkRequired:true});
-    }
-    const publicSession = await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
-    if(publicSession.rowCount){
-      await handlePublicBotMessage(pool,platform,token,update,env,String(publicSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
-      return json({ok:true,publicBusiness:true});
-    }
-    await sendMessage(platform, token, update.chatId, "برای استفاده از ربات عمومی، لینک اختصاصی کسب‌وکار را باز کن. برای مدیریت کسب‌وکار خودت، ابتدا حساب پیام‌رسان را از پنل به ربات مدیریت مرکزی متصل کن.");
-    return json({ ok: true, linked: false });
-  }
-  const userId=String(linked.rows[0].user_id);
-  setRequestContext?.({userId});
-  if(switchToManagement){
-    const modeSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
-    if(modeSession.rowCount){
-      setRequestContext?.({publicSlug:String(modeSession.rows[0].workspace_slug)});
-      await pool.query("UPDATE public.public_bot_sessions SET bot_mode='management',last_seen_at=now() WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
+      return json({ok:true,managementMode:true});
     }
     await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
-    const activeWorkspace=await workspaceForUser(pool,userId,platform,update.senderId);
-    if(!activeWorkspace){
-      await sendMessage(platform,token,update.chatId,"حالت مدیریت فعال شد. برای شروع، دستور «ساخت فضای کاری نام کسب‌وکار» را بفرست.");
-    }else{
-      const activeType=await workspaceProfileType(pool,String(activeWorkspace.id));
-      const managementMenu=managementKeyboard(activeType);
-      if(modeSession.rowCount)managementMenu.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
-      await sendMessage(platform,token,update.chatId,`حالت مدیریت فعال شد. فضای کاری فعال: «${activeWorkspace.name}».\nبرای تغییر فضای کاری، «فضاهای کاری» را انتخاب کن.`,managementMenu);
+    const normalized=normalizeText(update.text);
+    const createMatch=normalized.match(/^(?:ساخت|ایجاد) فضای کاری\s+(.+)$/);
+    if(createMatch){
+      try{
+        const created=await createFirstWorkspace(pool,userId,platform,update.senderId,createMatch[1]);
+        if(!created.created){
+          await sendMessage(platform,token,update.chatId,`برای این حساب قبلاً فضای کاری «${created.workspace.name}» ساخته شده است. برای جابه‌جایی بین فضاها، «فضاهای کاری» را بفرست.`,[[{text:"فضاهای کاری"},{text:"راهنما"}]]);
+        }else{
+          await sendMessage(platform,token,update.chatId,`🎉 فضای کاری «${created.workspace.name}» ساخته شد و پلن شروع رایگان فعال شد.\n\nاز همین ربات می‌توانی اطلاعات کسب‌وکار، کالاها و خدمات، دانش پاسخ‌گویی هوشمند، سفارش‌ها و نوبت‌ها را مدیریت کنی؛ نیازی به ساخت ربات اختصاصی نیست.\n\nبرای دیدن امکانات، «راهنما» را بفرست.`,managementKeyboard("general"));
+        }
+      }catch(error){
+        await sendMessage(platform,token,update.chatId,error instanceof Error?error.message:"ساخت فضای کاری انجام نشد.");
+      }
+      return json({ok:true,workspaceCreated:true});
     }
-    return json({ok:true,managementMode:true});
-  }
-  await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
-  const normalized=normalizeText(update.text);
-  const createMatch=normalized.match(/^(?:ساخت|ایجاد) فضای کاری\s+(.+)$/);
-  if(createMatch){
-    try{
-      const created=await createFirstWorkspace(pool,userId,platform,update.senderId,createMatch[1]);
-      if(!created.created){
-        await sendMessage(platform,token,update.chatId,`برای این حساب قبلاً فضای کاری «${created.workspace.name}» ساخته شده است. برای جابه‌جایی بین فضاها، «فضاهای کاری» را بفرست.`,[[{text:"فضاهای کاری"},{text:"راهنما"}]]);
+    const availableWorkspaces=await workspacesForUser(pool,userId);
+    const listCommand=/^(?:🏢\s*)?(?:فضاهای کاری|فضاهای‌کاری|انتخاب فضای کاری|workspace(?:s)?)$/.test(normalized);
+    const selectMatch=normalized.match(/^(?:انتخاب|تغییر) فضای کاری\s*#?\s*(\d+)(?:\s*[-—–:]\s*.+)?$|^workspace\s+(\d+)$|^(\d+)$/);
+    if(listCommand){
+      if(!availableWorkspaces.length){
+        await sendMessage(platform,token,update.chatId,"هنوز فضای کاری نداری. برای شروع این دستور را بفرست:\nساخت فضای کاری نام کسب‌وکار");
       }else{
-        await sendMessage(platform,token,update.chatId,`🎉 فضای کاری «${created.workspace.name}» ساخته شد و پلن شروع رایگان فعال شد.\n\nاز همین ربات می‌توانی اطلاعات کسب‌وکار، کالاها و خدمات، دانش پاسخ‌گویی هوشمند، سفارش‌ها و نوبت‌ها را مدیریت کنی؛ نیازی به ساخت ربات اختصاصی نیست.\n\nبرای دیدن امکانات، «راهنما» را بفرست.`,managementKeyboard("general"));
+        const current=await pool.query("SELECT active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
+        const activeId=String(current.rows[0]?.active_workspace_id||"");
+        const list=availableWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}${String(item.id)===activeId?" ✓ (فعال)":""}`).join("\n");
+        const selectionKeyboard=availableWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
+        selectionKeyboard.push([{text:"🏠 منوی اصلی"}]);
+        await sendMessage(platform,token,update.chatId,"🏢 انتخاب فضای کاری\n\nفضای کاری یعنی محیط مستقل هر کسب‌وکار؛ محصولات، سفارش‌ها، نوبت‌ها و تنظیمات هر فضا جدا نگهداری می‌شود.\n\nفضای فعال فعلی با ✓ مشخص شده است. با زدن دکمه مربوط به کسب‌وکار، عملیات مدیریتی به همان فضا منتقل می‌شود.\n\n"+list,selectionKeyboard);
       }
-    }catch(error){
-      await sendMessage(platform,token,update.chatId,error instanceof Error?error.message:"ساخت فضای کاری انجام نشد.");
+      return json({ok:true,workspaceList:true});
     }
-    return json({ok:true,workspaceCreated:true});
-  }
-  const availableWorkspaces=await workspacesForUser(pool,userId);
-  const listCommand=/^(?:🏢\s*)?(?:فضاهای کاری|فضاهای‌کاری|انتخاب فضای کاری|workspace(?:s)?)$/.test(normalized);
-  const selectMatch=normalized.match(/^(?:انتخاب|تغییر) فضای کاری\s*#?\s*(\d+)(?:\s*[-—–:]\s*.+)?$|^workspace\s+(\d+)$|^(\d+)$/);
-  if(listCommand){
-    if(!availableWorkspaces.length){
-      await sendMessage(platform,token,update.chatId,"هنوز فضای کاری نداری. برای شروع این دستور را بفرست:\nساخت فضای کاری نام کسب‌وکار");
-    }else{
-      const current=await pool.query("SELECT active_workspace_id FROM public.management_channel_accounts WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
-      const activeId=String(current.rows[0]?.active_workspace_id||"");
-      const list=availableWorkspaces.map((item:any,index:number)=>`${index+1}. ${item.name}${String(item.id)===activeId?" ✓ (فعال)":""}`).join("\n");
-      const selectionKeyboard=availableWorkspaces.map((item:any,index:number)=>[{text:`انتخاب فضای کاری ${index+1}`}]);
-      selectionKeyboard.push([{text:"🏠 منوی اصلی"}]);
-      await sendMessage(platform,token,update.chatId,"🏢 انتخاب فضای کاری\n\nفضای کاری یعنی محیط مستقل هر کسب‌وکار؛ محصولات، سفارش‌ها، نوبت‌ها و تنظیمات هر فضا جدا نگهداری می‌شود.\n\nفضای فعال فعلی با ✓ مشخص شده است. با زدن دکمه مربوط به کسب‌وکار، عملیات مدیریتی به همان فضا منتقل می‌شود.\n\n"+list,selectionKeyboard);
-    }
-    return json({ok:true,workspaceList:true});
-  }
-  if(selectMatch){
-    const requestedIndex=selectMatch[1]||selectMatch[2]||selectMatch[3];
-    const index=Number(requestedIndex)-1;
-    const selected=availableWorkspaces[index];
-    if(!selected){
-      await sendMessage(platform,token,update.chatId,"شماره فضای کاری معتبر نیست. برای مشاهده فهرست، «فضاهای کاری» را بفرست.");
-    }else{
-      const saved=await pool.query("UPDATE public.management_channel_accounts SET active_workspace_id=$3 WHERE platform=$1 AND external_user_id=$2 AND user_id=$4 RETURNING active_workspace_id",[platform,update.senderId,selected.id,userId]);
-      if(!saved.rowCount){
-        await sendMessage(platform,token,update.chatId,"تغییر فضای کاری ذخیره نشد. ابتدا اتصال حساب مدیریت را از پنل بررسی و دوباره تلاش کن.");
-        return json({ok:true,workspaceSelected:false});
+    if(selectMatch){
+      const requestedIndex=selectMatch[1]||selectMatch[2]||selectMatch[3];
+      const index=Number(requestedIndex)-1;
+      const selected=availableWorkspaces[index];
+      if(!selected){
+        await sendMessage(platform,token,update.chatId,"شماره فضای کاری معتبر نیست. برای مشاهده فهرست، «فضاهای کاری» را بفرست.");
+      }else{
+        const saved=await pool.query("UPDATE public.management_channel_accounts SET active_workspace_id=$3 WHERE platform=$1 AND external_user_id=$2 AND user_id=$4 RETURNING active_workspace_id",[platform,update.senderId,selected.id,userId]);
+        if(!saved.rowCount){
+          await sendMessage(platform,token,update.chatId,"تغییر فضای کاری ذخیره نشد. ابتدا اتصال حساب مدیریت را از پنل بررسی و دوباره تلاش کن.");
+          return json({ok:true,workspaceSelected:false});
+        }
+        const type=await workspaceProfileType(pool,String(selected.id));
+        const nextKeyboard=managementKeyboard(type);
+        const publicSession=await pool.query("SELECT 1 FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+        if(publicSession.rowCount)nextKeyboard.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
+        await sendMessage(platform,token,update.chatId,`✓ فضای کاری فعال شد: «${selected.name}»\nاز این لحظه همه عملیات مدیریتی، فهرست محصولات، سفارش‌ها، نوبت‌ها و تنظیمات فقط برای همین کسب‌وکار انجام می‌شود.`,nextKeyboard);
       }
-      const type=await workspaceProfileType(pool,String(selected.id));
-      const nextKeyboard=managementKeyboard(type);
-      const publicSession=await pool.query("SELECT 1 FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
-      if(publicSession.rowCount)nextKeyboard.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
-      await sendMessage(platform,token,update.chatId,`✓ فضای کاری فعال شد: «${selected.name}»\nاز این لحظه همه عملیات مدیریتی، فهرست محصولات، سفارش‌ها، نوبت‌ها و تنظیمات فقط برای همین کسب‌وکار انجام می‌شود.`,nextKeyboard);
+      return json({ok:true,workspaceSelected:Boolean(selected)});
     }
-    return json({ok:true,workspaceSelected:Boolean(selected)});
-  }
-  const workspace = await workspaceForUser(pool,userId,platform,update.senderId);
-  if (!workspace) {
-    await sendMessage(platform, token, update.chatId, "به ربات مدیریت خوش آمدی. برای شروع، بدون ساخت ربات اختصاصی کسب‌وکار، نام فضای کاری‌ات را با این دستور ثبت کن:\nساخت فضای کاری نام کسب‌وکار");
-    return json({ ok: true, workspace: false });
-  }
-  const profileType = await workspaceProfileType(pool, String(workspace.id));
-  const answer = await handleCommand(pool, String(workspace.id), userId, update.text, profileType, env);
-  const isRootMenu=/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalizeText(update.text));
-  const hasPublicSession=await pool.query("SELECT 1 FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
-  const addHome=(source:{text:string}[][])=> {
-    const rows=source.map(row=>row.map(item=>({...item})));
-    if(!isRootMenu&&!rows.some(row=>row.some(item=>normalizeText(item.text)==="🏠 منوی اصلی")))rows.push([{text:"🏠 منوی اصلی"}]);
-    if(hasPublicSession.rowCount&&!rows.some(row=>row.some(item=>normalizeText(item.text)==="🛍️ بازگشت به ربات عمومی")))rows.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
-    return rows;
-  };
-  if(typeof answer==="string"){
-    await sendMessage(platform,token,update.chatId,answer,addHome(managementKeyboard(profileType)));
-  }else{
-    await sendMessage(platform,token,update.chatId,answer.text,addHome(answer.keyboard||managementKeyboard(profileType)));
-    for(const photo of (answer as any).photos||[]){
-      try{await sendOrderImage(platform,token,update.chatId,photo.image,photo.caption);}
-      catch(error){console.error("Central management order image delivery failed",error instanceof Error?error.message:String(error));}
+    const workspace = await workspaceForUser(pool,userId,platform,update.senderId);
+    if (!workspace) {
+      await sendMessage(platform, token, update.chatId, "به ربات مدیریت خوش آمدی. برای شروع، بدون ساخت ربات اختصاصی کسب‌وکار، نام فضای کاری‌ات را با این دستور ثبت کن:\nساخت فضای کاری نام کسب‌وکار");
+      return json({ ok: true, workspace: false });
     }
+    const profileType = await workspaceProfileType(pool, String(workspace.id));
+    const answer = await handleCommand(pool, String(workspace.id), userId, update.text, profileType, env);
+    const isRootMenu=/^(?:\/start|شروع|منو|منوی اصلی|🏠 منوی اصلی)$/.test(normalizeText(update.text));
+    const hasPublicSession=await pool.query("SELECT 1 FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+    const addHome=(source:{text:string}[][])=> {
+      const rows=source.map(row=>row.map(item=>({...item})));
+      if(!isRootMenu&&!rows.some(row=>row.some(item=>normalizeText(item.text)==="🏠 منوی اصلی")))rows.push([{text:"🏠 منوی اصلی"}]);
+      if(hasPublicSession.rowCount&&!rows.some(row=>row.some(item=>normalizeText(item.text)==="🛍️ بازگشت به ربات عمومی")))rows.push([{text:"🛍️ بازگشت به ربات عمومی"}]);
+      return rows;
+    };
+    if(typeof answer==="string"){
+      await sendMessage(platform,token,update.chatId,answer,addHome(managementKeyboard(profileType)));
+    }else{
+      await sendMessage(platform,token,update.chatId,answer.text,addHome(answer.keyboard||managementKeyboard(profileType)));
+      for(const photo of (answer as any).photos||[]){
+        try{await sendOrderImage(platform,token,update.chatId,photo.image,photo.caption);}
+        catch(error){console.error("Central management order image delivery failed",error instanceof Error?error.message:String(error));}
+      }
+    }
+    return json({ ok: true });
+  } catch (error) {
+    // Release the dedupe claim: a failed attempt must not swallow Rubika's
+    // retry as "duplicate" — that is how a received phone got no reply.
+    await pool.query("DELETE FROM public.management_channel_updates WHERE platform=$1 AND update_key=$2", [platform, update.updateKey]).catch(() => undefined);
+    console.error("Central webhook processing failed, dedupe released for retry", platform, error instanceof Error ? error.message : String(error));
+    return json({ error: "processing failed" }, 503);
   }
-  return json({ ok: true });
 }
