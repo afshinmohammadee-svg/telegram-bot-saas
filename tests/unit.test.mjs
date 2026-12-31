@@ -400,3 +400,45 @@ test("reliability sprint: deposit guards, past slots, receipt requested-only", (
   const shop = readFileSync(new URL("../src/PublicStorefrontPage.tsx", import.meta.url), "utf8");
   assert.match(shop, /resetOtp/);
 });
+
+import { generateEmailCode, isValidEmailCodeFormat, hashEmailCode, verifyEmailCodeHash, resolveEmailProvider, sendEmailCode, buildEmailCodeMessage } from "../worker/email-otp.ts";
+import { bookingIdempotencyKey, isBookingIdempotencyConflict } from "../worker/bot-booking.ts";
+
+test("email verification code format and hash", async () => {
+  for (let i = 0; i < 200; i++) assert.match(generateEmailCode(), /^\d{6}$/);
+  assert.ok(isValidEmailCodeFormat("012345"));
+  assert.ok(!isValidEmailCodeFormat("12345"));
+  const hash = await hashEmailCode("123456", "pepper");
+  assert.ok(await verifyEmailCodeHash("123456", "pepper", hash));
+  assert.ok(!(await verifyEmailCodeHash("123457", "pepper", hash)));
+  assert.ok(!buildEmailCodeMessage("123456", "علی").text.includes("http"));
+});
+
+test("email provider resolution never fakes success", async () => {
+  assert.equal(resolveEmailProvider({}), null);
+  assert.equal(resolveEmailProvider({ RESEND_API_KEY: "k", EMAIL_FROM: "a@b.com" }), "resend");
+  assert.equal(resolveEmailProvider({ BREVO_API_KEY: "k", EMAIL_FROM: "a@b.com" }), "brevo");
+  const result = await sendEmailCode({}, "user@example.com", "123456");
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "not_configured");
+});
+
+test("booking idempotency key is deterministic", async () => {
+  const a = await bookingIdempotencyKey(["ws", "telegram", "42", "svc", "2027-01-01T10:00:00Z", "09120000000"]);
+  const b = await bookingIdempotencyKey(["ws", "telegram", "42", "svc", "2027-01-01T10:00:00Z", "09120000000"]);
+  const c = await bookingIdempotencyKey(["ws", "telegram", "42", "svc", "2027-01-01T11:00:00Z", "09120000000"]);
+  assert.equal(a, b);
+  assert.notEqual(a, c);
+  assert.ok(isBookingIdempotencyConflict({ code: "23505", constraint: "business_reservations_idempotency_unique" }));
+  assert.ok(!isBookingIdempotencyConflict({ code: "23505", constraint: "other" }));
+});
+
+test("email code endpoints and guard wiring present", () => {
+  const src = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  assert.ok(src.includes("/api/auth/email-code/verify"));
+  assert.ok(src.includes("issueAndSendEmailCode"));
+  assert.ok(src.includes("checkBookingGuard"));
+  assert.ok(src.includes("channelAccountOwnedElsewhere"));
+  const migration = readFileSync(new URL("../db/migrations/0054_email_verification_codes.sql", import.meta.url), "utf8");
+  assert.match(migration, /email_verified = true/);
+});
