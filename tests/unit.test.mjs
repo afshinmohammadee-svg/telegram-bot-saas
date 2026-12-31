@@ -401,7 +401,7 @@ test("reliability sprint: deposit guards, past slots, receipt requested-only", (
   assert.match(shop, /resetOtp/);
 });
 
-import { generateEmailCode, isValidEmailCodeFormat, hashEmailCode, verifyEmailCodeHash, resolveEmailProvider, sendEmailCode, buildEmailCodeMessage } from "../worker/email-otp.ts";
+import { generateEmailCode, isValidEmailCodeFormat, hashEmailCode, verifyEmailCodeHash, resolveEmailProvider, sendEmailCode, buildEmailCodeMessage, buildGmailRawMessage } from "../worker/email-otp.ts";
 import { bookingIdempotencyKey, isBookingIdempotencyConflict } from "../worker/bot-booking.ts";
 
 test("email verification code format and hash", async () => {
@@ -418,6 +418,29 @@ test("email provider resolution never fakes success", async () => {
   assert.equal(resolveEmailProvider({}), null);
   assert.equal(resolveEmailProvider({ RESEND_API_KEY: "k", EMAIL_FROM: "a@b.com" }), "resend");
   assert.equal(resolveEmailProvider({ BREVO_API_KEY: "k", EMAIL_FROM: "a@b.com" }), "brevo");
+  const gmailEnv = { GMAIL_CLIENT_ID: "id", GMAIL_CLIENT_SECRET: "secret", GMAIL_REFRESH_TOKEN: "refresh", EMAIL_FROM: "owner@gmail.com", RESEND_API_KEY: "k" };
+  assert.equal(resolveEmailProvider(gmailEnv), "gmail");
+  assert.equal(resolveEmailProvider({ ...gmailEnv, GMAIL_REFRESH_TOKEN: "" }), "resend");
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    calls.push({ url, init });
+    if (url.includes("oauth2.googleapis.com")) return new Response(JSON.stringify({ access_token: "tok" }), { status: 200 });
+    return new Response(JSON.stringify({ id: "msg1" }), { status: 200 });
+  };
+  const sent = await sendEmailCode(gmailEnv, "user@example.com", "123456", "علی", mockFetch);
+  assert.deepEqual(sent, { ok: true, provider: "gmail", id: "msg1" });
+  assert.match(calls[0].init.body, /grant_type=refresh_token/);
+  assert.equal(calls[1].init.headers.Authorization, "Bearer tok");
+  const raw = JSON.parse(calls[1].init.body).raw;
+  const decoded = Buffer.from(raw.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+  assert.match(decoded, /To: user@example\.com/);
+  assert.match(decoded, /Subject: =\?UTF-8\?B\?/);
+  const b64Parts = decoded.split("\r\n").filter((l) => /^[A-Za-z0-9+/=]{40,}$/.test(l));
+  assert.ok(b64Parts.some((l) => Buffer.from(l, "base64").toString("utf8").includes("123456")));
+  assert.ok(buildGmailRawMessage("هیرا همراه", "owner@gmail.com", "u@e.com", buildEmailCodeMessage("654321")).length > 100);
+  const failed = await sendEmailCode(gmailEnv, "user@example.com", "123456", undefined, async () => new Response("no", { status: 401 }));
+  assert.equal(failed.ok, false);
+  assert.equal(failed.provider, "gmail");
   const result = await sendEmailCode({}, "user@example.com", "123456");
   assert.equal(result.ok, false);
   assert.equal(result.reason, "not_configured");
