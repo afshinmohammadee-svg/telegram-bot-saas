@@ -831,4 +831,17 @@ test("Declutter nav search, global button lock, themed pickers, compact calendar
   assert.ok(panel.includes("business-calendar-dots"), "status dots");
   assert.ok(panel.includes('setCalendarView("day")'), "click day opens detail");
   assert.ok(css.includes(".business-calendar-overview.is-month .business-calendar-cell"), "compact month cells");
+
+  // Wizard exit without save, clear tick, request filter/list/popup, compact calendar.
+  const wizardAppSrc = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.ok(wizardAppSrc.includes("closeWizard(true)") && app.includes("خروج بدون ذخیره"), "wizard discard exit");
+  assert.ok(css.includes("stroke-width='3.4'"), "thick white tick inside checkbox");
+  assert.ok(panel.includes("hira-request-filters") && panel.includes("requestStatusFilter"), "reservation status filter");
+  assert.ok(panel.includes("hira-request-popup") && panel.includes("setSelectedReservationId"), "reservation detail popup");
+  const storefront = readFileSync(new URL("../src/StorefrontRequestsPanel.tsx", import.meta.url), "utf8");
+  assert.ok(storefront.includes("hira-request-list") && storefront.includes("hira-request-popup"), "storefront request list popup");
+  assert.ok(css.includes("grid-template-columns:auto minmax(0,1fr) auto auto"), "calendar toolbar no overlap");
+  assert.ok(css.includes(".hira-jalali-trigger-label") && css.includes("white-space:nowrap"), "date label nowrap");
+  assert.ok(picker.includes("shortFormatted"), "short date trigger");
+  assert.ok(css.includes("grid-template-columns:repeat(6,1fr)"), "compact time chip grid");
 });
