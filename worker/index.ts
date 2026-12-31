@@ -81,6 +81,7 @@ type RlsRequestContext = {
   instagramStateHash?: string;
   isSuperAdmin?: boolean;
   workspaceId?: string;
+  workspaceIdExplicit?: boolean;
 };
 const requestRlsContexts = new WeakMap<object, RlsRequestContext>();
 const authRlsContexts = new WeakMap<object, RlsRequestContext>();
@@ -311,6 +312,17 @@ function getRuntime(env: Env, pool: Pool, requestOrigin?: string) {
   return { pool, auth };
 }
 
+// Owner membership is part of provisioning: workspaces.owner_user_id alone is
+// not enough, because several checks (assignees, notifications, team lists)
+// look at workspace_members only. Idempotent; safe to call on every heal.
+async function ensureOwnerMembership(queryable:any,workspaceId:string,userId:string){
+  await queryable.query(
+    `INSERT INTO public.workspace_members(workspace_id,user_id,role,permissions,invited_by)
+     VALUES($1,$2,'owner','{}'::jsonb,$2)
+     ON CONFLICT(workspace_id,user_id) DO UPDATE SET role='owner'
+     WHERE public.workspace_members.role<>'owner'`,
+    [workspaceId,userId]);
+}
 async function accountApi(request: Request, auth: ReturnType<typeof createAuth>, pool: Pool) {
   const session = await getSessionWithRetry(request, auth);
   if (!session?.user?.id) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
@@ -327,6 +339,7 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
       const membership=await client.query("SELECT m.role,w.owner_user_id FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",[userId]);
       let workspace = await client.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1 FOR UPDATE", [userId]);
       if (!workspace.rowCount && !membership.rowCount) workspace = await client.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) RETURNING id", [userId, (user.rows[0].name || "فضای کاری").slice(0,160)]);
+      if(workspace.rowCount)await ensureOwnerMembership(client,String(workspace.rows[0].id),userId);
       if(workspace.rowCount&&(!membership.rowCount||membership.rows[0].role==="owner"||String(membership.rows[0].owner_user_id)===userId)){
       const workspaceId = workspace.rows[0].id as string;
       // Team members must not receive a personal workspace or trial just by signing in.
@@ -356,7 +369,17 @@ async function accountApi(request: Request, auth: ReturnType<typeof createAuth>,
   const result = await pool.query('SELECT id,name,email,role FROM public."user" WHERE id=$1', [userId]);
   if (!result.rowCount) return json({error:"حساب پیدا نشد."},404);
   const membership=await pool.query("SELECT w.id AS workspace_id,w.name AS workspace_name,w.owner_user_id,m.role FROM public.workspace_members m JOIN public.workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END,m.joined_at LIMIT 1",[userId]);
-  const owned=await pool.query("SELECT id AS workspace_id,name AS workspace_name FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+  let owned=await pool.query("SELECT id AS workspace_id,name AS workspace_name FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+  if(!membership.rowCount&&!owned.rowCount&&!request.headers.get("x-hira-self-heal")){
+    // Orphan account (signup provisioning failed or predates it): heal on
+    // login instead of leaving the dashboard without a workspace.
+    try{
+      const heal=await accountApi(new Request(request.url,{method:"POST",headers:{...Object.fromEntries(request.headers),"x-hira-self-heal":"1"}}),auth,pool);
+      if(heal.ok)owned=await pool.query("SELECT id AS workspace_id,name AS workspace_name FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1",[userId]);
+    }catch(error){console.error("Account self-heal failed",error)}
+  }else if(owned.rowCount&&!membership.rowCount){
+    await ensureOwnerMembership(pool,String(owned.rows[0].workspace_id),userId).catch(error=>console.error("Owner membership heal failed",error));
+  }
   const workspace=membership.rowCount?membership.rows[0]:owned.rows[0]||null;
   const workspaceRole=membership.rowCount?(String(membership.rows[0].owner_user_id)===userId?"owner":String(membership.rows[0].role)):owned.rowCount?"owner":null;
   const sub=workspaceRole&&workspaceRole!=="owner"?{rows:[]}:workspace?await pool.query("SELECT s.status,s.current_period_ends_at,p.name AS plan_name,CASE WHEN s.current_period_ends_at IS NULL THEN NULL ELSE GREATEST(0,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-now()))/86400))::int END AS days_remaining FROM public.workspace_subscriptions s JOIN public.license_plans p ON p.id=s.plan_id WHERE s.workspace_id=$1 ORDER BY s.created_at DESC LIMIT 1",[workspace.workspace_id]):{rows:[]};
@@ -433,7 +456,8 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
   const session = await getSessionWithRetry(request, auth);
   const userId = session?.user?.id;
   if (!userId) return json({ error: "برای ادامه ابتدا وارد حساب شو." }, 401);
-  const cachedOverview=overviewCache.get(userId);
+  const overviewCacheKey=userId+":"+(requestRlsContexts.get(pool)?.workspaceId||"");
+  const cachedOverview=overviewCache.get(overviewCacheKey);
   if(cachedOverview&&Date.now()-cachedOverview.at<15_000)return json(cachedOverview.body,200,{"X-Overview-Cache":"hit"});
   setRequestDbContext(pool,{userId,isSuperAdmin:session?.user?.role==="super_admin"});
   const client=await pool.connect();
@@ -518,7 +542,7 @@ async function overviewApi(request: Request, auth: ReturnType<typeof createAuth>
   const safeCounts={...rawCounts,conversations:canReadInbox?rawCounts.conversations:0,messages:canReadInbox?rawCounts.messages:0,open_conversations:canReadInbox?rawCounts.open_conversations:0,customers:canReadCustomers?rawCounts.customers:0};
   const overviewBody={counts:safeCounts,conversations:canReadInbox?(result.rows[0]?.conversations||[]):[],customers:canReadCustomers?(result.rows[0]?.customers||[]):[],requests:canReadInbox?(result.rows[0]?.requests||[]):[],workspaceRole:workspace.role,canManage:workspace.owner};
   if(overviewCache.size>200)overviewCache.clear();
-  overviewCache.set(userId,{at:Date.now(),body:overviewBody});
+  overviewCache.set(overviewCacheKey,{at:Date.now(),body:overviewBody});
   return json(overviewBody,200,{"X-Overview-Cache":"miss"});
 }
 
@@ -674,6 +698,7 @@ async function adminAssignPlanApi(request: Request, auth: ReturnType<typeof crea
     let ws = await client.query("SELECT id FROM public.workspaces WHERE owner_user_id=$1 ORDER BY created_at LIMIT 1 FOR UPDATE", [userId]);
     if (!ws.rowCount) ws = await client.query("INSERT INTO public.workspaces(owner_user_id,name,slug) VALUES($1,$2,'ws-'||substr(md5($1),1,20)) RETURNING id", [userId,(target.rows[0].name||"فضای کاری").slice(0,160)]);
     const workspaceId = ws.rows[0].id;
+    await ensureOwnerMembership(client,String(workspaceId),userId);
     await client.query("UPDATE public.bots SET workspace_id=$1 WHERE owner_id=$2 AND workspace_id IS NULL", [workspaceId,userId]);
     await client.query("UPDATE public.workspace_subscriptions SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND status IN ('trialing','active','pending','past_due','suspended')", [workspaceId]);
     const p=plan.rows[0];
@@ -971,7 +996,7 @@ async function ownedWorkspace(pool: Pool,userId: string,name="فضای کاری"
      LIMIT 1`,
     [userId,safeName,slug],
   );
-  if(resolved.rowCount)return resolved.rows[0].id as string;
+  if(resolved.rowCount){await ensureOwnerMembership(pool,String(resolved.rows[0].id),userId);return resolved.rows[0].id as string;}
 
   // A concurrent request may have won the deterministic-slug insert.
   const raced=await pool.query(
@@ -982,7 +1007,7 @@ async function ownedWorkspace(pool: Pool,userId: string,name="فضای کاری"
      WHERE w.owner_user_id=$1 ORDER BY w.created_at LIMIT 1`,
     [userId],
   );
-  if(raced.rowCount)return raced.rows[0].id as string;
+  if(raced.rowCount){await ensureOwnerMembership(pool,String(raced.rows[0].id),userId);return raced.rows[0].id as string;}
 
   // A genuine slug collision belongs to another account; never transfer it.
   const fallbackSlug="ws-"+crypto.randomUUID().replace(/-/g,"");
@@ -995,6 +1020,7 @@ async function ownedWorkspace(pool: Pool,userId: string,name="فضای کاری"
      RETURNING id`,
     [userId,safeName,fallbackSlug],
   );
+  await ensureOwnerMembership(pool,String(fallback.rows[0].id),userId);
   return fallback.rows[0].id as string;
 }
 
@@ -1306,9 +1332,13 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
   // Every workspace lookup must carry the authenticated user into the RLS context,
   // including endpoints that do not otherwise call setRequestDbContext themselves.
   setRequestDbContext(pool,{userId});
-  const selectedWorkspaceId=requestedWorkspaceId||requestRlsContexts.get(pool)?.workspaceId;
+  const context=requestRlsContexts.get(pool);
+  const explicitSelection=Boolean(requestedWorkspaceId)||context?.workspaceIdExplicit===true;
+  let selectedWorkspaceId=requestedWorkspaceId||context?.workspaceId;
   if(selectedWorkspaceId&&!/^[0-9a-f-]{36}$/i.test(selectedWorkspaceId)){
-    throw Object.assign(new Error("Invalid selected workspace."),{code:"WORKSPACE_FORBIDDEN"});
+    if(explicitSelection)throw Object.assign(new Error("Invalid selected workspace."),{code:"WORKSPACE_FORBIDDEN"});
+    selectedWorkspaceId=undefined; // stale/garbled cookie: ignore, do not brick the dashboard
+    if(context)context.workspaceId=undefined;
   }
   // An explicitly selected workspace is honored only when the user is its owner or a member.
   const member=await queryable.query(
@@ -1333,9 +1363,18 @@ async function accessibleWorkspace(pool:Pool,userId:string,name="فضای کار
   if(member.rowCount){
     const role=String(member.rows[0].role||"owner");
     const isOwner=role==="owner"||String(member.rows[0].owner_user_id)===userId;
+    // Self-heal accounts provisioned before owner membership existed.
+    if(isOwner&&!member.rows[0].role)await ensureOwnerMembership(queryable,String(member.rows[0].id),userId);
     return {id:member.rows[0].id as string,owner:isOwner,role:isOwner?"owner":role,permissions:(member.rows[0].permissions||{}) as Record<string,unknown>};
   }
-  if(selectedWorkspaceId)throw Object.assign(new Error("The selected workspace is not accessible to this account."),{code:"WORKSPACE_FORBIDDEN"});
+  if(selectedWorkspaceId&&explicitSelection)throw Object.assign(new Error("The selected workspace is not accessible to this account."),{code:"WORKSPACE_FORBIDDEN"});
+  if(selectedWorkspaceId){
+    // Cookie still points at a previous account's workspace (account switch
+    // in the same browser): fall back to this account's own workspace
+    // instead of failing every dashboard request.
+    if(context)context.workspaceId=undefined;
+    return accessibleWorkspace(pool,userId,name,undefined,queryable);
+  }
   return {id:await ownedWorkspace(pool,userId,name),owner:true,role:"owner",permissions:{} as Record<string,unknown>};
 }
 async function workspacesApi(request:Request,auth:ReturnType<typeof createAuth>,pool:Pool){
@@ -5775,8 +5814,9 @@ export default {
       const cookie=(request.headers.get("Cookie")||"").split(";").map(value=>value.trim()).find(value=>value.startsWith("hirapp_workspace="));
       let cookieWorkspace="";
       try{cookieWorkspace=cookie?decodeURIComponent(cookie.slice("hirapp_workspace=".length)):""}catch{}
-      const selectedWorkspace=request.headers.get("x-workspace-id")||url.searchParams.get("workspaceId")||cookieWorkspace;
-      if(selectedWorkspace)setRequestDbContext(pool,{workspaceId:selectedWorkspace});
+      const explicitWorkspace=request.headers.get("x-workspace-id")||url.searchParams.get("workspaceId");
+      const selectedWorkspace=explicitWorkspace||cookieWorkspace;
+      if(selectedWorkspace)setRequestDbContext(pool,{workspaceId:selectedWorkspace,workspaceIdExplicit:Boolean(explicitWorkspace)});
       return getRuntime(env,pool,url.origin);
     };
     try {
