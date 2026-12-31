@@ -266,8 +266,9 @@ async function sendMessage(platform: Platform, token: string, chatId: string, te
     // Rubika keypad schema is rows/buttons only; Telegram fields
     // (resize_keyboard/on_time_keyboard) can get the whole send rejected,
     // and every button needs a string id.
-    payload.chat_keypad = { rows: customKeyboard.map((row, i) => ({ buttons: row.map((item, index) => ({ id: `m${i}_${index}`, type: "Simple", button_text: item.text })) })) };
-    if (requestContact) payload.inline_keypad = { rows: [{ buttons: [{ id: "ask_phone", type: "AskMyPhoneNumber", button_text: "📱 ارسال شماره موبایل" }] }] };
+    // AskMyPhoneNumber only returns the phone from chat_keypad (reply keyboard);
+    // as inline it yields aux_data.button_id only, no phone (verified live).
+    payload.chat_keypad = { rows: customKeyboard.map((row, i) => ({ buttons: row.map((item, index) => ({ id: item.request_contact ? "ask_phone" : `m${i}_${index}`, type: item.request_contact ? "AskMyPhoneNumber" : "Simple", button_text: item.text })) })) };
   } else {
     payload.reply_markup = { keyboard: customKeyboard, resize_keyboard: true, is_persistent: true };
   }

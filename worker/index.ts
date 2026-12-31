@@ -5245,14 +5245,13 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const regularKeyboard=keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label})));
   const showContactButton=!isGroupConversation&&(activeReply?.requestContact===true||(isMainMenuCommand&&!(await loadVerifiedPhone(pool,conversationId))));
   if((channel==="telegram"||channel==="bale")&&showContactButton)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
-  const rubikaRegularKeypad={rows:keyboardRows.map((row:string[],i:number)=>({buttons:row.map((label:string,j:number)=>({id:"home_"+i+"_"+j,type:"Simple",button_text:label}))}))};
-  const rubikaContactInlineKeypad={rows:[{buttons:[{id:"ask_phone",type:"AskMyPhoneNumber",button_text:"📱 ارسال شماره موبایل"}]}]};
+  const rubikaRegularKeypad={rows:[...keyboardRows.map((row:string[],i:number)=>({buttons:row.map((label:string,j:number)=>({id:"home_"+i+"_"+j,type:"Simple",button_text:label}))})),...(showContactButton?[{buttons:[{id:"ask_phone",type:"AskMyPhoneNumber",button_text:"📱 ارسال شماره موبایل"}]}]:[])]};
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
     const sendBody=channel==="rubika"
-      ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad,...(showContactButton?{inline_keypad:rubikaContactInlineKeypad}:{})})
+      ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad})
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     const sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     const rawSent=await sent.json() as any;
