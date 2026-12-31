@@ -7,7 +7,7 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaInlineKeypad as makeRubikaInlineKeypad } from "./bot-booking";
 import { generateEmailCode, hashEmailCode, isValidEmailCodeFormat, sendEmailCode, resolveEmailProvider } from "./email-otp";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
@@ -4226,7 +4226,8 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     flow={...flow,stage:"confirm",customerName:name};
     await saveBookingFlow(pool,conversationId,flow);
     const dep=bookingDeposit(data,flow.service);
-    return {answer:"درخواست رزرو ثبت شود؟\nنام: "+name+"\nخدمت: "+flow.serviceName+(flow.resourceName?"\nگزینه: "+flow.resourceName:"")+"\nزمان: "+flow.selectedSlot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه"+(dep.required?"\n"+depositInstructionsText(dep,dep.amountMinor):"")+"\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر","↩️ بازگشت","🏠 منوی اصلی"]};
+    const alreadyVerifiedPhone=await loadVerifiedPhone(pool,conversationId).catch(()=>"");
+    return {answer:(alreadyVerifiedPhone?"شماره موبایل دریافت و تأیید شده است ✅\n":"")+"درخواست رزرو ثبت شود؟\nنام: "+name+"\nخدمت: "+flow.serviceName+(flow.resourceName?"\nگزینه: "+flow.resourceName:"")+"\nزمان: "+flow.selectedSlot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه"+(dep.required?"\n"+depositInstructionsText(dep,dep.amountMinor):"")+"\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",options:["بله","خیر","↩️ بازگشت","🏠 منوی اصلی"]};
   }
   if(flow.stage==="deposit_ref"){
     if(/^(بعدا|بعداً|لغو|انصراف)$/.test(normalized)){await saveBookingFlow(pool,conversationId,null);return {answer:"اشکالی ندارد؛ کد پیگیری بیعانه را هر وقت پرداخت کردی برای مجموعه بفرست.",options:["رزروهای من","🏠 منوی اصلی"]};}
@@ -5259,7 +5260,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const retainedButtons=Object.fromEntries(Object.entries(mergedButtons).slice(-120));
   const inlineRows=(labels:string[])=>Array.from({length:Math.ceil(labels.length/2)},(_,i)=>labels.slice(i*2,i*2+2).map((label:string)=>({text:label,callback_data:buttonIds[label]})));
   const inlineKeyboard={inline_keyboard:inlineRows(replyLabels)};
-  const rubikaInlineKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:buttonIds[label],type:"Simple",button_text:label}))}))};
+  const rubikaInlineKeypad={resize_keyboard:true,on_time_keyboard:false,rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:buttonIds[label],type:"Simple",button_text:label}))}))};
   // All navigation and flow options use the regular reply keyboard.
   // The only inline buttons are attached separately to each catalog product photo below.
   const useInlineKeyboard=false;
@@ -5281,7 +5282,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       ?{label:String(replyLinkLabel||"🛍️ مشاهده فروشگاه و ثبت سفارش"),url:String(replyLinkUrl||visitorStorefrontUrl)}:null;
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
     const sendBody=channel==="rubika"
-      ?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:rubikaKeypadType,...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaKeyboard)}:{}),...(rubikaInlineLink?{inline_keypad:{rows:[{buttons:[{id:"menu_link",type:"Link",button_text:rubikaInlineLink.label,button_link:rubikaInlineLink.url}]}]}}:{})}
+      ?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:rubikaKeypadType,...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaKeyboard)}:{}),...(rubikaInlineLink?{inline_keypad:makeRubikaInlineKeypad([[{id:"menu_link",type:"Link",button_text:rubikaInlineLink.label,button_link:rubikaInlineLink.url}]])}:{})}
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     let sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     let rawSent=await sent.json() as any;
@@ -5370,7 +5371,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             const fileId=uploadData.file_id??uploadData.data?.file_id;
             if(!uploaded.ok||!fileId)throw new Error("بارگذاری تصویر در روبیکا ناموفق بود");
             const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];
-            const photoInlineKeypad={rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"مشاهده و سفارش"}]}]};
+            const photoInlineKeypad={resize_keyboard:true,on_time_keyboard:false,rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"مشاهده و سفارش"}]}]};
             const sendPayload:any={chat_id:String(message.chat.id),file_id:fileId,text:caption,chat_keypad_type:"None"};if(item.type!=="service")sendPayload.inline_keypad=photoInlineKeypad;
             const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendPayload)});
             const fileResult=await sentFile.json() as any;

@@ -421,7 +421,14 @@ export function rubikaKeypadSignature(rows:KeypadButtonLike[][]):string{
   return rows.map(row=>row.map(b=>(b.request_contact?"phone:":"")+b.text).join("|")).join("/");
 }
 export function rubikaChatKeypad(rows:KeypadButtonLike[][]){
-  return {rows:rows.map(row=>({buttons:row.map(item=>({id:item.request_contact?"ask_phone":rubikaButtonId(item.text),type:item.request_contact?"AskMyPhoneNumber":"Simple",button_text:item.text}))}))};
+  // Rubika's Keypad model carries resize_keyboard/on_time_keyboard (its own
+  // spelling, not Telegram's one_time_keyboard). Without resize_keyboard
+  // the client stretches the keypad to fill half the screen — a single
+  // بله/خیر/منوی اصلی row rendered as giant full-height buttons.
+  return {rows:rows.map(row=>({buttons:row.map(item=>({id:item.request_contact?"ask_phone":rubikaButtonId(item.text),type:item.request_contact?"AskMyPhoneNumber":"Simple",button_text:item.text}))})),resize_keyboard:true,on_time_keyboard:false};
+}
+export function rubikaInlineKeypad(rows:{id:string;type:string;button_text:string;button_link?:string}[][]){
+  return {rows:rows.map(row=>({buttons:row})),resize_keyboard:true,on_time_keyboard:false};
 }
 // In-isolate memory of the last keypad sent per chat. A cold isolate sends
 // one "New" and then stays stable; callers with DB state (dedicated bot)

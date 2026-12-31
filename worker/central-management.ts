@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaButtonId } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaButtonId, rubikaInlineKeypad } from "./bot-booking";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
@@ -276,7 +276,7 @@ async function sendMessage(platform: Platform, token: string, chatId: string, te
     const decision = rubikaKeypadDecision("central", chatId, signature);
     payload.chat_keypad_type = decision;
     if (decision === "New") payload.chat_keypad = rubikaChatKeypad(customKeyboard);
-    if (inlineLink) payload.inline_keypad = { rows: [{ buttons: [{ id: "deposit_link", type: "Link", button_text: inlineLink.label, button_link: inlineLink.url }] }] };
+    if (inlineLink) payload.inline_keypad = rubikaInlineKeypad([[{ id: "deposit_link", type: "Link", button_text: inlineLink.label, button_link: inlineLink.url }]]);
   } else {
     payload.reply_markup = inlineLink
       ? { inline_keyboard: [[{ text: inlineLink.label, url: inlineLink.url }]] }
@@ -482,7 +482,7 @@ async function handlePublicBotMessageInner(
       flow={...flow,stage:"confirm",customerName:name};
       await savePublicBookingFlow(pool,platform,update.senderId,flow);
       const dep=bookingDeposit(data,flow.service);
-      return sendFlow("درخواست رزرو ثبت شود؟\nنام: "+name+"\nخدمت: "+flow.serviceName+(flow.resourceName?"\nگزینه: "+flow.resourceName:"")+"\nزمان: "+flow.selectedSlot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه"+(dep.required?"\n"+depositInstructionsText(dep,dep.amountMinor):"")+"\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",["بله","خیر","🏠 منوی اصلی"]);
+      return sendFlow((verifiedPhone?"شماره موبایل دریافت و تأیید شده است ✅\n":"")+"درخواست رزرو ثبت شود؟\nنام: "+name+"\nخدمت: "+flow.serviceName+(flow.resourceName?"\nگزینه: "+flow.resourceName:"")+"\nزمان: "+flow.selectedSlot.label+"\nمدت: "+bookingDuration(flow.service,Number(data.booking.slotMinutes)||30)+" دقیقه"+(dep.required?"\n"+depositInstructionsText(dep,dep.amountMinor):"")+"\nبرای ثبت، «بله» و برای لغو «خیر» را بفرست.",["بله","خیر","🏠 منوی اصلی"]);
     }
     else if(flow.stage==="confirm"){
       if(/^(خیر|نه|لغو|بیخیال)$/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("درخواست رزرو لغو شد.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
@@ -506,7 +506,7 @@ async function handlePublicBotMessageInner(
       const phoneManual=Boolean(manualPhone)||flow.phoneManual===true;
       flow={...flow,customerPhone:phone,phoneManual};
       const phoneStored=phoneManual?await storePublicManualPhone(pool,platform,update.senderId,phone):await storePublicVerifiedPhone(pool,platform,update.senderId,phone);
-      if(!phoneStored&&verifiedPhone!==phone){console.error("Public bot booking aborted: verified phone not stored on session",JSON.stringify({platform,workspaceId}));await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
+      if(!phoneStored&&verifiedPhone!==phone){console.error("Public bot booking aborted: verified phone not stored on session",JSON.stringify({platform,workspaceId}));await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("شماره موبایل دریافت شد ✅\nثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
       const slot=flow.selectedSlot,dep=bookingDeposit(data,flow.service);
       if(!(new Date(slot.startsAt).getTime()>Date.now())){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("زمان انتخاب‌شده گذشته است؛ دوباره «📅 رزرو وقت» را بزن تا زمان‌های آزاد را ببینی.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
       if(dep.error){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow(dep.error,["🏠 منوی اصلی"]);}
@@ -585,7 +585,7 @@ async function handlePublicBotMessageInner(
         if(definerResult){
           if(definerResult.guard_status==="phone_blocked"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("ثبت نوبت با این شماره توسط مجموعه مسدود شده است. برای پیگیری با مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
           if(definerResult.guard_status==="quota_exceeded"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("سهمیه رزرو ماهانه این کسب‌وکار تکمیل شده است. برای ادامه با مدیر مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
-          if(definerResult.guard_status!=="ok"||!definerResult.id){await client.query("ROLLBACK");console.error("Definer reservation insert forbade caller",JSON.stringify({platform,workspaceId,guardStatus:String(definerResult.guard_status||"")}));await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
+          if(definerResult.guard_status!=="ok"||!definerResult.id){await client.query("ROLLBACK");console.error("Definer reservation insert forbade caller",JSON.stringify({platform,workspaceId,guardStatus:String(definerResult.guard_status||"")}));await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("شماره موبایل دریافت شد ✅\nثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
           const bookedId=String(definerResult.id);
           await client.query("COMMIT");
           const notifyManager=async()=>{try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+bookedId},{text:"لغو نوبت "+bookedId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}};
@@ -600,7 +600,7 @@ async function handlePublicBotMessageInner(
         // Definer unavailable/failed: legacy insert is still gated by the
         // public-bot RLS policy itself, so try it even when the guard
         // context read 'forbidden'; a real denial surfaces in the catch.
-        if(guardStatus!=="ok"&&guardStatus!=="forbidden"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
+        if(guardStatus!=="ok"&&guardStatus!=="forbidden"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("شماره موبایل دریافت شد ✅\nثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
         const insertReservation=(key:string|null)=>client.query("INSERT INTO public.business_reservations(id,workspace_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source"+(key?",idempotency_key":"")+") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11,$12,$13,$14,$15,$16,"+(phoneManual?"NULL":"now()")+",$17,$18,$19,$20"+(key?",$21":"")+")",[reservationId,workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","central_bot",...(key?[key]:[])]);
         await client.query("SAVEPOINT booking_insert");
         try{
@@ -1185,7 +1185,7 @@ export async function notifyManagementWorkspace(pool:Pool,env:Env,workspaceId:st
         if(platform==="rubika"&&keyboardRows&&keyboardRows.length){
           const idFor=(label:string)=>{const m=label.match(/^(تایید|تأیید) نوبت ([0-9a-f-]{36})$/i);if(m)return "mgmt_confirm_"+m[2];const c=label.match(/^لغو نوبت ([0-9a-f-]{36})$/i);if(c)return "mgmt_cancel_"+c[1];if(label.includes("نوبت‌های در انتظار"))return "mgmt_pending";return rubikaButtonId(label)};
           const short=(label:string)=>label.replace(/ [0-9a-f-]{36}$/i,"");
-          await callBot(platform,token,"sendMessage",{chat_id:chatId,text:message,chat_keypad_type:"None",inline_keypad:{rows:compactKeypadRows(keyboardRows.flatMap(r=>r.map(x=>x.text))).map(row=>({buttons:row.map(label=>({id:idFor(label),type:"Simple",button_text:short(label)}))}))}});
+          await callBot(platform,token,"sendMessage",{chat_id:chatId,text:message,chat_keypad_type:"None",inline_keypad:rubikaInlineKeypad(compactKeypadRows(keyboardRows.flatMap(r=>r.map(x=>x.text))).map(row=>row.map(label=>({id:idFor(label),type:"Simple",button_text:short(label)}))))});
         }else{
           await sendMessage(platform,token,chatId,message,keyboardRows&&keyboardRows.length?keyboardRows:keyboard);
         }
