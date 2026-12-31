@@ -1,105 +1,244 @@
-/* Modern UI layer (2026-12-31): richer industry themes + modern booking calendar.
-   Loaded after theme-tokens.css. Deliberately contains NO bottom-nav selectors:
-   the mobile Circle-CTA nav keeps its exact shape, animation and colours. */
+/* Hira design system v2 (2026-12-31): real component redesign.
+   Principles: neutral surfaces, accent used sparingly (no pink wash,
+   no gradient blocks), 8px spacing rhythm, flat cards with hairline
+   borders, compact calendar timeline on mobile, full-width wizard rows.
+   Contains NO bottom-nav selectors: Circle-CTA nav stays exact. */
 
-/* ---------- Industry theme personalities ---------- */
-.portal{--portal-accent-2:#8b7bff;--portal-gradient:linear-gradient(120deg,var(--portal-accent),var(--portal-accent-2));--portal-glow:color-mix(in srgb,var(--portal-accent) 32%,transparent);--portal-radius:18px}
-.portal-theme-beauty{--portal-accent-2:#d9a05b;--portal-hero-start:#3d2430;--portal-hero-mid:#a65f70;--portal-hero-end:#d9a05b}
-.portal-theme-clinic{--portal-accent-2:#2fbfa5;--portal-hero-start:#123650;--portal-hero-mid:#287aa8;--portal-hero-end:#2fbfa5}
-.portal-theme-shop{--portal-accent-2:#f59e0b;--portal-hero-start:#16334d;--portal-hero-mid:#287fa8;--portal-hero-end:#f59e0b}
-.portal-theme-restaurant{--portal-accent-2:#e0a458;--portal-hero-start:#40261a;--portal-hero-mid:#bd7046;--portal-hero-end:#e0a458}
-.portal-theme-education{--portal-accent-2:#38bdf8;--portal-hero-start:#2c2750;--portal-hero-mid:#7663b5;--portal-hero-end:#38bdf8}
-.portal-theme-insurance{--portal-accent-2:#34c39a;--portal-hero-start:#12303f;--portal-hero-mid:#24758a;--portal-hero-end:#34c39a}
-.portal-theme-realestate{--portal-accent-2:#7a9e6e;--portal-hero-start:#3a2d1e;--portal-hero-mid:#ad7440;--portal-hero-end:#7a9e6e}
-.portal-theme-general{--portal-accent-2:#38bdf8;--portal-hero-start:#222242;--portal-hero-mid:#4f46a5;--portal-hero-end:#38bdf8}
+.portal{
+  --portal-accent-2:#8b7bff;
+  --ds-bg:#f5f5f7;--ds-surface:#fff;--ds-surface-2:#fafafa;
+  --ds-text:#1c1c22;--ds-muted:#6e6e7a;--ds-faint:#9a9aa6;
+  --ds-border:#e6e6ec;--ds-border-strong:#d8d8e2;
+  --ds-radius:16px;--ds-radius-sm:12px;
+  --ds-shadow:0 1px 2px rgba(20,20,35,.04),0 8px 24px -18px rgba(20,20,35,.18);
+  --ds-focus:0 0 0 3px color-mix(in srgb,var(--portal-accent) 22%,transparent);
+  font-family:"Estedad",system-ui,sans-serif;color:var(--ds-text);
+  background:var(--ds-bg)!important;font-size:14px;line-height:1.9;
+}
+.portal-theme-beauty{--portal-accent-2:#d9a05b}
+.portal-theme-clinic{--portal-accent-2:#2fbfa5}
+.portal-theme-shop{--portal-accent-2:#f59e0b}
+.portal-theme-restaurant{--portal-accent-2:#e0a458}
+.portal-theme-education{--portal-accent-2:#38bdf8}
+.portal-theme-insurance{--portal-accent-2:#34c39a}
+.portal-theme-realestate{--portal-accent-2:#7a9e6e}
+.portal-theme-general{--portal-accent-2:#38bdf8}
 
-/* Ambient themed background (subtle, readability first) */
-.portal{background:
-  radial-gradient(900px 480px at 88% -10%,color-mix(in srgb,var(--portal-accent) 14%,transparent),transparent 60%),
-  radial-gradient(760px 420px at -10% 108%,color-mix(in srgb,var(--portal-accent-2) 12%,transparent),transparent 60%),
-  var(--portal-bg)!important}
+/* ---------- Layout & typography ---------- */
+.portal .portal-body{max-width:1180px;margin-inline:auto;width:100%;padding:24px 24px 96px}
+.portal h1{font-size:24px;font-weight:800;line-height:1.5;letter-spacing:-.01em}
+.portal h2{font-size:18px;font-weight:800;line-height:1.6}
+.portal h3{font-size:15px;font-weight:750;line-height:1.7}
+.portal p{color:var(--ds-muted)}
+.portal .portal-top{background:color-mix(in srgb,var(--ds-surface) 88%,transparent)!important;backdrop-filter:blur(14px);border-bottom:1px solid var(--ds-border)}
+.portal .portal-hero{background:var(--ds-surface)!important;color:var(--ds-text)!important;border:1px solid var(--ds-border);border-radius:20px;box-shadow:var(--ds-shadow);padding:24px}
+.portal .portal-hero p{color:var(--ds-muted)!important}
+.portal .portal-side{background:#17171f!important}
+.portal .portal-nav-item.active,.portal .portal-side a.active{background:color-mix(in srgb,var(--portal-accent) 26%,transparent)!important;box-shadow:none;border-radius:10px}
+.portal .portal-scroll-top{width:44px;height:44px;border-radius:50%!important;background:var(--ds-surface)!important;color:var(--ds-text)!important;border:1px solid var(--ds-border)!important;box-shadow:0 10px 24px -12px rgba(20,20,35,.35)}
 
-/* Sidebar + hero get the industry gradient */
-.portal .portal-side{background:linear-gradient(175deg,var(--portal-sidebar-bg),color-mix(in srgb,var(--portal-sidebar-bg) 72%,var(--portal-accent)))!important}
-.portal .portal-hero{background:linear-gradient(120deg,var(--portal-hero-start),var(--portal-hero-mid) 55%,var(--portal-hero-end))!important;border-radius:22px;box-shadow:0 18px 42px -18px var(--portal-glow)}
-.portal .portal-nav-item.active,.portal .portal-side a.active{background:color-mix(in srgb,var(--portal-accent) 34%,transparent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--portal-accent-2) 45%,transparent)}
+/* ---------- Cards ---------- */
+.portal .portal-card,.portal .portal-panel,.portal .portal-stat,.portal .business-section,
+.portal .business-item,.portal .industry-current,.portal .hira-card{
+  background:var(--ds-surface)!important;border:1px solid var(--ds-border)!important;
+  border-radius:var(--ds-radius);box-shadow:var(--ds-shadow);padding:20px}
+.portal .hira-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}
+.portal .hira-card-head h3{margin:0}.portal .hira-card-head p{margin:2px 0 0;font-size:12.5px}
+.portal .business-hub-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.portal .business-hub-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:right;
+  background:var(--ds-surface)!important;border:1px solid var(--ds-border)!important;border-radius:var(--ds-radius);
+  padding:18px;box-shadow:var(--ds-shadow);transition:border-color .18s ease,transform .18s ease;cursor:pointer;width:100%}
+.portal .business-hub-card:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--portal-accent) 45%,var(--ds-border))!important}
+.portal .business-hub-card b{font-size:15px}.portal .business-hub-card small{color:var(--ds-muted);font-size:12.5px;line-height:1.8}
+.portal .business-hub-card em{font-style:normal;font-size:12px;font-weight:700;color:var(--portal-accent-strong);background:var(--portal-accent-soft);border-radius:999px;padding:2px 10px}
+.portal .business-hub-icon,.portal .portal-stat-icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;
+  background:var(--portal-accent-soft)!important;color:var(--portal-accent-strong)!important;box-shadow:none}
+.portal .business-hub-intro{display:flex;gap:14px;align-items:flex-start;background:transparent!important;border:0!important;box-shadow:none;padding:4px 2px}
+.portal .business-item{margin-bottom:12px}
+.portal .business-item-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.portal .portal-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
 
-/* ---------- Modern surfaces ---------- */
-.portal .portal-card,.portal .portal-stat,.portal .business-hub-card,.portal .portal-action-card,.portal .portal-plan-card,.portal .business-item,.portal .industry-current{
-  border-radius:var(--portal-radius);border:1px solid color-mix(in srgb,var(--portal-border) 82%,transparent);
-  background:color-mix(in srgb,var(--portal-surface) 94%,var(--portal-accent-soft));
-  box-shadow:0 10px 28px -18px color-mix(in srgb,var(--portal-text) 35%,transparent),0 2px 8px -4px color-mix(in srgb,var(--portal-text) 14%,transparent);
-  transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease}
-.portal .business-hub-card:hover,.portal .portal-action-card:hover,.portal .portal-stat:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--portal-accent) 42%,transparent);box-shadow:0 20px 38px -20px var(--portal-glow)}
-.portal .portal-stat-icon,.portal .business-hub-icon{background:var(--portal-gradient)!important;color:#fff!important;box-shadow:0 10px 20px -10px var(--portal-glow);border-radius:14px}
+/* Stat primitive */
+.portal .hira-stat{display:flex;align-items:center;gap:12px;background:var(--ds-surface);border:1px solid var(--ds-border);
+  border-radius:var(--ds-radius);padding:16px 18px;box-shadow:var(--ds-shadow)}
+.portal .hira-stat-dot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--portal-accent)}
+.portal .hira-stat.tone-success .hira-stat-dot{background:#2e9e6b}
+.portal .hira-stat.tone-warning .hira-stat-dot{background:#e8a13a}
+.portal .hira-stat.tone-neutral .hira-stat-dot{background:var(--ds-faint)}
+.portal .hira-stat b{display:block;font-size:22px;line-height:1.3;font-variant-numeric:tabular-nums}
+.portal .hira-stat span{font-size:12px;color:var(--ds-muted)}
 
-/* Buttons, pills, inputs */
-.portal .business-add,.portal .portal-primary,.portal button.portal-cta{background:var(--portal-gradient)!important;color:#fff!important;border:0!important;border-radius:12px;box-shadow:0 12px 24px -12px var(--portal-glow);transition:transform .18s ease,filter .18s ease}
-.portal .business-add:hover,.portal .portal-primary:hover{transform:translateY(-1px);filter:brightness(1.06)}
-.portal .business-edit,.portal .business-delete{border-radius:11px;transition:transform .18s ease,background .18s ease}
-.portal .business-edit:hover{transform:translateY(-1px)}
-.portal .business-subnav{display:inline-flex;gap:4px;padding:4px;border-radius:999px;background:var(--portal-accent-soft);border:1px solid color-mix(in srgb,var(--portal-accent) 18%,transparent)}
-.portal .business-subnav button{border:0!important;border-radius:999px!important;background:transparent;transition:all .2s ease}
-.portal .business-subnav button.active{background:var(--portal-gradient)!important;color:#fff!important;box-shadow:0 8px 18px -8px var(--portal-glow)}
-.portal input,.portal select,.portal textarea{border-radius:12px!important;transition:border-color .18s ease,box-shadow .18s ease}
-.portal input:focus,.portal select:focus,.portal textarea:focus{outline:none;border-color:var(--portal-accent)!important;box-shadow:0 0 0 4px color-mix(in srgb,var(--portal-accent) 18%,transparent)}
-.portal .portal-modal,.portal .business-wizard-modal,.portal .portal-wizard-modal{border-radius:22px;box-shadow:0 34px 80px -28px color-mix(in srgb,var(--portal-text) 45%,transparent)}
-.portal ::-webkit-scrollbar{width:9px;height:9px}.portal ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--portal-accent) 38%,transparent);border-radius:99px}.portal ::-webkit-scrollbar-track{background:transparent}
-@media(prefers-reduced-motion:reduce){.portal *{transition:none!important}}
+/* ---------- Buttons & segmented ---------- */
+.portal button{font-family:inherit}
+.portal .business-add,.portal .portal-primary,.portal button.portal-cta{
+  min-height:44px;padding:0 18px;border-radius:var(--ds-radius-sm);border:0!important;
+  background:var(--portal-accent)!important;color:#fff!important;font-weight:750;font-size:13.5px;
+  box-shadow:none;transition:filter .15s ease,transform .15s ease;cursor:pointer}
+.portal .business-add:hover,.portal .portal-primary:hover{filter:brightness(1.07)}
+.portal .business-add:active,.portal .portal-primary:active{transform:scale(.98)}
+.portal .business-edit{min-height:40px;padding:0 14px;border-radius:10px;background:var(--ds-surface)!important;
+  border:1px solid var(--ds-border-strong)!important;color:var(--ds-text)!important;font-weight:700;font-size:13px;cursor:pointer}
+.portal .business-edit:hover{border-color:var(--portal-accent)!important;color:var(--portal-accent-strong)!important}
+.portal .business-delete{min-height:40px;padding:0 14px;border-radius:10px;background:transparent!important;
+  border:1px solid #f0d4d4!important;color:#b23a3a!important;font-weight:700;font-size:13px;cursor:pointer}
+.portal .business-delete:hover{background:#fdf2f2!important}
+.portal .business-subnav,.portal .hira-segmented{display:inline-flex;gap:2px;padding:3px;border-radius:12px;
+  background:#ececf1;border:1px solid var(--ds-border);max-width:100%;overflow-x:auto}
+.portal .business-subnav button,.portal .hira-segmented button{border:0!important;background:transparent;border-radius:9px!important;
+  min-height:38px;padding:0 16px;font-weight:700;font-size:13px;color:var(--ds-muted);cursor:pointer;white-space:nowrap;transition:all .16s ease}
+.portal .business-subnav button.active,.portal .hira-segmented button.active{background:var(--ds-surface)!important;color:var(--ds-text)!important;box-shadow:0 1px 4px rgba(20,20,35,.12)}
+.portal .business-back{display:inline-flex;align-items:center;gap:6px;background:transparent;border:0;color:var(--ds-muted);font-weight:700;cursor:pointer;padding:6px 2px}
 
-/* ---------- Modern booking calendar ---------- */
-.portal .business-calendar-toolbar{position:sticky;top:8px;z-index:5;padding:12px;border-radius:18px;background:color-mix(in srgb,var(--portal-surface) 88%,transparent);backdrop-filter:blur(14px);border:1px solid color-mix(in srgb,var(--portal-border) 85%,transparent);box-shadow:0 16px 34px -24px color-mix(in srgb,var(--portal-text) 40%,transparent)}
-.portal .business-calendar-navigation .business-edit{min-height:40px;padding-inline:14px;background:var(--portal-accent-soft);border:1px solid color-mix(in srgb,var(--portal-accent) 20%,transparent);color:var(--portal-accent-strong);font-weight:800}
-.portal .business-calendar-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}
-.portal .business-calendar-summary>div{padding:13px 15px;border-radius:16px;color:#fff;background:var(--portal-gradient);box-shadow:0 16px 30px -18px var(--portal-glow);display:grid;gap:2px}
-.portal .business-calendar-summary>div:nth-child(2){background:linear-gradient(120deg,#2e9e6b,#57c98a)}
-.portal .business-calendar-summary>div:nth-child(3){background:linear-gradient(120deg,#d97706,#f2b04e)}
-.portal .business-calendar-summary>div:nth-child(4){background:linear-gradient(120deg,var(--portal-accent-strong),var(--portal-accent))}
-.portal .business-calendar-summary b{font-size:21px;line-height:1.2;font-variant-numeric:tabular-nums}
-.portal .business-calendar-summary span{font-size:11px;opacity:.92}
-.portal .business-calendar-grid{gap:12px}
-.portal .business-calendar-day{border-radius:20px;padding:13px;gap:10px;background:color-mix(in srgb,var(--portal-surface) 95%,var(--portal-accent-soft));border:1px solid color-mix(in srgb,var(--portal-border) 85%,transparent);box-shadow:0 14px 30px -24px color-mix(in srgb,var(--portal-text) 38%,transparent)}
-.portal .business-calendar-day.is-today{border-color:var(--portal-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--portal-accent) 20%,transparent),0 18px 36px -24px var(--portal-glow)}
-.portal .business-calendar-day.is-friday{background:color-mix(in srgb,var(--portal-surface) 90%,var(--portal-accent-2) 8%)}
-.portal .business-calendar-day>header{border:0;padding:0 0 4px;align-items:center;gap:10px}
-.portal .business-calendar-date-num{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:14px;background:var(--portal-accent-soft);color:var(--portal-accent-strong);font-size:18px;font-weight:900;font-variant-numeric:tabular-nums}
-.portal .business-calendar-day.is-today .business-calendar-date-num{background:var(--portal-gradient);color:#fff;box-shadow:0 12px 22px -12px var(--portal-glow)}
-.portal .business-calendar-day>header>div{display:grid;gap:1px;min-width:0}
-.portal .business-calendar-day>header b{font-size:13px}
-.portal .business-calendar-day>header span{font-size:11px;color:var(--portal-muted);opacity:1}
-.portal .business-calendar-empty{border:1.5px dashed color-mix(in srgb,var(--portal-accent) 30%,transparent);border-radius:14px;padding:20px 8px;background:color-mix(in srgb,var(--portal-accent-soft) 55%,transparent)}
-.portal .business-calendar-event{position:relative;border:0;border-inline-start:4px solid var(--portal-accent);border-radius:14px;padding:11px 12px;gap:6px;background:var(--portal-surface);box-shadow:0 10px 22px -18px color-mix(in srgb,var(--portal-text) 42%,transparent);transition:transform .18s ease,box-shadow .18s ease}
-.portal .business-calendar-event:hover{transform:translateY(-2px);box-shadow:0 18px 30px -20px var(--portal-glow)}
-.portal .business-calendar-event.status-requested{border-inline-start-color:#e8a13a;background:linear-gradient(180deg,#fffaf1,var(--portal-surface) 55%)}
-.portal .business-calendar-event.status-confirmed{border-inline-start-color:#2e9e6b;background:linear-gradient(180deg,#f2fbf5,var(--portal-surface) 55%)}
-.portal .business-calendar-event.status-cancelled{border-inline-start-color:#d66;opacity:.62}
-.portal .business-calendar-event.status-completed{border-inline-start-color:var(--portal-accent-2)}
-.portal .business-calendar-event-time{display:inline-flex;width:max-content;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:var(--portal-accent-soft);color:var(--portal-accent-strong);font-size:11px}
-.portal .business-calendar-status{border-radius:999px;padding:3px 9px;font-weight:800}
+/* ---------- Forms, checkbox, radio ---------- */
+.portal .business-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.portal .business-form-grid .full{grid-column:1/-1}
+.portal label{font-size:13px;font-weight:700;color:var(--ds-text);display:grid;gap:7px;line-height:1.8}
+.portal input:not([type="checkbox"]):not([type="radio"]),.portal select,.portal textarea{
+  width:100%;min-height:48px;padding:10px 14px;border-radius:var(--ds-radius-sm)!important;
+  border:1px solid var(--ds-border-strong)!important;background:var(--ds-surface)!important;color:var(--ds-text)!important;
+  font:inherit;font-size:14px;transition:border-color .15s ease,box-shadow .15s ease}
+.portal textarea{min-height:96px;resize:vertical}
+.portal input:focus,.portal select:focus,.portal textarea:focus{outline:none;border-color:var(--portal-accent)!important;box-shadow:var(--ds-focus)}
+.portal input::placeholder,.portal textarea::placeholder{color:var(--ds-faint)}
+.portal input[type="checkbox"],.portal input[type="radio"]{
+  appearance:none;-webkit-appearance:none;flex:0 0 20px;width:20px!important;height:20px!important;min-width:20px;min-height:20px;
+  margin:0;padding:0;border:1.5px solid var(--ds-border-strong)!important;border-radius:6px;background:var(--ds-surface);
+  cursor:pointer;position:relative;transition:background .15s ease,border-color .15s ease;accent-color:transparent}
+.portal input[type="radio"]{border-radius:50%}
+.portal input[type="checkbox"]:checked{background:var(--portal-accent);border-color:var(--portal-accent)!important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath d='M1 5.5 4.2 8.5 11 1.5' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:center;background-size:12px}
+.portal input[type="radio"]:checked{border-color:var(--portal-accent)!important;background:radial-gradient(circle,var(--portal-accent) 0 5px,var(--ds-surface) 6px)}
+.portal input[type="checkbox"]:focus-visible,.portal input[type="radio"]:focus-visible{box-shadow:var(--ds-focus)}
+.portal .business-check,.portal .hira-check-chip{display:inline-flex!important;flex-direction:row;align-items:center;gap:9px;
+  min-height:44px;padding:8px 14px;border:1px solid var(--ds-border);border-radius:999px;background:var(--ds-surface);
+  font-size:13px;font-weight:700;cursor:pointer;transition:all .15s ease;width:auto}
+.portal .business-check:has(input:checked),.portal .hira-check-chip.is-checked{
+  border-color:var(--portal-accent);background:var(--portal-accent-soft);color:var(--portal-accent-strong)}
+.portal .business-weekly-grid{display:flex;flex-wrap:wrap;gap:8px}
+
+/* ---------- Calendar: timeline, not giant cards ---------- */
+.portal .business-calendar-toolbar{position:sticky;top:8px;z-index:6;display:grid;gap:12px;padding:14px;
+  border-radius:var(--ds-radius);background:color-mix(in srgb,var(--ds-surface) 92%,transparent);backdrop-filter:blur(14px);
+  border:1px solid var(--ds-border);box-shadow:var(--ds-shadow);margin-bottom:14px}
+.portal .business-calendar-navigation{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.portal .business-calendar-navigation .business-edit{min-height:42px}
+.portal .business-calendar-scope{display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:#ececf1;border:1px solid var(--ds-border)}
+.portal .business-calendar-scope button{border:0;background:transparent;border-radius:9px;min-height:38px;padding:0 18px;font-weight:750;color:var(--ds-muted);cursor:pointer}
+.portal .business-calendar-scope button.active{background:var(--ds-surface);color:var(--ds-text);box-shadow:0 1px 4px rgba(20,20,35,.12)}
+.portal .business-calendar-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 14px}
+.portal .business-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;align-items:start}
+.portal .business-calendar-grid.is-day{grid-template-columns:minmax(0,640px)}
+.portal .business-calendar-day{background:var(--ds-surface);border:1px solid var(--ds-border);border-radius:var(--ds-radius);
+  padding:14px;display:grid;gap:10px;box-shadow:var(--ds-shadow);min-width:0}
+.portal .business-calendar-day.is-today{border-color:var(--portal-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--portal-accent) 16%,transparent)}
+.portal .business-calendar-day>header{display:flex;align-items:center;gap:10px;border:0;padding:0}
+.portal .business-calendar-date-num{width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:12px;
+  background:var(--ds-surface-2);border:1px solid var(--ds-border);color:var(--ds-text);font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}
+.portal .business-calendar-day.is-today .business-calendar-date-num{background:var(--portal-accent);border-color:var(--portal-accent);color:#fff}
+.portal .business-calendar-day>header b{font-size:13.5px;display:block;line-height:1.6}
+.portal .business-calendar-day>header span{font-size:11.5px;color:var(--ds-muted)}
+.portal .business-calendar-empty{border:1.5px dashed var(--ds-border-strong);border-radius:12px;padding:14px 8px;
+  text-align:center;color:var(--ds-faint);font-size:12.5px;background:transparent}
+.portal .business-calendar-event{border:1px solid var(--ds-border);border-inline-start:3px solid var(--portal-accent);
+  border-radius:12px;padding:10px 12px;display:grid;gap:5px;background:var(--ds-surface-2)}
+.portal .business-calendar-event.status-requested{border-inline-start-color:#e8a13a}
+.portal .business-calendar-event.status-confirmed{border-inline-start-color:#2e9e6b}
+.portal .business-calendar-event.status-cancelled{border-inline-start-color:#d66;opacity:.6}
+.portal .business-calendar-event-time{display:inline-flex;width:max-content;padding:1px 9px;border-radius:999px;
+  background:#ececf1;color:var(--ds-text);font-size:11.5px;font-weight:750;font-variant-numeric:tabular-nums}
+.portal .business-calendar-status{border-radius:999px;padding:1px 9px;font-size:11px;font-weight:800;width:max-content}
 .portal .status-requested .business-calendar-status{background:#fdeed3;color:#9a6206}
 .portal .status-confirmed .business-calendar-status{background:#dcf3e5;color:#1d6b44}
 .portal .status-cancelled .business-calendar-status{background:#fbe3e3;color:#9c3a3a}
 .portal .status-completed .business-calendar-status{background:var(--portal-accent-soft);color:var(--portal-accent-strong)}
-.portal .business-calendar-free{border-radius:14px;border:1px solid color-mix(in srgb,#2e9e6b 28%,transparent);background:linear-gradient(180deg,#f2fbf5,color-mix(in srgb,var(--portal-surface) 92%,#2e9e6b 4%))}
-.portal .business-calendar-free-slots>span{border-radius:11px;border-color:color-mix(in srgb,#2e9e6b 30%,transparent);transition:transform .15s ease}
-.portal .business-calendar-free-slots>span:hover{transform:translateY(-2px)}
-.portal .business-calendar-scope button{border-radius:999px;transition:all .2s ease}
-.portal .business-calendar-scope button.active{background:var(--portal-gradient)!important;color:#fff!important;border-color:transparent!important;box-shadow:0 10px 20px -10px var(--portal-glow)}
-.portal .business-calendar-availability-toolbar,.portal .business-calendar-staff-meta{border-radius:16px;background:color-mix(in srgb,var(--portal-surface) 92%,var(--portal-accent-soft))}
+.portal .business-calendar-free{border:1px solid #d7ecdf;border-radius:12px;padding:10px 12px;background:#f6fbf8}
+.portal .business-calendar-free-slots{display:flex;flex-wrap:wrap;gap:6px}
+.portal .business-calendar-free-slots>span{border:1px solid #bfe3cf;border-radius:9px;padding:3px 10px;font-size:12px;background:#fff;font-variant-numeric:tabular-nums}
+.portal .business-calendar-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.portal .business-calendar-availability-toolbar,.portal .business-calendar-staff-meta{border:1px solid var(--ds-border);border-radius:12px;padding:12px;background:var(--ds-surface-2)}
 
-/* Jalali date picker */
-.portal .hira-jalali-picker{border-radius:18px;box-shadow:0 18px 38px -26px color-mix(in srgb,var(--portal-text) 42%,transparent)}
-.portal .hira-jalali-picker-days>button{border-radius:11px}
-.portal .hira-jalali-picker-days>button.is-selected{background:var(--portal-gradient)!important;color:#fff!important;box-shadow:0 10px 20px -10px var(--portal-glow)}
-.portal .hira-jalali-compact-trigger{border-radius:12px!important}
+/* Jalali picker: contained popover, never off-screen */
+.portal .hira-jalali-picker{width:min(92vw,340px);max-width:92vw;border-radius:18px;border:1px solid var(--ds-border);
+  background:var(--ds-surface);box-shadow:0 24px 56px -20px rgba(20,20,35,.35);padding:16px}
+.portal .hira-jalali-picker-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.portal .hira-jalali-picker-days>button{aspect-ratio:1;border:0;background:transparent;border-radius:10px;
+  font:inherit;font-weight:650;cursor:pointer;color:var(--ds-text)}
+.portal .hira-jalali-picker-days>button:hover{background:var(--portal-accent-soft)}
+.portal .hira-jalali-picker-days>button.is-selected{background:var(--portal-accent)!important;color:#fff!important}
+.portal .hira-jalali-compact-trigger{min-height:48px;border-radius:var(--ds-radius-sm)!important;border:1px solid var(--ds-border-strong)!important;background:var(--ds-surface)!important}
 
-/* Public storefront slots (dated UI) */
-.storefront-slot-grid button,.storefront-item{border-radius:16px;transition:transform .18s ease,box-shadow .18s ease}
-.storefront-item:hover{transform:translateY(-3px)}
-.storefront-slot-grid button.is-selected,.storefront-slot-grid button[aria-pressed="true"]{box-shadow:0 12px 24px -14px var(--portal-glow,rgba(0,0,0,.35))}
+/* ---------- Wizard: full-width rows, sticky footer ---------- */
+.portal .portal-wizard-layout{width:min(100%,860px)}
+.portal .portal-wizard-content{padding:8px 4px 20px}
+.portal .portal-wizard-section{background:var(--ds-surface);border:1px solid var(--ds-border);border-radius:var(--ds-radius);
+  padding:20px;box-shadow:var(--ds-shadow);margin-bottom:14px}
+.portal .portal-wizard-progress{height:5px;border-radius:99px;background:#ececf1;overflow:hidden}
+.portal .portal-wizard-progress>*{background:var(--portal-accent)!important;border-radius:99px}
+.portal .portal-wizard-coach{background:var(--portal-accent-soft)!important;border:1px solid color-mix(in srgb,var(--portal-accent) 22%,transparent);
+  border-radius:var(--ds-radius);padding:16px 18px;margin-bottom:16px}
+.portal .portal-wizard-bot-options,.portal .portal-wizard-staff-grid,.portal .portal-wizard-workstation-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;width:100%}
+.portal .portal-wizard-bot-choice,.portal .portal-wizard-staff-card,.portal .portal-wizard-workstation{
+  width:100%;background:var(--ds-surface);border:1.5px solid var(--ds-border);border-radius:var(--ds-radius);
+  padding:18px;text-align:right;cursor:pointer;transition:border-color .15s ease,background .15s ease}
+.portal .portal-wizard-bot-choice:hover,.portal .portal-wizard-staff-card:hover{border-color:var(--portal-accent)}
+.portal .portal-wizard-catalog-list{display:grid;gap:10px;width:100%}
+.portal .portal-wizard-catalog-card,.portal .portal-wizard-catalog-summary{
+  width:100%;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  background:var(--ds-surface);border:1px solid var(--ds-border);border-radius:var(--ds-radius);padding:16px 18px;box-shadow:var(--ds-shadow)}
+.portal .portal-wizard-feature-list{display:grid;gap:8px;width:100%}
+.portal .portal-wizard-feature-list>*{display:flex;align-items:center;gap:10px;background:var(--ds-surface);
+  border:1px solid var(--ds-border);border-radius:12px;padding:12px 16px;font-weight:700}
+.portal .portal-wizard-show-trades{width:100%;min-height:48px;border-radius:12px;border:1.5px dashed var(--ds-border-strong);
+  background:transparent;font-weight:800;color:var(--portal-accent-strong);cursor:pointer}
+.portal .business-wizard-footer,.portal .portal-wizard-actions{position:sticky;bottom:0;display:flex;gap:10px;
+  padding:14px 4px calc(14px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--ds-surface) 92%,transparent);
+  backdrop-filter:blur(14px);border-top:1px solid var(--ds-border);z-index:5}
+.portal .business-wizard-footer>*{flex:1;min-height:50px}
+.portal .portal-modal,.portal .business-wizard-modal,.portal .portal-wizard-modal{border-radius:22px;border:1px solid var(--ds-border);
+  box-shadow:0 34px 80px -28px rgba(20,20,35,.4)}
+.portal .portal-wizard-toggle{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:8px 14px;
+  border:1px solid var(--ds-border);border-radius:999px;background:var(--ds-surface);font-weight:700;cursor:pointer}
+.portal .portal-wizard-toggle:has(input:checked){border-color:var(--portal-accent);background:var(--portal-accent-soft)}
 
+/* Lists & tables */
+.portal .business-catalog-table{width:100%;border-collapse:separate;border-spacing:0}
+.portal .business-catalog-table th{font-size:12px;color:var(--ds-muted);text-align:right;padding:10px 12px;border-bottom:1px solid var(--ds-border)}
+.portal .business-catalog-table td{padding:12px;border-bottom:1px solid var(--ds-border);vertical-align:middle}
+.portal .business-catalog-mobile-card,.portal .business-service-mobile-card{background:var(--ds-surface);border:1px solid var(--ds-border);
+  border-radius:var(--ds-radius);padding:16px;box-shadow:var(--ds-shadow);margin-bottom:10px}
+.portal .business-status-on{background:#dcf3e5;color:#1d6b44;border-radius:999px;padding:2px 10px;font-size:11.5px;font-weight:800}
+.portal .business-status-off{background:#ececf1;color:var(--ds-muted);border-radius:999px;padding:2px 10px;font-size:11.5px;font-weight:800}
+.portal .portal-notice{border-radius:12px;border:1px solid var(--ds-border);background:var(--portal-accent-soft);padding:13px 16px;font-size:13px}
+.portal ::-webkit-scrollbar{width:9px;height:9px}
+.portal ::-webkit-scrollbar-thumb{background:#cfcfda;border-radius:99px}
+.portal ::-webkit-scrollbar-track{background:transparent}
+
+/* Storefront slots */
+.storefront-slot-grid button,.storefront-item{border-radius:14px}
+@media(prefers-reduced-motion:reduce){.portal *{transition:none!important}}
+
+/* ---------- Responsive ---------- */
+@media(max-width:1100px){.portal .business-calendar-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:760px){
-  .portal .business-calendar-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .portal .business-calendar-toolbar{top:4px;padding:10px}
-  .portal .business-calendar-day{padding:11px}
+  .portal .portal-body{padding:16px 14px 110px}
+  .portal h1{font-size:21px}
+  .portal .business-form-grid{grid-template-columns:1fr}
+  .portal .business-calendar-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .portal .hira-stat{padding:13px 14px}.portal .hira-stat b{font-size:19px}
+  /* Week becomes a single-column timeline: compact rows, no giant cards */
+  .portal .business-calendar-grid{grid-template-columns:1fr;gap:10px}
+  .portal .business-calendar-day{padding:13px 14px;gap:9px}
+  .portal .business-calendar-empty{padding:10px 8px}
+  .portal .business-calendar-toolbar{top:4px;padding:12px}
+  .portal .business-hub-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .portal .business-hub-card{padding:14px}
+  .portal .portal-wizard-bot-options,.portal .portal-wizard-staff-grid,.portal .portal-wizard-workstation-grid{grid-template-columns:1fr 1fr;gap:10px}
+  .portal .portal-wizard-section{padding:16px}
+  .portal .business-check{flex:1 1 auto;justify-content:center}
+}
+@media(max-width:420px){
+  .portal .portal-wizard-bot-options{grid-template-columns:1fr}
+  .portal .business-calendar-navigation .business-edit{flex:1}
 }
