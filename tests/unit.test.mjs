@@ -758,7 +758,8 @@ test("Design system v2 components calendar wizard, bottom nav untouched", () => 
   const portal = readFileSync(new URL("../src/portal.css", import.meta.url), "utf8");
   assert.ok(portal.indexOf("modern-ui.css") > portal.indexOf("theme-tokens.css"), "modern layer last");
   const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
-  assert.ok(panel.includes("business-calendar-summary"), "summary rendered");
+  assert.ok(panel.includes("hira-cal-count"), "week count rendered, no stat blocks");
+  assert.ok(!panel.includes("business-calendar-summary"), "stat summary removed from calendar");
   assert.ok(panel.includes("business-calendar-date-num"), "date number rendered");
   assert.ok(panel.includes("is-friday"), "friday tint");
   assert.ok(css.includes('input[type="checkbox"]:checked'), "custom themed checkbox");
@@ -769,7 +770,7 @@ test("Design system v2 components calendar wizard, bottom nav untouched", () => 
   assert.ok(!css.includes("linear-gradient(120deg,var(--portal-accent)"), "no gradient blocks");
   const ui = readFileSync(new URL("../src/components/ui.tsx", import.meta.url), "utf8");
   for (const c of ["StatCard","SectionCard","CheckChip","Segmented"]) assert.ok(ui.includes("function "+c), c);
-  assert.ok(panel.includes("<StatCard"), "calendar uses StatCard component");
+  assert.ok(panel.includes("hira-cal-agenda"), "idea agenda rendered");
 
 });
 
@@ -829,10 +830,12 @@ test("Declutter nav search, global button lock, themed pickers, compact calendar
   assert.ok(!panel.includes('setCalendarView("month")') && !panel.includes("length:42"), "no month grid");
   assert.ok(panel.includes("هفته قبل") && panel.includes("هفته بعد"), "prev/next week buttons");
   assert.ok(panel.includes("business-calendar-overview"), "week overview");
-  assert.ok(panel.includes("business-calendar-legend"), "status legend");
+  assert.ok(!panel.includes("business-calendar-legend"), "legend clutter removed, status on bars");
   assert.ok(panel.includes("بدون نوبت") && panel.includes("بررسی بیعانه"), "clear status text");
   assert.ok(panel.includes('setCalendarView("day")'), "click day opens detail");
-  assert.ok(panel.includes("business-calendar-agenda") && panel.includes("business-calendar-agenda-bar"), "week strip plus agenda with colored bars");
+  assert.ok(panel.includes("hira-cal-agenda") && panel.includes("hira-cal-event status-"), "week strip plus agenda colored event bars");
+  assert.ok(css.includes(".hira-cal-event.status-confirmed") && css.includes(".hira-cal-daynum"), "idea calendar styles");
+  assert.ok(panel.includes("setSelectedReservationId(r.id)"), "agenda event opens popup");
   assert.ok(css.includes(".business-calendar-overview.is-week{grid-template-columns:repeat(7"), "seven-day strip");
 
   // Wizard exit without save, clear tick, request filter/list/popup, compact calendar.
@@ -846,8 +849,22 @@ test("Declutter nav search, global button lock, themed pickers, compact calendar
   assert.ok(panel.includes("hira-request-popup") && panel.includes("setSelectedReservationId"), "reservation detail popup");
   const storefront = readFileSync(new URL("../src/StorefrontRequestsPanel.tsx", import.meta.url), "utf8");
   assert.ok(storefront.includes("hira-request-list") && storefront.includes("hira-request-popup"), "storefront request list popup");
-  assert.ok(css.includes("grid-template-columns:auto minmax(0,1fr) auto auto"), "calendar toolbar no overlap");
+  assert.ok(css.includes("grid-template-columns:40px minmax(0,1fr) 40px"), "calendar header no overlap");
   assert.ok(css.includes(".hira-jalali-trigger-label") && css.includes("white-space:nowrap"), "date label nowrap");
+  // Week strip: abbreviated day names (fa-IR short weekday is still full
+  // چهارشنبه/پنجشنبه and overlaps), clipped inside each cell.
+  assert.ok(panel.includes('["یک","دو","سه","چهار","پنج","جمعه","شنبه"]'), "abbreviated week day names");
+  assert.ok(!panel.includes('weekday:"short"'), "no full short weekday in week strip");
+  assert.ok(css.includes(".business-calendar-weekday") && css.includes("text-overflow:ellipsis"), "weekday clipped, no overlap");
+  // Request popup: portaled to document.body, centered, above bottom nav.
+  const uiSrc = readFileSync(new URL("../src/components/ui.tsx", import.meta.url), "utf8");
+  assert.ok(uiSrc.includes("CenteredRequestPopup") && uiSrc.includes("createPortal") && uiSrc.includes("document.body"), "popup portal to body");
+  assert.ok(panel.includes("<CenteredRequestPopup") && storefront.includes("<CenteredRequestPopup"), "both request popups portaled");
+  assert.ok(css.includes("z-index:12000!important") && css.includes("place-items:center!important"), "popup centered above nav");
   assert.ok(picker.includes("shortFormatted"), "short date trigger");
+  // Pickers portaled + contained in viewport (no overflow off-screen).
+  assert.ok(time.includes("ModalPortal") && picker.includes("ModalPortal"), "time/date picker modal portal");
+  assert.ok(css.includes(".hira-time-modal,.hira-date-modal{width:min(100%,340px)!important"), "picker modal contained");
+  assert.ok(css.includes("overflow-x:hidden!important"), "picker no horizontal overflow");
   assert.ok(css.includes("grid-template-columns:repeat(6,1fr)"), "compact time chip grid");
 });
