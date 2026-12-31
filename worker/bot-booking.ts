@@ -152,28 +152,31 @@ export function extractDepositReference(text:string):string|null{
   if(/^[0-9۰-۹٠-٩A-Za-z][0-9۰-۹٠-٩A-Za-z\-]{3,39}$/.test(raw)&&/\d|[۰-۹]|[٠-٩]/.test(raw))return raw.slice(0,120);
   return null;
 }
-export interface DepositReceiptResult{ok:boolean;reservationId?:string;serviceName?:string;customerName?:string;alreadySubmitted?:boolean;reason?:string}
+export interface DepositReceiptResult{ok:boolean;reservationId?:string;serviceName?:string;customerName?:string;alreadySubmitted?:boolean;duplicate?:boolean;reason?:string}
 export async function submitDepositReceipt(pool:Pool,opts:{scope:string;workspaceId:string;channel:string;externalCustomerId:string;conversationId?:string|null;reservationId?:string|null;reference?:string;attachment?:{fileId:string;messageId:string}|null}):Promise<DepositReceiptResult>{
   const reference=String(opts.reference||"").trim().slice(0,120);
   const fileId=opts.attachment?.fileId||null,messageId=opts.attachment?.messageId||null;
   try{
-    const r=await pool.query("SELECT id,service_name,customer_name,already_submitted FROM public.app_submit_deposit_receipt($1,$2,$3,$4,$5,$6,$7,$8)",
+    const r=await pool.query("SELECT id,service_name,customer_name,already_submitted,duplicate FROM public.app_submit_deposit_receipt($1,$2,$3,$4,$5,$6,$7,$8)",
       [opts.workspaceId,opts.channel,opts.externalCustomerId,opts.conversationId||null,opts.reservationId||null,reference,fileId,messageId]);
-    if(r.rowCount)return {ok:true,reservationId:String(r.rows[0].id),serviceName:String(r.rows[0].service_name||""),customerName:String(r.rows[0].customer_name||""),alreadySubmitted:r.rows[0].already_submitted===true};
+    if(r.rowCount)return {ok:true,reservationId:String(r.rows[0].id),serviceName:String(r.rows[0].service_name||""),customerName:String(r.rows[0].customer_name||""),alreadySubmitted:r.rows[0].already_submitted===true,duplicate:r.rows[0].duplicate===true};
     console.error("Deposit receipt definer matched no reservation",JSON.stringify({scope:opts.scope,workspaceId:opts.workspaceId,channel:opts.channel,reservationId:opts.reservationId||null,hasReference:Boolean(reference),hasAttachment:Boolean(fileId)}));
   }catch(error){
     console.error("Deposit receipt definer failed, falling back to direct update (migration 0051 applied?)",JSON.stringify({scope:opts.scope,code:String((error as any)?.code||""),message:String((error as any)?.message||error).slice(0,300)}));
   }
   // Fallback: direct update scoped to the customer's own reservation.
   const target=opts.reservationId
-    ?await pool.query("SELECT id,service_name,customer_name,deposit_status FROM public.business_reservations WHERE id=$1 AND workspace_id=$2 AND channel=$3 AND external_customer_id=$4 LIMIT 1",[opts.reservationId,opts.workspaceId,opts.channel,opts.externalCustomerId])
-    :await pool.query("SELECT id,service_name,customer_name,deposit_status FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 AND deposit_status IN ('pending','rejected','submitted') ORDER BY starts_at DESC LIMIT 1",[opts.workspaceId,opts.channel,opts.externalCustomerId]);
+    ?await pool.query("SELECT id,service_name,customer_name,deposit_status,deposit_reference FROM public.business_reservations WHERE id=$1 AND workspace_id=$2 AND channel=$3 AND external_customer_id=$4 AND status='requested' LIMIT 1",[opts.reservationId,opts.workspaceId,opts.channel,opts.externalCustomerId])
+    :await pool.query("SELECT id,service_name,customer_name,deposit_status,deposit_reference FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 AND status='requested' AND deposit_status IN ('pending','rejected','submitted') ORDER BY starts_at DESC LIMIT 1",[opts.workspaceId,opts.channel,opts.externalCustomerId]);
   if(!target.rowCount){
     console.error("Deposit receipt: no visible reservation for customer (RLS?)",JSON.stringify({scope:opts.scope,workspaceId:opts.workspaceId,channel:opts.channel,reservationId:opts.reservationId||null}));
     return {ok:false,reason:"not_found_or_not_visible"};
   }
   const row=target.rows[0];
-  const upd=await pool.query("UPDATE public.business_reservations SET deposit_reference=COALESCE(NULLIF($3,''),deposit_reference),deposit_receipt_file_id=COALESCE($4,deposit_receipt_file_id),deposit_receipt_message_id=COALESCE($5,deposit_receipt_message_id),deposit_receipt_channel=$6,deposit_status='submitted',deposit_submitted_at=COALESCE(deposit_submitted_at,now()),deposit_reviewed_at=NULL,deposit_reviewed_by=NULL,deposit_review_note=NULL,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND deposit_status IN ('pending','rejected','submitted')",
+  if(String(row.deposit_status)==="submitted"&&reference&&reference===String(row.deposit_reference||"")&&!fileId){
+    return {ok:true,reservationId:String(row.id),serviceName:String(row.service_name||""),customerName:String(row.customer_name||""),alreadySubmitted:true,duplicate:true};
+  }
+  const upd=await pool.query("UPDATE public.business_reservations SET deposit_reference=COALESCE(NULLIF($3,''),deposit_reference),deposit_receipt_file_id=COALESCE($4,deposit_receipt_file_id),deposit_receipt_message_id=COALESCE($5,deposit_receipt_message_id),deposit_receipt_channel=$6,deposit_status='submitted',deposit_submitted_at=COALESCE(deposit_submitted_at,now()),deposit_reviewed_at=NULL,deposit_reviewed_by=NULL,deposit_review_note=NULL,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND status='requested' AND deposit_status IN ('pending','rejected','submitted')",
     [row.id,opts.workspaceId,reference,fileId,messageId,opts.channel]);
   if(!upd.rowCount){
     console.error("Deposit receipt update matched 0 rows",JSON.stringify({scope:opts.scope,workspaceId:opts.workspaceId,channel:opts.channel,reservationId:String(row.id),depositStatus:String(row.deposit_status||"")}));
