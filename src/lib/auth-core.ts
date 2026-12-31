@@ -114,6 +114,13 @@ export function createAuth(options: {
                 );
               }
               const workspaceId = workspace.rows[0].id as string;
+              await client.query(
+                `INSERT INTO public.workspace_members (workspace_id, user_id, role, permissions, invited_by)
+                 VALUES ($1, $2, 'owner', '{}'::jsonb, $2)
+                 ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = 'owner'
+                 WHERE public.workspace_members.role <> 'owner'`,
+                [workspaceId, user.id],
+              );
               const entitlement = JSON.stringify({ planCode: "trial-3d", planName: "آزمایشی سه‌روزه", ...plan.rows[0].features,
                 limits: { maxBots: plan.rows[0].max_bots, maxMenus: plan.rows[0].max_menus, maxVisitors: plan.rows[0].max_visitors } });
               const trial = await client.query(
