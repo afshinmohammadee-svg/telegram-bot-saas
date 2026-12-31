@@ -610,9 +610,11 @@ test("Rubika inline endpoint, button ids, keypad schema", () => {
   assert.ok(central.includes("inline_message"), "central parses inline_message");
   assert.ok(central.includes("rubikaNameCache"), "getChat cached");
   assert.ok(readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8").includes('"ask_phone"'), "phone button has id");
-  for (const src of [central, index]) {
-    assert.ok(!/on_time_keyboard\s*:/.test(src), "no telegram keypad fields");
-  }
+  // Rubika Keypad model itself carries resize_keyboard/on_time_keyboard;
+  // without resize the client stretches buttons to fill half the screen.
+  const booking = readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8");
+  assert.ok(booking.includes("resize_keyboard:true,on_time_keyboard:false"), "rubika keypad resize");
+  for (const src of [central, index]) assert.ok(src.includes("شماره موبایل دریافت و تأیید شده است ✅"), "confirm prompt shows verified phone");
   assert.ok(central.includes('retry.chat_keypad_type = "None"'), "fallback keeps chat keypad");
   // AskMyPhoneNumber must sit in chat_keypad; inline returns button_id only.
   for (const src of [central, index]) assert.ok(!/inline_keypad[^\n]*AskMyPhoneNumber|rubikaContactInlineKeypad/.test(src), "phone button not inline");
