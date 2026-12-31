@@ -457,7 +457,11 @@ async function handlePublicBotMessageInner(
     }
     else if(flow.stage==="confirm"){
       if(/^(خیر|نه|لغو|بیخیال)$/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("درخواست رزرو لغو شد.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
-      if(!/^(بله|آره|اره|تایید|تأیید|ثبت)$/.test(normalizedText))return sendFlow("برای ثبت «بله» و برای لغو «خیر» را بفرست.",["بله","خیر"]);
+      if(!/^(بله|آره|اره|تایید|تأیید|ثبت)$/.test(normalizedText)){
+        const earlyReference=extractDepositReference(update.text);
+        if(earlyReference){await savePublicBookingFlow(pool,platform,update.senderId,{...flow,depositReference:earlyReference});return sendFlow("کد پیگیری را نگه داشتم ✅\nبرای ثبت رزرو «بله» و برای لغو «خیر» را بفرست.",["بله","خیر"]);}
+        return sendFlow("برای ثبت «بله» و برای لغو «خیر» را بفرست.",["بله","خیر"]);
+      }
       flow={...flow,stage:"phone",...(verifiedPhone?{customerPhone:verifiedPhone}:{})};
       await savePublicBookingFlow(pool,platform,update.senderId,flow);
       if(!verifiedPhone)return sendFlow("برای نهایی‌کردن نوبت، دکمه «📱 ارسال شماره موبایل» را بزن تا شماره حسابت تأیید شود.",["لغو رزرو","🏠 منوی اصلی"],true);
@@ -512,19 +516,52 @@ async function handlePublicBotMessageInner(
         // Monthly quota + phone block (migration 0055 app_booking_guard).
         const monthlyLimit=await workspaceMonthlyReservationLimit(client,workspaceId);
         const guardStatus=await checkBookingGuard(client,workspaceId,phone,monthlyLimit);
-        if(guardStatus!=="ok"){
+        if(guardStatus==="phone_blocked"||guardStatus==="quota_exceeded"){
           await client.query("ROLLBACK");
           if(guardStatus==="phone_blocked"){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("ثبت نوبت با این شماره توسط مجموعه مسدود شده است. برای پیگیری با مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
           if(guardStatus==="quota_exceeded"){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("سهمیه رزرو ماهانه این کسب‌وکار تکمیل شده است. برای ادامه با مدیر مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
-          console.error("Central booking guard forbade the caller context",JSON.stringify({platform,workspaceId,serviceId:flow.serviceId}));
-          await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});
-          return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);
         }
+        // 'forbidden' here usually means the RLS request context did
+        // not reach this pooled transaction (Bale/Rubika confirm);
+        // the SECURITY DEFINER insert below (migration 0058) validates
+        // the verified-phone session itself, so do not abort yet.
+        if(guardStatus==="forbidden")console.error("Central booking guard forbade the caller context, trying definer insert",JSON.stringify({platform,workspaceId,serviceId:flow.serviceId}));
         const groups=bookingResourceGroupsForService(data,flow.service);
         const selectedResources=await findAvailableBookingResources(client,workspaceId,groups,new Date(slot.startsAt),new Date(slot.endsAt),true);
         if(!selectedResources){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("این زمان همین الان رزرو شد. دوباره «رزرو وقت» را بزن.",["📅 رزرو وقت","🏠 منوی اصلی"]);}
         const primary=selectedResources[0];
         const reservationId=crypto.randomUUID();
+        // SECURITY DEFINER insert (migration 0058): validates the
+        // verified-phone public-bot session itself instead of depending
+        // on RLS request context reaching this transaction. Falls back
+        // to the legacy guarded insert when 0058 is not applied (42883).
+        let definerResult:any=null;
+        await client.query("SAVEPOINT booking_definer_insert");
+        try{
+          const r=await client.query("SELECT id,status,deposit_status,created,guard_status FROM public.app_create_public_bot_reservation($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)",[reservationId,workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required",idempotencySupported?idempotencyKey:null,monthlyLimit]);
+          await client.query("RELEASE SAVEPOINT booking_definer_insert");
+          definerResult=r.rows[0]||null;
+        }catch(error){
+          await client.query("ROLLBACK TO SAVEPOINT booking_definer_insert");
+          await client.query("RELEASE SAVEPOINT booking_definer_insert");
+          if(String((error as any)?.code||"")!=="42883")throw error;
+          console.error("Definer reservation insert unavailable, legacy insert (migration 0058 applied?)",JSON.stringify({platform,workspaceId}));
+        }
+        if(definerResult){
+          if(definerResult.guard_status==="phone_blocked"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("ثبت نوبت با این شماره توسط مجموعه مسدود شده است. برای پیگیری با مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
+          if(definerResult.guard_status==="quota_exceeded"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("سهمیه رزرو ماهانه این کسب‌وکار تکمیل شده است. برای ادامه با مدیر مجموعه تماس بگیر.",["☎️ تماس با ما","🏠 منوی اصلی"]);}
+          if(definerResult.guard_status!=="ok"||!definerResult.id){await client.query("ROLLBACK");console.error("Definer reservation insert forbade caller",JSON.stringify({platform,workspaceId,guardStatus:String(definerResult.guard_status||"")}));await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
+          const bookedId=String(definerResult.id);
+          await client.query("COMMIT");
+          try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+bookedId}],[{text:"لغو نوبت "+bookedId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}
+          if(dep.required&&["pending","rejected"].includes(String(definerResult.deposit_status||""))){
+            if(flow.depositReference){const submitted=await submitDepositReceipt(pool,{scope:"central-early-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:bookedId,reference:String(flow.depositReference)});if(submitted.ok){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n✅ کد پیگیری بیعانه هم ثبت شد: "+flow.depositReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه",["📋 رزروهای من","🏠 منوی اصلی"]);}}
+            await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:bookedId});return sendFlow((definerResult.created?"درخواستت ثبت شد 🌷":"درخواستت قبلاً ثبت شده است 🌷")+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);
+          }
+          await savePublicBookingFlow(pool,platform,update.senderId,null);
+          return sendFlow("درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
+        }
+        if(guardStatus!=="ok"){await client.query("ROLLBACK");await savePublicBookingFlow(pool,platform,update.senderId,{...flow,stage:"confirm",customerPhone:phone});return sendFlow("ثبت رزرو به‌دلیل خطای سیستمی انجام نشد؛ زمان انتخابی پر نشده است. چند لحظه دیگر دوباره «بله» را بزن.",["بله","خیر","🏠 منوی اصلی"]);}
         const insertReservation=(key:string|null)=>client.query("INSERT INTO public.business_reservations(id,workspace_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,phone_verified_at,confirmation_mode,deposit_amount_minor,deposit_status,source"+(key?",idempotency_key":"")+") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'requested',$11,$12,$13,$14,$15,$16,now(),$17,$18,$19,$20"+(key?",$21":"")+")",[reservationId,workspaceId,platform,update.senderId,flow.customerName||update.displayName||"مشتری",phone,flow.serviceId,flow.serviceName,slot.startsAt,slot.endsAt,String(data.booking.notes||""),primary.id,primary.name||null,selectedResources.map((r:any)=>String(r.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,dep.confirmationMode,dep.amountMinor,dep.required?"pending":"not_required","central_bot",...(key?[key]:[])]);
         await client.query("SAVEPOINT booking_insert");
         try{
@@ -548,7 +585,7 @@ async function handlePublicBotMessageInner(
           }else throw error;
         }
         await client.query("COMMIT");
-        await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId}],[{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);
+        try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId}],[{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}
         if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId});return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);}
         await savePublicBookingFlow(pool,platform,update.senderId,null);
         return sendFlow("درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
@@ -1121,14 +1158,19 @@ async function managementWorkspaceFeatureEnabled(pool:Pool,workspaceId:string,fe
 // caps bookings; anything else (tester plan, no row, lookup failure) is
 // unlimited. The phone-block half of the guard applies regardless.
 async function workspaceMonthlyReservationLimit(client:any,workspaceId:string):Promise<number|null>{
+  // Savepoint: a failed lookup inside the booking transaction would
+  // otherwise abort it (25P02 on every later statement).
+  await client.query("SAVEPOINT monthly_limit_lookup");
   try{
     const result=await client.query(
       "SELECT e.quantity_limit FROM public.workspace_subscriptions s JOIN public.plan_entitlements e ON e.plan_id=s.plan_id AND e.entitlement_key='reservations_monthly' AND e.enabled=true AND e.quantity_limit IS NOT NULL WHERE s.workspace_id=$1 AND s.status IN ('trialing','active') AND (s.current_period_starts_at IS NULL OR s.current_period_starts_at<=now()) AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at>now()) ORDER BY s.created_at DESC LIMIT 1",
       [workspaceId],
     );
+    await client.query("RELEASE SAVEPOINT monthly_limit_lookup");
     const value=Number(result.rows[0]?.quantity_limit);
     return result.rowCount&&Number.isFinite(value)&&value>=0?Math.floor(value):null;
   }catch(error){
+    try{await client.query("ROLLBACK TO SAVEPOINT monthly_limit_lookup");await client.query("RELEASE SAVEPOINT monthly_limit_lookup");}catch{}
     console.error("Monthly reservation limit lookup failed, treating as unlimited",JSON.stringify({workspaceId,code:String((error as any)?.code||""),message:String((error as any)?.message||error).slice(0,300)}));
     return null;
   }
