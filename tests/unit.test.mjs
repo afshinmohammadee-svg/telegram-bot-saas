@@ -541,3 +541,14 @@ test("central bot booking confirm uses SECURITY DEFINER insert (Bale/Rubika)", (
   // Notification failure after COMMIT must not report booking as failed.
   assert.ok(central.includes("Management notification failed after booking commit"));
 });
+
+test("Bale confirm survives session/phone-format mismatch and post-commit receipt failure", () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../db/migrations/0059_bale_booking_session_validation.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("app_normalize_ir_mobile"));
+  assert.ok(migration.includes("Heal session workspace"));
+  assert.ok(!migration.includes("s.workspace_id = p_workspace_id\n         AND s.verified_phone = p_customer_phone"));
+  assert.ok(central.includes("legacy insert fallback"));
+  assert.ok(central.includes("Early deposit receipt submit failed after booking commit"));
+  assert.ok(central.includes('guardStatus!=="forbidden"'));
+});
