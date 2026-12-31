@@ -243,7 +243,7 @@ function normalizeUpdate(platform: Platform, body: Record<string, any>) {
   const senderId = String(from.id ?? message?.sender_id ?? inlineMessage?.sender_id ?? update.sender_id ?? "");
   const chatId = String(chat.id ?? message?.chat_id ?? inlineMessage?.chat_id ?? update.chat_id ?? "");
   const text = String(message?.text ?? inlineMessage?.text ?? update.text ?? "").trim();
-  const updateKey = String(update.update_id ?? message?.message_id ?? message?.id ?? update.message_id ?? `${chatId}:${message?.time ?? Date.now()}`);
+  const baseUpdateKey = String(update.update_id ?? message?.message_id ?? message?.id ?? update.message_id ?? `${chatId}:${message?.time ?? Date.now()}`);
   const isPrivate = chat.type === undefined || chat.type === "private";
   const rawContact = message?.contact ?? message?.contact_message ?? update.contact_message ?? update.contact ?? null;
   const foundPhone = platform === "rubika" ? findPhoneInPayload(body) : null;
@@ -257,6 +257,7 @@ function normalizeUpdate(platform: Platform, body: Record<string, any>) {
   const attachment=rawPhoto&&(rawPhoto.file_id||rawPhoto.fileId||rawPhoto.id)?{fileId:String(rawPhoto.file_id||rawPhoto.fileId||rawPhoto.id),messageId:String(message?.message_id??message?.id??""),caption:String(message?.caption||"").trim()}:null;
   const username = typeof from.username === "string" ? from.username : null;
   const displayName = [from.first_name ?? from.firstName ?? foundPhone?.firstName, from.last_name ?? from.lastName ?? foundPhone?.lastName].filter(Boolean).join(" ") || (typeof from.name==="string"?from.name:"") || username;
+  const updateKey = contact ? baseUpdateKey+":contact:"+sha256(contact.phone||"invalid").slice(0,16)+":"+String(message?.time ?? update.update_time ?? "") : baseUpdateKey;
   return { senderId, chatId, attachment, text: contact ? "__platform_contact_shared__" : text, updateKey, isPrivate, username, displayName, contact };
 }
 async function sendMessage(platform: Platform, token: string, chatId: string, text: string, customKeyboard: {text:string;request_contact?:boolean}[][] = keyboard, requestContact = false) {
@@ -401,8 +402,9 @@ async function handlePublicBotMessageInner(
   if(update.contact&&flow&&flow.stage!=="phone"){
     if(update.contact.invalid||!update.contact.phone)return sendFlow("شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",["🏠 منوی اصلی"],true);
     await storePublicVerifiedPhone(pool,platform,update.senderId,update.contact.phone);
-    if(flow.stage==="confirm")return sendFlow("شماره موبایلت تأیید شد ✅\nبرای ثبت رزرو «بله» و برای لغو «خیر» را بفرست.",["بله","خیر","🏠 منوی اصلی"]);
-    return sendFlow("شماره موبایلت تأیید و ثبت شد ✅ ادامه رزرو را از گزینه‌های زیر انجام بده.",["📅 رزرو وقت","🏠 منوی اصلی"]);
+    const stageOptions=flow.stage==="confirm"?["بله","خیر","🏠 منوی اصلی"]:flow.stage==="service"?(flow.options||[]).map((x:any)=>x.label):flow.stage==="resource"?(flow.resourceOptions||[]).map((x:any)=>x.name):flow.stage==="date"?(flow.dates||[]).map((x:any)=>x.label):flow.stage==="slot"?(flow.slots||[]).map((x:any)=>x.label):flow.stage==="name"?(update.displayName?["همین نام: "+update.displayName,"🏠 منوی اصلی"]:["🏠 منوی اصلی"]):flow.stage==="deposit_ref"?["بعداً","📋 رزروهای من","🏠 منوی اصلی"]:["📅 رزرو وقت","🏠 منوی اصلی"];
+    const nextStep=flow.stage==="confirm"?"برای ثبت رزرو «بله» و برای لغو «خیر» را بفرست.":flow.stage==="name"?"حالا نام و نام خانوادگی‌ات را بفرست.":flow.stage==="deposit_ref"?"کد پیگیری بیعانه را بفرست یا «بعداً» را بزن.":"ادامه رزرو را از گزینه‌های زیر انجام بده.";
+    return sendFlow("شماره موبایل دریافت و تأیید شد ✅\n"+nextStep,stageOptions.length?stageOptions:["🏠 منوی اصلی"]);
   }
   if(flow&&flow.stage==="deposit_ref"&&/رزروهای من|رزروهایم|نوبت من|پیگیری رزرو/.test(normalizedText)){await savePublicBookingFlow(pool,platform,update.senderId,null);flow=null;}
   if(flow||bookingStart){
@@ -576,11 +578,11 @@ async function handlePublicBotMessageInner(
           await client.query("COMMIT");
           try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+bookedId}],[{text:"لغو نوبت "+bookedId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}
           if(dep.required&&["pending","rejected"].includes(String(definerResult.deposit_status||""))){
-            if(flow.depositReference){let submitted:any={ok:false};try{submitted=await submitDepositReceipt(pool,{scope:"central-early-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:bookedId,reference:String(flow.depositReference)});}catch(error){console.error("Early deposit receipt submit failed after booking commit",error);}if(submitted.ok){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n✅ کد پیگیری بیعانه هم ثبت شد: "+flow.depositReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه",["📋 رزروهای من","🏠 منوی اصلی"]);}}
-            await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:bookedId});return sendFlow((definerResult.created?"درخواستت ثبت شد 🌷":"درخواستت قبلاً ثبت شده است 🌷")+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);
+            if(flow.depositReference){let submitted:any={ok:false};try{submitted=await submitDepositReceipt(pool,{scope:"central-early-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:bookedId,reference:String(flow.depositReference)});}catch(error){console.error("Early deposit receipt submit failed after booking commit",error);}if(submitted.ok){await savePublicBookingFlow(pool,platform,update.senderId,null);return sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n✅ کد پیگیری بیعانه هم ثبت شد: "+flow.depositReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه",["📋 رزروهای من","🏠 منوی اصلی"]);}}
+            await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:bookedId});return sendFlow("شماره موبایل دریافت شد ✅\n"+(definerResult.created?"درخواستت ثبت شد 🌷":"درخواستت قبلاً ثبت شده است 🌷")+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);
           }
           await savePublicBookingFlow(pool,platform,update.senderId,null);
-          return sendFlow("درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
+          return sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
         }
         // Definer unavailable/failed: legacy insert is still gated by the
         // public-bot RLS policy itself, so try it even when the guard
@@ -610,9 +612,9 @@ async function handlePublicBotMessageInner(
         }
         await client.query("COMMIT");
         try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId}],[{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}
-        if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId});return sendFlow("درخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);}
+        if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId});return sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);}
         await savePublicBookingFlow(pool,platform,update.senderId,null);
-        return sendFlow("درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
+        return sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
       }catch(error){
         try{await client.query("ROLLBACK")}catch{}
         const info=logBookingInsertFailure("central-public-bot",error,{platform,workspaceId,serviceId:flow.serviceId});
@@ -1438,6 +1440,16 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       await client.query("ROLLBACK").catch(() => undefined);
       throw error;
     } finally { client.release(); }
+  }
+  if(update.contact){
+    const contactSession=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+    if(contactSession.rowCount){
+      await handlePublicBotMessage(pool,platform,token,update,env,String(contactSession.rows[0].workspace_slug),patch=>setRequestContext?.(patch));
+      return json({ok:true,publicBusiness:true,contact:true});
+    }
+    if(update.contact.invalid||!update.contact.phone)await sendMessage(platform,token,update.chatId,"شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",publicBotKeyboard(false,""));
+    else await sendMessage(platform,token,update.chatId,"شماره موبایل دریافت شد ✅\nبرای رزرو یا سفارش، لینک اختصاصی کسب‌وکار را باز کن؛ شماره برای ادامه لازم است و بدون آن ثبت انجام نمی‌شود.",publicBotKeyboard(false,update.contact.phone));
+    return json({ok:true,contact:true});
   }
   const incomingCommand=normalizeText(update.text);
   const switchToPublic=/^(?:🛍️\s*)?(?:بازگشت به ربات عمومی|ورود به ربات عمومی|حالت مشتری)$/.test(incomingCommand);

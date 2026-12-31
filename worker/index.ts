@@ -2457,8 +2457,8 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   if(visitor)setRequestDbContext(pool,{channelAccountId:String(visitor.channelAccountId),conversationId:String(visitor.conversationId)});
   let visitorProfile:any=null;
   if(visitor){
-   const linked=await pool.query("SELECT c.display_name,c.first_name,c.last_name,c.username FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE cc.id=$1 AND cc.workspace_id=$2 AND cc.channel_account_id=$3 AND c.external_customer_id=$4 LIMIT 1",[visitor.conversationId,workspaceId,visitor.channelAccountId,visitor.externalCustomerId]);
-   if(linked.rowCount)visitorProfile={authenticated:true,name:String(linked.rows[0].display_name||[linked.rows[0].first_name,linked.rows[0].last_name].filter(Boolean).join(" ")||linked.rows[0].username||"مشتری"),channel:String(visitor.channel)};
+   const linked=await pool.query("SELECT c.display_name,c.first_name,c.last_name,c.username,COALESCE(cc.metadata->>'verifiedPhone',c.metadata->>'verifiedPhone') AS verified_phone FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE cc.id=$1 AND cc.workspace_id=$2 AND cc.channel_account_id=$3 AND c.external_customer_id=$4 LIMIT 1",[visitor.conversationId,workspaceId,visitor.channelAccountId,visitor.externalCustomerId]);
+   if(linked.rowCount)visitorProfile={authenticated:true,name:String(linked.rows[0].display_name||[linked.rows[0].first_name,linked.rows[0].last_name].filter(Boolean).join(" ")||linked.rows[0].username||"مشتری"),channel:String(visitor.channel),phoneVerified:Boolean(normalizeIranMobile(String(linked.rows[0].verified_phone||"")))};
   }
   const customerSession=await storefrontCustomerSession(request,pool,workspaceId);
   const rawCatalogItems=Array.isArray(data.catalogItems)?data.catalogItems:[];
@@ -2581,9 +2581,10 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  }
  const customerSession=await storefrontCustomerSession(request,pool,wsId);
  if(!visitor&&!customerSession)return json({error:"برای ثبت درخواست ابتدا ثبت‌نام و تأیید شماره موبایل را انجام بده."},401);
- const visitorContact=visitor?await pool.query("SELECT c.display_name,c.first_name,c.last_name,c.username FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE cc.id=$1 AND cc.workspace_id=$2 AND cc.channel_account_id=$3 AND c.external_customer_id=$4 LIMIT 1",[visitor.conversationId,wsId,visitor.channelAccountId,visitor.externalCustomerId]):null;
- const customerName=visitor?String(visitorContact?.rows[0]?.display_name||[visitorContact?.rows[0]?.first_name,visitorContact?.rows[0]?.last_name].filter(Boolean).join(" ")||visitorContact?.rows[0]?.username||"مشتری"):String(customerSession.customer_name);
- const customerPhone=customerSession?String(customerSession.phone||""):"";
+ const visitorContact=visitor?await pool.query("SELECT c.display_name,c.first_name,c.last_name,c.username,COALESCE(cc.metadata->>'verifiedPhone',c.metadata->>'verifiedPhone') AS verified_phone FROM public.channel_conversations cc JOIN public.channel_contacts c ON c.id=cc.contact_id WHERE cc.id=$1 AND cc.workspace_id=$2 AND cc.channel_account_id=$3 AND c.external_customer_id=$4 LIMIT 1",[visitor.conversationId,wsId,visitor.channelAccountId,visitor.externalCustomerId]):null;
+ const customerName=customerSession?String(customerSession.customer_name):String(visitorContact?.rows[0]?.display_name||[visitorContact?.rows[0]?.first_name,visitorContact?.rows[0]?.last_name].filter(Boolean).join(" ")||visitorContact?.rows[0]?.username||"مشتری");
+ const customerPhone=normalizeIranMobile(String(customerSession?.phone||visitorContact?.rows[0]?.verified_phone||""));
+ if(action!=="submit_deposit"&&!customerPhone)return json({error:"دریافت شماره موبایل برای ثبت رزرو و سفارش اجباری است. شماره را در ربات با دکمه «ارسال شماره موبایل» بفرست یا همین‌جا با کد پیامکی تأیید کن."},401);
  if(action==="submit_deposit"){
   if(!customerSession)return json({error:"برای ثبت رسید بیعانه ابتدا شماره موبایل را با کد پیامکی تأیید کن."},401);
   const reservationId=typeof body.reservationId==="string"?body.reservationId:"",reference=typeof body.reference==="string"?body.reference.trim().slice(0,120):"",receiptImage=typeof body.receiptImage==="string"&&/^data:image\/(png|jpeg|webp);base64,/.test(body.receiptImage)&&body.receiptImage.length<=900000?body.receiptImage:"";
@@ -2628,8 +2629,9 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
  const note=typeof body.note==="string"?body.note.trim():"",rawItemIds=Array.isArray(body.itemIds)?body.itemIds:(typeof body.itemId==="string"?[body.itemId]:[]),itemIds=Array.from(new Set(rawItemIds.filter((x:any)=>typeof x==="string").map((x:any)=>x.trim()).filter(Boolean))),itemId=itemIds[0]||"",requestType=typeof body.requestType==="string"?body.requestType:"inquiry",preferredAt=typeof body.preferredAt==="string"&&body.preferredAt?new Date(body.preferredAt):null;
  if(itemIds.length>10)return json({error:"حداکثر ۱۰ خدمت را می‌توان در یک نوبت انتخاب کرد."},400);
  if(note.length>2000||!["order","appointment","property_visit","inquiry"].includes(requestType)||(preferredAt&&!Number.isFinite(preferredAt.getTime())))return json({error:"اطلاعات درخواست معتبر نیست."},400);
- // A signed channel visitor token is a valid identity for ordinary bot-originated bookings.
- // Phone verification remains mandatory for website-only bookings and any deposit workflow.
+ // Mandatory phone: a bot visitor token alone is NOT enough; the visitor
+ // must have shared their mobile in the bot (verifiedPhone) or verified it
+ // here by OTP. Deposit bookings additionally need the OTP customer account.
 
  const catalog=await pool.query("SELECT config->'businessData' AS data FROM public.bots WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1",[wsId]);
  const data=catalog.rows[0]?.data||{},items=Array.isArray(data.catalogItems)?data.catalogItems:[];
@@ -2649,8 +2651,8 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
   const resolvedDeposit=resolveServicesDeposit(data,serviceItems);
   const confirmationMode=resolvedDeposit.required?"deposit":(["manual","phone"].includes(String(data.booking?.confirmationMode||""))?String(data.booking.confirmationMode):"manual");
   const depositRequired=resolvedDeposit.required;
-  if(requestType==="appointment"&&(!customerSession||!customerSession.phone_verified_at)&&(!visitor||depositRequired)){
-   return json({error:"برای ثبت این نوبت باید شماره موبایل را با کد تأیید کنی."},401);
+  if(requestType==="appointment"&&depositRequired&&(!customerSession||!customerSession.phone_verified_at)){
+   return json({error:"برای نوبت بیعانه‌دار باید شماره موبایل را با کد پیامکی تأیید کنی تا رسید بیعانه در حسابت ثبت شود."},401);
   }
   if(requestType==="appointment"&&customerSession?.phone){
    setRequestDbContext(pool,{storefrontPhone:customerPhone});
@@ -2688,12 +2690,12 @@ async function publicStorefrontApi(request:Request,pool:Pool,env:Env){
    try{
      const existing=await client.query("SELECT id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status FROM public.business_reservations WHERE workspace_id=$1 AND idempotency_key=$2 AND status<>'cancelled' LIMIT 1",[wsId,idempotencyKey]);
      if(existing.rowCount){await client.query("COMMIT");return json({success:true,reservation:existing.rows[0],alreadyExists:true,message:"درخواستت قبلاً ثبت شده است."},200);}
-     saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at,source,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null,visitor?'dedicated_bot':'public_page',idempotencyKey]);
+     saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at,source,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||(customerPhone?new Date().toISOString():null),visitor?'dedicated_bot':'public_page',idempotencyKey]);
    }catch(insertError:any){
      await client.query("ROLLBACK TO SAVEPOINT booking_insert").catch(()=>{});
      if(insertError?.code!=="42703")throw insertError;
      // Migration 0055 not applied yet: insert without idempotency key.
-     saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||null,visitor?'dedicated_bot':'public_page']);
+     saved=await client.query("INSERT INTO public.business_reservations(workspace_id,channel_account_id,conversation_id,channel,external_customer_id,customer_name,customer_phone,service_id,service_name,starts_at,ends_at,status,notes,resource_id,resource_name,resource_ids,buffer_before_minutes,buffer_after_minutes,customer_id,confirmation_mode,deposit_amount_minor,deposit_status,phone_verified_at,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'requested',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id,service_name,starts_at,ends_at,status,resource_id,resource_name,resource_ids,created_at,confirmation_mode,deposit_amount_minor,deposit_status",[wsId,visitor?String(visitor.channelAccountId):null,visitor?String(visitor.conversationId):null,visitor?String(visitor.channel):"web",visitor?String(visitor.externalCustomerId):null,customerName,customerPhone,serviceItems[0].id,itemName,selectedSlot.startsAt,selectedSlot.endsAt,note,primary.id,primary.name||null,selectedResources.map((resource:any)=>String(resource.id)),primary.bufferBeforeMinutes||0,primary.bufferAfterMinutes||0,customerSession?.id||null,confirmationMode,depositAmountMinor,depositRequired?"pending":"not_required",customerSession?.phone_verified_at||(customerPhone?new Date().toISOString():null),visitor?'dedicated_bot':'public_page']);
    }
    savedReservation=saved.rows[0];
    if(!savedReservation?.id)throw new Error("Public booking insert returned no reservation row.");
@@ -4137,6 +4139,14 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       }
     }
   }
+  if(contact&&flow?.stage!=="phone"){
+    if(contact.invalid||!normalizeIranMobile(contact.phone))return flow?{answer:"شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true}:null;
+    await storeVerifiedPhone(pool,conversationId,normalizeIranMobile(contact.phone));
+    if(!flow)return null;
+    const stageOptions=flow.stage==="confirm"?["بله","خیر","🏠 منوی اصلی"]:flow.stage==="service"?(flow.options||[]).map((x:any)=>x.label):flow.stage==="resource"?(flow.resourceOptions||[]).map((x:any)=>x.name):flow.stage==="date"?(flow.dates||[]).map((x:any)=>x.label):flow.stage==="slot"?(flow.slots||[]).map((x:any)=>x.label):flow.stage==="name"?(customerName&&customerName!=="مشتری"?["همین نام: "+customerName,"🏠 منوی اصلی"]:["🏠 منوی اصلی"]):flow.stage==="deposit_ref"?["بعداً","رزروهای من","🏠 منوی اصلی"]:["رزرو","🏠 منوی اصلی"];
+    const nextStep=flow.stage==="confirm"?"برای ثبت رزرو «بله» و برای لغو «خیر» را بفرست.":flow.stage==="name"?"حالا نام و نام خانوادگی‌ات را بفرست.":flow.stage==="deposit_ref"?"کد پیگیری بیعانه را بفرست یا «بعداً» را بزن.":"ادامه رزرو را از گزینه‌های زیر انجام بده.";
+    return {answer:"شماره موبایل دریافت و تأیید شد ✅\n"+nextStep,options:stageOptions.length?stageOptions:["🏠 منوی اصلی"]};
+  }
   const startIntent=/رزرو|نوبت|وقت ملاقات|وقت بگیر|وقت میخوام|وقت می‌خوام|میخوام رزرو|می‌خوام رزرو/.test(normalized);
   if(!flow&&startIntent&&channel==="instagram"&&storefrontUrl&&data?.booking?.enabled){
     await saveBookingFlow(pool,conversationId,null);
@@ -4254,7 +4264,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     const verified=await loadVerifiedPhone(pool,conversationId);
     flow={...flow,stage:"phone",...(verified?{customerPhone:verified}:{})};
     await saveBookingFlow(pool,conversationId,flow);
-    if(!verified)return {answer:"برای نهایی‌کردن نوبت، دکمه «📱 ارسال شماره موبایل» را بزن؛ اگر کار نکرد شماره‌ات را تایپ کن.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
+    if(!verified)return {answer:"دریافت شماره موبایل برای ثبت رزرو اجباری است و قابل رد کردن نیست.\nدکمه «📱 ارسال شماره موبایل» را بزن؛ اگر کار نکرد شماره‌ات را تایپ کن.",options:["لغو رزرو","🏠 منوی اصلی"],requestContact:true};
   }
   if(flow.stage==="phone"){
     if(/^(لغو رزرو|لغو|انصراف)$/.test(normalized)){await saveBookingFlow(pool,conversationId,null);return {answer:"درخواست رزرو لغو شد.",options:["رزرو","🏠 منوی اصلی"]};}
@@ -4315,9 +4325,9 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       await client.query("COMMIT");
       const bookingTime=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:data?.businessInfo?.timezone||"Asia/Tehran"}).format(new Date(slot.startsAt));
       await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید\nمشتری: "+(customerName||"مشتری")+"\nموبایل تأییدشده: "+String(flow.customerPhone||"")+"\nخدمت: "+flow.serviceName+"\nزمان: "+bookingTime+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId}],[{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);
-      if(flow.depositRequired){await saveBookingFlow(pool,conversationId,{stage:"deposit_ref",reservationId:flow.reservationId});return {answer:"درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,flow.depositAmountMinor),options:["بعداً","رزروهای من","🏠 منوی اصلی"],...(dep.gatewayLink?{linkUrl:dep.gatewayLink,linkLabel:"💳 پرداخت بیعانه"}:{})};}
+      if(flow.depositRequired){await saveBookingFlow(pool,conversationId,{stage:"deposit_ref",reservationId:flow.reservationId});return {answer:"شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,flow.depositAmountMinor),options:["بعداً","رزروهای من","🏠 منوی اصلی"],...(dep.gatewayLink?{linkUrl:dep.gatewayLink,linkLabel:"💳 پرداخت بیعانه"}:{})};}
       await saveBookingFlow(pool,conversationId,null);
-      return {answer:"درخواستت با شماره موبایل تأییدشده ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:["رزرو","رزروهای من","🏠 منوی اصلی"]};
+      return {answer:"شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:["رزرو","رزروهای من","🏠 منوی اصلی"]};
     }catch(error){
       try{await client.query("ROLLBACK")}catch{}
       const info=logBookingInsertFailure("dedicated-bot",error,{channel,workspaceId,conversationId,serviceId:flow.serviceId});
@@ -4728,8 +4738,13 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   let flow=current.rows[0]?.flow||null;
   let trackFlow=current.rows[0]?.track_flow||null;
   if(contact){
-    if(flow?.stage!=="customer_phone")return {answer:"برای ثبت شماره موبایل، ابتدا سفارش را شروع کن و در مرحله تکمیل سفارش از دکمه ارسال شماره استفاده کن.",options:["ثبت سفارش","🏠 منوی اصلی"]};
-    if(contact.invalid||!contact.phone)return {answer:"شماره ارسالی معتبر نیست یا امکان تأیید مالکیت آن وجود ندارد. لطفاً دکمه «ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
+    if(contact.invalid||!contact.phone){
+      if(flow?.stage==="customer_phone")return {answer:"شماره ارسالی معتبر نیست یا امکان تأیید مالکیت آن وجود ندارد. لطفاً دکمه «ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
+      return null;
+    }
+    await storeVerifiedPhone(pool,conversationId,normalizeIranMobile(contact.phone));
+    if(!flow)return null; // booking handler / contact confirmation owns it
+    if(flow.stage!=="customer_phone")return {answer:"شماره موبایل دریافت و تأیید شد ✅\nادامه سفارش را از گزینه‌های زیر انجام بده؛ بدون شماره موبایل ثبت سفارش انجام نمی‌شود.",options:flow.stage==="confirm"?["ثبت نهایی سفارش","لغو سفارش","🏠 منوی اصلی"]:["ثبت سفارش","افزودن قلم","لغو سفارش","🏠 منوی اصلی"]};
   }
   const items=(data?.catalogItems||[]).filter((x:any)=>x.available!==false&&x.name);
   // «ثبت سفارش» یک اقدام داخل سبد است، نه فرمان شروع مجدد؛ آن را عمداً از start جدا می‌کنیم.
@@ -4877,8 +4892,14 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
   if(flow.stage==="customer_name"){
     const name=text.trim().slice(0,120);
     if(name.length<2)return {answer:"نام و نام خانوادگی را وارد کن.",options:["لغو سفارش"]};
+    const verifiedPhone=await loadVerifiedPhone(pool,conversationId);
+    if(verifiedPhone){
+      flow={...flow,customerName:name,customerPhone:verifiedPhone,stage:"confirm"};await saveOrderFlow(pool,conversationId,flow);
+      const cart=Array.isArray(flow.cart)?flow.cart:[];const total=cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
+      return {answer:"شماره موبایلت قبلاً دریافت و تأیید شده است ✅\nپیش‌نمایش سفارش:\n"+cart.map((x:any)=>"• "+x.name+(x.color?" · رنگ "+x.color:"")+" × "+x.quantity).join("\n")+"\nنام: "+name+"\nموبایل: "+verifiedPhone+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال\n\nبرای نهایی‌کردن، «ثبت نهایی سفارش» را بزن.",options:["ثبت نهایی سفارش","لغو سفارش","🏠 منوی اصلی"]};
+    }
     flow={...flow,customerName:name,stage:"customer_phone"};await saveOrderFlow(pool,conversationId,flow);
-    return {answer:"برای تأیید شماره، دکمه «📱 ارسال شماره موبایل» را بزن تا شماره ثبت‌شده در حساب همین پیام‌رسان برای ربات ارسال شود.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
+    return {answer:"دریافت شماره موبایل برای ثبت سفارش اجباری است و قابل رد کردن نیست.\nدکمه «📱 ارسال شماره موبایل» را بزن تا شماره ثبت‌شده در حساب همین پیام‌رسان برای ربات ارسال شود.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
   }
   if(flow.stage==="customer_phone"){
     if(!contact)return {answer:"برای ثبت سفارش، شماره را دستی وارد نکن؛ دکمه «📱 ارسال شماره موبایل» را در گفت‌وگوی خصوصی بزن تا شماره حساب خودت تأیید شود.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};
@@ -4888,9 +4909,10 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     await saveOrderFlow(pool,conversationId,flow);
     const cart=Array.isArray(flow.cart)?flow.cart:[];
     const total=cart.reduce((sum:number,x:any)=>sum+x.quantity*x.unitPrice,0);
-    return {answer:"پیش‌نمایش سفارش:\n"+cart.map((x:any)=>"• "+x.name+(x.color?" · رنگ "+x.color:"")+" × "+x.quantity).join("\n")+"\nنام: "+flow.customerName+"\nموبایل: "+phone+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال\n\nبرای نهایی‌کردن، «ثبت نهایی سفارش» را بزن.",options:["ثبت نهایی سفارش","لغو سفارش","🏠 منوی اصلی"]};
+    return {answer:"شماره موبایل دریافت شد ✅\nپیش‌نمایش سفارش:\n"+cart.map((x:any)=>"• "+x.name+(x.color?" · رنگ "+x.color:"")+" × "+x.quantity).join("\n")+"\nنام: "+flow.customerName+"\nموبایل: "+phone+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال\n\nبرای نهایی‌کردن، «ثبت نهایی سفارش» را بزن.",options:["ثبت نهایی سفارش","لغو سفارش","🏠 منوی اصلی"]};
   }
   if(flow.stage==="confirm"&&normalized==="ثبت نهایی سفارش"){
+    if(!normalizeIranMobile(String(flow.customerPhone||""))){flow={...flow,stage:"customer_phone"};await saveOrderFlow(pool,conversationId,flow);return {answer:"بدون دریافت شماره موبایل سفارش ثبت نمی‌شود. دکمه «📱 ارسال شماره موبایل» را بزن.",options:["لغو سفارش","🏠 منوی اصلی"],requestContact:true};}
     const entitlement=await workspaceEntitlements(pool,workspaceId);
     if(!entitlement||!hasWorkspaceFeature(entitlement,"orders")){
       await saveOrderFlow(pool,conversationId,null);
@@ -5028,8 +5050,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   };
   if(channel==="rubika"&&rawMessage?.sender_type&&String(rawMessage.sender_type).toLowerCase()!=="user")return json({ok:true});
   if(!message.chat.id||!message.from.id||(typeof message.text!=="string"&&!message.contact&&!message.attachment))return json({ok:true});
-  const eventId=String(ru.update_id??update.update_id??message.callbackQueryId??(isButtonEvent?String(message.message_id)+":"+buttonId:message.message_id)??(String(message.chat.id)+":"+String(message.date)+":"+String(message.text)));
+  const baseEventId=String(ru.update_id??update.update_id??message.callbackQueryId??(isButtonEvent?String(message.message_id)+":"+buttonId:message.message_id)??(String(message.chat.id)+":"+String(message.date)+":"+String(message.text)));
   const payloadHash=await sha256(JSON.stringify(update));
+  const eventId=message.contact?baseEventId+":contact:"+payloadHash.slice(0,16):baseEventId;
   const claim=await claimChannelWebhookEvent(pool,accountId,eventId,payloadHash);
   if(!claim.id)return claim.retry?json({error:"پردازش رویداد قبلی هنوز کامل نشده است."},503):json({ok:true});
   activeEventId=claim.id;
@@ -5084,14 +5107,14 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(typeof selectedLabel!=="string"){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
     message.text=selectedLabel;
   }
-  const inboundMessageId=String(message.callbackQueryId||message.message_id);
+  const inboundMessageId=message.contact?String(message.callbackQueryId||message.message_id||"contact")+":contact:"+payloadHash.slice(0,16):String(message.callbackQueryId||message.message_id);
   const storedMessage=await pool.query(`WITH inserted AS (
     INSERT INTO public.channel_messages(conversation_id,external_message_id,direction,sender_type,text_body,occurred_at,delivery_status)
     VALUES($1,$2,'inbound','customer',$3,to_timestamp($4),'received') ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING conversation_id
   ) UPDATE public.channel_conversations SET unread_count=unread_count+1,last_message_at=now() WHERE id=$1 AND EXISTS(SELECT 1 FROM inserted) RETURNING id,ai_paused`,
     [conversationId,inboundMessageId,message.text,Number(message.date||Date.now()/1000)]);
   if(!storedMessage.rowCount){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
-  if(storedMessage.rows[0]?.ai_paused===true){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
+  if(storedMessage.rows[0]?.ai_paused===true&&!message.contact){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
   const businessData=await getWorkspaceBusinessData(pool,workspaceId,env.APP_URL,channelEntitlement);
   const customerName=[from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||"مشتری";
   const normalizedIncoming=normalizeBookingText(message.text);
@@ -5253,9 +5276,15 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const sendBody=channel==="rubika"
       ?(useInlineKeyboard?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,inline_keypad:rubikaInlineKeypad}:{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:"New",chat_keypad:rubikaRegularKeypad})
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
-    const sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
-    const rawSent=await sent.json() as any;
-    const sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
+    let sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
+    let rawSent=await sent.json() as any;
+    let sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
+    if(!sentData.ok){
+      console.error("Channel sendMessage failed, retrying plain text",{channel,description:sentData.description||"unknown"});
+      sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:channel==="rubika"?String(message.chat.id):message.chat.id,text:formattedAnswer})});
+      rawSent=await sent.json() as any;
+      sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
+    }
     if(message.callbackQueryId){
       const callbackBase=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
       await fetch(callbackBase+credential.token+"/answerCallbackQuery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callback_query_id:message.callbackQueryId})}).catch(()=>undefined);
