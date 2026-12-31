@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {CalendarDays,ChevronLeft,ChevronRight} from "lucide-react";
 import AsyncButton from "./AsyncButton";
+import {ModalPortal} from "./ui";
 
 type Props={value:string;onChange:(value:string)=>void;minDate?:string;className?:string;ariaLabel?:string;compact?:boolean};
 const tehranToday=()=>{const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());const get=(key:string)=>parts.find(part=>part.type===key)?.value||"";return get("year")+"-"+get("month")+"-"+get("day")};
@@ -76,7 +77,7 @@ export default function JalaliDatePicker({value,onChange,minDate,className="",ar
   <AsyncButton type="button" className="hira-jalali-compact-trigger" aria-label={ariaLabel} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(current=>!current)}>
    <CalendarDays size={17}/><span className="hira-jalali-trigger-label">{shortFormatted}</span><span aria-hidden="true">▾</span>
   </AsyncButton>
-  {open&&<div className="hira-picker-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}><div className="hira-date-modal">{calendar}<div className="hira-picker-actions"><AsyncButton type="button" className="hira-picker-cancel" onClick={()=>setOpen(false)}>انصراف</AsyncButton></div></div></div>}
+  {open&&<ModalPortal className="hira-picker-backdrop" onClose={()=>setOpen(false)}><div className="hira-date-modal">{calendar}<div className="hira-picker-actions"><AsyncButton type="button" className="hira-picker-cancel" onClick={()=>setOpen(false)}>انصراف</AsyncButton></div></div></ModalPortal>}
  </div>;
  return calendar;
 }

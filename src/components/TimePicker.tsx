@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {Clock3} from "lucide-react";
 import AsyncButton from "./AsyncButton";
+import {ModalPortal} from "./ui";
 type Props={value:string;onChange:(value:string)=>void;disabled?:boolean;ariaLabel?:string;stepMinutes?:number;className?:string};
 const pad=(n:number)=>String(n).padStart(2,"0");
 const fa=(n:number)=>n.toLocaleString("fa-IR",{minimumIntegerDigits:2});
@@ -46,7 +47,7 @@ export default function TimePicker({value,onChange,disabled=false,ariaLabel="ا�
       aria-haspopup="dialog" aria-expanded={open} onClick={openPicker}>
       <Clock3 size={16}/><b dir="ltr">{fa(hour)}:{fa(minute)}</b><span aria-hidden="true">▾</span>
     </AsyncButton>
-    {open&&<div className="hira-picker-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
+    {open&&<ModalPortal className="hira-picker-backdrop" onClose={()=>setOpen(false)}>
       <div className="hira-time-modal" role="dialog" aria-modal="true" aria-label={ariaLabel}>
         <div className="hira-time-head"><b>انتخاب ساعت</b><span dir="ltr">{fa(draftHour)}:{fa(draftMinute)}</span></div>
         <div className="hira-wheel-columns">
@@ -60,6 +61,6 @@ export default function TimePicker({value,onChange,disabled=false,ariaLabel="ا�
           <AsyncButton type="button" className="hira-picker-ok" onClick={()=>{onChange(pad(draftHour)+":"+pad(draftMinute));setOpen(false)}}>تأیید</AsyncButton>
         </div>
       </div>
-    </div>}
+    </ModalPortal>}
   </div>;
 }
