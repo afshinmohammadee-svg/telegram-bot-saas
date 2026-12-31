@@ -835,7 +835,10 @@ test("Declutter nav search, global button lock, themed pickers, compact calendar
   // Wizard exit without save, clear tick, request filter/list/popup, compact calendar.
   const wizardAppSrc = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   assert.ok(wizardAppSrc.includes("closeWizard(true)") && app.includes("خروج بدون ذخیره"), "wizard discard exit");
-  assert.ok(css.includes("stroke-width='3.4'"), "thick white tick inside checkbox");
+  assert.ok(css.includes("stroke-width='4'") && css.includes("stroke='%23ffffff'"), "thick pure-white tick inside checkbox");
+  assert.ok(css.includes("color-mix(in srgb,var(--portal-accent-strong) 82%,#000)!important"), "dark industry checkbox fill wins cascade");
+  assert.ok(css.includes(".hira-check-chip.is-checked .hira-check-mark svg path{stroke:#ffffff!important"), "chip tick pure white");
+  assert.ok(css.includes(".hira-request-popup-backdrop{position:fixed!important") && css.includes("place-items:center!important"), "request popup centered in viewport");
   assert.ok(panel.includes("hira-request-filters") && panel.includes("requestStatusFilter"), "reservation status filter");
   assert.ok(panel.includes("hira-request-popup") && panel.includes("setSelectedReservationId"), "reservation detail popup");
   const storefront = readFileSync(new URL("../src/StorefrontRequestsPanel.tsx", import.meta.url), "utf8");
