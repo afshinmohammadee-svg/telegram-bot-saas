@@ -197,7 +197,7 @@ test("central booking never goes silent on confirm", () => {
   assert.ok(central.includes("handlePublicBotMessageInner"));
   assert.ok(central.includes("logBookingInsertFailure"));
   assert.ok(central.includes("availableBookingDates(pool,workspaceId,data,selected,true)"));
-  assert.ok(central.includes("retrying with chat keypad only"));
+  assert.ok(central.includes("retrying once plain"));
 });
 
 import { resolveServiceDeposit, resolveServicesDeposit, normalizeCardNumber, depositInstructionsText } from "../src/lib/deposit-settings.ts";
@@ -609,14 +609,14 @@ test("Rubika inline endpoint, button ids, keypad schema", () => {
   assert.ok(central.includes('["ReceiveUpdate", "ReceiveInlineMessage"]'), "central registers both endpoints");
   assert.ok(central.includes("inline_message"), "central parses inline_message");
   assert.ok(central.includes("rubikaNameCache"), "getChat cached");
+  assert.ok(readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8").includes('"ask_phone"'), "phone button has id");
   for (const src of [central, index]) {
-    assert.ok(src.includes('"ask_phone"'), "phone button has id");
     assert.ok(!/on_time_keyboard\s*:/.test(src), "no telegram keypad fields");
   }
-  assert.ok(central.includes("withoutInline"), "fallback keeps chat keypad");
+  assert.ok(central.includes('retry.chat_keypad_type = "None"'), "fallback keeps chat keypad");
   // AskMyPhoneNumber must sit in chat_keypad; inline returns button_id only.
   for (const src of [central, index]) assert.ok(!/inline_keypad[^\n]*AskMyPhoneNumber|rubikaContactInlineKeypad/.test(src), "phone button not inline");
-  assert.ok(central.includes('item.request_contact ? "AskMyPhoneNumber"'), "central chat_keypad phone type");
+  assert.ok(readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8").includes('item.request_contact?"AskMyPhoneNumber"'), "chat_keypad phone type");
 });
 
 test("phone received always answered; mandatory for booking and orders", () => {
@@ -627,7 +627,7 @@ test("phone received always answered; mandatory for booking and orders", () => {
   // plain-text send retry, central contact never falls into management.
   assert.ok(central.includes('":contact:"+sha256(contact.phone'), "central contact dedupe key");
   assert.ok(central.includes("if(update.contact){"), "central contact routing before management");
-  assert.ok(index.includes('baseEventId+":contact:"+payloadHash'), "dedicated contact event id");
+  assert.ok(index.includes('baseEventId+":contact:"+(await sha256(message.contact.phone'), "dedicated contact event id shape-independent");
   assert.ok(index.includes("ai_paused===true&&!message.contact"), "contact bypasses ai_paused");
   assert.ok(index.includes("retrying plain text"), "send failure retries plain");
   // Order handler must not steal a booking/no-flow contact.
@@ -644,4 +644,44 @@ test("phone received always answered; mandatory for booking and orders", () => {
   assert.ok(index.includes("دریافت شماره موبایل برای ثبت رزرو و سفارش اجباری است"), "storefront backend mandatory");
   assert.ok(index.includes("phoneVerified:Boolean(normalizeIranMobile"), "visitor phone from bot");
   assert.ok(storefront.includes("identified=isCustomer||Boolean(data?.visitor?.phoneVerified)"), "storefront frontend mandatory");
+});
+
+test("Rubika keypad stable, compact, single message", async () => {
+  const { compactKeypadRows, rubikaButtonId, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted } = await import("../worker/bot-booking.ts");
+  // Giant-button fix: yes/no/main share ONE compact row.
+  assert.deepEqual(compactKeypadRows(["بله", "خیر", "🏠 منوی اصلی"]), [["بله", "خیر", "🏠 منوی اصلی"]]);
+  assert.ok(compactKeypadRows(["📦 سفارش‌های جدید", "📊 گزارش فروش امروز", "📚 فهرست کالاها", "📘 دانش کسب‌وکار"]).every(r => r.length >= 2));
+  assert.deepEqual(compactKeypadRows(["گزینه خیلی طولانی برای انتخاب خدمت خاص آرایشگاه"]), [["گزینه خیلی طولانی برای انتخاب خدمت خاص آرایشگاه"]]);
+  // Stable ids: same label, same id, regardless of position.
+  assert.equal(rubikaButtonId("بله"), rubikaButtonId("بله"));
+  assert.notEqual(rubikaButtonId("بله"), rubikaButtonId("خیر"));
+  const kp = rubikaChatKeypad([[{ text: "بله" }, { text: "خیر" }], [{ text: "📱 ارسال شماره موبایل", request_contact: true }]]);
+  assert.equal(kp.rows[1].buttons[0].id, "ask_phone");
+  assert.equal(kp.rows[1].buttons[0].type, "AskMyPhoneNumber");
+  // Flicker fix: unchanged keypad -> "None" (keep), changed -> "New" once.
+  const sig = rubikaKeypadSignature([[{ text: "بله" }, { text: "خیر" }]]);
+  assert.equal(rubikaKeypadDecision("t", "c1", sig, sig), "None");
+  assert.equal(rubikaKeypadDecision("t", "c1", sig, "other"), "New");
+  rubikaKeypadCommitted("t", "c2", sig);
+  assert.equal(rubikaKeypadDecision("t", "c2", sig), "None");
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  for (const src of [central, index]) {
+    assert.ok(!src.includes('chat_keypad_type:"New"') && !src.includes('chat_keypad_type = "New"'), "never unconditional New keypad");
+    assert.ok(src.includes("compactKeypadRows"), "compact rows");
+    assert.ok(src.includes("rubikaKeypadDecision"), "keypad change detection");
+  }
+  // Single message: link rides main send; no extra bare link/storefront send on Rubika.
+  assert.ok(index.includes("rubikaInlineLink"), "dedicated link folded into main message");
+  assert.ok(index.includes('replyLinkUrl&&channel!=="rubika"'), "no duplicate link send on rubika");
+  assert.ok(central.includes('platform==="rubika"&&linkUrl?{label:"💳 پرداخت بیعانه"'), "central deposit link folded");
+  // Manager notification must not replace customer keypad; inline actions mapped back.
+  assert.ok(central.includes("mgmt_confirm_"), "inline management actions");
+  assert.ok(central.includes("auxCommand"), "inline action parsed to command");
+  // Customer confirmation before manager notification; dedupe released on failure.
+  assert.ok(central.indexOf("await sendFlow(\"شماره موبایل دریافت شد") < central.indexOf("await notifyManager();"), "customer first");
+  assert.ok(central.includes("DELETE FROM public.management_channel_updates"), "dedupe released for retry");
+  // Self-heal claimed atomically after dedupe, not re-registered per message.
+  assert.ok(central.indexOf("const dedupe") < central.indexOf("updateBotEndpoints\", { url: String(stored.rows[0].webhook_url)"), "self-heal after dedupe");
+  assert.ok(central.includes("updated_at<$2 RETURNING"), "self-heal atomic claim");
 });
