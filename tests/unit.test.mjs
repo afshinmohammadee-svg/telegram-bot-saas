@@ -745,3 +745,20 @@ test("Panel query optimization: overview top-10 first, save round trips, indexes
     assert.ok(migration.includes(idx), idx);
   }
 });
+
+test("Modern industry themes and booking calendar, bottom nav untouched", () => {
+  const css = readFileSync(new URL("../src/modern-ui.css", import.meta.url), "utf8");
+  for (const theme of ["beauty","clinic","shop","restaurant","education","insurance","realestate","general"]) {
+    assert.ok(css.includes(".portal-theme-"+theme), theme+" theme personality");
+  }
+  assert.ok(css.includes("--portal-accent-2"), "secondary accent");
+  assert.ok(css.includes(".business-calendar-summary"), "calendar summary");
+  assert.ok(css.includes(".business-calendar-day.is-today"), "today highlight");
+  assert.ok(!css.includes("portal-mobile-bottom-nav") && !css.includes("portal-mobile-nav"), "bottom nav untouched");
+  const portal = readFileSync(new URL("../src/portal.css", import.meta.url), "utf8");
+  assert.ok(portal.indexOf("modern-ui.css") > portal.indexOf("theme-tokens.css"), "modern layer last");
+  const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
+  assert.ok(panel.includes("business-calendar-summary"), "summary rendered");
+  assert.ok(panel.includes("business-calendar-date-num"), "date number rendered");
+  assert.ok(panel.includes("is-friday"), "friday tint");
+});
