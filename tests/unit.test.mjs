@@ -618,3 +618,30 @@ test("Rubika inline endpoint, button ids, keypad schema", () => {
   for (const src of [central, index]) assert.ok(!/inline_keypad[^\n]*AskMyPhoneNumber|rubikaContactInlineKeypad/.test(src), "phone button not inline");
   assert.ok(central.includes('item.request_contact ? "AskMyPhoneNumber"'), "central chat_keypad phone type");
 });
+
+test("phone received always answered; mandatory for booking and orders", () => {
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const storefront = readFileSync(new URL("../src/PublicStorefrontPage.tsx", import.meta.url), "utf8");
+  // Silence causes closed: contact dedupe distinct, ai_paused bypass,
+  // plain-text send retry, central contact never falls into management.
+  assert.ok(central.includes('":contact:"+sha256(contact.phone'), "central contact dedupe key");
+  assert.ok(central.includes("if(update.contact){"), "central contact routing before management");
+  assert.ok(index.includes('baseEventId+":contact:"+payloadHash'), "dedicated contact event id");
+  assert.ok(index.includes("ai_paused===true&&!message.contact"), "contact bypasses ai_paused");
+  assert.ok(index.includes("retrying plain text"), "send failure retries plain");
+  // Order handler must not steal a booking/no-flow contact.
+  assert.ok(index.includes("if(!flow)return null; // booking handler / contact confirmation owns it"));
+  assert.ok(!index.includes("ابتدا سفارش را شروع کن و در مرحله تکمیل سفارش"), "old intercept gone");
+  // Confirmation + next step in both bots.
+  for (const src of [central, index]) assert.ok(src.includes("شماره موبایل دریافت و تأیید شد ✅"), "phone confirmation");
+  // Mandatory, no skip: booking + order wording and confirm guard.
+  assert.ok(central.includes("stageOptions"), "central stage continuation");
+  assert.ok(index.includes("دریافت شماره موبایل برای ثبت سفارش اجباری است"));
+  assert.ok(index.includes("دریافت شماره موبایل برای ثبت رزرو اجباری است"));
+  assert.ok(index.includes("بدون دریافت شماره موبایل سفارش ثبت نمی‌شود"), "order confirm guard");
+  // Storefront visitor token alone no longer bypasses phone.
+  assert.ok(index.includes("دریافت شماره موبایل برای ثبت رزرو و سفارش اجباری است"), "storefront backend mandatory");
+  assert.ok(index.includes("phoneVerified:Boolean(normalizeIranMobile"), "visitor phone from bot");
+  assert.ok(storefront.includes("identified=isCustomer||Boolean(data?.visitor?.phoneVerified)"), "storefront frontend mandatory");
+});
