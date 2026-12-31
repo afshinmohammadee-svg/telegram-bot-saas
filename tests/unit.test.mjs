@@ -552,3 +552,25 @@ test("Bale confirm survives session/phone-format mismatch and post-commit receip
   assert.ok(central.includes("Early deposit receipt submit failed after booking commit"));
   assert.ok(central.includes('guardStatus!=="forbidden"'));
 });
+
+test("Bale confirm: no 42702 phone ambiguity, no 25P01 savepoint masking", () => {
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const botBooking = readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8");
+  const migration = readFileSync(
+    new URL("../db/migrations/0060_fix_phone_ambiguous_42702.sql", import.meta.url), "utf8");
+  // 42702: no local variable named like a column; phone block compares
+  // qualified column to v_phone in both guard and reservation definer.
+  assert.ok(!/^\s+phone text :=/m.test(migration), "no local named phone");
+  assert.ok(migration.includes("b.phone = v_phone"), "guard qualified");
+  assert.ok(migration.includes("app_normalize_ir_mobile(b.phone) = v_phone"), "reservation qualified");
+  assert.ok(migration.includes("app_submit_deposit_receipt.reference"), "deposit param qualified");
+  // 25P01: wrapper must not treat ROLLBACK TO SAVEPOINT as transaction end,
+  // and savepoints open a transaction when none is active.
+  assert.ok(index.includes("ROLLBACK\\s+TO\\s+"), "savepoint branch");
+  assert.ok(index.includes("COMMIT|ROLLBACK)(?:\\s+(?:WORK|TRANSACTION))?"), "exact commit/rollback only");
+  assert.ok(!index.includes("/^(?:COMMIT|ROLLBACK)\\b/i.test(sql)"), "old masking regex gone");
+  // Savepoint cleanup never masks the original error.
+  assert.ok(central.includes('ROLLBACK TO SAVEPOINT booking_definer_insert").catch'));
+  assert.ok(botBooking.includes('ROLLBACK TO SAVEPOINT booking_guard").catch'));
+});
