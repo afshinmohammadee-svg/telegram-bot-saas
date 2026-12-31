@@ -92,8 +92,21 @@ export function createAuth(options: {
             const client = await options.pool.connect();
             try {
               await client.query("BEGIN");
+              await client.query("SELECT set_config('app.user_id',$1,true)", [user.id]);
               const plan = await client.query("SELECT id, features, max_bots, max_menus, max_visitors FROM public.license_plans WHERE code = 'trial-3d' AND is_active = true LIMIT 1");
               if (!plan.rowCount) throw new Error("Active three-day trial plan is missing");
+              await client.query("SAVEPOINT hira_bootstrap").catch(() => {});
+              try {
+                const entitlement0 = JSON.stringify({ planCode: "trial-3d", planName: "آزمایشی سه‌روزه", ...plan.rows[0].features,
+                  limits: { maxBots: plan.rows[0].max_bots, maxMenus: plan.rows[0].max_menus, maxVisitors: plan.rows[0].max_visitors } });
+                const endsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+                await client.query(
+                  "SELECT public.app_bootstrap_owner_workspace($1,$2,$3,$4,$5::jsonb,$6,'trialing','trial',$6,true)",
+                  [user.id, (user.name || "فضای کاری").slice(0, 160), eligibilityHash, plan.rows[0].id, entitlement0, endsAt],
+                );
+                await client.query("COMMIT");
+                return;
+              } catch (error: any) { if (error?.code !== "42883") throw error; await client.query("ROLLBACK TO SAVEPOINT hira_bootstrap").catch(() => {}); }
               let workspace = await client.query(
                 `INSERT INTO public.workspaces (owner_user_id, name, slug)
                  VALUES ($1, $2, 'ws-' || substr(md5($1), 1, 20))
