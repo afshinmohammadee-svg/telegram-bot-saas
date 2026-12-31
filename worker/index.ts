@@ -5245,8 +5245,8 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const regularKeyboard=keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label})));
   const showContactButton=!isGroupConversation&&(activeReply?.requestContact===true||(isMainMenuCommand&&!(await loadVerifiedPhone(pool,conversationId))));
   if((channel==="telegram"||channel==="bale")&&showContactButton)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
-  const rubikaRegularKeypad={rows:keyboardRows.map((row:string[],i:number)=>({buttons:row.map((label:string,j:number)=>({id:"home_"+i+"_"+j,type:"Simple",button_text:label}))})),resize_keyboard:true,on_time_keyboard:false};
-  const rubikaContactInlineKeypad={rows:[{buttons:[{type:"AskMyPhoneNumber",button_text:"📱 ارسال شماره موبایل"}]}]};
+  const rubikaRegularKeypad={rows:keyboardRows.map((row:string[],i:number)=>({buttons:row.map((label:string,j:number)=>({id:"home_"+i+"_"+j,type:"Simple",button_text:label}))}))};
+  const rubikaContactInlineKeypad={rows:[{buttons:[{id:"ask_phone",type:"AskMyPhoneNumber",button_text:"📱 ارسال شماره موبایل"}]}]};
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
@@ -5266,7 +5266,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       try{
         const linkLabel=String(replyLinkLabel||"🔗 باز کردن لینک"),linkUrl=String(replyLinkUrl);
         if(channel==="rubika"){
-          await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),text:linkLabel,inline_keypad:{rows:[{buttons:[{type:"Link",button_text:linkLabel,button_link:linkUrl}]}]}})});
+          await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),text:linkLabel,inline_keypad:{rows:[{buttons:[{id:"menu_link",type:"Link",button_text:linkLabel,button_link:linkUrl}]}]}})});
         }else{
           const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
           await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:linkLabel,reply_markup:{inline_keyboard:[[{text:linkLabel,url:linkUrl}]]}})});
@@ -5277,7 +5277,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       try{
         const storeButtonText="🛍️ مشاهده فروشگاه و ثبت سفارش",storeUrl=visitorStorefrontUrl.toString();
         if(channel==="rubika"){
-          await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),text:"برای انتخاب محصولات و ثبت سفارش، فروشگاه را باز کن:",inline_keypad:{rows:[{buttons:[{type:"Link",button_text:storeButtonText,button_link:storeUrl}]}]}})});
+          await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),text:"برای انتخاب محصولات و ثبت سفارش، فروشگاه را باز کن:",inline_keypad:{rows:[{buttons:[{id:"store_link",type:"Link",button_text:storeButtonText,button_link:storeUrl}]}]}})});
         }else{
           const base=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
           await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:"برای انتخاب محصولات و ثبت سفارش، فروشگاه را باز کن:",reply_markup:{inline_keyboard:[[{text:storeButtonText,url:storeUrl}]]}})});

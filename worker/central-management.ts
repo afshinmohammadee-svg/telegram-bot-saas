@@ -143,7 +143,9 @@ export async function managementBotsApi(request: Request, env: Env, pool: Pool, 
       }
       const webhookUrl = new URL(platform === "telegram" ? "/api/telegram/management-webhook" : `/api/management/webhook/${platform}/${secret}`, appUrl).toString();
       if (platform === "rubika") {
-        await callBot(platform, token, "updateBotEndpoints", { url: webhookUrl, type: "ReceiveUpdate" });
+        // Inline button answers (incl. AskMyPhoneNumber) arrive only via
+        // ReceiveInlineMessage; ReceiveUpdate alone never delivers them.
+        for (const type of ["ReceiveUpdate", "ReceiveInlineMessage"]) await callBot(platform, token, "updateBotEndpoints", { url: webhookUrl, type });
       } else {
         await callBot(platform, token, "setWebhook", {
           url: webhookUrl,
@@ -234,12 +236,13 @@ export async function managementLinkStatusApi(request: Request, pool: Pool, auth
 
 function normalizeUpdate(platform: Platform, body: Record<string, any>) {
   const update = body.update && typeof body.update === "object" ? body.update : body;
-  const message = platform === "rubika" ? (update.new_message ?? update.message) : (update.message ?? update.edited_message ?? update.new_message);
+  const inlineMessage = platform === "rubika" ? (update.inline_message ?? body.inline_message) : null;
+  const message = platform === "rubika" ? (inlineMessage ?? update.new_message ?? update.message) : (update.message ?? update.edited_message ?? update.new_message);
   const from = message?.from ?? message?.sender ?? {};
   const chat = message?.chat ?? {};
-  const senderId = String(from.id ?? message?.sender_id ?? update.sender_id ?? "");
-  const chatId = String(chat.id ?? message?.chat_id ?? update.chat_id ?? "");
-  const text = String(message?.text ?? update.text ?? "").trim();
+  const senderId = String(from.id ?? message?.sender_id ?? inlineMessage?.sender_id ?? update.sender_id ?? "");
+  const chatId = String(chat.id ?? message?.chat_id ?? inlineMessage?.chat_id ?? update.chat_id ?? "");
+  const text = String(message?.text ?? inlineMessage?.text ?? update.text ?? "").trim();
   const updateKey = String(update.update_id ?? message?.message_id ?? message?.id ?? update.message_id ?? `${chatId}:${message?.time ?? Date.now()}`);
   const isPrivate = chat.type === undefined || chat.type === "private";
   const rawContact = message?.contact ?? message?.contact_message ?? update.contact_message ?? update.contact ?? null;
@@ -260,8 +263,11 @@ async function sendMessage(platform: Platform, token: string, chatId: string, te
   const payload: Record<string, unknown> = { chat_id: chatId, text };
   if (platform === "rubika") {
     payload.chat_keypad_type = "New";
-    payload.chat_keypad = { rows: customKeyboard.map((row, i) => ({ buttons: row.map((item, index) => ({ id: `m${i}_${index}`, type: "Simple", button_text: item.text })) })), resize_keyboard: true, on_time_keyboard: false };
-    if (requestContact) payload.inline_keypad = { rows: [{ buttons: [{ type: "AskMyPhoneNumber", button_text: "📱 ارسال شماره موبایل" }] }] };
+    // Rubika keypad schema is rows/buttons only; Telegram fields
+    // (resize_keyboard/on_time_keyboard) can get the whole send rejected,
+    // and every button needs a string id.
+    payload.chat_keypad = { rows: customKeyboard.map((row, i) => ({ buttons: row.map((item, index) => ({ id: `m${i}_${index}`, type: "Simple", button_text: item.text })) })) };
+    if (requestContact) payload.inline_keypad = { rows: [{ buttons: [{ id: "ask_phone", type: "AskMyPhoneNumber", button_text: "📱 ارسال شماره موبایل" }] }] };
   } else {
     payload.reply_markup = { keyboard: customKeyboard, resize_keyboard: true, is_persistent: true };
   }
@@ -270,8 +276,11 @@ async function sendMessage(platform: Platform, token: string, chatId: string, te
   } catch (error) {
     // Some platforms reject request_contact buttons; never leave the user
     // without a reply because of the keyboard.
-    console.error("Public bot sendMessage failed, retrying without keyboard", error);
-    await callBot(platform, token, "sendMessage", { chat_id: chatId, text });
+    console.error("Public bot sendMessage failed, retrying with chat keypad only", error);
+    // Keep the menu: drop only the inline keypad first, plain text last.
+    const { inline_keypad: _dropped, ...withoutInline } = payload as Record<string, unknown>;
+    try { await callBot(platform, token, "sendMessage", withoutInline); }
+    catch { await callBot(platform, token, "sendMessage", { chat_id: chatId, text }); }
   }
 }
 
@@ -381,7 +390,7 @@ async function handlePublicBotMessageInner(
   let flow=state.flow;const verifiedPhone=state.verifiedPhone;
   const normalizedText=normalizeBookingText(update.text);
   const bookingStart=/رزرو|نوبت|وقت ملاقات|وقت بگیر/.test(normalizedText)&&!/رزروهای من/.test(normalizedText);
-  const sendFlow=async(answer:string,options:string[],requestContact=false,linkUrl="")=>{await sendMessage(platform,token,update.chatId,answer,optionKeyboard(options,requestContact),requestContact);if(linkUrl){try{if(platform==="rubika")await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",inline_keypad:{rows:[{buttons:[{type:"Link",button_text:"💳 پرداخت بیعانه",button_link:linkUrl}]}]}});else await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",reply_markup:{inline_keyboard:[[{text:"💳 پرداخت بیعانه",url:linkUrl}]]}})}catch(error){console.error("Deposit gateway button failed",error)}}return true;};
+  const sendFlow=async(answer:string,options:string[],requestContact=false,linkUrl="")=>{await sendMessage(platform,token,update.chatId,answer,optionKeyboard(options,requestContact),requestContact);if(linkUrl){try{if(platform==="rubika")await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",inline_keypad:{rows:[{buttons:[{id:"deposit_link",type:"Link",button_text:"💳 پرداخت بیعانه",button_link:linkUrl}]}]}});else await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",reply_markup:{inline_keyboard:[[{text:"💳 پرداخت بیعانه",url:linkUrl}]]}})}catch(error){console.error("Deposit gateway button failed",error)}}return true;};
   if(update.contact&&!flow){
     if(update.contact.invalid||!update.contact.phone)return sendFlow("شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",["🏠 منوی اصلی"],true);
     await storePublicVerifiedPhone(pool,platform,update.senderId,update.contact.phone);
@@ -1343,11 +1352,12 @@ async function handleCommand(pool: Pool, workspaceId: string, userId:string, tex
   return "دستور را متوجه نشدم. از دکمه‌های منو استفاده کن یا «راهنما» را بفرست.";
 }
 
+const rubikaNameCache = new Map<string, {displayName: string|null; username: string|null; expires: number}>();
 export async function managementWebhook(request: Request, platform: Platform, pathSecret: string | undefined, env: Env, pool: Pool, setRequestContext?: (patch: {userId?: string; publicSlug?: string; managementPlatform?: string; managementExternalUserId?: string; managementTokenHash?: string; managementWebhookSecretHash?: string}) => void): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const supplied = platform === "telegram" ? request.headers.get("x-telegram-bot-api-secret-token") || "" : pathSecret || "";
   setRequestContext?.({managementPlatform:platform,managementWebhookSecretHash:supplied?sha256(supplied):""});
-  const stored = await pool.query("SELECT encrypted_token,webhook_secret_hash FROM public.central_bot_integrations WHERE platform=$1 AND status='active' LIMIT 1", [platform]);
+  const stored = await pool.query("SELECT encrypted_token,webhook_secret_hash,webhook_url,updated_at FROM public.central_bot_integrations WHERE platform=$1 AND status='active' LIMIT 1", [platform]);
   if (!stored.rowCount) return json({ error: "Management bot is not configured" }, 404);
   const token = decryptToken(String(stored.rows[0].encrypted_token), env);
   if (!safeEqualHex(sha256(supplied), String(stored.rows[0].webhook_secret_hash))) return json({ error: "Unauthorized" }, 401);
@@ -1355,9 +1365,19 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   try { body = await request.json() as Record<string, any>; } catch { return json({ error: "Invalid update" }, 400); }
   const update = normalizeUpdate(platform, body);
   if (!update.senderId || !update.chatId || !update.isPrivate) return json({ ok: true });
-  if (platform === "rubika" && !update.displayName) {
-    try { const info = rubikaChatDisplayName(await callBot(platform, token, "getChat", { chat_id: update.chatId })); if (info.displayName) update.displayName = info.displayName; if (!update.username && info.username) update.username = info.username; }
-    catch (error) { console.error("Rubika getChat failed (central)", error instanceof Error ? error.message : String(error)); }
+  if (platform === "rubika") {
+    // One-time self-heal: bots registered before ReceiveInlineMessage was
+    // added never receive inline/phone answers; register both once.
+    if (stored.rows[0].webhook_url && new Date(stored.rows[0].updated_at).getTime() < Date.parse("2026-12-31T16:45:00Z")) {
+      try { for (const type of ["ReceiveUpdate", "ReceiveInlineMessage"]) await callBot(platform, token, "updateBotEndpoints", { url: String(stored.rows[0].webhook_url), type }); await pool.query("UPDATE public.central_bot_integrations SET updated_at=now() WHERE platform=$1", [platform]); }
+      catch (error) { console.error("Rubika endpoint self-heal failed", error); }
+    }
+    if (!update.displayName) {
+      const cached = rubikaNameCache.get(update.chatId);
+      if (cached && cached.expires > Date.now()) { update.displayName = cached.displayName; if (!update.username) update.username = cached.username; }
+      else try { const info = rubikaChatDisplayName(await callBot(platform, token, "getChat", { chat_id: update.chatId })); if (info.displayName) update.displayName = info.displayName; if (!update.username && info.username) update.username = info.username; rubikaNameCache.set(update.chatId, { displayName: update.displayName, username: update.username, expires: Date.now() + 3600_000 }); }
+      catch (error) { console.error("Rubika getChat failed (central)", error instanceof Error ? error.message : String(error)); }
+    }
   }
   setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
   const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_key", [platform, update.updateKey]);
