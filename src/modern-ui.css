@@ -1,0 +1,105 @@
+/* Modern UI layer (2026-12-31): richer industry themes + modern booking calendar.
+   Loaded after theme-tokens.css. Deliberately contains NO bottom-nav selectors:
+   the mobile Circle-CTA nav keeps its exact shape, animation and colours. */
+
+/* ---------- Industry theme personalities ---------- */
+.portal{--portal-accent-2:#8b7bff;--portal-gradient:linear-gradient(120deg,var(--portal-accent),var(--portal-accent-2));--portal-glow:color-mix(in srgb,var(--portal-accent) 32%,transparent);--portal-radius:18px}
+.portal-theme-beauty{--portal-accent-2:#d9a05b;--portal-hero-start:#3d2430;--portal-hero-mid:#a65f70;--portal-hero-end:#d9a05b}
+.portal-theme-clinic{--portal-accent-2:#2fbfa5;--portal-hero-start:#123650;--portal-hero-mid:#287aa8;--portal-hero-end:#2fbfa5}
+.portal-theme-shop{--portal-accent-2:#f59e0b;--portal-hero-start:#16334d;--portal-hero-mid:#287fa8;--portal-hero-end:#f59e0b}
+.portal-theme-restaurant{--portal-accent-2:#e0a458;--portal-hero-start:#40261a;--portal-hero-mid:#bd7046;--portal-hero-end:#e0a458}
+.portal-theme-education{--portal-accent-2:#38bdf8;--portal-hero-start:#2c2750;--portal-hero-mid:#7663b5;--portal-hero-end:#38bdf8}
+.portal-theme-insurance{--portal-accent-2:#34c39a;--portal-hero-start:#12303f;--portal-hero-mid:#24758a;--portal-hero-end:#34c39a}
+.portal-theme-realestate{--portal-accent-2:#7a9e6e;--portal-hero-start:#3a2d1e;--portal-hero-mid:#ad7440;--portal-hero-end:#7a9e6e}
+.portal-theme-general{--portal-accent-2:#38bdf8;--portal-hero-start:#222242;--portal-hero-mid:#4f46a5;--portal-hero-end:#38bdf8}
+
+/* Ambient themed background (subtle, readability first) */
+.portal{background:
+  radial-gradient(900px 480px at 88% -10%,color-mix(in srgb,var(--portal-accent) 14%,transparent),transparent 60%),
+  radial-gradient(760px 420px at -10% 108%,color-mix(in srgb,var(--portal-accent-2) 12%,transparent),transparent 60%),
+  var(--portal-bg)!important}
+
+/* Sidebar + hero get the industry gradient */
+.portal .portal-side{background:linear-gradient(175deg,var(--portal-sidebar-bg),color-mix(in srgb,var(--portal-sidebar-bg) 72%,var(--portal-accent)))!important}
+.portal .portal-hero{background:linear-gradient(120deg,var(--portal-hero-start),var(--portal-hero-mid) 55%,var(--portal-hero-end))!important;border-radius:22px;box-shadow:0 18px 42px -18px var(--portal-glow)}
+.portal .portal-nav-item.active,.portal .portal-side a.active{background:color-mix(in srgb,var(--portal-accent) 34%,transparent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--portal-accent-2) 45%,transparent)}
+
+/* ---------- Modern surfaces ---------- */
+.portal .portal-card,.portal .portal-stat,.portal .business-hub-card,.portal .portal-action-card,.portal .portal-plan-card,.portal .business-item,.portal .industry-current{
+  border-radius:var(--portal-radius);border:1px solid color-mix(in srgb,var(--portal-border) 82%,transparent);
+  background:color-mix(in srgb,var(--portal-surface) 94%,var(--portal-accent-soft));
+  box-shadow:0 10px 28px -18px color-mix(in srgb,var(--portal-text) 35%,transparent),0 2px 8px -4px color-mix(in srgb,var(--portal-text) 14%,transparent);
+  transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease}
+.portal .business-hub-card:hover,.portal .portal-action-card:hover,.portal .portal-stat:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--portal-accent) 42%,transparent);box-shadow:0 20px 38px -20px var(--portal-glow)}
+.portal .portal-stat-icon,.portal .business-hub-icon{background:var(--portal-gradient)!important;color:#fff!important;box-shadow:0 10px 20px -10px var(--portal-glow);border-radius:14px}
+
+/* Buttons, pills, inputs */
+.portal .business-add,.portal .portal-primary,.portal button.portal-cta{background:var(--portal-gradient)!important;color:#fff!important;border:0!important;border-radius:12px;box-shadow:0 12px 24px -12px var(--portal-glow);transition:transform .18s ease,filter .18s ease}
+.portal .business-add:hover,.portal .portal-primary:hover{transform:translateY(-1px);filter:brightness(1.06)}
+.portal .business-edit,.portal .business-delete{border-radius:11px;transition:transform .18s ease,background .18s ease}
+.portal .business-edit:hover{transform:translateY(-1px)}
+.portal .business-subnav{display:inline-flex;gap:4px;padding:4px;border-radius:999px;background:var(--portal-accent-soft);border:1px solid color-mix(in srgb,var(--portal-accent) 18%,transparent)}
+.portal .business-subnav button{border:0!important;border-radius:999px!important;background:transparent;transition:all .2s ease}
+.portal .business-subnav button.active{background:var(--portal-gradient)!important;color:#fff!important;box-shadow:0 8px 18px -8px var(--portal-glow)}
+.portal input,.portal select,.portal textarea{border-radius:12px!important;transition:border-color .18s ease,box-shadow .18s ease}
+.portal input:focus,.portal select:focus,.portal textarea:focus{outline:none;border-color:var(--portal-accent)!important;box-shadow:0 0 0 4px color-mix(in srgb,var(--portal-accent) 18%,transparent)}
+.portal .portal-modal,.portal .business-wizard-modal,.portal .portal-wizard-modal{border-radius:22px;box-shadow:0 34px 80px -28px color-mix(in srgb,var(--portal-text) 45%,transparent)}
+.portal ::-webkit-scrollbar{width:9px;height:9px}.portal ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--portal-accent) 38%,transparent);border-radius:99px}.portal ::-webkit-scrollbar-track{background:transparent}
+@media(prefers-reduced-motion:reduce){.portal *{transition:none!important}}
+
+/* ---------- Modern booking calendar ---------- */
+.portal .business-calendar-toolbar{position:sticky;top:8px;z-index:5;padding:12px;border-radius:18px;background:color-mix(in srgb,var(--portal-surface) 88%,transparent);backdrop-filter:blur(14px);border:1px solid color-mix(in srgb,var(--portal-border) 85%,transparent);box-shadow:0 16px 34px -24px color-mix(in srgb,var(--portal-text) 40%,transparent)}
+.portal .business-calendar-navigation .business-edit{min-height:40px;padding-inline:14px;background:var(--portal-accent-soft);border:1px solid color-mix(in srgb,var(--portal-accent) 20%,transparent);color:var(--portal-accent-strong);font-weight:800}
+.portal .business-calendar-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}
+.portal .business-calendar-summary>div{padding:13px 15px;border-radius:16px;color:#fff;background:var(--portal-gradient);box-shadow:0 16px 30px -18px var(--portal-glow);display:grid;gap:2px}
+.portal .business-calendar-summary>div:nth-child(2){background:linear-gradient(120deg,#2e9e6b,#57c98a)}
+.portal .business-calendar-summary>div:nth-child(3){background:linear-gradient(120deg,#d97706,#f2b04e)}
+.portal .business-calendar-summary>div:nth-child(4){background:linear-gradient(120deg,var(--portal-accent-strong),var(--portal-accent))}
+.portal .business-calendar-summary b{font-size:21px;line-height:1.2;font-variant-numeric:tabular-nums}
+.portal .business-calendar-summary span{font-size:11px;opacity:.92}
+.portal .business-calendar-grid{gap:12px}
+.portal .business-calendar-day{border-radius:20px;padding:13px;gap:10px;background:color-mix(in srgb,var(--portal-surface) 95%,var(--portal-accent-soft));border:1px solid color-mix(in srgb,var(--portal-border) 85%,transparent);box-shadow:0 14px 30px -24px color-mix(in srgb,var(--portal-text) 38%,transparent)}
+.portal .business-calendar-day.is-today{border-color:var(--portal-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--portal-accent) 20%,transparent),0 18px 36px -24px var(--portal-glow)}
+.portal .business-calendar-day.is-friday{background:color-mix(in srgb,var(--portal-surface) 90%,var(--portal-accent-2) 8%)}
+.portal .business-calendar-day>header{border:0;padding:0 0 4px;align-items:center;gap:10px}
+.portal .business-calendar-date-num{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:14px;background:var(--portal-accent-soft);color:var(--portal-accent-strong);font-size:18px;font-weight:900;font-variant-numeric:tabular-nums}
+.portal .business-calendar-day.is-today .business-calendar-date-num{background:var(--portal-gradient);color:#fff;box-shadow:0 12px 22px -12px var(--portal-glow)}
+.portal .business-calendar-day>header>div{display:grid;gap:1px;min-width:0}
+.portal .business-calendar-day>header b{font-size:13px}
+.portal .business-calendar-day>header span{font-size:11px;color:var(--portal-muted);opacity:1}
+.portal .business-calendar-empty{border:1.5px dashed color-mix(in srgb,var(--portal-accent) 30%,transparent);border-radius:14px;padding:20px 8px;background:color-mix(in srgb,var(--portal-accent-soft) 55%,transparent)}
+.portal .business-calendar-event{position:relative;border:0;border-inline-start:4px solid var(--portal-accent);border-radius:14px;padding:11px 12px;gap:6px;background:var(--portal-surface);box-shadow:0 10px 22px -18px color-mix(in srgb,var(--portal-text) 42%,transparent);transition:transform .18s ease,box-shadow .18s ease}
+.portal .business-calendar-event:hover{transform:translateY(-2px);box-shadow:0 18px 30px -20px var(--portal-glow)}
+.portal .business-calendar-event.status-requested{border-inline-start-color:#e8a13a;background:linear-gradient(180deg,#fffaf1,var(--portal-surface) 55%)}
+.portal .business-calendar-event.status-confirmed{border-inline-start-color:#2e9e6b;background:linear-gradient(180deg,#f2fbf5,var(--portal-surface) 55%)}
+.portal .business-calendar-event.status-cancelled{border-inline-start-color:#d66;opacity:.62}
+.portal .business-calendar-event.status-completed{border-inline-start-color:var(--portal-accent-2)}
+.portal .business-calendar-event-time{display:inline-flex;width:max-content;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:var(--portal-accent-soft);color:var(--portal-accent-strong);font-size:11px}
+.portal .business-calendar-status{border-radius:999px;padding:3px 9px;font-weight:800}
+.portal .status-requested .business-calendar-status{background:#fdeed3;color:#9a6206}
+.portal .status-confirmed .business-calendar-status{background:#dcf3e5;color:#1d6b44}
+.portal .status-cancelled .business-calendar-status{background:#fbe3e3;color:#9c3a3a}
+.portal .status-completed .business-calendar-status{background:var(--portal-accent-soft);color:var(--portal-accent-strong)}
+.portal .business-calendar-free{border-radius:14px;border:1px solid color-mix(in srgb,#2e9e6b 28%,transparent);background:linear-gradient(180deg,#f2fbf5,color-mix(in srgb,var(--portal-surface) 92%,#2e9e6b 4%))}
+.portal .business-calendar-free-slots>span{border-radius:11px;border-color:color-mix(in srgb,#2e9e6b 30%,transparent);transition:transform .15s ease}
+.portal .business-calendar-free-slots>span:hover{transform:translateY(-2px)}
+.portal .business-calendar-scope button{border-radius:999px;transition:all .2s ease}
+.portal .business-calendar-scope button.active{background:var(--portal-gradient)!important;color:#fff!important;border-color:transparent!important;box-shadow:0 10px 20px -10px var(--portal-glow)}
+.portal .business-calendar-availability-toolbar,.portal .business-calendar-staff-meta{border-radius:16px;background:color-mix(in srgb,var(--portal-surface) 92%,var(--portal-accent-soft))}
+
+/* Jalali date picker */
+.portal .hira-jalali-picker{border-radius:18px;box-shadow:0 18px 38px -26px color-mix(in srgb,var(--portal-text) 42%,transparent)}
+.portal .hira-jalali-picker-days>button{border-radius:11px}
+.portal .hira-jalali-picker-days>button.is-selected{background:var(--portal-gradient)!important;color:#fff!important;box-shadow:0 10px 20px -10px var(--portal-glow)}
+.portal .hira-jalali-compact-trigger{border-radius:12px!important}
+
+/* Public storefront slots (dated UI) */
+.storefront-slot-grid button,.storefront-item{border-radius:16px;transition:transform .18s ease,box-shadow .18s ease}
+.storefront-item:hover{transform:translateY(-3px)}
+.storefront-slot-grid button.is-selected,.storefront-slot-grid button[aria-pressed="true"]{box-shadow:0 12px 24px -14px var(--portal-glow,rgba(0,0,0,.35))}
+
+@media(max-width:760px){
+  .portal .business-calendar-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .portal .business-calendar-toolbar{top:4px;padding:10px}
+  .portal .business-calendar-day{padding:11px}
+}

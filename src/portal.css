@@ -1,3 +1,4 @@
 /* Portal/panel styles: loaded lazily with the panel chunks, original cascade order preserved. */
 @import './styles.css';
 @import './theme-tokens.css';
+@import './modern-ui.css';
