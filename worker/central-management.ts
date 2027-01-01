@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaInlineOptions, rubikaButtonId, rubikaEditChatKeypadPayload, sendRubikaKeypadMessage, rubikaApiErrorLog, rubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaInlineOptions, rubikaButtonId, rubikaEditChatKeypadPayload, sendRubikaKeypadMessage, rubikaApiErrorLog, rubikaInlineKeypad, rubikaEventKey, rubikaEventSecond, RUBIKA_NUMERIC_KEYPAD, rubikaNumberedOptions, resolveRubikaNumericChoice } from "./bot-booking";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
@@ -480,9 +480,30 @@ async function handlePublicBotMessageInner(
   const hours=Array.isArray(data.hours)?data.hours.filter((item:any)=>item.enabled===true):[];
   const state={flow:sessionRow.rows[0]?.metadata?.bookingFlow||null,verifiedPhone:normalizeIranMobile(String(sessionRow.rows[0]?.verified_phone||""))};
   let flow=state.flow;const verifiedPhone=state.verifiedPhone;
-  const normalizedText=normalizeBookingText(update.text);
-  const bookingStart=/رزرو|نوبت|وقت ملاقات|وقت بگیر/.test(normalizedText)&&!/رزروهای من/.test(normalizedText);
-  const sendFlow=async(answer:string,options:string[],requestContact=false,linkUrl="")=>{await sendMessage(pool,platform,token,update.chatId,answer,optionKeyboard(options,requestContact),requestContact,platform==="rubika"&&linkUrl?{label:"💳 پرداخت بیعانه",url:linkUrl}:undefined);if(linkUrl&&platform!=="rubika"){try{await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",reply_markup:{inline_keyboard:[[{text:"💳 پرداخت بیعانه",url:linkUrl}]]}})}catch(error){console.error("Deposit gateway button failed",error)}}return true;};
+  let normalizedText=normalizeBookingText(update.text);
+  let bookingStart=/رزرو|نوبت|وقت ملاقات|وقت بگیر/.test(normalizedText)&&!/رزروهای من/.test(normalizedText);
+  const sendFlow=async(answer:string,options:string[],requestContact=false,linkUrl="",page=0)=>{
+    // Rubika booking steps: fixed numeric keypad, options numbered in
+    // text (keypad never changes between steps = no flicker). Phone step
+    // is the exception: AskMyPhoneNumber must be on the chat keypad.
+    if(platform==="rubika"&&!requestContact){
+      const numeric=rubikaNumberedOptions(answer,options,page);
+      deferBotWork(pool.query("UPDATE public.public_bot_sessions SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{rubikaNumeric}',$3::jsonb,true) WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId,JSON.stringify({answer,options:numeric.options,page:numeric.page})]));
+      await sendMessage(pool,platform,token,update.chatId,numeric.text,RUBIKA_NUMERIC_KEYPAD,false,linkUrl?{label:"💳 پرداخت بیعانه",url:linkUrl}:undefined);
+      return true;
+    }
+    await sendMessage(pool,platform,token,update.chatId,answer,optionKeyboard(options,requestContact),requestContact,platform==="rubika"&&linkUrl?{label:"💳 پرداخت بیعانه",url:linkUrl}:undefined);
+    if(linkUrl&&platform!=="rubika"){try{await callBot(platform,token,"sendMessage",{chat_id:update.chatId,text:"💳 پرداخت بیعانه",reply_markup:{inline_keyboard:[[{text:"💳 پرداخت بیعانه",url:linkUrl}]]}})}catch(error){console.error("Deposit gateway button failed",error)}}
+    return true;
+  };
+  // Map a Rubika digit tap back to the numbered option of the last step.
+  if(platform==="rubika"&&!update.contact){
+    const storedNumeric=sessionRow.rows[0]?.metadata?.rubikaNumeric;
+    const choice=resolveRubikaNumericChoice(update.text,storedNumeric);
+    if(choice&&"nextPage" in choice)return sendFlow(String(storedNumeric.answer||""),storedNumeric.options,false,"",choice.nextPage);
+    if(choice&&"label" in choice){update.text=choice.label;normalizedText=normalizeBookingText(update.text);bookingStart=/رزرو|نوبت|وقت ملاقات|وقت بگیر/.test(normalizedText)&&!/رزروهای من/.test(normalizedText);}
+    if(/^(منوی اصلی|🏠 منوی اصلی|خانه|شروع|\/start)$/.test(normalizedText))deferBotWork(pool.query("UPDATE public.public_bot_sessions SET metadata=COALESCE(metadata,'{}'::jsonb)-'rubikaNumeric' WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]));
+  }
   if(update.contact&&!flow){
     if(update.contact.invalid||!update.contact.phone)return sendFlow("شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",["🏠 منوی اصلی"],true);
     await storePublicVerifiedPhone(pool,platform,update.senderId,update.contact.phone);

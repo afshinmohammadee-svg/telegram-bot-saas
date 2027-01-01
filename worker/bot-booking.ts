@@ -508,6 +508,61 @@ export async function sendRubikaKeypadMessage<T>(opts:{
   catch(editError){return {result:await opts.sendWithNewKeypad(),keypadVia:"new-fallback",editError};}
   return {result:await opts.sendPlain(),keypadVia:"edit"};
 }
+
+// --- Rubika fixed numeric keypad (booking/order steps) ---
+// Even a successful editChatKeypad makes the Rubika client hide/show the
+// keypad (verified on device 2027-01-01), so step menus must not change
+// the keypad at all: one fixed numeric reply keypad for every step,
+// options numbered in the message text, digit tap mapped back to the
+// option label. Only entering/leaving the flow (and the phone step,
+// where AskMyPhoneNumber must be on the chat keypad) changes it once.
+export const RUBIKA_NUMERIC_KEYPAD:KeypadButtonLike[][]=[
+  [{text:"۱"},{text:"۲"},{text:"۳"}],
+  [{text:"۴"},{text:"۵"},{text:"۶"}],
+  [{text:"۷"},{text:"۸"},{text:"۹"}],
+  [{text:"↩️ بازگشت"},{text:"🏠 منوی اصلی"}],
+];
+export const RUBIKA_NEXT_PAGE_LABEL="صفحه بعد ➡️";
+const RUBIKA_NAV_LABEL=/^(↩️\s*)?(بازگشت|برگشت|قبلی)$|^(🏠\s*)?منوی اصلی$/;
+const faDigit=(n:number)=>String(n).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+export function rubikaDigitChoice(text:string):number|null{
+  const t=String(text||"").trim().replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  return /^[1-9]$/.test(t)?Number(t):null;
+}
+export type RubikaNumericState={answer:string;options:string[];page:number};
+// Quantity steps offer digit labels (۱/۲/۳/۵): numbering them would map a
+// typed quantity to the wrong label, so those steps keep free numeric
+// input on the same fixed keypad and store no mapping.
+export function rubikaNumericFreeInput(options:string[]):boolean{
+  const labels=options.map(String).filter(l=>l&&!RUBIKA_NAV_LABEL.test(l.trim()));
+  const digits=labels.filter(l=>rubikaDigitChoice(l)!==null);
+  return digits.length>=3&&digits.length*2>=labels.length;
+}
+export function rubikaNumberedOptions(answer:string,options:string[],page=0):{text:string;options:string[];page:number;shown:string[];hasMore:boolean;freeInput:boolean}{
+  const labels=Array.from(new Set(options.map(String).map(l=>l.trim()).filter(l=>l&&!RUBIKA_NAV_LABEL.test(l))));
+  if(rubikaNumericFreeInput(labels)){
+    return {text:answer+"\n\nتعداد را با دکمه‌های عددی پایین بفرست.",options:[],page:0,shown:[],hasMore:false,freeInput:true};
+  }
+  const pages=labels.length<=9?1:Math.ceil(labels.length/8);
+  const safePage=Math.min(Math.max(0,page|0),pages-1);
+  const offset=labels.length<=9?0:safePage*8;
+  const shown=labels.slice(offset,offset+(labels.length<=9?9:8));
+  const hasMore=offset+shown.length<labels.length;
+  const lines=shown.map((label,i)=>faDigit(i+1)+". "+label);
+  if(hasMore)lines.push(faDigit(shown.length+1)+". "+RUBIKA_NEXT_PAGE_LABEL);
+  const text=lines.length?answer+"\n\n"+lines.join("\n")+"\n\nشماره گزینه را از صفحه‌کلید پایین بزن.":answer;
+  return {text,options:labels,page:safePage,shown,hasMore,freeInput:false};
+}
+export function resolveRubikaNumericChoice(text:string,state:unknown):{label:string}|{nextPage:number}|null{
+  const digit=rubikaDigitChoice(text);
+  if(!digit||!state||typeof state!=="object")return null;
+  const stored=state as RubikaNumericState;
+  if(!Array.isArray(stored.options)||!stored.options.length)return null;
+  const page=rubikaNumberedOptions("",stored.options,Number(stored.page)||0);
+  if(digit<=page.shown.length)return {label:page.shown[digit-1]};
+  if(page.hasMore&&digit===page.shown.length+1)return {nextPage:page.page+1};
+  return null;
+}
 export function rubikaKeypadCommitted(scope:string,chatId:string,signature:string){
   if(rubikaKeypadSent.size>2000)rubikaKeypadSent.clear();
   rubikaKeypadSent.set(scope+":"+chatId,signature);

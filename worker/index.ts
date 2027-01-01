@@ -7,7 +7,7 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaEditChatKeypadPayload, rubikaInlineKeypad as makeRubikaInlineKeypad, rubikaEventKey, rubikaEventSecond, rubikaApiErrorLog } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaEditChatKeypadPayload, rubikaInlineKeypad as makeRubikaInlineKeypad, rubikaEventKey, rubikaEventSecond, rubikaApiErrorLog, RUBIKA_NUMERIC_KEYPAD, rubikaNumberedOptions, resolveRubikaNumericChoice } from "./bot-booking";
 import { generateEmailCode, hashEmailCode, isValidEmailCodeFormat, sendEmailCode, resolveEmailProvider } from "./email-otp";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, runWithDeferredWork, deferBotWork, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
@@ -5135,9 +5135,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       INSERT INTO public.channel_conversations(workspace_id,channel_account_id,contact_id,external_conversation_id,status,last_message_at)
       SELECT $1,$9,contact.id,$10,'open',now() FROM contact
       ON CONFLICT(channel_account_id,external_conversation_id) DO UPDATE SET last_message_at=now(),status=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND (channel_conversations.last_operator_activity_at IS NULL OR channel_conversations.last_operator_activity_at<=channel_conversations.handoff_requested_at) THEN channel_conversations.status WHEN channel_conversations.ai_paused AND NOT (channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at) THEN channel_conversations.status ELSE 'open' END,ai_paused=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN false ELSE channel_conversations.ai_paused END,handoff_requested_at=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN NULL ELSE channel_conversations.handoff_requested_at END,handoff_reason=CASE WHEN channel_conversations.handoff_requested_at IS NOT NULL AND channel_conversations.last_operator_activity_at>channel_conversations.handoff_requested_at THEN NULL ELSE channel_conversations.handoff_reason END,updated_at=now()
-      RETURNING id,metadata->'interactiveButtons' AS buttons,metadata->>'rubikaKeypadSig' AS keypad_sig
+      RETURNING id,metadata->'interactiveButtons' AS buttons,metadata->>'rubikaKeypadSig' AS keypad_sig,metadata->'rubikaNumeric' AS rubika_numeric
     )
-    SELECT id,buttons,keypad_sig FROM conversation`,[
+    SELECT id,buttons,keypad_sig,rubika_numeric FROM conversation`,[
       workspaceId,channel,String(from.id),from.username||null,
       [from.first_name,from.last_name].filter(Boolean).join(" ")||from.username||(channel==="bale"?"کاربر بله":channel==="rubika"?"کاربر روبیکا":"کاربر تلگرام"),
       from.first_name||null,from.last_name||null,from.language_code||null,accountId,String(message.chat.id)
@@ -5151,6 +5151,15 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const fallbackLabel=channel==="rubika"&&typeof rawMessage?.text==="string"&&rawMessage.text.trim()?rawMessage.text.trim():null;
     if(typeof selectedLabel!=="string"&&!fallbackLabel){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
     message.text=typeof selectedLabel==="string"?selectedLabel:fallbackLabel;
+  }
+  // Rubika booking/order steps use a fixed numeric keypad: map the digit
+  // tap back to the numbered option; "next page" re-sends the same step.
+  let rubikaNumericReply:any=null;
+  if(channel==="rubika"&&!message.contact){
+    const storedNumeric=conversation.rows[0]?.rubika_numeric;
+    const choice=resolveRubikaNumericChoice(message.text,storedNumeric);
+    if(choice&&"nextPage" in choice){rubikaNumericReply={answer:String(storedNumeric.answer||""),options:storedNumeric.options,page:choice.nextPage};message.text="صفحه بعد";}
+    else if(choice&&"label" in choice)message.text=choice.label;
   }
   const inboundMessageId=message.contact?String(message.callbackQueryId||message.message_id||"contact")+":contact:"+(await sha256(message.contact.phone||"invalid")).slice(0,16):String(message.callbackQueryId||message.message_id);
   const storedMessage=await pool.query(`WITH inserted AS (
@@ -5173,9 +5182,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(isMainMenuCommand){
     await pool.query("UPDATE public.channel_conversations SET metadata=COALESCE(metadata,'{}'::jsonb)-'orderFlow'-'orderTrackFlow'-'bookingFlow'-'menuPath'-'catalogBrowse',updated_at=now() WHERE id=$1",[conversationId]);
   }
-  const catalogReply=isMainMenuCommand?null:await handleBusinessCatalog(pool,conversationId,commandText,businessData,resolvedMenuAction?.actionType==="catalog_category"?String(resolvedMenuAction.sourceId||""):"");
+  const catalogReply=(isMainMenuCommand||rubikaNumericReply)?null:await handleBusinessCatalog(pool,conversationId,commandText,businessData,resolvedMenuAction?.actionType==="catalog_category"?String(resolvedMenuAction.sourceId||""):"");
   const businessFactRequest=isBusinessFactRequest(businessData,commandText);
-  const orderReply=(isMainMenuCommand||catalogReply||businessFactRequest)?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,commandText,businessData,env,message.contact||undefined);
+  const orderReply=(isMainMenuCommand||rubikaNumericReply||catalogReply||businessFactRequest)?null:await handleBusinessOrder(pool,workspaceId,conversationId,channel,String(from.id),customerName,commandText,businessData,env,message.contact||undefined);
   if(orderReply?.options){
     const isCancel=/لغو شد|پیگیری لغو شد/.test(orderReply.answer||"");
     const isComplete=/با موفقیت ثبت شد/.test(orderReply.answer||"");
@@ -5183,7 +5192,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(!isCancel&&!isComplete&&!isTracking&&!orderReply.options.includes("لغو سفارش"))orderReply.options.push("لغو سفارش");
     if(!orderReply.options.includes("🏠 منوی اصلی"))orderReply.options.push("🏠 منوی اصلی");
   }
-  const bookingReply=(orderReply||catalogReply||isMainMenuCommand||businessFactRequest)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,commandText,businessData,env,visitorStorefrontUrl?.toString()||"",message.contact||undefined,message.attachment||null);
+  const bookingReply=(orderReply||catalogReply||isMainMenuCommand||rubikaNumericReply||businessFactRequest)?null:await handleBusinessBooking(pool,workspaceId,conversationId,accountId,channel,String(from.id),customerName,commandText,businessData,env,visitorStorefrontUrl?.toString()||"",message.contact||undefined,message.attachment||null);
   let contactReply:any=null;
   if(message.contact&&!orderReply&&!bookingReply){
     if(message.contact.invalid||!normalizeIranMobile(message.contact.phone))contactReply={answer:"شماره ارسالی قابل تأیید نیست؛ دکمه «📱 ارسال شماره موبایل» را با حساب خودت در گفت‌وگوی خصوصی بزن.",options:buildBusinessRootMenu(businessData),requestContact:true};
@@ -5192,7 +5201,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const builtInMenuIntent=/^(?:معرفی محصولات|معرفی محصول|معرفی خدمات|محصولات و خدمات|محصولات|خدمات|ساعات کاری|تماس با ما|اطلاعات تماس|شماره تماس|آدرس|نشانی|صفحه عمومی|صفحه خدمات و سفارش|🌐 صفحه خدمات و سفارش|منوی اصلی|🏠 منوی اصلی|خانه|شروع|بازگشت|برگشت|↩️ منوی اصلی)$/i.test(normalizedIncoming);
   const isMenuNavigation=isMainMenuCommand||/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت)$/.test(normalizedIncoming);
   const catalogQuestion=isCatalogQuestion(commandText,businessData);
-  const menuReply=orderReply||bookingReply||catalogReply||catalogQuestion||businessFactRequest||resolvedMenuAction?null:(isMenuNavigation?await handleBusinessMenu(pool,conversationId,commandText,businessData):builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,commandText,businessData));
+  const menuReply=rubikaNumericReply||orderReply||bookingReply||catalogReply||catalogQuestion||businessFactRequest||resolvedMenuAction?null:(isMenuNavigation?await handleBusinessMenu(pool,conversationId,commandText,businessData):builtInMenuIntent?null:await handleBusinessMenu(pool,conversationId,commandText,businessData));
   const menuItems=(businessData?.menuItems||[]).filter((x:any)=>x.enabled!==false&&x.title&&x.actionType!=="catalog_category"&&x.actionType!=="catalog"&&!x.parent&&!/^(?:بازگشت|برگشت|قبلی|↩️ بازگشت|منوی اصلی|🏠 منوی اصلی)$/i.test(normalizeBookingText(String(x.title)))).slice(0,12);
   const menuLabels=buildBusinessRootMenu(businessData);
   
@@ -5200,7 +5209,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const catalogFactReply=!catalogReply&&!orderReply&&!bookingReply?buildCatalogFactReply(businessData,commandText):null;
   const industryFactReply=!catalogReply&&!orderReply&&!bookingReply?buildIndustryFactReply(businessData,commandText):null;
   const catalogListFallback=!catalogReply&&!orderReply&&!bookingReply&&isCatalogListRequest(commandText)&&!catalogFactReply&&!industryFactReply?"هنوز محصول فعالی در کاتالوگ این کسب‌وکار ثبت نشده است.":null;
-  let answer=contactReply?.answer||resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||catalogFactReply?.answer||industryFactReply?.answer||catalogListFallback||menuReply?.answer||"";
+  let answer=rubikaNumericReply?.answer||contactReply?.answer||resolvedMenuAction?.answer||catalogReply?.answer||orderReply?.answer||bookingReply?.answer||catalogFactReply?.answer||industryFactReply?.answer||catalogListFallback||menuReply?.answer||"";
   let aiTrace:Record<string,unknown>|null=null;
   let aiModel=DEFAULT_WORKERS_AI_MODEL;
   const hours=(businessData?.hours||[]).filter((x:any)=>x.enabled===true&&x.day);
@@ -5291,7 +5300,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   }
   if(!answer)answer="سلام! برای راهنمایی، یکی از گزینه‌های منوی زیر را انتخاب کن.";
   const assistantMessageMetadata=aiTrace?{ai:aiTrace}:{response_source:"business_rules"};
-  const activeReply=orderReply||bookingReply||contactReply;
+  const activeReply=rubikaNumericReply||orderReply||bookingReply||contactReply;
   // One keyboard contract for all channels: flow options stay exact; root menus never show Back.
   const replyLabels=activeReply?.options?.length?activeReply.options:(catalogReply?.options?.length?catalogReply.options:menuReply?.options||menuLabels);
   if(isMainMenuCommand&&visitorStorefrontUrl&&!replyLabels.some((label:string)=>/صفحه عمومی|صفحه خدمات و سفارش/.test(label)))replyLabels.push("🌐 صفحه خدمات و سفارش");
@@ -5314,7 +5323,13 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   // Phone button only at the booking/order phone step, never on main menu.
   const showContactButton=!isGroupConversation&&activeReply?.requestContact===true;
   if((channel==="telegram"||channel==="bale")&&showContactButton)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
-  const rubikaKeyboard:{text:string;request_contact?:boolean}[][]=[...keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label}))),...(showContactButton?[[{text:"📱 ارسال شماره موبایل",request_contact:true}]]:[])];
+  // Rubika booking/order steps: fixed numeric keypad + numbered options
+  // in text, so the keypad never changes between steps (no flicker).
+  // Phone step (showContactButton) and root/catalog/menu replies keep
+  // their labelled keypad; Telegram/Bale always keep labelled options.
+  const rubikaNumericStep=channel==="rubika"&&Boolean(activeReply)&&!showContactButton&&replyLabels.length>0&&replyLabels.join("|")!==menuLabels.join("|");
+  const rubikaNumeric=rubikaNumericStep?rubikaNumberedOptions(answer,replyLabels,Number(activeReply?.page)||0):null;
+  const rubikaKeyboard:{text:string;request_contact?:boolean}[][]=rubikaNumericStep?RUBIKA_NUMERIC_KEYPAD:[...keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label}))),...(showContactButton?[[{text:"📱 ارسال شماره موبایل",request_contact:true}]]:[])];
   // Step options stay on chat_keypad: Rubika renders inline Simple
   // buttons as plain floating text (no button background, verified on
   // device), so inline step menus look broken. Accept the keypad
@@ -5331,12 +5346,14 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   // reply omitted the keypad with no/stale keypad on screen.
   // Button-map write before send only when photo inline buttons need it;
   // Rubika option taps carry their text, so the write is deferred there.
-  if(channel!=="rubika"||photoItemsForButtons.length)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
-  else deferBotWork(pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]));
+  const rubikaNumericState=rubikaNumeric?{answer,options:rubikaNumeric.options,page:rubikaNumeric.page}:null;
+  if(channel!=="rubika")await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
+  else if(photoItemsForButtons.length)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),'{rubikaNumeric}',$3::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons),JSON.stringify(rubikaNumericState)]);
+  else deferBotWork(pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),'{rubikaNumeric}',$3::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons),JSON.stringify(rubikaNumericState)]));
   if(channel==="rubika")console.log("Rubika keypad decision",JSON.stringify({scope:"dedicated",decision:rubikaKeypadType==="New"?"edit":"omit"}));
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
-    const formattedAnswer=formatChannelAnswer(answer);
+    const formattedAnswer=formatChannelAnswer(rubikaNumeric?rubikaNumeric.text:answer);
     const replyLinkUrl=resolvedMenuAction?.linkUrl||(activeReply as any)?.linkUrl,replyLinkLabel=resolvedMenuAction?.linkLabel||(activeReply as any)?.linkLabel;
     const rubikaInlineLink=channel==="rubika"&&(replyLinkUrl||(isMainMenuCommand&&visitorStorefrontUrl))
       ?{label:String(replyLinkLabel||"🛍️ مشاهده فروشگاه و ثبت سفارش"),url:String(replyLinkUrl||visitorStorefrontUrl)}:null;
