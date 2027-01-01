@@ -949,7 +949,7 @@ test("Jalali date picker wheel modal: single card, header, preview, day/month/ye
   assert.ok(!css.includes("portal-mobile-bottom-nav"), "bottom nav untouched");
 });
 
-test("Rubika step options inline, stable chat keypad, deferred non-critical work", async () => {
+test("Rubika step options on chat keypad (inline renders plain), deferred non-critical work", async () => {
   const { rubikaInlineOptions, rubikaKnownKeypad, rubikaKeypadCommitted } = await import("../worker/bot-booking.ts");
   const inline = rubikaInlineOptions([[{ text: "بله" }, { text: "خیر" }]]);
   assert.equal(inline.rows[0].buttons[0].button_text, "بله");
@@ -958,11 +958,22 @@ test("Rubika step options inline, stable chat keypad, deferred non-critical work
   assert.equal(rubikaKnownKeypad("t2", "c9"), "root-sig");
   const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
   const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
-  // Step options inline in both bots; chat keypad only root/phone.
-  assert.ok(central.includes("rubikaInlineOptions(customKeyboard)"), "central inline step options");
-  assert.ok(central.includes("inlineOptions"), "central inline decision");
-  assert.ok(index.includes("rubikaInlineOptions"), "dedicated inline step options");
-  assert.ok(index.includes("rubikaRestoreRoot"), "dedicated root restore after phone");
+  // Inline Simple buttons render as plain floating text on Rubika, so
+  // step options are back on chat_keypad in both bots.
+  assert.ok(!central.includes("payload.inline_keypad = rubikaInlineOptions"), "central step options not inline");
+  assert.ok(!index.includes("rubikaInlineOptions"), "dedicated step options not inline");
+  assert.ok(index.includes("const rubikaChatKeyboard=rubikaKeyboard;"), "dedicated step keypad is the step menu");
+  // No inline mixing in Rubika step/main messages: links go in text.
+  assert.ok(!central.includes("payload.inline_keypad = { rows:"), "central no inline link over chat keypad");
+  assert.ok(central.includes("payload.text = text +"), "central rubika link in text");
+  assert.ok(!index.includes("inline_keypad:{rows:[...(rubikaInlineOptions"), "dedicated no inline over chat keypad");
+  assert.ok(index.includes("const rubikaText=rubikaInlineLink?"), "dedicated rubika link in text");
+  // Telegram/Bale untouched: reply keyboard, contact button, inline only
+  // as separate link/photo messages.
+  assert.ok(central.includes("{ keyboard: customKeyboard, resize_keyboard: true, is_persistent: true }"), "central telegram/bale reply keyboard");
+  assert.ok(index.includes("const useInlineKeyboard=false;"), "dedicated telegram/bale not inline menu");
+  assert.ok(index.includes("reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true"), "dedicated telegram/bale reply keyboard");
+  assert.ok(index.includes('(channel==="telegram"||channel==="bale")&&showContactButton'), "contact button telegram/bale only");
   // No DB keypad query on warm sends; persistence/notifications deferred.
   assert.ok(central.includes("known === null && pool"), "central cold-only keypad DB read");
   assert.ok(central.includes("deferBotWork(pool.query(\"WITH upserted"), "central deferred sig write");
