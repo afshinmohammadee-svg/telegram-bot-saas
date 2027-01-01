@@ -49,7 +49,8 @@ export default function TimePicker({value,onChange,disabled=false,ariaLabel="ا�
     </AsyncButton>
     {open&&<ModalPortal className="hira-picker-backdrop" onClose={()=>setOpen(false)}>
       <div className="hira-time-modal" role="dialog" aria-modal="true" aria-label={ariaLabel}>
-        <div className="hira-time-head"><b>انتخاب ساعت</b><span dir="ltr">{fa(draftHour)}:{fa(draftMinute)}</span></div>
+        <div className="hira-time-head"><b>انتخاب ساعت</b></div>
+        <div className="hira-time-preview" dir="ltr">{fa(draftHour)}:{fa(draftMinute)}</div>
         <div className="hira-wheel-columns">
           <div className="hira-wheel-band" aria-hidden="true"/>
           {wheel(Array.from({length:24},(_,h)=>h),draftHour,setDraftHour,hourRef,"ساعت")}

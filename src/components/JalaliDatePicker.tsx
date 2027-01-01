@@ -3,7 +3,7 @@ import {CalendarDays,ChevronLeft,ChevronRight} from "lucide-react";
 import AsyncButton from "./AsyncButton";
 import {ModalPortal} from "./ui";
 
-type Props={value:string;onChange:(value:string)=>void;minDate?:string;className?:string;ariaLabel?:string;compact?:boolean};
+type Props={value:string;onChange:(value:string)=>void;minDate?:string;className?:string;ariaLabel?:string;compact?:boolean;triggerText?:string};
 const tehranToday=()=>{const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());const get=(key:string)=>parts.find(part=>part.type===key)?.value||"";return get("year")+"-"+get("month")+"-"+get("day")};
 const shiftDay=(iso:string,offset:number)=>{const date=new Date(iso+"T12:00:00Z");date.setUTCDate(date.getUTCDate()+offset);return date.toISOString().slice(0,10)};
 const jalaliParts=(iso:string)=>{const parts=new Intl.DateTimeFormat("en-u-ca-persian",{year:"numeric",month:"numeric",day:"numeric",timeZone:"UTC"}).formatToParts(new Date(iso+"T12:00:00Z"));const get=(key:string)=>Number(parts.find(part=>part.type===key)?.value||0);return{year:get("year"),month:get("month"),day:get("day")}};
@@ -15,7 +15,7 @@ const faDate=(iso:string,options:Intl.DateTimeFormatOptions)=>new Intl.DateTimeF
  * circular day cells, today ring + dot, selected day filled with the
  * industry accent, and a footer echoing the chosen date.
  */
-export default function JalaliDatePicker({value,onChange,minDate,className="",ariaLabel="انتخاب تاریخ",compact=false}:Props){
+export default function JalaliDatePicker({value,onChange,minDate,className="",ariaLabel="انتخاب تاریخ",compact=false,triggerText}:Props){
  const today=useMemo(tehranToday,[]);
  const [viewDate,setViewDate]=useState(value||today),[open,setOpen]=useState(false);
  const rootRef=useRef<HTMLDivElement|null>(null);
@@ -75,7 +75,7 @@ export default function JalaliDatePicker({value,onChange,minDate,className="",ar
 
  if(compact)return <div className={("hira-jalali-compact "+className).trim()} dir="rtl" ref={rootRef}>
   <AsyncButton type="button" className="hira-jalali-compact-trigger" aria-label={ariaLabel} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(current=>!current)}>
-   <CalendarDays size={17}/><span className="hira-jalali-trigger-label">{shortFormatted}</span><span aria-hidden="true">▾</span>
+   {triggerText?<span className="hira-jalali-trigger-label">{triggerText}</span>:<><CalendarDays size={17}/><span className="hira-jalali-trigger-label">{shortFormatted}</span></>}<span aria-hidden="true">▾</span>
   </AsyncButton>
   {open&&<ModalPortal className="hira-picker-backdrop" onClose={()=>setOpen(false)}><div className="hira-date-modal">{calendar}<div className="hira-picker-actions"><AsyncButton type="button" className="hira-picker-cancel" onClick={()=>setOpen(false)}>انصراف</AsyncButton></div></div></ModalPortal>}
  </div>;
