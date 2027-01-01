@@ -625,3 +625,76 @@
 .hira-wheel-column{min-width:0}
 .hira-wheel{width:min(84px,30vw)}
 .business-hour-row .hira-time-picker{min-width:0!important;flex:1 1 0}
+
+/* ===== Idea v2: flat white calendar like reference (week strip + agenda) =====
+   Reference: minimal header "‹ Month Year ›", underline tabs, single-letter
+   weekdays, plain day numbers, selected filled circle, agenda with date
+   column + vertical timeline + full-width colored event bars. */
+.portal .hira-cal{background:var(--ds-surface);border:0;border-radius:0;box-shadow:none;padding:4px 2px 0}
+.portal .hira-cal-head{grid-template-columns:36px minmax(0,1fr) 36px}
+.portal .hira-cal-nav{width:36px;height:36px;color:var(--ds-muted)}
+.portal .hira-cal-head .hira-jalali-compact-trigger{font-size:15px;font-weight:700;gap:6px}
+.portal .hira-cal-head .hira-jalali-trigger-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.portal .hira-cal-subhead{gap:22px;margin:2px 2px 4px}
+.portal .hira-cal-tabs{gap:22px}
+.portal .hira-cal-tabs>button{font-size:12.5px;letter-spacing:.02em;padding:9px 2px;color:var(--ds-faint)}
+.portal .hira-cal-tabs>button.active{color:var(--ds-text);border-bottom:2px solid var(--ds-text)}
+.portal .hira-cal-today{border:0;background:transparent;border-radius:0;padding:9px 2px;font-size:12.5px;color:var(--ds-faint)}
+.portal .hira-cal-today:hover{color:var(--portal-accent-strong)}
+.portal .hira-cal-count{font-size:11.5px;color:var(--ds-faint)}
+.portal .hira-cal-week{padding:10px 0 6px}
+.portal .hira-cal-week .business-calendar-cell{padding:2px!important;gap:5px;align-items:center}
+.portal .hira-cal-week .business-calendar-weekday{font-size:11px!important;color:var(--ds-text);font-weight:600}
+.portal .hira-cal-daynum{width:34px;height:34px;font-size:14.5px;font-weight:600}
+.portal .hira-cal-week .business-calendar-cell.has-events:not(.is-selected) .hira-cal-daynum{background:var(--portal-accent-soft);color:var(--portal-accent-strong)}
+.portal .hira-cal-week .business-calendar-cell.is-selected .hira-cal-daynum{background:var(--portal-accent);color:#fff;font-weight:800}
+.portal .hira-cal-week .business-calendar-dots{min-height:6px;gap:3px}
+.portal .hira-cal-week .business-calendar-dots i{width:5px;height:5px}
+.portal .hira-cal-agenda{border-top:0;margin-top:6px;padding-top:0;position:relative}
+.portal .hira-cal-agenda-head{display:grid;grid-template-columns:46px minmax(0,1fr);gap:14px;padding:8px 2px;border-top:1px solid var(--ds-border);border-bottom:1px solid var(--ds-border);font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--ds-faint)}
+.portal .hira-cal-day{grid-template-columns:46px minmax(0,1fr);gap:14px;padding:9px 2px;position:relative;border-bottom:0}
+.portal .hira-cal-day::before{content:"";position:absolute;inset-inline-start:52px;top:0;bottom:0;width:1px;background:var(--ds-border)}
+.portal .hira-cal-date{align-items:flex-start;text-align:right;padding-top:1px;position:relative}
+.portal .hira-cal-date::after{content:"";position:absolute;inset-inline-start:47px;top:10px;width:7px;height:7px;border-radius:50%;background:var(--ds-surface);border:2px solid var(--ds-border-strong);z-index:1}
+.portal .hira-cal-day.is-today .hira-cal-date::after{border-color:var(--portal-accent);background:var(--portal-accent)}
+.portal .hira-cal-date b{font-size:19px;font-weight:800;line-height:1.25}
+.portal .hira-cal-day.is-selected .hira-cal-date b{background:transparent;color:var(--portal-accent-strong);width:auto;height:auto;display:block}
+.portal .hira-cal-date small{font-size:10px;letter-spacing:.04em}
+.portal .hira-cal-events{gap:6px;padding-inline-start:6px}
+.portal .hira-cal-event{border-radius:5px;padding:7px 12px;min-height:42px;box-shadow:none}
+.portal .hira-cal-event-main b{font-size:13px;font-weight:700}
+.portal .hira-cal-event-main small{font-size:11px}
+.portal .hira-cal-event-time{font-size:11px}
+.portal .hira-cal-empty{padding:9px 2px;font-size:11.5px;color:var(--ds-faint)}
+.portal .hira-cal .business-calendar-availability-toolbar{margin:14px 0 4px;border-top:1px solid var(--ds-border);padding-top:10px}
+/* Day view: same flat agenda bars, no cards */
+.portal .business-calendar-grid.is-day .business-calendar-day{border:0!important;background:transparent!important;box-shadow:none!important;padding:6px 2px!important}
+.portal .business-calendar-grid.is-day .business-calendar-event{border:0!important;border-radius:5px!important;padding:10px 14px!important;color:#fff;background:#8a8a96!important;box-shadow:none!important}
+.portal .business-calendar-grid.is-day .business-calendar-event.status-confirmed{background:#1fa97a!important}
+.portal .business-calendar-grid.is-day .business-calendar-event.status-requested{background:#e8a13a!important;color:#3d2a05!important}
+.portal .business-calendar-grid.is-day .business-calendar-event.status-completed{background:#9a9aa6!important}
+.portal .business-calendar-grid.is-day .business-calendar-event.status-cancelled{background:#e5b4ae!important;color:#7a2d24!important}
+.portal .business-calendar-grid.is-day .business-calendar-event small,.portal .business-calendar-grid.is-day .business-calendar-event .business-calendar-status{color:inherit!important;opacity:.9}
+
+/* ===== Idea v2: wheel time picker like reference =====
+   Colored header band, preview under it, wheel columns with boxed
+   highlighted center row, text Cancel/OK footer. */
+.hira-time-modal{padding:0!important;border-radius:10px!important;overflow-y:auto!important;overflow-x:hidden!important;background:#fff;--ds-text:#1c1c22;--ds-faint:#9a9aa6}
+.hira-time-head{border-radius:10px 10px 0 0;background:var(--portal-accent,#a04a63);color:#fff;display:flex;align-items:center;justify-content:center;padding:16px 20px;margin:0}
+.hira-time-head b{font-size:17px;font-weight:700;color:#fff}
+.hira-time-preview{text-align:center;font-size:16px;font-weight:700;color:var(--portal-accent-strong,#703d4a);padding:14px 0 12px;border-bottom:1px solid var(--portal-accent,#a04a63);margin:0 22px;font-variant-numeric:tabular-nums}
+.hira-wheel-columns{margin:10px 0 4px;gap:0}
+.hira-wheel-column{flex:1}
+.hira-wheel-column>small{font-size:12.5px;color:var(--ds-text,#222);font-weight:700}
+.hira-wheel{width:min(110px,34vw)}
+.hira-wheel-band{top:calc(24px + 88px);inset-inline:18px;height:44px;border-radius:0;background:transparent;border-top:1.5px solid var(--portal-accent,#a04a63);border-bottom:1.5px solid var(--portal-accent,#a04a63)}
+.hira-wheel>button{font-size:16px;color:#b9b9c2;font-weight:500}
+.hira-wheel>button.is-selected{color:var(--ds-text,#222);font-size:17px;font-weight:800}
+.hira-wheel-colon{color:var(--ds-faint,#aaa)}
+.hira-picker-actions{justify-content:flex-end;gap:6px;padding:10px 14px 14px;margin:0}
+.hira-picker-actions>button{flex:none;min-height:42px;padding:0 18px;border-radius:8px;font-size:14px}
+.hira-picker-cancel{border:0!important;background:transparent!important;color:var(--portal-accent-strong,#703d4a)!important}
+.hira-picker-ok{border:0!important;background:transparent!important;color:var(--portal-accent-strong,#703d4a)!important;font-weight:900}
+.hira-date-modal .hira-picker-actions{padding:10px 4px 2px}
+
+.portal .dot-cancelled{background:#d66}
