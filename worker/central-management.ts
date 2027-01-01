@@ -279,20 +279,19 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
   let signature = "";
   let appliedSignature = "";
   if (platform === "rubika") {
-    // Remaining flicker root cause: every booking/management STEP changed
-    // the chat keypad, and Rubika rebuilds (hide/show) it on each "New" —
-    // omitting chat_keypad_type only fixed unchanged menus. Step options
-    // now ride inline_keypad (tap returns aux_data.button_id + button text,
-    // which normalizeUpdate already reads as the message text), so the chat
-    // keypad stays the stable root menu and never rebuilds mid-flow. Only
-    // root menus and the phone step (AskMyPhoneNumber must be chat_keypad)
-    // touch chat_keypad_type.
+    // Step options tried inline_keypad to avoid chat-keypad rebuild
+    // flicker, but Rubika renders inline Simple buttons as plain floating
+    // text with no button background (verified on device 2027-01-01;
+    // format id/type/button_text matches the documented Keypad model).
+    // Broken look is worse than flicker: step menus are back on
+    // chat_keypad, which renders real buttons. Inline stays only for
+    // single link/management actions.
     signature = rubikaKeypadSignature(customKeyboard);
     const labels = customKeyboard.flatMap(row => row.map(b => b.text));
     const isRootMenu = (labels.includes("📅 رزرو وقت") && labels.includes("🛍️ محصولات و خدمات"))
       || (labels.includes("🏢 فضاهای کاری") && labels.includes("ℹ️ راهنما") && !labels.some(l => /^(تایید|تأیید|لغو) نوبت /.test(l)))
       || signature === rubikaKeypadSignature(keyboard);
-    const inlineOptions = !keepKeypad && !requestContact && !isRootMenu;
+    const inlineOptions = false;
     let known = rubikaKnownKeypad("central", chatId);
     if (!keepKeypad && known === null && pool) {
       // Cold isolate only: one DB read to learn the chat's current keypad.
@@ -327,7 +326,7 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
     if (inlineLink) {
       const linkRow = [{ id: "deposit_link", type: "Link", button_text: inlineLink.label, button_link: inlineLink.url }];
       const existing = (payload.inline_keypad as any)?.rows || [];
-      payload.inline_keypad = { rows: [...existing, { buttons: linkRow }], resize_keyboard: true, on_time_keyboard: false };
+      payload.inline_keypad = { rows: [...existing, { buttons: linkRow }] };
     }
   } else {
     payload.reply_markup = inlineLink

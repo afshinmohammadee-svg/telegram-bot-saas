@@ -457,7 +457,9 @@ export function rubikaChatKeypad(rows:KeypadButtonLike[][]){
   return {rows:rows.map(row=>({buttons:row.map(item=>({id:item.request_contact?"ask_phone":rubikaButtonId(item.text),type:item.request_contact?"AskMyPhoneNumber":"Simple",button_text:item.text}))})),resize_keyboard:true,on_time_keyboard:false};
 }
 export function rubikaInlineKeypad(rows:{id:string;type:string;button_text:string;button_link?:string}[][]){
-  return {rows:rows.map(row=>({buttons:row})),resize_keyboard:true,on_time_keyboard:false};
+  // Documented inline Keypad model is only {rows}; resize_keyboard /
+  // on_time_keyboard belong to chat_keypad and are omitted here.
+  return {rows:rows.map(row=>({buttons:row}))};
 }
 // In-isolate memory of the last keypad sent per chat. A cold isolate sends
 // one "New" and then stays stable; callers with DB state (dedicated bot)

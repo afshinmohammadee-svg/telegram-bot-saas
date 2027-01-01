@@ -5299,7 +5299,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const retainedButtons=Object.fromEntries(Object.entries(mergedButtons).slice(-120));
   const inlineRows=(labels:string[])=>Array.from({length:Math.ceil(labels.length/2)},(_,i)=>labels.slice(i*2,i*2+2).map((label:string)=>({text:label,callback_data:buttonIds[label]})));
   const inlineKeyboard={inline_keyboard:inlineRows(replyLabels)};
-  const rubikaInlineKeypad={resize_keyboard:true,on_time_keyboard:false,rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:buttonIds[label],type:"Simple",button_text:label}))}))};
+  const rubikaInlineKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:buttonIds[label],type:"Simple",button_text:label}))}))};
   // All navigation and flow options use the regular reply keyboard.
   // The only inline buttons are attached separately to each catalog product photo below.
   const useInlineKeyboard=false;
@@ -5311,15 +5311,15 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const showContactButton=!isGroupConversation&&activeReply?.requestContact===true;
   if((channel==="telegram"||channel==="bale")&&showContactButton)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
   const rubikaKeyboard:{text:string;request_contact?:boolean}[][]=[...keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label}))),...(showContactButton?[[{text:"📱 ارسال شماره موبایل",request_contact:true}]]:[])];
-  // Step options go inline so the chat keypad (root menu) never rebuilds
-  // mid-flow — each chat_keypad "New" is a visible hide/show flicker on
-  // Rubika. Only the root menu and the phone step touch the chat keypad;
-  // leaving the phone step restores the root keypad in the same message.
+  // Step options stay on chat_keypad: Rubika renders inline Simple
+  // buttons as plain floating text (no button background, verified on
+  // device), so inline step menus look broken. Accept the keypad
+  // rebuild flicker on step changes over the broken look.
   const rubikaRootKeyboard=compactKeypadRows(menuLabels).map((row:string[])=>row.map((label:string)=>({text:label})));
   const rubikaIsRoot=isMainMenuCommand||replyLabels.join("|")===menuLabels.join("|");
-  const rubikaInlineOptions=channel==="rubika"&&!showContactButton&&!rubikaIsRoot;
+  const rubikaInlineOptions=false;
   const rubikaKnownSig=conversation.rows[0]?.keypad_sig||rubikaKnownKeypad(accountId,String(message.chat.id));
-  const rubikaChatKeyboard=showContactButton||rubikaIsRoot?rubikaKeyboard:rubikaRootKeyboard;
+  const rubikaChatKeyboard=rubikaKeyboard;
   const rubikaSig=rubikaKeypadSignature(rubikaChatKeyboard);
   const rubikaRestoreRoot=rubikaInlineOptions&&Boolean(rubikaKnownSig&&rubikaKnownSig.includes("phone:"));
   const rubikaKeypadType=rubikaInlineOptions
@@ -5342,7 +5342,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       ?{label:String(replyLinkLabel||"🛍️ مشاهده فروشگاه و ثبت سفارش"),url:String(replyLinkUrl||visitorStorefrontUrl)}:null;
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
     const sendBody=channel==="rubika"
-      ?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,...(rubikaKeypadType?{chat_keypad_type:rubikaKeypadType}:{}),...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaChatKeyboard)}:{}),...((rubikaInlineOptions||rubikaInlineLink)?{inline_keypad:{rows:[...(rubikaInlineOptions?rubikaInlineKeypad.rows:[]),...(rubikaInlineLink?[{buttons:[{id:"menu_link",type:"Link",button_text:rubikaInlineLink.label,button_link:rubikaInlineLink.url}]}]:[])],resize_keyboard:true,on_time_keyboard:false}}:{})}
+      ?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,...(rubikaKeypadType?{chat_keypad_type:rubikaKeypadType}:{}),...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaChatKeyboard)}:{}),...((rubikaInlineOptions||rubikaInlineLink)?{inline_keypad:{rows:[...(rubikaInlineOptions?rubikaInlineKeypad.rows:[]),...(rubikaInlineLink?[{buttons:[{id:"menu_link",type:"Link",button_text:rubikaInlineLink.label,button_link:rubikaInlineLink.url}]}]:[])]}}:{})}
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     let sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     let rawSent=await sent.json() as any;
@@ -5431,7 +5431,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             const fileId=uploadData.file_id??uploadData.data?.file_id;
             if(!uploaded.ok||!fileId)throw new Error("بارگذاری تصویر در روبیکا ناموفق بود");
             const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];
-            const photoInlineKeypad={resize_keyboard:true,on_time_keyboard:false,rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"مشاهده و سفارش"}]}]};
+            const photoInlineKeypad={rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"مشاهده و سفارش"}]}]};
             const sendPayload:any={chat_id:String(message.chat.id),file_id:fileId,text:caption};if(item.type!=="service")sendPayload.inline_keypad=photoInlineKeypad;
             const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendPayload)});
             const fileResult=await sentFile.json() as any;
