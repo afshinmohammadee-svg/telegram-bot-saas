@@ -393,7 +393,7 @@ export function rubikaEventKey(input:{chatId:string;senderId:string;buttonId?:st
   // No event second in the key: the two endpoint shapes can carry seconds
   // 1-2s apart (or none), and keying on the exact second processed one tap
   // twice. The claim queries instead treat the same button/contact key
-  // re-claimed within a short window (4s) as one event, and allow a genuine
+  // re-claimed within a short window (10s) as one event, and allow a genuine
   // repeat tap after that window.
   if(input.contactHash)return "rubika:contact:"+input.chatId+":"+input.senderId+":"+input.contactHash;
   if(input.buttonId)return "rubika:btn:"+input.chatId+":"+input.senderId+":"+input.buttonId;
