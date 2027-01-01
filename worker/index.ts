@@ -5485,10 +5485,13 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       }
     }
   }catch(error){
-    console.error("Channel reply delivery failed",{channel,error:error instanceof Error?error.message:String(error)});
-    // Rubika must be retried by the webhook provider when delivery fails.
-    // Do not mark the event complete after a failed send.
-    if(channel==="rubika")throw error;
+    if(channel==="rubika"){
+      // Rubika must be retried by the webhook provider when delivery fails.
+      // Do not mark the event complete after a failed send.
+      console.error("Rubika reply delivery failed",error);
+      throw error;
+    }
+    console.error("Telegram reply delivery failed",error);
   }
   await completeChannelWebhookEvent(pool,activeEventId);
   activeEventId=null;
