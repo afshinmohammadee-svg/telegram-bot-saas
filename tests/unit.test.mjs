@@ -1030,3 +1030,43 @@ test("Rubika editChatKeypad first, New fallback; pool ends after deferred; licen
   assert.ok(mig.includes("#variable_conflict use_column"), "license claim unambiguous");
   assert.ok(mig.includes("app_claim_due_license_reminders"), "license claim recreated");
 });
+
+test("Rubika fixed numeric keypad for booking/order steps", async () => {
+  const { RUBIKA_NUMERIC_KEYPAD, rubikaNumberedOptions, resolveRubikaNumericChoice, rubikaKeypadSignature } = await import("../worker/bot-booking.ts");
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  // One fixed keypad: 1-9 + back + main menu, identical every step.
+  assert.deepEqual(RUBIKA_NUMERIC_KEYPAD.flatMap(r => r.map(b => b.text)),
+    ["۱","۲","۳","۴","۵","۶","۷","۸","۹","↩️ بازگشت","🏠 منوی اصلی"]);
+  const step1 = rubikaNumberedOptions("خدمت را انتخاب کن:", ["کوتاهی مو","رنگ مو","↩️ بازگشت","🏠 منوی اصلی"]);
+  assert.ok(step1.text.includes("۱. کوتاهی مو") && step1.text.includes("۲. رنگ مو"), "options numbered in text");
+  assert.ok(!step1.text.includes("منوی اصلی"), "nav labels not numbered");
+  assert.deepEqual(resolveRubikaNumericChoice("۲", { answer: "x", options: step1.options, page: 0 }), { label: "رنگ مو" });
+  assert.deepEqual(resolveRubikaNumericChoice("1", { answer: "x", options: step1.options, page: 0 }), { label: "کوتاهی مو" });
+  assert.equal(resolveRubikaNumericChoice("۹", { answer: "x", options: step1.options, page: 0 }), null);
+  // >9 options paginate on the same keypad: 8 + next page as ۹.
+  const many = Array.from({ length: 20 }, (_, i) => "گزینه " + (i + 1));
+  const page0 = rubikaNumberedOptions("انتخاب:", many, 0);
+  assert.equal(page0.shown.length, 8); assert.equal(page0.hasMore, true);
+  assert.ok(page0.text.includes("۹. صفحه بعد"));
+  assert.deepEqual(resolveRubikaNumericChoice("۹", { answer: "x", options: many, page: 0 }), { nextPage: 1 });
+  const page2 = rubikaNumberedOptions("انتخاب:", many, 2);
+  assert.deepEqual(page2.shown, ["گزینه 17","گزینه 18","گزینه 19","گزینه 20"]);
+  // Quantity steps: digit labels stay free input, no mapping stored.
+  const qty = rubikaNumberedOptions("تعداد؟", ["۱","۲","۳","۵","لغو سفارش","🏠 منوی اصلی"]);
+  assert.equal(qty.freeInput, true); assert.deepEqual(qty.options, []);
+  // Same signature every step => keypad sent once, then omitted.
+  assert.equal(rubikaKeypadSignature(RUBIKA_NUMERIC_KEYPAD), rubikaKeypadSignature(RUBIKA_NUMERIC_KEYPAD));
+  // Central: sendFlow numeric except phone step; digit mapped from session.
+  assert.ok(central.includes('platform==="rubika"&&!requestContact'), "central numeric except phone");
+  assert.ok(central.includes("RUBIKA_NUMERIC_KEYPAD"), "central fixed keypad");
+  assert.ok(central.includes("resolveRubikaNumericChoice(update.text"), "central digit mapping");
+  assert.ok(central.includes("'{rubikaNumeric}'"), "central numeric state persisted");
+  // Dedicated: numeric only for booking/order activeReply, not phone/root.
+  assert.ok(index.includes("rubikaNumericStep=channel===\"rubika\"&&Boolean(activeReply)&&!showContactButton"), "dedicated numeric step gate");
+  assert.ok(index.includes("resolveRubikaNumericChoice(message.text"), "dedicated digit mapping");
+  assert.ok(index.includes("'{rubikaNumeric}'"), "dedicated numeric state persisted");
+  // Telegram/Bale labelled keyboards untouched.
+  assert.ok(index.includes("regularKeyboard.push([{text:\"📱 ارسال شماره موبایل\",request_contact:true}])"), "telegram/bale phone button unchanged");
+  assert.ok(central.includes("payload.reply_markup = inlineLink"), "central telegram/bale reply markup unchanged");
+});
