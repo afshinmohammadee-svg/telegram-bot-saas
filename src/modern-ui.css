@@ -720,3 +720,21 @@
 .hira-wheel{width:100%!important;max-width:120px;height:220px;overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scroll-snap-type:y proximity;scrollbar-width:none}
 .hira-wheel-row{display:grid;place-items:center;width:100%;height:44px;box-sizing:border-box;font-size:16px;font-weight:500;color:#b9b9c2;scroll-snap-align:center;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 .hira-wheel-row.is-selected{color:var(--ds-text,#222);font-size:17px;font-weight:800}
+
+/* ===== Jalali date picker: wheel modal like the idea reference =====
+   Same family as the time picker: ONE contained card (the old build
+   nested a bordered calendar card inside a padded white modal and
+   left Cancel detached below it), colored industry header, live
+   preview, day/month/year wheels, Cancel/OK footer inside the card.
+   Scoped to .hira-date-modal only; calendar and time picker untouched. */
+.hira-date-modal{width:min(92vw,380px)!important;max-width:calc(100vw - 24px)!important;max-height:calc(100dvh - 24px)!important;box-sizing:border-box!important;overflow:hidden!important;margin:0!important;padding:0!important;border:0!important;border-radius:10px!important;background:#fff;box-shadow:0 24px 60px rgba(0,0,0,.25);--ds-text:#1c1c22;--ds-faint:#9a9aa6}
+.hira-date-head{border-radius:10px 10px 0 0;background:var(--portal-accent,#a04a63);color:#fff;display:flex;align-items:center;justify-content:center;padding:16px 20px;margin:0}
+.hira-date-head b{font-size:17px;font-weight:700;color:#fff}
+.hira-date-preview{text-align:center;font-size:16px;font-weight:700;color:var(--portal-accent-strong,#703d4a);padding:14px 12px 12px;border-bottom:1px solid var(--portal-accent,#a04a63);margin:0 22px}
+.hira-date-modal .hira-wheel-columns{display:flex!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important;overflow:hidden;margin:10px 0 4px;gap:0}
+.hira-date-modal .hira-wheel-column{flex:1 1 0!important;min-width:0!important}
+.hira-date-modal .hira-wheel{width:100%!important;max-width:120px;height:220px;overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scroll-snap-type:y proximity;scrollbar-width:none}
+.hira-date-modal .hira-wheel-row{white-space:nowrap}
+.hira-date-modal .hira-date-actions{justify-content:flex-end;gap:6px;padding:10px 14px 14px;margin:0;border-top:1px solid var(--ds-border,#e6e6ec)}
+.hira-date-modal .hira-picker-ok:disabled{opacity:.35;cursor:not-allowed}
+.storefront-jalali-picker{padding:0!important;border:0!important;background:transparent!important}
