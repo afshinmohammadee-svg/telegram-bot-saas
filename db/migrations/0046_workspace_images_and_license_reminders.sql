@@ -78,6 +78,7 @@ RETURNS TABLE(
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
+#variable_conflict use_column
 DECLARE
   today date := (now() AT TIME ZONE 'UTC')::date;
 BEGIN
