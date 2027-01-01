@@ -475,6 +475,25 @@ export function rubikaKnownKeypad(scope:string,chatId:string):string|null{
 export function rubikaInlineOptions(rows:KeypadButtonLike[][]){
   return rubikaInlineKeypad(rows.map(row=>row.map(item=>({id:rubikaButtonId(item.text),type:"Simple",button_text:item.text}))));
 }
+export function rubikaEditChatKeypadPayload(chatId:string,rows:KeypadButtonLike[][]){
+  return {chat_id:chatId,chat_keypad:rubikaChatKeypad(rows)};
+}
+// Changing the keypad via sendMessage chat_keypad_type:"New" makes the
+// Rubika client hide/show (flicker) the menu on every step. The separate
+// editChatKeypad API swaps the keypad in place instead: try it first,
+// then send the message with no keypad fields. If editChatKeypad fails
+// (older chats/API), fall back to the old single sendMessage+"New".
+export async function sendRubikaKeypadMessage<T>(opts:{
+  keypadChanged:boolean;
+  editKeypad:()=>Promise<unknown>;
+  sendPlain:()=>Promise<T>;
+  sendWithNewKeypad:()=>Promise<T>;
+}):Promise<{result:T;keypadVia:"omit"|"edit"|"new-fallback"}>{
+  if(!opts.keypadChanged)return {result:await opts.sendPlain(),keypadVia:"omit"};
+  try{await opts.editKeypad();}
+  catch{return {result:await opts.sendWithNewKeypad(),keypadVia:"new-fallback"};}
+  return {result:await opts.sendPlain(),keypadVia:"edit"};
+}
 export function rubikaKeypadCommitted(scope:string,chatId:string,signature:string){
   if(rubikaKeypadSent.size>2000)rubikaKeypadSent.clear();
   rubikaKeypadSent.set(scope+":"+chatId,signature);

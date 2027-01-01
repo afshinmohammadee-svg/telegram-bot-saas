@@ -46,14 +46,14 @@ export function createDbPool(env: DbConnectionEnv): Pool {
     return new NeonPool({
       connectionString,
       max: 5,
-      idleTimeoutMillis: 1_000,
+      idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 8_000,
     }) as unknown as Pool;
   }
   return new PgPool({
     connectionString,
     max: 5,
-    idleTimeoutMillis: 1_000,
+    idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 8_000,
   });
 }

@@ -7,9 +7,9 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaInlineKeypad as makeRubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaEditChatKeypadPayload, rubikaInlineKeypad as makeRubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
 import { generateEmailCode, hashEmailCode, isValidEmailCodeFormat, sendEmailCode, resolveEmailProvider } from "./email-otp";
-import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, setDeferredWork, deferBotWork, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
+import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, runWithDeferredWork, deferBotWork, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
 interface Env {
   // Direct Neon connection string (Worker secret, pooled endpoint).
@@ -286,7 +286,9 @@ function createRequestPool(env: Env, method: string, route: string): Pool {
   const rawPool = createDbPool(env);
   rawPool.on("error", error => {
     const message = error instanceof Error ? error.message : String(error);
-    if (/^This socket has been closed\.?$/i.test(message.trim())) {
+    if (/socket has been closed|connection terminated|ECONNRESET|EPIPE/i.test(message)) {
+      // Idle client dropped by the Neon pooler between queries; the pool
+      // replaces it on next checkout. Not a request failure.
       console.warn("Request-scoped idle database socket closed", message);
       return;
     }
@@ -5328,7 +5330,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   // Rubika option taps carry their text, so the write is deferred there.
   if(channel!=="rubika"||photoItemsForButtons.length)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
   else deferBotWork(pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]));
-  if(channel==="rubika")console.log("Rubika keypad decision",JSON.stringify({scope:"dedicated",decision:rubikaKeypadType}));
+  if(channel==="rubika")console.log("Rubika keypad decision",JSON.stringify({scope:"dedicated",decision:rubikaKeypadType==="New"?"edit":"omit"}));
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
@@ -5340,8 +5342,18 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     // same message (renders as floating text over the bottom menu).
     // Links go in the message text.
     const rubikaText=rubikaInlineLink?formattedAnswer+"\n\n"+rubikaInlineLink.label+":\n"+rubikaInlineLink.url:formattedAnswer;
+    // Rubika keypad change via editChatKeypad (in-place, no hide/show
+    // flicker); sendMessage+"New" only if the edit API fails.
+    let rubikaUseNewKeypad=false;
+    if(channel==="rubika"&&rubikaKeypadType==="New"){
+      try{
+        const editRes=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/editChatKeypad",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(rubikaEditChatKeypadPayload(String(message.chat.id),rubikaChatKeyboard))});
+        const editData=await editRes.json() as any;
+        if(!editRes.ok||editData.status!=="OK")throw new Error(String(editData.status_det||editData.status||"editChatKeypad failed"));
+      }catch(error){rubikaUseNewKeypad=true;console.warn("Rubika editChatKeypad failed, used sendMessage New fallback",{scope:"dedicated",error:error instanceof Error?error.message:String(error)});}
+    }
     const sendBody=channel==="rubika"
-      ?{chat_id:String(message.chat.id),text:rubikaText,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,...(rubikaKeypadType?{chat_keypad_type:rubikaKeypadType}:{}),...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaChatKeyboard)}:{})}
+      ?{chat_id:String(message.chat.id),text:rubikaText,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,...(rubikaUseNewKeypad?{chat_keypad_type:"New",chat_keypad:rubikaChatKeypad(rubikaChatKeyboard)}:{})}
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     let sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     let rawSent=await sent.json() as any;
@@ -5919,7 +5931,8 @@ async function processLicenseReminders(env: Env, pool: Pool): Promise<void> {
 
 export default {
   async scheduled(_controller: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
-    const task = (async () => {
+    const deferred: Promise<unknown>[] = [];
+    const task = runWithDeferredWork((promise) => { deferred.push(promise); }, async () => {
       const pool = createRequestPool(env, "SCHEDULED", "scheduled:crm-followups");
       try {
         await processLicenseReminders(env, pool).catch(error =>
@@ -5955,14 +5968,20 @@ export default {
       } catch (error) {
         console.error("CRM follow-up scheduler failed", error instanceof Error ? error.message : String(error));
       } finally {
+        let seen = 0;
+        while (seen < deferred.length) { const batch = deferred.slice(seen); seen = deferred.length; await Promise.allSettled(batch); }
         try { await pool.end(); }
         catch (error) { console.error("CRM scheduler pool cleanup failed", error instanceof Error ? error.message : String(error)); }
       }
-    })();
+    });
     ctx.waitUntil(task);
   },
   async fetch(request: Request, env: Env, _ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
-    setDeferredWork((promise) => _ctx.waitUntil(promise));
+    const deferred: Promise<unknown>[] = [];
+    return runWithDeferredWork((promise) => { deferred.push(promise); _ctx.waitUntil(promise); },
+      () => this.fetchInner(request, env, _ctx, deferred));
+  },
+  async fetchInner(request: Request, env: Env, _ctx: { waitUntil(promise: Promise<unknown>): void }, deferred: Promise<unknown>[]): Promise<Response> {
     const url = new URL(request.url);
     let requestPool: Pool | undefined;
     const dbPool = () => requestPool ??= createRequestPool(env, request.method, safeDbRoute(url.pathname));
@@ -6293,8 +6312,17 @@ export default {
           (Math.random() < 0.1 || metrics.hyperdriveStatements >= 40 || Date.now() - metrics.startedAt >= 1000 || metrics.failures > 0)) {
           console.log("db request metrics", { route:metrics.route, method:metrics.method, logicalQueries:metrics.logicalQueries, hyperdriveStatements:metrics.hyperdriveStatements, failures:metrics.failures, durationMs:Date.now()-metrics.startedAt });
         }
-        try { await requestPool.end(); }
-        catch (error) { console.error("Request-scoped database pool cleanup failed", error instanceof Error ? error.message : String(error)); }
+        // Deferred bot work (keypad sig writes, manager notifications)
+        // still uses this pool after the response; ending it here was the
+        // "pool error" after every Rubika step. End only once deferred
+        // work settles (including work deferred by deferred work).
+        const poolToEnd = requestPool;
+        _ctx.waitUntil((async () => {
+          let seen = 0;
+          while (seen < deferred.length) { const batch = deferred.slice(seen); seen = deferred.length; await Promise.allSettled(batch); }
+          try { await poolToEnd.end(); }
+          catch (error) { console.error("Request-scoped database pool cleanup failed", error instanceof Error ? error.message : String(error)); }
+        })());
       }
     }
   },

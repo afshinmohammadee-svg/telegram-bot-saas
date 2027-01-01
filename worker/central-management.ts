@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaInlineOptions, rubikaButtonId, rubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaInlineOptions, rubikaButtonId, rubikaEditChatKeypadPayload, sendRubikaKeypadMessage, rubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
@@ -9,9 +10,18 @@ const platforms: Platform[] = ["telegram", "bale", "rubika"];
 // Non-critical work (keypad-signature persistence, manager notifications,
 // last-seen stamps) runs after the reply via the fetch ctx.waitUntil the
 // entrypoint registers here, instead of delaying the user's next step.
-let deferWork: (promise: Promise<unknown>) => void = (promise) => { void promise.catch(() => undefined); };
-export function setDeferredWork(fn: (promise: Promise<unknown>) => void) { deferWork = fn; }
-export function deferBotWork(promise: Promise<unknown>) { deferWork(promise.catch(() => undefined)); }
+// Per-request scope (not a module global: concurrent webhooks overwrote
+// each other's register, and the request pool was ended while deferred
+// writes still needed it -> "pool error" after every Rubika step).
+const deferredScope = new AsyncLocalStorage<{ register: (promise: Promise<unknown>) => void }>();
+export function runWithDeferredWork<T>(register: (promise: Promise<unknown>) => void, fn: () => Promise<T>): Promise<T> {
+  return deferredScope.run({ register }, fn);
+}
+export function deferBotWork(promise: Promise<unknown>) {
+  const safe = promise.catch(() => undefined);
+  const scope = deferredScope.getStore();
+  if (scope) scope.register(safe); else void safe;
+}
 const keyboard = [
   [{ text: "📦 سفارش‌های جدید" }, { text: "📅 نوبت‌های در انتظار" }],
   [{ text: "📊 گزارش امروز" }, { text: "ℹ️ راهنما" }],
@@ -278,6 +288,8 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
   const payload: Record<string, unknown> = { chat_id: chatId, text };
   let signature = "";
   let appliedSignature = "";
+  let rubikaKeypadChanged = false;
+  let rubikaChatKeyboard: {text:string;request_contact?:boolean}[][] = customKeyboard;
   if (platform === "rubika") {
     // Step options tried inline_keypad to avoid chat-keypad rebuild
     // flicker, but Rubika renders inline Simple buttons as plain floating
@@ -304,15 +316,14 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
       } catch { /* KV unavailable: memory decision stands */ }
     }
     let decision: "New"|null = null;
-    let chatKeyboard = customKeyboard;
     if (keepKeypad) {
       // Notification: never touch the current keypad.
     } else if (known !== signature) {
       decision = "New";
+      rubikaKeypadChanged = true;
       appliedSignature = signature;
     }
-    console.log("Rubika keypad decision", JSON.stringify({scope:"central", decision: decision ?? "omit", keepKeypad, sig: sha256(signature).slice(0,12), prepMs: Date.now()-sendStartedAt}));
-    if (decision) { payload.chat_keypad_type = decision; payload.chat_keypad = rubikaChatKeypad(chatKeyboard); }
+    console.log("Rubika keypad decision", JSON.stringify({scope:"central", decision: decision ? "edit" : "omit", keepKeypad, sig: sha256(signature).slice(0,12), prepMs: Date.now()-sendStartedAt}));
     if (inlineLink) {
       // No inline_keypad alongside the reply/chat keypad (mixed keyboards
       // render as floating text over the bottom menu on Rubika): the link
@@ -325,7 +336,19 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
       : { keyboard: customKeyboard, resize_keyboard: true, is_persistent: true };
   }
   try {
-    await callBot(platform, token, "sendMessage", payload);
+    if (platform === "rubika" && rubikaKeypadChanged) {
+      // editChatKeypad swaps the menu in place (no hide/show flicker);
+      // sendMessage+"New" only as fallback if the edit API fails.
+      const sentVia = await sendRubikaKeypadMessage({
+        keypadChanged: true,
+        editKeypad: () => callBot(platform, token, "editChatKeypad", rubikaEditChatKeypadPayload(chatId, rubikaChatKeyboard)),
+        sendPlain: () => callBot(platform, token, "sendMessage", payload),
+        sendWithNewKeypad: () => callBot(platform, token, "sendMessage", { ...payload, chat_keypad_type: "New", chat_keypad: rubikaChatKeypad(rubikaChatKeyboard) }),
+      });
+      if (sentVia.keypadVia === "new-fallback") console.warn("Rubika editChatKeypad failed, used sendMessage New fallback", { scope: "central" });
+    } else {
+      await callBot(platform, token, "sendMessage", payload);
+    }
     if (platform === "rubika" && appliedSignature) {
       rubikaKeypadCommitted("central", chatId, appliedSignature);
       if (pool) {
