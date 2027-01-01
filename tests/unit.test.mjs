@@ -734,6 +734,7 @@ test("Rubika main menu has no phone button; duplicate endpoint shapes process on
   assert.ok(index.includes("Persist keypad signature only after a successful send"), "dedicated sig after send");
   assert.ok(index.includes("'{rubikaKeypadSig}',to_jsonb($6::text)"), "dedicated sig piggybacks outbound update");
   assert.ok(index.includes('if(channel==="rubika"&&!sentData.ok)'), "failed Rubika send is surfaced for webhook retry");
+  assert.ok(central.includes("Public session query retry") && central.includes("cause:error instanceof Error"), "booking error cause logged + session query retry");
   assert.ok(index.includes('if(channel==="rubika"){') && index.includes('"Rubika reply delivery failed"'), "failed Rubika reply is not marked complete");
   assert.ok(!index.includes("'{rubikaKeypadSig}',$2::jsonb"), "dedicated no separate sig write query");
 });
