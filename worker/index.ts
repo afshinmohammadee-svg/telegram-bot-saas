@@ -5299,7 +5299,6 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const retainedButtons=Object.fromEntries(Object.entries(mergedButtons).slice(-120));
   const inlineRows=(labels:string[])=>Array.from({length:Math.ceil(labels.length/2)},(_,i)=>labels.slice(i*2,i*2+2).map((label:string)=>({text:label,callback_data:buttonIds[label]})));
   const inlineKeyboard={inline_keyboard:inlineRows(replyLabels)};
-  const rubikaInlineKeypad={rows:Array.from({length:Math.ceil(replyLabels.length/2)},(_,i)=>({buttons:replyLabels.slice(i*2,i*2+2).map((label:string)=>({id:buttonIds[label],type:"Simple",button_text:label}))}))};
   // All navigation and flow options use the regular reply keyboard.
   // The only inline buttons are attached separately to each catalog product photo below.
   const useInlineKeyboard=false;
@@ -5317,14 +5316,10 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   // rebuild flicker on step changes over the broken look.
   const rubikaRootKeyboard=compactKeypadRows(menuLabels).map((row:string[])=>row.map((label:string)=>({text:label})));
   const rubikaIsRoot=isMainMenuCommand||replyLabels.join("|")===menuLabels.join("|");
-  const rubikaInlineOptions=false;
   const rubikaKnownSig=conversation.rows[0]?.keypad_sig||rubikaKnownKeypad(accountId,String(message.chat.id));
   const rubikaChatKeyboard=rubikaKeyboard;
   const rubikaSig=rubikaKeypadSignature(rubikaChatKeyboard);
-  const rubikaRestoreRoot=rubikaInlineOptions&&Boolean(rubikaKnownSig&&rubikaKnownSig.includes("phone:"));
-  const rubikaKeypadType=rubikaInlineOptions
-    ?(rubikaRestoreRoot?"New":null)
-    :rubikaKeypadDecision(accountId,String(message.chat.id),rubikaSig,rubikaKnownSig);
+  const rubikaKeypadType=rubikaKeypadDecision(accountId,String(message.chat.id),rubikaSig,rubikaKnownSig);
   const rubikaAppliedSig=rubikaKeypadType==="New"?rubikaSig:null;
   // Persist keypad signature only after a successful send (below): storing
   // it first meant a failed "New" was remembered as applied and every later
@@ -5333,7 +5328,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   // Rubika option taps carry their text, so the write is deferred there.
   if(channel!=="rubika"||photoItemsForButtons.length)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
   else deferBotWork(pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]));
-  if(channel==="rubika")console.log("Rubika keypad decision",JSON.stringify({scope:"dedicated",decision:rubikaKeypadType,inlineOptions:rubikaInlineOptions}));
+  if(channel==="rubika")console.log("Rubika keypad decision",JSON.stringify({scope:"dedicated",decision:rubikaKeypadType}));
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
@@ -5341,15 +5336,19 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     const rubikaInlineLink=channel==="rubika"&&(replyLinkUrl||(isMainMenuCommand&&visitorStorefrontUrl))
       ?{label:String(replyLinkLabel||"🛍️ مشاهده فروشگاه و ثبت سفارش"),url:String(replyLinkUrl||visitorStorefrontUrl)}:null;
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
+    // Rubika: reply/chat keypad only — never mix inline_keypad into the
+    // same message (renders as floating text over the bottom menu).
+    // Links go in the message text.
+    const rubikaText=rubikaInlineLink?formattedAnswer+"\n\n"+rubikaInlineLink.label+":\n"+rubikaInlineLink.url:formattedAnswer;
     const sendBody=channel==="rubika"
-      ?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,...(rubikaKeypadType?{chat_keypad_type:rubikaKeypadType}:{}),...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaChatKeyboard)}:{}),...((rubikaInlineOptions||rubikaInlineLink)?{inline_keypad:{rows:[...(rubikaInlineOptions?rubikaInlineKeypad.rows:[]),...(rubikaInlineLink?[{buttons:[{id:"menu_link",type:"Link",button_text:rubikaInlineLink.label,button_link:rubikaInlineLink.url}]}]:[])]}}:{})}
+      ?{chat_id:String(message.chat.id),text:rubikaText,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,...(rubikaKeypadType?{chat_keypad_type:rubikaKeypadType}:{}),...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaChatKeyboard)}:{})}
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     let sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     let rawSent=await sent.json() as any;
     let sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
     if(!sentData.ok){
       console.error("Channel sendMessage failed, retrying plain text",{channel,description:sentData.description||"unknown"});
-      sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(channel==="rubika"?{chat_id:String(message.chat.id),text:formattedAnswer+(rubikaInlineLink?"\n"+rubikaInlineLink.url:"")}:{chat_id:message.chat.id,text:formattedAnswer})});
+      sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(channel==="rubika"?{chat_id:String(message.chat.id),text:rubikaText}:{chat_id:message.chat.id,text:formattedAnswer})});
       rawSent=await sent.json() as any;
       sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
     }

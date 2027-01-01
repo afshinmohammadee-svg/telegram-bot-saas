@@ -284,14 +284,13 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
     // text with no button background (verified on device 2027-01-01;
     // format id/type/button_text matches the documented Keypad model).
     // Broken look is worse than flicker: step menus are back on
-    // chat_keypad, which renders real buttons. Inline stays only for
-    // single link/management actions.
+    // chat_keypad, which renders real buttons. No inline_keypad is
+    // mixed into step messages at all; links go in the text.
     signature = rubikaKeypadSignature(customKeyboard);
     const labels = customKeyboard.flatMap(row => row.map(b => b.text));
     const isRootMenu = (labels.includes("📅 رزرو وقت") && labels.includes("🛍️ محصولات و خدمات"))
       || (labels.includes("🏢 فضاهای کاری") && labels.includes("ℹ️ راهنما") && !labels.some(l => /^(تایید|تأیید|لغو) نوبت /.test(l)))
       || signature === rubikaKeypadSignature(keyboard);
-    const inlineOptions = false;
     let known = rubikaKnownKeypad("central", chatId);
     if (!keepKeypad && known === null && pool) {
       // Cold isolate only: one DB read to learn the chat's current keypad.
@@ -308,25 +307,17 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
     let chatKeyboard = customKeyboard;
     if (keepKeypad) {
       // Notification: never touch the current keypad.
-    } else if (inlineOptions) {
-      payload.inline_keypad = rubikaInlineOptions(customKeyboard);
-      if (known && known.includes("phone:")) {
-        // Leaving the phone step: restore the stable root chat keypad once,
-        // in the same message as the inline options.
-        chatKeyboard = publicBotKeyboard();
-        appliedSignature = rubikaKeypadSignature(chatKeyboard);
-        decision = "New";
-      }
     } else if (known !== signature) {
       decision = "New";
       appliedSignature = signature;
     }
-    console.log("Rubika keypad decision", JSON.stringify({scope:"central", decision: decision ?? "omit", inlineOptions, keepKeypad, sig: sha256(signature).slice(0,12), prepMs: Date.now()-sendStartedAt}));
+    console.log("Rubika keypad decision", JSON.stringify({scope:"central", decision: decision ?? "omit", keepKeypad, sig: sha256(signature).slice(0,12), prepMs: Date.now()-sendStartedAt}));
     if (decision) { payload.chat_keypad_type = decision; payload.chat_keypad = rubikaChatKeypad(chatKeyboard); }
     if (inlineLink) {
-      const linkRow = [{ id: "deposit_link", type: "Link", button_text: inlineLink.label, button_link: inlineLink.url }];
-      const existing = (payload.inline_keypad as any)?.rows || [];
-      payload.inline_keypad = { rows: [...existing, { buttons: linkRow }] };
+      // No inline_keypad alongside the reply/chat keypad (mixed keyboards
+      // render as floating text over the bottom menu on Rubika): the link
+      // goes in the message text instead.
+      payload.text = text + "\n\n" + inlineLink.label + ":\n" + inlineLink.url;
     }
   } else {
     payload.reply_markup = inlineLink
