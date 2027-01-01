@@ -22,6 +22,13 @@ export function runWithDeferredWork<T>(register: (promise: Promise<unknown>) => 
 // isolate memory alone lost it on cold isolates, so the same fixed
 // numeric keypad was re-edited (flicker) on consecutive steps.
 const centralKeypadScope = new AsyncLocalStorage<{ senderId: string; knownSig: string | null }>();
+// Workers' AsyncLocalStorage has no enterWith (it throws at runtime), so
+// handlePublicBotMessage opens the scope with run() around the whole
+// request and seeding just mutates the store run() installed.
+function seedCentralKeypadScope(senderId: string, knownSig: string | null) {
+  const state = centralKeypadScope.getStore();
+  if (state) { state.senderId = senderId; state.knownSig = knownSig; }
+}
 export function deferBotWork(promise: Promise<unknown>) {
   const safe = promise.catch(() => undefined);
   const scope = deferredScope.getStore();
@@ -456,7 +463,7 @@ async function handlePublicBotMessageInner(
   if(!slug){
     const session=await pool.query("SELECT workspace_slug,metadata FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
     slug=String(session.rows[0]?.workspace_slug||"");
-    centralKeypadScope.enterWith({senderId:update.senderId,knownSig:session.rows[0]?.metadata?.rubikaKeypadSig||null});
+    seedCentralKeypadScope(update.senderId,session.rows[0]?.metadata?.rubikaKeypadSig||null);
   }
   if(!slug){
     await sendMessage(pool,platform,token,update.chatId,"سلام! برای ورود به صفحه یک کسب‌وکار، لینک اختصاصی همان کسب‌وکار را باز کن. اگر لینک را نداری، از صاحب کسب‌وکار بخواه لینک ربات عمومی‌اش را برایت بفرستد.",[[{text:"ℹ️ راهنما"}]]);
@@ -485,7 +492,7 @@ async function handlePublicBotMessageInner(
     return true;
   }
   const workspace=result.rows[0],workspaceId=String(workspace.id),workspaceSlug=String(workspace.slug);
-  centralKeypadScope.enterWith({senderId:update.senderId,knownSig:result.rows[0]?.metadata?.rubikaKeypadSig||null});
+  seedCentralKeypadScope(update.senderId,result.rows[0]?.metadata?.rubikaKeypadSig||null);
   const sessionRow=result;
   const config=workspace.config&&typeof workspace.config==="object"?workspace.config:{};
   const data=config.businessData&&typeof config.businessData==="object"?config.businessData:{};
@@ -851,6 +858,10 @@ async function handlePublicBotMessage(
   pool:Pool,platform:Platform,token:string,update:{senderId:string;chatId:string;text:string;username:string|null;displayName:string|null;contact?:{phone:string;invalid:boolean}|null;attachment?:{fileId:string;messageId:string;caption:string}|null},
   env:Env,slugHint?:string,setContext?:(patch:{publicSlug?:string})=>void
 ) {
+  // run() installs the keypad scope for the whole request (inner seeds
+  // it from the loaded session; the error reply below reads it too).
+  // enterWith is not implemented in Workers and threw on every /start.
+  return centralKeypadScope.run({senderId:update.senderId,knownSig:null}, async () => {
   try {
     return await handlePublicBotMessageInner(pool,platform,token,update,env,slugHint,setContext);
   } catch (error) {
@@ -860,6 +871,7 @@ async function handlePublicBotMessage(
     await sendMessage(pool,platform,token,update.chatId,"متأسفانه در ثبت درخواست خطایی پیش آمد. لطفاً دوباره «📅 رزرو وقت» را بزن یا از منوی اصلی ادامه بده.",publicBotKeyboard()).catch(()=>undefined);
     return true;
   }
+  });
 }
 
 async function sendOrderImage(platform:Platform,token:string,chatId:string,dataUrl:string,caption:string){
