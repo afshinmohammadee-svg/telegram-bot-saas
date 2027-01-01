@@ -1513,7 +1513,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   // Integration auth + dedupe claim in ONE logical query (was two).
   // The dedupe insert only runs when the secret hash matches; Rubika
   // button/contact keys carry no event second (the two endpoint shapes
-  // can differ by 1-2s): same key within 4s = one tap, after that a
+  // can differ by 1-2s): same key within 10s = one tap, after that a
   // genuine repeat tap processes again. Other keys stay claim-once.
   const stored = await pool.query(`WITH integ AS (
       SELECT encrypted_token,webhook_secret_hash,webhook_url,updated_at
@@ -1523,7 +1523,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       SELECT $1,$2 FROM integ WHERE integ.webhook_secret_hash=$3
       ON CONFLICT (platform,update_key) DO UPDATE SET received_at=now()
       WHERE (management_channel_updates.update_key LIKE 'rubika:btn:%' OR management_channel_updates.update_key LIKE 'rubika:contact:%')
-        AND management_channel_updates.received_at<now()-interval '4 seconds'
+        AND management_channel_updates.received_at<now()-interval '10 seconds'
       RETURNING update_key
     )
     SELECT integ.encrypted_token,integ.webhook_secret_hash,integ.webhook_url,integ.updated_at,
