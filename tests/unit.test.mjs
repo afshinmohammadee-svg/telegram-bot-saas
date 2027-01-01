@@ -610,10 +610,11 @@ test("Rubika inline endpoint, button ids, keypad schema", () => {
   assert.ok(central.includes("inline_message"), "central parses inline_message");
   assert.ok(central.includes("rubikaNameCache"), "getChat cached");
   assert.ok(readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8").includes('"ask_phone"'), "phone button has id");
-  // Rubika Keypad model itself carries resize_keyboard/on_time_keyboard;
+  // Official Keypad model carries resize_keyboard/one_time_keyboard;
   // without resize the client stretches buttons to fill half the screen.
   const booking = readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8");
-  assert.ok(booking.includes("resize_keyboard:true,on_time_keyboard:false"), "rubika keypad resize");
+  assert.ok(booking.includes("resize_keyboard:true,one_time_keyboard:false"), "rubika keypad resize");
+  assert.ok(!booking.includes("on_time_keyboard"), "no on_time_keyboard typo");
   for (const src of [central, index]) assert.ok(src.includes("شماره موبایل دریافت و تأیید شده است ✅"), "confirm prompt shows verified phone");
   // "None" hides+restores the menu on the client (flicker): never send it.
   for (const src of [central, index]) assert.ok(!src.includes('chat_keypad_type:"None"') && !src.includes('chat_keypad_type = "None"'), "never send None keypad type");
@@ -716,11 +717,9 @@ test("Rubika main menu has no phone button; duplicate endpoint shapes process on
     assert.ok(src.includes('endpoint:'), "endpoint kind logged");
     assert.ok(src.includes("Rubika keypad decision"), "keypad decision logged");
   }
-  // Central keypad signature persisted across isolates; notifications keep keypad.
-  assert.ok(central.includes('"rubika-keypad:"+chatId'), "central persisted keypad sig");
-  // Central compares against the chat's CURRENT keypad, not a 6h seen-window.
-  assert.ok(central.includes("ORDER BY received_at DESC LIMIT 1"), "central current keypad compare");
-  assert.ok(!central.includes("interval '6 hours'"), "no 6h keypad window");
+  // Central keypad decision is memory-only (no DB read/write per step);
+  // a cold isolate sends one in-place editChatKeypad instead.
+  assert.ok(!central.includes('"rubika-keypad:"+chatId'), "central no persisted keypad sig queries");
   assert.ok(central.includes("keepKeypad"), "notifications keep keypad");
   assert.ok(index.includes("Persist keypad signature only after a successful send"), "dedicated sig after send");
 });
@@ -977,8 +976,7 @@ test("Rubika step options on chat keypad (inline renders plain), deferred non-cr
   assert.ok(index.includes("reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true"), "dedicated telegram/bale reply keyboard");
   assert.ok(index.includes('(channel==="telegram"||channel==="bale")&&showContactButton'), "contact button telegram/bale only");
   // No DB keypad query on warm sends; persistence/notifications deferred.
-  assert.ok(central.includes("known === null && pool"), "central cold-only keypad DB read");
-  assert.ok(central.includes("deferBotWork(pool.query(\"WITH upserted"), "central deferred sig write");
+  assert.ok(!central.includes("rubika-keypad:"), "central keypad decision memory-only, no DB read/write");
   assert.ok(index.includes("runWithDeferredWork"), "waitUntil registered per request");
   assert.ok(index.includes("fallbackLabel"), "rubika inline text fallback");
   // getChat parallel with dedupe, session state merged into upsert.
@@ -987,9 +985,12 @@ test("Rubika step options on chat keypad (inline renders plain), deferred non-cr
 });
 
 test("Rubika editChatKeypad first, New fallback; pool ends after deferred; license claim unambiguous", async () => {
-  const { sendRubikaKeypadMessage, rubikaEditChatKeypadPayload } = await import("../worker/bot-booking.ts");
+  const { sendRubikaKeypadMessage, rubikaEditChatKeypadPayload, rubikaApiErrorLog } = await import("../worker/bot-booking.ts");
   const payload = rubikaEditChatKeypadPayload("c1", [[{ text: "بله" }]]);
   assert.equal(payload.chat_id, "c1");
+  // Official editChatKeypad requires chat_keypad_type:"New" for an edit.
+  assert.equal(payload.chat_keypad_type, "New");
+  assert.equal(payload.chat_keypad.one_time_keyboard, false);
   assert.equal(payload.chat_keypad.rows[0].buttons[0].button_text, "بله");
   const order = [];
   const ok = await sendRubikaKeypadMessage({ keypadChanged: true,
@@ -1001,6 +1002,10 @@ test("Rubika editChatKeypad first, New fallback; pool ends after deferred; licen
     editKeypad: async () => { throw new Error("no"); },
     sendPlain: async () => 1, sendWithNewKeypad: async () => 2 });
   assert.equal(fb.keypadVia, "new-fallback"); assert.equal(fb.result, 2);
+  assert.ok(fb.editError instanceof Error, "edit error surfaced for logging");
+  const logged = rubikaApiErrorLog(Object.assign(new Error("bad "+"x".repeat(40)), { httpStatus: 400, rubikaStatus: "ERROR", rubikaStatusDet: "invalid chat_keypad_type" }));
+  assert.equal(logged.httpStatus, 400); assert.equal(logged.status, "ERROR");
+  assert.ok(!logged.message.includes("x".repeat(40)), "long token-like values scrubbed");
   const omit = await sendRubikaKeypadMessage({ keypadChanged: false,
     editKeypad: async () => { throw new Error("must not edit"); },
     sendPlain: async () => 3, sendWithNewKeypad: async () => 4 });
@@ -1008,6 +1013,14 @@ test("Rubika editChatKeypad first, New fallback; pool ends after deferred; licen
   const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
   const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
   assert.ok(central.includes('"editChatKeypad"'), "central editChatKeypad");
+  assert.ok(central.includes("rubikaApiErrorLog(sentVia.editError)"), "central logs rubika edit error safely");
+  assert.ok(index.includes("rubikaApiErrorLog(error)"), "dedicated logs rubika edit error safely");
+  // DB statement cuts: auth+dedupe one query, workspace+session one query.
+  assert.ok(central.includes("EXISTS(SELECT 1 FROM claim) AS claimed"), "auth+dedupe merged");
+  assert.ok(central.includes("FROM ws CROSS JOIN sess"), "workspace+session merged");
+  // Webhook secret scrubbed from db-metrics route + error log path.
+  assert.ok(index.includes('"/api/management/webhook/$1/:secret"'), "central webhook route scrubbed");
+  assert.ok(index.includes("path: safeDbRoute(url.pathname)"), "error log path scrubbed");
   assert.ok(index.includes("/editChatKeypad"), "dedicated editChatKeypad");
   assert.ok(!central.includes("payload.chat_keypad_type = decision"), "central no New in sendMessage");
   // Pool must outlive deferred work; deferred scope is per-request.
