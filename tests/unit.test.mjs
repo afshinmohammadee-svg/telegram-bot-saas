@@ -615,7 +615,8 @@ test("Rubika inline endpoint, button ids, keypad schema", () => {
   const booking = readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8");
   assert.ok(booking.includes("resize_keyboard:true,on_time_keyboard:false"), "rubika keypad resize");
   for (const src of [central, index]) assert.ok(src.includes("شماره موبایل دریافت و تأیید شده است ✅"), "confirm prompt shows verified phone");
-  assert.ok(central.includes('retry.chat_keypad_type = "None"'), "fallback keeps chat keypad");
+  // "None" hides+restores the menu on the client (flicker): never send it.
+  for (const src of [central, index]) assert.ok(!src.includes('chat_keypad_type:"None"') && !src.includes('chat_keypad_type = "None"'), "never send None keypad type");
   // AskMyPhoneNumber must sit in chat_keypad; inline returns button_id only.
   for (const src of [central, index]) assert.ok(!/inline_keypad[^\n]*AskMyPhoneNumber|rubikaContactInlineKeypad/.test(src), "phone button not inline");
   assert.ok(readFileSync(new URL("../worker/bot-booking.ts", import.meta.url), "utf8").includes('item.request_contact?"AskMyPhoneNumber"'), "chat_keypad phone type");
@@ -660,12 +661,12 @@ test("Rubika keypad stable, compact, single message", async () => {
   const kp = rubikaChatKeypad([[{ text: "بله" }, { text: "خیر" }], [{ text: "📱 ارسال شماره موبایل", request_contact: true }]]);
   assert.equal(kp.rows[1].buttons[0].id, "ask_phone");
   assert.equal(kp.rows[1].buttons[0].type, "AskMyPhoneNumber");
-  // Flicker fix: unchanged keypad -> "None" (keep), changed -> "New" once.
+  // Flicker fix: unchanged keypad -> omit chat_keypad_type, changed -> "New" once.
   const sig = rubikaKeypadSignature([[{ text: "بله" }, { text: "خیر" }]]);
-  assert.equal(rubikaKeypadDecision("t", "c1", sig, sig), "None");
+  assert.equal(rubikaKeypadDecision("t", "c1", sig, sig), null);
   assert.equal(rubikaKeypadDecision("t", "c1", sig, "other"), "New");
   rubikaKeypadCommitted("t", "c2", sig);
-  assert.equal(rubikaKeypadDecision("t", "c2", sig), "None");
+  assert.equal(rubikaKeypadDecision("t", "c2", sig), null);
   const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
   const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
   for (const src of [central, index]) {
@@ -701,7 +702,12 @@ test("Rubika main menu has no phone button; duplicate endpoint shapes process on
   const a = rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",eventSecond:rubikaEventSecond(1767225600),fallback:"msg-1"});
   const b = rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",eventSecond:rubikaEventSecond("1767225600"),fallback:"msg-2"});
   assert.equal(a, b);
-  assert.notEqual(a, rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",eventSecond:"1767225601",fallback:"msg-3"}));
+  // Seconds 1-2s apart (or missing) across endpoint shapes = same tap key;
+  // the 4s claim window in both claim queries separates genuine repeats.
+  assert.equal(a, rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",eventSecond:"1767225602",fallback:"msg-3"}));
+  assert.equal(a, rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",fallback:"msg-4"}));
+  assert.notEqual(a, rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b2",eventSecond:"1767225600",fallback:"msg-5"}));
+  for (const src of [central, index]) assert.ok(src.includes("interval '4 seconds'"), "rubika dedupe window");
   assert.equal(rubikaEventKey({chatId:"u01",senderId:"u01",fallback:"msg-9"}), "msg-9");
   for (const src of [central, index]) {
     assert.ok(src.includes("rubikaEventKey({"), "shape-independent event key");
@@ -710,6 +716,9 @@ test("Rubika main menu has no phone button; duplicate endpoint shapes process on
   }
   // Central keypad signature persisted across isolates; notifications keep keypad.
   assert.ok(central.includes('"rubika-keypad:"+chatId'), "central persisted keypad sig");
+  // Central compares against the chat's CURRENT keypad, not a 6h seen-window.
+  assert.ok(central.includes("ORDER BY received_at DESC LIMIT 1"), "central current keypad compare");
+  assert.ok(!central.includes("interval '6 hours'"), "no 6h keypad window");
   assert.ok(central.includes("keepKeypad"), "notifications keep keypad");
   assert.ok(index.includes("Persist keypad signature only after a successful send"), "dedicated sig after send");
 });
