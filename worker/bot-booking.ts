@@ -390,9 +390,13 @@ export function rubikaEventSecond(...values:any[]):string{
   return "";
 }
 export function rubikaEventKey(input:{chatId:string;senderId:string;buttonId?:string;contactHash?:string;eventSecond?:string;fallback:string}):string{
-  const second=input.eventSecond||"";
-  if(input.contactHash)return "rubika:contact:"+input.chatId+":"+input.senderId+":"+input.contactHash+(second?":"+second:":"+input.fallback);
-  if(input.buttonId&&second)return "rubika:btn:"+input.chatId+":"+input.senderId+":"+input.buttonId+":"+second;
+  // No event second in the key: the two endpoint shapes can carry seconds
+  // 1-2s apart (or none), and keying on the exact second processed one tap
+  // twice. The claim queries instead treat the same button/contact key
+  // re-claimed within a short window (4s) as one event, and allow a genuine
+  // repeat tap after that window.
+  if(input.contactHash)return "rubika:contact:"+input.chatId+":"+input.senderId+":"+input.contactHash;
+  if(input.buttonId)return "rubika:btn:"+input.chatId+":"+input.senderId+":"+input.buttonId;
   return input.fallback;
 }
 export function logRubikaPayloadShape(scope:string,body:any,extra:Record<string,unknown>={}){
@@ -416,9 +420,13 @@ export function rubikaChatDisplayName(data:any):{displayName:string|null;usernam
 // Rules: (1) pack short labels 3-per-row, medium 2-per-row so rows stay
 // compact; (2) button ids are a stable hash of the label, not the position,
 // so the same button keeps its id across menus; (3) only send "New" when the
-// keypad actually changed — otherwise chat_keypad_type:"None" keeps the
-// existing keypad untouched. Auxiliary sends (links, photos, notifications)
-// must also use "None", never a bare send that resets the keypad.
+// keypad actually changed — otherwise OMIT chat_keypad_type entirely.
+// Sending chat_keypad_type:"None" does NOT keep the keypad untouched: the
+// Rubika client hides the menu on a "None" message and then restores it,
+// which is exactly the disappear/reappear flicker users reported (a photo/
+// banner/notification after a new menu made the new menu vanish and return).
+// Auxiliary sends (links, photos, notifications, retries) must likewise omit
+// the field; only a real menu change sends "New" + chat_keypad.
 export function rubikaButtonId(label:string):string{
   let h=0x811c9dc5;const s=String(label||"");
   for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}
@@ -455,9 +463,9 @@ export function rubikaInlineKeypad(rows:{id:string;type:string;button_text:strin
 // one "New" and then stays stable; callers with DB state (dedicated bot)
 // pass the persisted signature instead.
 const rubikaKeypadSent=new Map<string,string>();
-export function rubikaKeypadDecision(scope:string,chatId:string,signature:string,persistedSignature?:string|null):"New"|"None"{
+export function rubikaKeypadDecision(scope:string,chatId:string,signature:string,persistedSignature?:string|null):"New"|null{
   const known=persistedSignature??rubikaKeypadSent.get(scope+":"+chatId);
-  return known===signature?"None":"New";
+  return known===signature?null:"New";
 }
 export function rubikaKeypadCommitted(scope:string,chatId:string,signature:string){
   if(rubikaKeypadSent.size>2000)rubikaKeypadSent.clear();

@@ -271,24 +271,28 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
   const payload: Record<string, unknown> = { chat_id: chatId, text };
   let signature = "";
   if (platform === "rubika") {
-    // One stable keypad: "New" only when it actually changed, else "None"
-    // keeps the existing keypad (re-sending "New" every message is what made
-    // menus flicker appear/disappear). Link button rides the SAME message
+    // One stable keypad: "New" only when it actually changed, else omit
+    // chat_keypad_type entirely ("None" makes the client hide+restore the
+    // menu = flicker). Link button rides the SAME message
     // as inline_keypad instead of a second bare send that resets the keypad.
     signature = rubikaKeypadSignature(customKeyboard);
     // Persisted signature (management_channel_updates as KV): the in-isolate
     // map alone sent "New" again on every cold/different Cloudflare isolate,
     // rebuilding the keypad per reply — the menu flicker. Notifications
     // (keepKeypad) never touch the customer's/manager's current keypad.
-    let decision: "New"|"None" = keepKeypad ? "None" : rubikaKeypadDecision("central", chatId, signature);
-    if (!keepKeypad && decision === "New" && pool) {
+    let decision: "New"|null = keepKeypad ? null : rubikaKeypadDecision("central", chatId, signature);
+    if (!keepKeypad && pool) {
       try {
-        const seen = await pool.query("SELECT 1 FROM public.management_channel_updates WHERE platform='rubika' AND update_key=$1 AND received_at>now()-interval '6 hours' LIMIT 1", ["rubika-keypad:"+chatId+":"+sha256(signature).slice(0,24)]);
-        if (seen.rowCount) decision = "None";
+        // Compare against the chat's CURRENT keypad (latest committed
+        // signature), not "seen in the last 6 hours": rapid back-and-forth
+        // between menus must re-send "New" when returning to an earlier
+        // menu, and an unchanged menu must stay omitted past 6 hours too.
+        const current = await pool.query("SELECT update_key FROM public.management_channel_updates WHERE platform='rubika' AND update_key LIKE $1 ORDER BY received_at DESC LIMIT 1", ["rubika-keypad:"+chatId+":%"]);
+        if (current.rowCount) decision = current.rows[0].update_key === "rubika-keypad:"+chatId+":"+sha256(signature).slice(0,24) ? null : "New";
       } catch { /* KV unavailable: in-isolate decision stands */ }
     }
-    console.log("Rubika keypad decision", JSON.stringify({scope:"central", decision, keepKeypad, sig: sha256(signature).slice(0,12)}));
-    payload.chat_keypad_type = decision;
+    console.log("Rubika keypad decision", JSON.stringify({scope:"central", decision: decision ?? "omit", keepKeypad, sig: sha256(signature).slice(0,12)}));
+    if (decision) payload.chat_keypad_type = decision;
     if (decision === "New") payload.chat_keypad = rubikaChatKeypad(customKeyboard);
     if (inlineLink) payload.inline_keypad = rubikaInlineKeypad([[{ id: "deposit_link", type: "Link", button_text: inlineLink.label, button_link: inlineLink.url }]]);
   } else {
@@ -302,18 +306,17 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
       rubikaKeypadCommitted("central", chatId, signature);
       if (pool) {
         const key = "rubika-keypad:"+chatId+":"+sha256(signature).slice(0,24);
-        await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES('rubika',$1) ON CONFLICT DO NOTHING", [key]).catch(() => undefined);
+        await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES('rubika',$1) ON CONFLICT (platform,update_key) DO UPDATE SET received_at=now()", [key]).catch(() => undefined);
         await pool.query("DELETE FROM public.management_channel_updates WHERE platform='rubika' AND update_key LIKE $1 AND update_key<>$2", ["rubika-keypad:"+chatId+":%", key]).catch(() => undefined);
       }
     }
   } catch (error) {
-    // Exactly one retry, plain text with the keypad explicitly untouched.
+    // Exactly one retry, plain text with chat_keypad_type omitted.
     // (The old path re-sent the identical payload, then a bare message:
     // up to 3 sends per reply, keypad rebuilt then dropped = flicker, and a
     // delivered-but-errored first send duplicated the message.)
     console.error("Public bot sendMessage failed, retrying once plain", platform, error instanceof Error ? error.message : String(error));
     const retry: Record<string, unknown> = { chat_id: chatId, text: inlineLink ? text+"\n"+inlineLink.url : text };
-    if (platform === "rubika") retry.chat_keypad_type = "None";
     await callBot(platform, token, "sendMessage", retry);
   }
 }
@@ -778,7 +781,7 @@ async function sendOrderImage(platform:Platform,token:string,chatId:string,dataU
     const uploaded=await fetch(uploadUrl,{method:"POST",body:form});
     const result=await uploaded.json() as Record<string,any>;
     if(!uploaded.ok||!result.file_id)throw new Error("بارگذاری تصویر سفارش در روبیکا انجام نشد.");
-    await callBot(platform,token,"sendFile",{chat_id:chatId,file_id:result.file_id,text:caption,chat_keypad_type:"None"});
+    await callBot(platform,token,"sendFile",{chat_id:chatId,file_id:result.file_id,text:caption});
     return;
   }
   const form=new FormData();form.append("chat_id",chatId);form.append("photo",blob,`order-item.${match[1]==="jpeg"?"jpg":match[1]}`);form.append("caption",caption);
@@ -1081,7 +1084,7 @@ async function sendToChannelTarget(channel:string,credential:Record<string,strin
     const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
     const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"Customer message failed");
   }else if(channel==="rubika"){
-    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message,chat_keypad_type:"None"})});
+    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
     const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
   }else if(channel==="instagram"){
     const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||externalAccountId||"")+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text:message}})});
@@ -1131,7 +1134,7 @@ export async function sendCustomerStatus(pool:Pool,env:Env,workspaceId:string,ki
   const message="سلام "+(row.customer_name||"")+" 🌷\nوضعیت سفارش شما: "+(labels[status]||status)+"\nشماره سفارش: "+row.order_number;
   const credential=await decryptChannelCredentials(String(row.credentials_ciphertext),env),channel=String(row.channel);
   if(channel==="telegram"||channel==="bale"){const base=channel==="telegram"?"https://api.telegram.org/bot":"https://tapi.bale.ai/bot";const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:row.external_conversation_id,text:message})});const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"ارسال پیام مشتری ناموفق بود.");}
-  else if(channel==="rubika"){const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:row.external_conversation_id,text:message,chat_keypad_type:"None"})});const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"ارسال پیام روبیکا ناموفق بود.");}
+  else if(channel==="rubika"){const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:row.external_conversation_id,text:message})});const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"ارسال پیام روبیکا ناموفق بود.");}
   else if(channel==="instagram"){const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:row.external_conversation_id},message:{text:message}})});const result=await response.json() as any;if(!response.ok||!result.message_id)throw new Error(result.error?.message||"ارسال پیام اینستاگرام ناموفق بود.");}
   return true;
 }
@@ -1149,7 +1152,7 @@ export async function notifyCustomerConversation(pool:Pool,env:Env,workspaceId:s
     const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
     const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"Customer message failed");
   }else if(channel==="rubika"){
-    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message,chat_keypad_type:"None"})});
+    const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
     const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
   }else if(channel==="instagram"){
     const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text:message}})});
@@ -1175,7 +1178,7 @@ export async function notifyCustomerByPhone(pool:Pool,env:Env,workspaceId:string
         const response=await fetch(base+credential.token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
         const result=await response.json() as any;if(!response.ok||result.ok!==true)throw new Error(result.description||"Customer message failed");
       }else if(channel==="rubika"){
-        const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message,chat_keypad_type:"None"})});
+        const response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:target,text:message})});
         const result=await response.json() as any;if(!response.ok||result.status!=="OK")throw new Error(result.status_det||"Customer message failed");
       }else if(channel==="instagram"){
         const response=await fetch("https://graph.facebook.com/v24.0/"+encodeURIComponent(credential.accountId||row.external_account_id)+"/messages?access_token="+encodeURIComponent(credential.accessToken),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recipient:{id:target},message:{text:message}})});
@@ -1207,7 +1210,7 @@ export async function notifyManagementWorkspace(pool:Pool,env:Env,workspaceId:st
         if(platform==="rubika"&&keyboardRows&&keyboardRows.length){
           const idFor=(label:string)=>{const m=label.match(/^(تایید|تأیید) نوبت ([0-9a-f-]{36})$/i);if(m)return "mgmt_confirm_"+m[2];const c=label.match(/^لغو نوبت ([0-9a-f-]{36})$/i);if(c)return "mgmt_cancel_"+c[1];if(label.includes("نوبت‌های در انتظار"))return "mgmt_pending";return rubikaButtonId(label)};
           const short=(label:string)=>label.replace(/ [0-9a-f-]{36}$/i,"");
-          await callBot(platform,token,"sendMessage",{chat_id:chatId,text:message,chat_keypad_type:"None",inline_keypad:rubikaInlineKeypad(compactKeypadRows(keyboardRows.flatMap(r=>r.map(x=>x.text))).map(row=>row.map(label=>({id:idFor(label),type:"Simple",button_text:short(label)}))))});
+          await callBot(platform,token,"sendMessage",{chat_id:chatId,text:message,inline_keypad:rubikaInlineKeypad(compactKeypadRows(keyboardRows.flatMap(r=>r.map(x=>x.text))).map(row=>row.map(label=>({id:idFor(label),type:"Simple",button_text:short(label)}))))});
         }else{
           await sendMessage(pool,platform,token,chatId,message,keyboardRows&&keyboardRows.length?keyboardRows:keyboard,false,undefined,true);
         }
@@ -1425,7 +1428,10 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     }
   }
   setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
-  const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_key", [platform, update.updateKey]);
+  // Rubika button/contact keys carry no event second (the two endpoint
+  // shapes can differ by 1-2s): same key within 4s = one tap, after that a
+  // genuine repeat tap processes again. Other keys stay claim-once.
+  const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT (platform,update_key) DO UPDATE SET received_at=now() WHERE (management_channel_updates.update_key LIKE 'rubika:btn:%' OR management_channel_updates.update_key LIKE 'rubika:contact:%') AND management_channel_updates.received_at<now()-interval '4 seconds' RETURNING update_key", [platform, update.updateKey]);
   if (!dedupe.rowCount) return json({ ok: true, duplicate: true });
   if (platform === "rubika" && stored.rows[0].webhook_url && new Date(stored.rows[0].updated_at).getTime() < Date.parse("2026-12-31T16:45:00Z")) {
     // One-time self-heal, atomically claimed: exactly one request registers

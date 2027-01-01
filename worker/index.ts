@@ -1597,7 +1597,7 @@ function hasWorkspaceChannel(entitlement:{features?:Record<string,unknown>}|null
 }
 async function claimChannelWebhookEvent(pool:Pool,accountId:string,eventId:string,payloadHash:string){
   const claimed=await pool.query(
-    "INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash,processing_error) VALUES($1,$2,$3,'processing') ON CONFLICT(channel_account_id,external_event_id) DO UPDATE SET payload_hash=EXCLUDED.payload_hash,received_at=now(),processing_error='processing' WHERE channel_webhook_events.processed_at IS NULL AND (channel_webhook_events.processing_error IS DISTINCT FROM 'processing' OR channel_webhook_events.received_at<now()-interval '60 seconds') RETURNING id",
+    "INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash,processing_error) VALUES($1,$2,$3,'processing') ON CONFLICT(channel_account_id,external_event_id) DO UPDATE SET payload_hash=EXCLUDED.payload_hash,received_at=now(),processing_error='processing',processed_at=NULL WHERE (channel_webhook_events.processed_at IS NULL AND (channel_webhook_events.processing_error IS DISTINCT FROM 'processing' OR channel_webhook_events.received_at<now()-interval '60 seconds')) OR ((channel_webhook_events.external_event_id LIKE 'rubika:btn:%' OR channel_webhook_events.external_event_id LIKE 'rubika:contact:%') AND channel_webhook_events.received_at<now()-interval '4 seconds') RETURNING id",
     [accountId,eventId,payloadHash],
   );
   if(claimed.rowCount)return {id:String(claimed.rows[0].id),retry:false};
@@ -1981,7 +1981,7 @@ async function inboxApi(request:Request,auth:ReturnType<typeof createAuth>,pool:
       }else if(channel==="rubika"){
         if(!credential.token)throw new Error("توکن اتصال روبیکا پیدا نشد.");
         response=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage",{
-          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(conversation.external_conversation_id),text:textBody,chat_keypad_type:"None"})
+          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(conversation.external_conversation_id),text:textBody})
         });
         data=await response.json() as any;
         providerMessageId=String(data.data?.message_id||data.message_id||"");
@@ -5312,7 +5312,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const rubikaKeypadType=rubikaKeypadDecision(accountId,String(message.chat.id),rubikaSig,conversation.rows[0]?.keypad_sig||null);
   // Persist keypad signature only after a successful send (below): storing
   // it first meant a failed "New" was remembered as applied and every later
-  // reply used "None" with no/stale keypad.
+  // reply omitted the keypad with no/stale keypad on screen.
   await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
   if(channel==="rubika")console.log("Rubika keypad decision",JSON.stringify({scope:"dedicated",decision:rubikaKeypadType}));
   try{
@@ -5323,14 +5323,14 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       ?{label:String(replyLinkLabel||"🛍️ مشاهده فروشگاه و ثبت سفارش"),url:String(replyLinkUrl||visitorStorefrontUrl)}:null;
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
     const sendBody=channel==="rubika"
-      ?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,chat_keypad_type:rubikaKeypadType,...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaKeyboard)}:{}),...(rubikaInlineLink?{inline_keypad:makeRubikaInlineKeypad([[{id:"menu_link",type:"Link",button_text:rubikaInlineLink.label,button_link:rubikaInlineLink.url}]])}:{})}
+      ?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,...(rubikaKeypadType?{chat_keypad_type:rubikaKeypadType}:{}),...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaKeyboard)}:{}),...(rubikaInlineLink?{inline_keypad:makeRubikaInlineKeypad([[{id:"menu_link",type:"Link",button_text:rubikaInlineLink.label,button_link:rubikaInlineLink.url}]])}:{})}
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     let sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     let rawSent=await sent.json() as any;
     let sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
     if(!sentData.ok){
       console.error("Channel sendMessage failed, retrying plain text",{channel,description:sentData.description||"unknown"});
-      sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(channel==="rubika"?{chat_id:String(message.chat.id),text:formattedAnswer+(rubikaInlineLink?"\n"+rubikaInlineLink.url:""),chat_keypad_type:"None"}:{chat_id:message.chat.id,text:formattedAnswer})});
+      sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(channel==="rubika"?{chat_id:String(message.chat.id),text:formattedAnswer+(rubikaInlineLink?"\n"+rubikaInlineLink.url:"")}:{chat_id:message.chat.id,text:formattedAnswer})});
       rawSent=await sent.json() as any;
       sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
     }
@@ -5379,7 +5379,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             const uploadData=await uploaded.json() as any;
             const fileId=uploadData.file_id??uploadData.data?.file_id;
             if(!uploaded.ok||!fileId)throw new Error("بارگذاری بنر در روبیکا ناموفق بود");
-            const sentBanner=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption,chat_keypad_type:"None"})});
+            const sentBanner=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:String(message.chat.id),file_id:fileId,text:caption})});
             const bannerResult=await sentBanner.json() as any;
             if(!sentBanner.ok||bannerResult.status!=="OK")throw new Error(bannerResult.status_det||"ارسال بنر روبیکا ناموفق بود");
           }else{
@@ -5413,7 +5413,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
             if(!uploaded.ok||!fileId)throw new Error("بارگذاری تصویر در روبیکا ناموفق بود");
             const productButtonId=buttonIds["انتخاب: "+String(item.name).slice(0,48)];
             const photoInlineKeypad={resize_keyboard:true,on_time_keyboard:false,rows:[{buttons:[{id:productButtonId,type:"Simple",button_text:"مشاهده و سفارش"}]}]};
-            const sendPayload:any={chat_id:String(message.chat.id),file_id:fileId,text:caption,chat_keypad_type:"None"};if(item.type!=="service")sendPayload.inline_keypad=photoInlineKeypad;
+            const sendPayload:any={chat_id:String(message.chat.id),file_id:fileId,text:caption};if(item.type!=="service")sendPayload.inline_keypad=photoInlineKeypad;
             const sentFile=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendFile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendPayload)});
             const fileResult=await sentFile.json() as any;
             if(!sentFile.ok||fileResult.status!=="OK")throw new Error(fileResult.status_det||"ارسال تصویر در روبیکا ناموفق بود");
