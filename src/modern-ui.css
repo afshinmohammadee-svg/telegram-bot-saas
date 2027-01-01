@@ -698,3 +698,25 @@
 .hira-date-modal .hira-picker-actions{padding:10px 4px 2px}
 
 .portal .dot-cancelled{background:#d66}
+
+/* ===== Time picker fix: contained modal + scroll that actually moves =====
+   Afshin 2027-01-01: modal overflowed the page and wheel scrolling did
+   not adjust the time. Causes addressed here, in the last block of the
+   last portal stylesheet so nothing overrides it:
+   - backdrop also carries .portal (min-height:100dvh, display:flex in
+     styles.css); force a true fixed centered grid with border-box.
+   - modal itself was overflow-y:auto, a nested scroller competing with
+     the wheel for the same touch drag; modal now overflow:hidden and
+     sized to fit, only the wheels scroll.
+   - wheel rows were <button>s; now plain .hira-wheel-row divs.
+   - mandatory scroll-snap fought finger + re-render; proximity snap,
+     JS settle timer aligns the chosen row after scrolling stops.
+   - touch-action:pan-y + overscroll-behavior:contain so the drag goes
+     to the wheel, not the page behind the body scroll-lock. */
+.hira-picker-backdrop{position:fixed!important;inset:0!important;width:100%!important;height:100dvh!important;min-height:0!important;margin:0!important;padding:12px!important;box-sizing:border-box!important;display:grid!important;place-items:center!important;overflow:hidden!important;z-index:12000!important;background:rgba(18,18,28,.5)!important;direction:rtl}
+.hira-time-modal{width:min(92vw,340px)!important;max-width:calc(100vw - 24px)!important;max-height:calc(100dvh - 24px)!important;box-sizing:border-box!important;overflow:hidden!important;margin:0!important;padding:0!important}
+.hira-wheel-columns{display:flex!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important;overflow:hidden}
+.hira-wheel-column{flex:1 1 0!important;min-width:0!important}
+.hira-wheel{width:100%!important;max-width:120px;height:220px;overflow-y:auto!important;overflow-x:hidden!important;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scroll-snap-type:y proximity;scrollbar-width:none}
+.hira-wheel-row{display:grid;place-items:center;width:100%;height:44px;box-sizing:border-box;font-size:16px;font-weight:500;color:#b9b9c2;scroll-snap-align:center;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.hira-wheel-row.is-selected{color:var(--ds-text,#222);font-size:17px;font-weight:800}
