@@ -894,3 +894,24 @@ test("Idea v2 calendar agenda + wheel picker layout", () => {
   assert.ok(css.includes(".hira-picker-ok{border:0!important;background:transparent!important"), "text OK footer");
   assert.ok(!css.includes("portal-mobile-bottom-nav"), "bottom nav untouched");
 });
+
+test("Time picker scroll fix: div rows, pan-y, contained modal, no native inputs anywhere", () => {
+  const time = readFileSync(new URL("../src/components/TimePicker.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/modern-ui.css", import.meta.url), "utf8");
+  // Rows are plain divs, not buttons that hijack touch-drag on mobile.
+  assert.ok(time.includes("hira-wheel-row") && !time.includes("allowRepeat"), "wheel rows are divs");
+  assert.ok(time.includes("useLayoutEffect") && time.includes("requestAnimationFrame"), "wheel positioned before paint");
+  assert.ok(time.includes("settleRef"), "scroll settle snap");
+  // Final CSS block: contained modal, only wheels scroll, touch pan-y.
+  assert.ok(css.includes(".hira-time-modal{width:min(92vw,340px)!important"), "modal contained in viewport");
+  assert.ok(css.includes("touch-action:pan-y") && css.includes("overscroll-behavior:contain"), "wheel owns the drag");
+  assert.ok(css.includes("scroll-snap-type:y proximity"), "proximity snap, no mandatory fight");
+  assert.ok(css.includes(".hira-wheel-row{display:grid"), "wheel row styles");
+  // No native time/datetime inputs remain in panel or storefront.
+  for (const name of ["App","BusinessToolsPanel","CRMPanel","CRMReminderSettingsPanel","PublicStorefrontPage"]) {
+    const src = readFileSync(new URL("../src/"+name+".tsx", import.meta.url), "utf8");
+    assert.ok(!src.includes('type="time"') && !src.includes('type="datetime-local"') && !src.includes('type="date"'), name+" no native date/time input");
+  }
+  const storefront = readFileSync(new URL("../src/PublicStorefrontPage.tsx", import.meta.url), "utf8");
+  assert.ok(storefront.includes("<TimePicker"), "storefront uses wheel TimePicker");
+});
