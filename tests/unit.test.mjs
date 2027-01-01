@@ -722,7 +722,13 @@ test("Rubika main menu has no phone button; duplicate endpoint shapes process on
   // compared before edit, written deferred after a successful send.
   // Isolate memory alone re-edited the same sig on cold isolates
   // (logs 18:56: same sig edit twice, no omit).
-  assert.ok(central.includes("centralKeypadScope.enterWith({senderId:update.senderId,knownSig:result.rows[0]?.metadata?.rubikaKeypadSig||null})"), "central sig seeded from loaded session");
+  // Workers AsyncLocalStorage has no enterWith (throws at runtime, broke
+  // every /start): scope is opened with run() in handlePublicBotMessage
+  // and seeding mutates the installed store.
+  assert.ok(!central.includes(".enterWith("), "no enterWith anywhere (unimplemented in Workers)");
+  assert.ok(central.includes("centralKeypadScope.run({senderId:update.senderId,knownSig:null}"), "central keypad scope opened with run()");
+  assert.ok(central.includes("seedCentralKeypadScope(update.senderId,result.rows[0]?.metadata?.rubikaKeypadSig||null)"), "central sig seeded from loaded session");
+  assert.ok(central.includes("seedCentralKeypadScope(update.senderId,session.rows[0]?.metadata?.rubikaKeypadSig||null)"), "central sig seeded from slug-lookup session");
   assert.ok(central.includes("centralKeypadScope.getStore()?.knownSig ?? rubikaKnownKeypad"), "central compares persisted sig before edit");
   assert.ok(central.includes("'{rubikaKeypadSig}'"), "central sig persisted deferred");
   assert.ok(central.includes("keypadSigPersisted:true"), "central numeric sig piggybacks numeric write");
