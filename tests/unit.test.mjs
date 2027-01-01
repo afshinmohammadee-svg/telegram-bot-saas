@@ -813,7 +813,7 @@ test("Declutter nav search, global button lock, themed pickers, compact calendar
 
   // Professional calendar/time components, no native time inputs.
   const picker = readFileSync(new URL("../src/components/JalaliDatePicker.tsx", import.meta.url), "utf8");
-  for (const cls of ["hira-jalali-head","hira-jalali-quick","hira-jalali-days","hira-jalali-footer","is-selected","is-today"]) {
+  for (const cls of ["hira-date-head","hira-date-preview","hira-date-actions","DateWheel","is-selected"]) {
     assert.ok(picker.includes(cls), cls);
   }
   const time = readFileSync(new URL("../src/components/TimePicker.tsx", import.meta.url), "utf8");
@@ -914,4 +914,28 @@ test("Time picker scroll fix: div rows, pan-y, contained modal, no native inputs
   }
   const storefront = readFileSync(new URL("../src/PublicStorefrontPage.tsx", import.meta.url), "utf8");
   assert.ok(storefront.includes("<TimePicker"), "storefront uses wheel TimePicker");
+});
+
+test("Jalali date picker wheel modal: single card, header, preview, day/month/year, Cancel/OK", () => {
+  const picker = readFileSync(new URL("../src/components/JalaliDatePicker.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/modern-ui.css", import.meta.url), "utf8");
+  // Wheel modal structure like the idea reference, draft until OK.
+  assert.ok(picker.includes("hira-date-modal") && picker.includes("انتخاب تاریخ"), "colored header modal");
+  assert.ok(picker.includes("hira-date-preview") && picker.includes("draftIso"), "live preview of draft");
+  for (const label of ["روز","ماه","سال"]) assert.ok(picker.includes('label="'+label+'"'), label+" wheel column");
+  assert.ok(picker.includes("MONTHS") && picker.includes("فروردین") && picker.includes("اسفند"), "Persian month wheel");
+  assert.ok(picker.includes("انصراف") && picker.includes("تأیید"), "Cancel/OK footer");
+  assert.ok(picker.includes("onChange(draftIso)"), "applies only on OK");
+  assert.ok(!picker.includes("hira-jalali-picker ") && !picker.includes("hira-jalali-quick"), "no nested calendar card");
+  // Jalali conversion + month-end clamp (31 -> 30/29, leap Esfand).
+  assert.ok(picker.includes("jalaliToIso") && picker.includes("daysInJalaliMonth"), "jalali conversion");
+  assert.ok(picker.includes("next.day=max"), "day clamped on month/year change");
+  assert.ok(picker.includes("beforeMin"), "minDate disables OK");
+  // Single contained card: no outer padding, footer inside, wheels pan-y.
+  assert.ok(css.includes(".hira-date-modal{width:min(92vw,380px)!important"), "date modal contained");
+  assert.ok(css.includes("overflow:hidden!important;margin:0!important;padding:0!important"), "single card, no double frame");
+  assert.ok(css.includes(".hira-date-head{border-radius:10px 10px 0 0;background:var(--portal-accent"), "colored header like idea");
+  assert.ok(css.includes(".hira-date-modal .hira-date-actions{") && css.includes("border-top:1px solid"), "footer inside card");
+  assert.ok(css.includes(".hira-date-modal .hira-wheel{") && css.includes("touch-action:pan-y"), "date wheels own the drag");
+  assert.ok(!css.includes("portal-mobile-bottom-nav"), "bottom nav untouched");
 });
