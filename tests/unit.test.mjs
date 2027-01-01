@@ -670,7 +670,9 @@ test("Rubika keypad stable, compact, single message", async () => {
   const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
   const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
   for (const src of [central, index]) {
-    assert.ok(!src.includes('chat_keypad_type:"New"') && !src.includes('chat_keypad_type = "New"'), "never unconditional New keypad");
+    // "New" only as editChatKeypad fallback, never the primary path.
+    assert.ok(src.includes("editChatKeypad"), "editChatKeypad primary");
+    assert.ok(!src.includes('chat_keypad_type = "New"'), "never unconditional New keypad");
     assert.ok(src.includes("compactKeypadRows"), "compact rows");
     assert.ok(src.includes("rubikaKeypadDecision"), "keypad change detection");
   }
@@ -977,9 +979,41 @@ test("Rubika step options on chat keypad (inline renders plain), deferred non-cr
   // No DB keypad query on warm sends; persistence/notifications deferred.
   assert.ok(central.includes("known === null && pool"), "central cold-only keypad DB read");
   assert.ok(central.includes("deferBotWork(pool.query(\"WITH upserted"), "central deferred sig write");
-  assert.ok(index.includes("setDeferredWork((promise) => _ctx.waitUntil(promise))"), "waitUntil registered");
+  assert.ok(index.includes("runWithDeferredWork"), "waitUntil registered per request");
   assert.ok(index.includes("fallbackLabel"), "rubika inline text fallback");
   // getChat parallel with dedupe, session state merged into upsert.
   assert.ok(central.includes("nameLookup"), "getChat parallel");
   assert.ok(central.includes("RETURNING metadata,verified_phone"), "session state merged");
+});
+
+test("Rubika editChatKeypad first, New fallback; pool ends after deferred; license claim unambiguous", async () => {
+  const { sendRubikaKeypadMessage, rubikaEditChatKeypadPayload } = await import("../worker/bot-booking.ts");
+  const payload = rubikaEditChatKeypadPayload("c1", [[{ text: "بله" }]]);
+  assert.equal(payload.chat_id, "c1");
+  assert.equal(payload.chat_keypad.rows[0].buttons[0].button_text, "بله");
+  const order = [];
+  const ok = await sendRubikaKeypadMessage({ keypadChanged: true,
+    editKeypad: async () => { order.push("edit"); },
+    sendPlain: async () => { order.push("plain"); return 1; },
+    sendWithNewKeypad: async () => { order.push("new"); return 2; } });
+  assert.equal(ok.keypadVia, "edit"); assert.deepEqual(order, ["edit", "plain"]);
+  const fb = await sendRubikaKeypadMessage({ keypadChanged: true,
+    editKeypad: async () => { throw new Error("no"); },
+    sendPlain: async () => 1, sendWithNewKeypad: async () => 2 });
+  assert.equal(fb.keypadVia, "new-fallback"); assert.equal(fb.result, 2);
+  const omit = await sendRubikaKeypadMessage({ keypadChanged: false,
+    editKeypad: async () => { throw new Error("must not edit"); },
+    sendPlain: async () => 3, sendWithNewKeypad: async () => 4 });
+  assert.equal(omit.keypadVia, "omit");
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  assert.ok(central.includes('"editChatKeypad"'), "central editChatKeypad");
+  assert.ok(index.includes("/editChatKeypad"), "dedicated editChatKeypad");
+  assert.ok(!central.includes("payload.chat_keypad_type = decision"), "central no New in sendMessage");
+  // Pool must outlive deferred work; deferred scope is per-request.
+  assert.ok(index.includes("Promise.allSettled(batch)"), "pool ends after deferred settles");
+  assert.ok(central.includes("AsyncLocalStorage"), "deferred scope per request");
+  const mig = readFileSync(new URL("../db/migrations/0063_license_reminder_ambiguous_column.sql", import.meta.url), "utf8");
+  assert.ok(mig.includes("#variable_conflict use_column"), "license claim unambiguous");
+  assert.ok(mig.includes("app_claim_due_license_reminders"), "license claim recreated");
 });
