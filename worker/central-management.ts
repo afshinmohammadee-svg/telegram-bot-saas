@@ -465,7 +465,7 @@ async function handlePublicBotMessageInner(
   setContext?.({publicSlug:slug});
   // One logical query for workspace + session upsert (was two = 8 DB
   // statements with BEGIN/set_config/COMMIT wrapping each).
-  const result=await pool.query(`WITH ws AS (
+  const runSessionQuery=()=>pool.query(`WITH ws AS (
       SELECT w.id,w.name,w.slug,b.config,b.template_key
       FROM public.workspaces w JOIN public.bots b ON b.workspace_id=w.id
       WHERE w.slug=$1 AND w.status='active' ORDER BY b.updated_at DESC LIMIT 1
@@ -479,6 +479,7 @@ async function handlePublicBotMessageInner(
     )
     SELECT ws.id,ws.name,ws.slug,ws.config,ws.template_key,sess.metadata,sess.verified_phone FROM ws CROSS JOIN sess`,
     [slug,platform,update.senderId,update.chatId,update.displayName,update.username]);
+  const result=await runSessionQuery().catch(async(error)=>{console.warn("Public session query retry",JSON.stringify({platform,cause:error instanceof Error?error.message:String(error),code:String((error as any)?.code||"")}));return runSessionQuery();});
   if(!result.rowCount){
     await sendMessage(pool,platform,token,update.chatId,"این صفحه کسب‌وکار در دسترس نیست یا هنوز فعال نشده است.");
     return true;
@@ -854,9 +855,9 @@ async function handlePublicBotMessage(
     return await handlePublicBotMessageInner(pool,platform,token,update,env,slugHint,setContext);
   } catch (error) {
     // Never go silent mid-booking: log, reset the flow, answer with main menu.
-    console.error("Public bot message handling failed", error);
+    console.error("Public bot message handling failed",JSON.stringify({platform,cause:error instanceof Error?error.message:String(error),code:String((error as any)?.code||""),stack:error instanceof Error?String(error.stack||"").slice(0,500):""}));
     await savePublicBookingFlow(pool,platform,update.senderId,null);
-    await sendMessage(pool,platform,token,update.chatId,"متأسفانه در ثبت درخواست خطایی پیش آمد. لطفاً دوباره «📅 رزرو وقت» را بزن یا از منوی اصلی ادامه بده.",publicBotKeyboard());
+    await sendMessage(pool,platform,token,update.chatId,"متأسفانه در ثبت درخواست خطایی پیش آمد. لطفاً دوباره «📅 رزرو وقت» را بزن یا از منوی اصلی ادامه بده.",publicBotKeyboard()).catch(()=>undefined);
     return true;
   }
 }
