@@ -1,11 +1,17 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaButtonId, rubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaInlineOptions, rubikaButtonId, rubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
 
 const platforms: Platform[] = ["telegram", "bale", "rubika"];
+// Non-critical work (keypad-signature persistence, manager notifications,
+// last-seen stamps) runs after the reply via the fetch ctx.waitUntil the
+// entrypoint registers here, instead of delaying the user's next step.
+let deferWork: (promise: Promise<unknown>) => void = (promise) => { void promise.catch(() => undefined); };
+export function setDeferredWork(fn: (promise: Promise<unknown>) => void) { deferWork = fn; }
+export function deferBotWork(promise: Promise<unknown>) { deferWork(promise.catch(() => undefined)); }
 const keyboard = [
   [{ text: "📦 سفارش‌های جدید" }, { text: "📅 نوبت‌های در انتظار" }],
   [{ text: "📊 گزارش امروز" }, { text: "ℹ️ راهنما" }],
@@ -268,33 +274,61 @@ function normalizeUpdate(platform: Platform, body: Record<string, any>) {
   return { senderId, chatId, attachment, text: contact ? "__platform_contact_shared__" : text, updateKey, isPrivate, username, displayName, contact };
 }
 async function sendMessage(pool: Pool|null, platform: Platform, token: string, chatId: string, text: string, customKeyboard: {text:string;request_contact?:boolean}[][] = keyboard, requestContact = false, inlineLink?: {label:string;url:string}, keepKeypad = false) {
+  const sendStartedAt = Date.now();
   const payload: Record<string, unknown> = { chat_id: chatId, text };
   let signature = "";
+  let appliedSignature = "";
   if (platform === "rubika") {
-    // One stable keypad: "New" only when it actually changed, else omit
-    // chat_keypad_type entirely ("None" makes the client hide+restore the
-    // menu = flicker). Link button rides the SAME message
-    // as inline_keypad instead of a second bare send that resets the keypad.
+    // Remaining flicker root cause: every booking/management STEP changed
+    // the chat keypad, and Rubika rebuilds (hide/show) it on each "New" —
+    // omitting chat_keypad_type only fixed unchanged menus. Step options
+    // now ride inline_keypad (tap returns aux_data.button_id + button text,
+    // which normalizeUpdate already reads as the message text), so the chat
+    // keypad stays the stable root menu and never rebuilds mid-flow. Only
+    // root menus and the phone step (AskMyPhoneNumber must be chat_keypad)
+    // touch chat_keypad_type.
     signature = rubikaKeypadSignature(customKeyboard);
-    // Persisted signature (management_channel_updates as KV): the in-isolate
-    // map alone sent "New" again on every cold/different Cloudflare isolate,
-    // rebuilding the keypad per reply — the menu flicker. Notifications
-    // (keepKeypad) never touch the customer's/manager's current keypad.
-    let decision: "New"|null = keepKeypad ? null : rubikaKeypadDecision("central", chatId, signature);
-    if (!keepKeypad && pool) {
+    const labels = customKeyboard.flatMap(row => row.map(b => b.text));
+    const isRootMenu = (labels.includes("📅 رزرو وقت") && labels.includes("🛍️ محصولات و خدمات"))
+      || (labels.includes("🏢 فضاهای کاری") && labels.includes("ℹ️ راهنما") && !labels.some(l => /^(تایید|تأیید|لغو) نوبت /.test(l)))
+      || signature === rubikaKeypadSignature(keyboard);
+    const inlineOptions = !keepKeypad && !requestContact && !isRootMenu;
+    let known = rubikaKnownKeypad("central", chatId);
+    if (!keepKeypad && known === null && pool) {
+      // Cold isolate only: one DB read to learn the chat's current keypad.
+      // Warm sends decide from memory — the previous version queried the DB
+      // before EVERY Rubika send, which is part of the slower reaction.
       try {
-        // Compare against the chat's CURRENT keypad (latest committed
-        // signature), not "seen in the last 6 hours": rapid back-and-forth
-        // between menus must re-send "New" when returning to an earlier
-        // menu, and an unchanged menu must stay omitted past 6 hours too.
         const current = await pool.query("SELECT update_key FROM public.management_channel_updates WHERE platform='rubika' AND update_key LIKE $1 ORDER BY received_at DESC LIMIT 1", ["rubika-keypad:"+chatId+":%"]);
-        if (current.rowCount) decision = current.rows[0].update_key === "rubika-keypad:"+chatId+":"+sha256(signature).slice(0,24) ? null : "New";
-      } catch { /* KV unavailable: in-isolate decision stands */ }
+        // Signature itself is not stored (only its hash); a hash match with
+        // the target means unchanged, anything else means "some other menu".
+        if (current.rowCount) known = current.rows[0].update_key === "rubika-keypad:"+chatId+":"+sha256(signature).slice(0,24) ? signature : "other:"+String(current.rows[0].update_key);
+      } catch { /* KV unavailable: memory decision stands */ }
     }
-    console.log("Rubika keypad decision", JSON.stringify({scope:"central", decision: decision ?? "omit", keepKeypad, sig: sha256(signature).slice(0,12)}));
-    if (decision) payload.chat_keypad_type = decision;
-    if (decision === "New") payload.chat_keypad = rubikaChatKeypad(customKeyboard);
-    if (inlineLink) payload.inline_keypad = rubikaInlineKeypad([[{ id: "deposit_link", type: "Link", button_text: inlineLink.label, button_link: inlineLink.url }]]);
+    let decision: "New"|null = null;
+    let chatKeyboard = customKeyboard;
+    if (keepKeypad) {
+      // Notification: never touch the current keypad.
+    } else if (inlineOptions) {
+      payload.inline_keypad = rubikaInlineOptions(customKeyboard);
+      if (known && known.includes("phone:")) {
+        // Leaving the phone step: restore the stable root chat keypad once,
+        // in the same message as the inline options.
+        chatKeyboard = publicBotKeyboard();
+        appliedSignature = rubikaKeypadSignature(chatKeyboard);
+        decision = "New";
+      }
+    } else if (known !== signature) {
+      decision = "New";
+      appliedSignature = signature;
+    }
+    console.log("Rubika keypad decision", JSON.stringify({scope:"central", decision: decision ?? "omit", inlineOptions, keepKeypad, sig: sha256(signature).slice(0,12), prepMs: Date.now()-sendStartedAt}));
+    if (decision) { payload.chat_keypad_type = decision; payload.chat_keypad = rubikaChatKeypad(chatKeyboard); }
+    if (inlineLink) {
+      const linkRow = [{ id: "deposit_link", type: "Link", button_text: inlineLink.label, button_link: inlineLink.url }];
+      const existing = (payload.inline_keypad as any)?.rows || [];
+      payload.inline_keypad = { rows: [...existing, { buttons: linkRow }], resize_keyboard: true, on_time_keyboard: false };
+    }
   } else {
     payload.reply_markup = inlineLink
       ? { inline_keyboard: [[{ text: inlineLink.label, url: inlineLink.url }]] }
@@ -302,12 +336,13 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
   }
   try {
     await callBot(platform, token, "sendMessage", payload);
-    if (platform === "rubika" && !keepKeypad) {
-      rubikaKeypadCommitted("central", chatId, signature);
+    if (platform === "rubika" && appliedSignature) {
+      rubikaKeypadCommitted("central", chatId, appliedSignature);
       if (pool) {
-        const key = "rubika-keypad:"+chatId+":"+sha256(signature).slice(0,24);
-        await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES('rubika',$1) ON CONFLICT (platform,update_key) DO UPDATE SET received_at=now()", [key]).catch(() => undefined);
-        await pool.query("DELETE FROM public.management_channel_updates WHERE platform='rubika' AND update_key LIKE $1 AND update_key<>$2", ["rubika-keypad:"+chatId+":%", key]).catch(() => undefined);
+        const key = "rubika-keypad:"+chatId+":"+sha256(appliedSignature).slice(0,24);
+        // Deferred + one round-trip: previously two awaited writes after
+        // every send delayed the webhook response (slower next reaction).
+        deferBotWork(pool.query("WITH upserted AS (INSERT INTO public.management_channel_updates(platform,update_key) VALUES('rubika',$1) ON CONFLICT (platform,update_key) DO UPDATE SET received_at=now() RETURNING update_key) DELETE FROM public.management_channel_updates WHERE platform='rubika' AND update_key LIKE $2 AND update_key<>$1", [key, "rubika-keypad:"+chatId+":%"]));
       }
     }
   } catch (error) {
@@ -410,11 +445,12 @@ async function handlePublicBotMessageInner(
     return true;
   }
   const workspace=result.rows[0],workspaceId=String(workspace.id),workspaceSlug=String(workspace.slug);
-  await pool.query(`INSERT INTO public.public_bot_sessions(platform,external_user_id,external_chat_id,workspace_id,workspace_slug,display_name,username,last_seen_at,bot_mode)
+  const sessionRow=await pool.query(`INSERT INTO public.public_bot_sessions(platform,external_user_id,external_chat_id,workspace_id,workspace_slug,display_name,username,last_seen_at,bot_mode)
     VALUES($1,$2,$3,$4,$5,$6,$7,now(),'public')
     ON CONFLICT(platform,external_user_id) DO UPDATE SET external_chat_id=EXCLUDED.external_chat_id,
       workspace_id=EXCLUDED.workspace_id,workspace_slug=EXCLUDED.workspace_slug,display_name=EXCLUDED.display_name,
-      username=EXCLUDED.username,bot_mode='public',last_seen_at=now()`,
+      username=EXCLUDED.username,bot_mode='public',last_seen_at=now()
+    RETURNING metadata,verified_phone`,
     [platform,update.senderId,update.chatId,workspaceId,workspaceSlug,update.displayName,update.username]);
   const config=workspace.config&&typeof workspace.config==="object"?workspace.config:{};
   const data=config.businessData&&typeof config.businessData==="object"?config.businessData:{};
@@ -425,7 +461,7 @@ async function handlePublicBotMessageInner(
   const products=items.filter((item:any)=>item.type!=="service");
   const services=items.filter((item:any)=>item.type==="service");
   const hours=Array.isArray(data.hours)?data.hours.filter((item:any)=>item.enabled===true):[];
-  const state=await loadPublicSessionState(pool,platform,update.senderId);
+  const state={flow:sessionRow.rows[0]?.metadata?.bookingFlow||null,verifiedPhone:normalizeIranMobile(String(sessionRow.rows[0]?.verified_phone||""))};
   let flow=state.flow;const verifiedPhone=state.verifiedPhone;
   const normalizedText=normalizeBookingText(update.text);
   const bookingStart=/رزرو|نوبت|وقت ملاقات|وقت بگیر/.test(normalizedText)&&!/رزروهای من/.test(normalizedText);
@@ -615,12 +651,12 @@ async function handlePublicBotMessageInner(
           await client.query("COMMIT");
           const notifyManager=async()=>{try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+bookedId},{text:"لغو نوبت "+bookedId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}};
           if(dep.required&&["pending","rejected"].includes(String(definerResult.deposit_status||""))){
-            if(flow.depositReference){let submitted:any={ok:false};try{submitted=await submitDepositReceipt(pool,{scope:"central-early-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:bookedId,reference:String(flow.depositReference)});}catch(error){console.error("Early deposit receipt submit failed after booking commit",error);}if(submitted.ok){await savePublicBookingFlow(pool,platform,update.senderId,null);await sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n✅ کد پیگیری بیعانه هم ثبت شد: "+flow.depositReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه",["📋 رزروهای من","🏠 منوی اصلی"]);await notifyManager();return true;}}
-            await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:bookedId});await sendFlow("شماره موبایل دریافت شد ✅\n"+(definerResult.created?"درخواستت ثبت شد 🌷":"درخواستت قبلاً ثبت شده است 🌷")+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);await notifyManager();return true;
+            if(flow.depositReference){let submitted:any={ok:false};try{submitted=await submitDepositReceipt(pool,{scope:"central-early-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:bookedId,reference:String(flow.depositReference)});}catch(error){console.error("Early deposit receipt submit failed after booking commit",error);}if(submitted.ok){await savePublicBookingFlow(pool,platform,update.senderId,null);await sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n✅ کد پیگیری بیعانه هم ثبت شد: "+flow.depositReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه",["📋 رزروهای من","🏠 منوی اصلی"]);deferBotWork(notifyManager());return true;}}
+            await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId:bookedId});await sendFlow("شماره موبایل دریافت شد ✅\n"+(definerResult.created?"درخواستت ثبت شد 🌷":"درخواستت قبلاً ثبت شده است 🌷")+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);deferBotWork(notifyManager());return true;
           }
           await savePublicBookingFlow(pool,platform,update.senderId,null);
           await sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
-          await notifyManager();return true;
+          deferBotWork(notifyManager());return true;
         }
         // Definer unavailable/failed: legacy insert is still gated by the
         // public-bot RLS policy itself, so try it even when the guard
@@ -650,10 +686,10 @@ async function handlePublicBotMessageInner(
         }
         await client.query("COMMIT");
         const notifyManagerLegacy=async()=>{try{await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید از ربات\nمشتری: "+(flow.customerName||"مشتری")+"\nموبایل تأییدشده: "+phone+"\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId},{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);}catch(error){console.error("Management notification failed after booking commit",error);}};
-        if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId});await sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);await notifyManagerLegacy();return true;}
+        if(dep.required){await savePublicBookingFlow(pool,platform,update.senderId,{stage:"deposit_ref",reservationId});await sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,dep.amountMinor),["بعداً","🏠 منوی اصلی"],false,dep.gatewayLink);deferBotWork(notifyManagerLegacy());return true;}
         await savePublicBookingFlow(pool,platform,update.senderId,null);
         await sendFlow("شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",["📅 رزرو وقت","🏠 منوی اصلی"]);
-        await notifyManagerLegacy();return true;
+        deferBotWork(notifyManagerLegacy());return true;
       }catch(error){
         try{await client.query("ROLLBACK")}catch{}
         const info=logBookingInsertFailure("central-public-bot",error,{platform,workspaceId,serviceId:flow.serviceId});
@@ -667,7 +703,7 @@ async function handlePublicBotMessageInner(
       if(!update.attachment&&reference.length<4)return sendFlow("کد پیگیری پرداخت را بفرست، یا اسکرین‌شات رسید را همین‌جا ارسال کن، یا «بعداً» را بزن:",["بعداً"]);
       const submitted=await submitDepositReceipt(pool,{scope:"central-deposit-ref",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:flow.reservationId,reference,attachment:update.attachment||null});
       if(!submitted.ok)return sendFlow("رسید برای این نوبت قابل ثبت نبود؛ از «📋 رزروهای من» وضعیت را بررسی کن و کد پیگیری را دوباره بفرست.",["📋 رزروهای من","🏠 منوی اصلی"]);
-      if(!submitted.duplicate)await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات مرکزی)\nمشتری: "+(submitted.customerName||update.displayName||"مشتری")+"\nخدمت: "+(submitted.serviceName||"نوبت")+"\n"+(update.attachment?"اسکرین‌شات رسید ارسال شد.\n":"")+(reference?"کد پیگیری: "+reference+"\n":"")+"وضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");
+      if(!submitted.duplicate)deferBotWork(notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات مرکزی)\nمشتری: "+(submitted.customerName||update.displayName||"مشتری")+"\nخدمت: "+(submitted.serviceName||"نوبت")+"\n"+(update.attachment?"اسکرین‌شات رسید ارسال شد.\n":"")+(reference?"کد پیگیری: "+reference+"\n":"")+"وضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن."));
       await savePublicBookingFlow(pool,platform,update.senderId,null);
       return sendFlow("✅ کد پیگیری بیعانه ثبت شد"+(reference?"\nکد پیگیری: "+reference:"")+"\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم. وضعیت را از «📋 رزروهای من» ببین.",["📋 رزروهای من","🏠 منوی اصلی"]);
     }
@@ -680,7 +716,7 @@ async function handlePublicBotMessageInner(
     if(pendingDeposit.rowCount){
       const submitted=await submitDepositReceipt(pool,{scope:"central-flowless-code",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:String(pendingDeposit.rows[0].id),reference:flowlessReference});
       if(submitted.ok){
-        if(!submitted.duplicate)await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات مرکزی)\nمشتری: "+(submitted.customerName||update.displayName||"مشتری")+"\nخدمت: "+(submitted.serviceName||"نوبت")+"\nکد پیگیری: "+flowlessReference+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");
+        if(!submitted.duplicate)deferBotWork(notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات مرکزی)\nمشتری: "+(submitted.customerName||update.displayName||"مشتری")+"\nخدمت: "+(submitted.serviceName||"نوبت")+"\nکد پیگیری: "+flowlessReference+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن."));
         await sendMessage(pool,platform,token,update.chatId,"✅ کد پیگیری بیعانه ثبت شد\nکد پیگیری: "+flowlessReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷",publicBotKeyboard(false,verifiedPhone));return true;
       }
       await sendMessage(pool,platform,token,update.chatId,"ثبت کد پیگیری انجام نشد؛ از «📋 رزروهای من» وضعیت را بررسی کن و دوباره بفرست.",publicBotKeyboard(false,verifiedPhone));return true;
@@ -693,7 +729,7 @@ async function handlePublicBotMessageInner(
       if(pending){
         const submitted=await submitDepositReceipt(pool,{scope:"central-receipt-photo",workspaceId,channel:platform,externalCustomerId:update.senderId,reservationId:String(pending.id),reference:update.attachment.caption.slice(0,120),attachment:update.attachment});
         if(submitted.ok){
-          if(!submitted.duplicate)await notifyManagementWorkspace(pool,env,workspaceId,"💳 اسکرین‌شات رسید بیعانه جدید (ربات مرکزی)\nمشتری: "+(submitted.customerName||"مشتری")+"\nخدمت: "+pending.service_name+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");
+          if(!submitted.duplicate)deferBotWork(notifyManagementWorkspace(pool,env,workspaceId,"💳 اسکرین‌شات رسید بیعانه جدید (ربات مرکزی)\nمشتری: "+(submitted.customerName||"مشتری")+"\nخدمت: "+pending.service_name+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن."));
           await sendMessage(pool,platform,token,update.chatId,"✅ اسکرین‌شات رسید بیعانه ثبت شد\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷",publicBotKeyboard(false,verifiedPhone));return true;
         }
       }
@@ -1419,13 +1455,14 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   try { body = await request.json() as Record<string, any>; } catch { return json({ error: "Invalid update" }, 400); }
   const update = normalizeUpdate(platform, body);
   if (!update.senderId || !update.chatId || !update.isPrivate) return json({ ok: true });
-  if (platform === "rubika") {
-    if (!update.displayName) {
-      const cached = rubikaNameCache.get(update.chatId);
-      if (cached && cached.expires > Date.now()) { update.displayName = cached.displayName; if (!update.username) update.username = cached.username; }
-      else try { const info = rubikaChatDisplayName(await callBot(platform, token, "getChat", { chat_id: update.chatId })); if (info.displayName) update.displayName = info.displayName; if (!update.username && info.username) update.username = info.username; rubikaNameCache.set(update.chatId, { displayName: update.displayName, username: update.username, expires: Date.now() + 3600_000 }); }
-      catch (error) { console.error("Rubika getChat failed (central)", error instanceof Error ? error.message : String(error)); }
-    }
+  // getChat (name lookup) runs in parallel with the dedupe claim instead of
+  // serially before it; the name is only needed once handling starts.
+  let nameLookup: Promise<void>|null = null;
+  if (platform === "rubika" && !update.displayName) {
+    const cached = rubikaNameCache.get(update.chatId);
+    if (cached && cached.expires > Date.now()) { update.displayName = cached.displayName; if (!update.username) update.username = cached.username; }
+    else nameLookup = (async () => { try { const info = rubikaChatDisplayName(await callBot(platform, token, "getChat", { chat_id: update.chatId })); if (info.displayName) update.displayName = info.displayName; if (!update.username && info.username) update.username = info.username; rubikaNameCache.set(update.chatId, { displayName: update.displayName, username: update.username, expires: Date.now() + 3600_000 }); }
+      catch (error) { console.error("Rubika getChat failed (central)", error instanceof Error ? error.message : String(error)); } })();
   }
   setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
   // Rubika button/contact keys carry no event second (the two endpoint
@@ -1433,6 +1470,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   // genuine repeat tap processes again. Other keys stay claim-once.
   const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT (platform,update_key) DO UPDATE SET received_at=now() WHERE (management_channel_updates.update_key LIKE 'rubika:btn:%' OR management_channel_updates.update_key LIKE 'rubika:contact:%') AND management_channel_updates.received_at<now()-interval '4 seconds' RETURNING update_key", [platform, update.updateKey]);
   if (!dedupe.rowCount) return json({ ok: true, duplicate: true });
+  if (nameLookup) await nameLookup;
   if (platform === "rubika" && stored.rows[0].webhook_url && new Date(stored.rows[0].updated_at).getTime() < Date.parse("2026-12-31T16:45:00Z")) {
     // One-time self-heal, atomically claimed: exactly one request registers
     // ReceiveUpdate+ReceiveInlineMessage; concurrent/duplicate deliveries
@@ -1551,7 +1589,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
         setRequestContext?.({publicSlug:String(modeSession.rows[0].workspace_slug)});
         await pool.query("UPDATE public.public_bot_sessions SET bot_mode='management',last_seen_at=now() WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId]);
       }
-      await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
+      deferBotWork(pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]));
       const activeWorkspace=await workspaceForUser(pool,userId,platform,update.senderId);
       if(!activeWorkspace){
         await sendMessage(pool,platform,token,update.chatId,"حالت مدیریت فعال شد. برای شروع، دستور «ساخت فضای کاری نام کسب‌وکار» را بفرست.");
@@ -1563,7 +1601,7 @@ export async function managementWebhook(request: Request, platform: Platform, pa
       }
       return json({ok:true,managementMode:true});
     }
-    await pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]);
+    deferBotWork(pool.query("UPDATE public.management_channel_accounts SET last_seen_at=now() WHERE platform=$1 AND external_user_id=$2", [platform, update.senderId]));
     const normalized=normalizeText(update.text);
     const createMatch=normalized.match(/^(?:ساخت|ایجاد) فضای کاری\s+(.+)$/);
     if(createMatch){

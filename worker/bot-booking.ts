@@ -467,6 +467,12 @@ export function rubikaKeypadDecision(scope:string,chatId:string,signature:string
   const known=persistedSignature??rubikaKeypadSent.get(scope+":"+chatId);
   return known===signature?null:"New";
 }
+export function rubikaKnownKeypad(scope:string,chatId:string):string|null{
+  return rubikaKeypadSent.get(scope+":"+chatId)??null;
+}
+export function rubikaInlineOptions(rows:KeypadButtonLike[][]){
+  return rubikaInlineKeypad(rows.map(row=>row.map(item=>({id:rubikaButtonId(item.text),type:"Simple",button_text:item.text}))));
+}
 export function rubikaKeypadCommitted(scope:string,chatId:string,signature:string){
   if(rubikaKeypadSent.size>2000)rubikaKeypadSent.clear();
   rubikaKeypadSent.set(scope+":"+chatId,signature);

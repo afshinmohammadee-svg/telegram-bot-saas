@@ -7,9 +7,9 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaInlineKeypad as makeRubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaInlineKeypad as makeRubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
 import { generateEmailCode, hashEmailCode, isValidEmailCodeFormat, sendEmailCode, resolveEmailProvider } from "./email-otp";
-import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
+import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, setDeferredWork, deferBotWork, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
 interface Env {
   // Direct Neon connection string (Worker secret, pooled endpoint).
@@ -4156,7 +4156,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
   }
   if(attachment&&!flow){
     const pending=await pool.query("SELECT id,service_name FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 AND deposit_status IN ('pending','rejected') ORDER BY starts_at DESC LIMIT 1",[workspaceId,channel,externalCustomerId]);
-    if(pending.rowCount){const submitted=await submitDepositReceipt(pool,{scope:"dedicated-receipt-photo",workspaceId,channel,externalCustomerId,conversationId,reservationId:String(pending.rows[0].id),reference:attachment.caption.slice(0,120),attachment});if(submitted.ok){if(!submitted.duplicate)await notifyManagementWorkspace(pool,env,workspaceId,"💳 اسکرین‌شات رسید بیعانه جدید (ربات اختصاصی)\nمشتری: "+(submitted.customerName||customerName)+"\nخدمت: "+pending.rows[0].service_name+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");return {answer:"✅ اسکرین‌شات رسید بیعانه ثبت شد\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}}
+    if(pending.rowCount){const submitted=await submitDepositReceipt(pool,{scope:"dedicated-receipt-photo",workspaceId,channel,externalCustomerId,conversationId,reservationId:String(pending.rows[0].id),reference:attachment.caption.slice(0,120),attachment});if(submitted.ok){if(!submitted.duplicate)deferBotWork(notifyManagementWorkspace(pool,env,workspaceId,"💳 اسکرین‌شات رسید بیعانه جدید (ربات اختصاصی)\nمشتری: "+(submitted.customerName||customerName)+"\nخدمت: "+pending.rows[0].service_name+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن."));return {answer:"✅ اسکرین‌شات رسید بیعانه ثبت شد\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}}
     return {answer:"نوبتِ در انتظار بیعانه‌ای برای الصاق این عکس پیدا نشد. «رزروهای من» را بزن تا وضعیت نوبت‌ها را ببینی.",options:["رزروهای من","🏠 منوی اصلی"]};
   }
   // Flow-less tracking code sent as a plain message after «بعداً»/my-bookings.
@@ -4166,7 +4166,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       const pending=await pool.query("SELECT id,service_name FROM public.business_reservations WHERE workspace_id=$1 AND channel=$2 AND external_customer_id=$3 AND deposit_status IN ('pending','rejected') ORDER BY starts_at DESC LIMIT 1",[workspaceId,channel,externalCustomerId]);
       if(pending.rowCount){
         const submitted=await submitDepositReceipt(pool,{scope:"dedicated-flowless-code",workspaceId,channel,externalCustomerId,conversationId,reservationId:String(pending.rows[0].id),reference:flowlessReference});
-        if(submitted.ok){if(!submitted.duplicate)await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات اختصاصی)\nمشتری: "+(submitted.customerName||customerName)+"\nخدمت: "+(submitted.serviceName||pending.rows[0].service_name)+"\nکد پیگیری: "+flowlessReference+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");return {answer:"✅ کد پیگیری بیعانه ثبت شد\nکد پیگیری: "+flowlessReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
+        if(submitted.ok){if(!submitted.duplicate)deferBotWork(notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات اختصاصی)\nمشتری: "+(submitted.customerName||customerName)+"\nخدمت: "+(submitted.serviceName||pending.rows[0].service_name)+"\nکد پیگیری: "+flowlessReference+"\nوضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن."));return {answer:"✅ کد پیگیری بیعانه ثبت شد\nکد پیگیری: "+flowlessReference+"\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷",options:["رزروهای من","🏠 منوی اصلی"]};}
         return {answer:"ثبت کد پیگیری انجام نشد؛ از «رزروهای من» وضعیت را بررسی کن و دوباره بفرست.",options:["رزروهای من","🏠 منوی اصلی"]};
       }
     }
@@ -4267,7 +4267,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
     if(!attachment&&reference.length<4)return {answer:"کد پیگیری پرداخت را بفرست، یا اسکرین‌شات رسید را همین‌جا ارسال کن، یا «بعداً» را بزن:",options:["بعداً"]};
     const submitted=await submitDepositReceipt(pool,{scope:"dedicated-deposit-ref",workspaceId,channel,externalCustomerId,conversationId,reservationId:flow.reservationId,reference,attachment:attachment||null});
     if(!submitted.ok)return {answer:"رسید برای این نوبت قابل ثبت نبود؛ از «رزروهای من» وضعیت را بررسی کن و کد پیگیری را دوباره بفرست.",options:["رزروهای من","🏠 منوی اصلی"]};
-    if(!submitted.duplicate)await notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات اختصاصی)\nمشتری: "+(submitted.customerName||customerName)+"\nخدمت: "+(submitted.serviceName||"نوبت")+"\n"+(attachment?"اسکرین‌شات رسید ارسال شد.\n":"")+(reference?"کد پیگیری: "+reference+"\n":"")+"وضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن.");
+    if(!submitted.duplicate)deferBotWork(notifyManagementWorkspace(pool,env,workspaceId,"💳 رسید بیعانه جدید (ربات اختصاصی)\nمشتری: "+(submitted.customerName||customerName)+"\nخدمت: "+(submitted.serviceName||"نوبت")+"\n"+(attachment?"اسکرین‌شات رسید ارسال شد.\n":"")+(reference?"کد پیگیری: "+reference+"\n":"")+"وضعیت: در انتظار بررسی بیعانه\nبرای بررسی به بخش نوبت‌ها مراجعه کن."));
     await saveBookingFlow(pool,conversationId,null);
     return {answer:"✅ کد پیگیری بیعانه ثبت شد"+(reference?"\nکد پیگیری: "+reference:"")+"\nوضعیت نوبت: در انتظار بررسی بیعانه 🌷\nبه‌محض تأیید مجموعه همین‌جا خبر می‌دهیم.",options:["رزروهای من","🏠 منوی اصلی"]};
   }
@@ -4357,7 +4357,7 @@ async function handleBusinessBooking(pool:Pool,workspaceId:string,conversationId
       flow.reservationId=reservationId;flow.depositRequired=dep.required;flow.depositAmountMinor=dep.amountMinor;
       await client.query("COMMIT");
       const bookingTime=new Intl.DateTimeFormat("fa-IR",{dateStyle:"full",timeStyle:"short",timeZone:data?.businessInfo?.timezone||"Asia/Tehran"}).format(new Date(slot.startsAt));
-      await notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید\nمشتری: "+(customerName||"مشتری")+"\nموبایل تأییدشده: "+String(flow.customerPhone||"")+"\nخدمت: "+flow.serviceName+"\nزمان: "+bookingTime+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId}],[{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]);
+      deferBotWork(notifyManagementWorkspace(pool,env,workspaceId,"📅 درخواست رزرو جدید\nمشتری: "+(customerName||"مشتری")+"\nموبایل تأییدشده: "+String(flow.customerPhone||"")+"\nخدمت: "+flow.serviceName+"\nزمان: "+bookingTime+"\nوضعیت: در انتظار تأیید",[[{text:"تایید نوبت "+reservationId}],[{text:"لغو نوبت "+reservationId}],[{text:"📅 نوبت‌های در انتظار"}]]));
       if(flow.depositRequired){await saveBookingFlow(pool,conversationId,{stage:"deposit_ref",reservationId:flow.reservationId});return {answer:"شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان: "+slot.label+"\n\n"+depositInstructionsText(dep,flow.depositAmountMinor),options:["بعداً","رزروهای من","🏠 منوی اصلی"],...(dep.gatewayLink?{linkUrl:dep.gatewayLink,linkLabel:"💳 پرداخت بیعانه"}:{})};}
       await saveBookingFlow(pool,conversationId,null);
       return {answer:"شماره موبایل دریافت شد ✅\nدرخواستت ثبت شد 🌷\nخدمت: "+flow.serviceName+"\nزمان پیشنهادی: "+slot.label+"\nبه‌محض بررسی و تأیید مجموعه، همین‌جا بهت خبر می‌دهیم.",options:["رزرو","رزروهای من","🏠 منوی اصلی"]};
@@ -4959,7 +4959,7 @@ async function handleBusinessOrder(pool:Pool,workspaceId:string,conversationId:s
     const saved=await insertBusinessOrderWithQuota(pool,{workspaceId,conversationId,orderNumber:number,customerName:String(flow.customerName||defaultCustomerName||"مشتری").slice(0,120),customerPhone:String(flow.customerPhone||""),channel,items:cart,totalAmount:total,notes:cart.some((x:any)=>x.pricePending)?"ثبت‌شده از ربات پیام‌رسان؛ قیمت یک یا چند قلم نیازمند اعلام مجموعه است.":"ثبت‌شده از ربات پیام‌رسان",monthlyLimit});
     if(!saved)return {answer:monthlyLimit===null?"ثبت سفارش انجام نشد.":"سهمیه سفارش ماهانه پلن تکمیل شده است. برای ادامه با مدیر مجموعه تماس بگیر.",options:buildBusinessRootMenu(data)};
     const itemLines=cart.map((x:any)=>"• "+x.name+" × "+x.quantity).join("\n");
-    await notifyManagementWorkspace(pool,env,workspaceId,"🛒 سفارش جدید ثبت شد\nشماره: "+saved.rows[0].order_number+"\nمشتری: "+String(flow.customerName||defaultCustomerName||"مشتری")+"\nموبایل: "+String(flow.customerPhone||"")+"\nاقلام:\n"+itemLines+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال");
+    deferBotWork(notifyManagementWorkspace(pool,env,workspaceId,"🛒 سفارش جدید ثبت شد\nشماره: "+saved.rows[0].order_number+"\nمشتری: "+String(flow.customerName||defaultCustomerName||"مشتری")+"\nموبایل: "+String(flow.customerPhone||"")+"\nاقلام:\n"+itemLines+"\nمبلغ: "+total.toLocaleString("fa-IR")+" ریال"));
     await saveOrderFlow(pool,conversationId,null);
     return {answer:"✅ سفارش با موفقیت ثبت شد.\nشماره سفارش: "+saved.rows[0].order_number+"\nمبلغ نهایی: "+total.toLocaleString("fa-IR")+" ریال\nمجموعه پس از بررسی سفارش با تو تماس می‌گیرد.",options:["ثبت سفارش","پیگیری سفارش","🏠 منوی اصلی"]};
   }
@@ -5141,8 +5141,11 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   if(isButtonEvent){
     const buttonMap=conversation.rows[0]?.buttons||{};
     const selectedLabel=buttonMap[buttonId];
-    if(typeof selectedLabel!=="string"){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
-    message.text=selectedLabel;
+    // Rubika inline taps carry the button text itself; using it when the
+    // stored map misses lets us skip the pre-send button-map DB write.
+    const fallbackLabel=channel==="rubika"&&typeof rawMessage?.text==="string"&&rawMessage.text.trim()?rawMessage.text.trim():null;
+    if(typeof selectedLabel!=="string"&&!fallbackLabel){await completeChannelWebhookEvent(pool,activeEventId);activeEventId=null;return json({ok:true});}
+    message.text=typeof selectedLabel==="string"?selectedLabel:fallbackLabel;
   }
   const inboundMessageId=message.contact?String(message.callbackQueryId||message.message_id||"contact")+":contact:"+(await sha256(message.contact.phone||"invalid")).slice(0,16):String(message.callbackQueryId||message.message_id);
   const storedMessage=await pool.query(`WITH inserted AS (
@@ -5308,13 +5311,29 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const showContactButton=!isGroupConversation&&activeReply?.requestContact===true;
   if((channel==="telegram"||channel==="bale")&&showContactButton)regularKeyboard.push([{text:"📱 ارسال شماره موبایل",request_contact:true}]);
   const rubikaKeyboard:{text:string;request_contact?:boolean}[][]=[...keyboardRows.map((row:string[])=>row.map((label:string)=>({text:label}))),...(showContactButton?[[{text:"📱 ارسال شماره موبایل",request_contact:true}]]:[])];
-  const rubikaSig=rubikaKeypadSignature(rubikaKeyboard);
-  const rubikaKeypadType=rubikaKeypadDecision(accountId,String(message.chat.id),rubikaSig,conversation.rows[0]?.keypad_sig||null);
+  // Step options go inline so the chat keypad (root menu) never rebuilds
+  // mid-flow — each chat_keypad "New" is a visible hide/show flicker on
+  // Rubika. Only the root menu and the phone step touch the chat keypad;
+  // leaving the phone step restores the root keypad in the same message.
+  const rubikaRootKeyboard=compactKeypadRows(menuLabels).map((row:string[])=>row.map((label:string)=>({text:label})));
+  const rubikaIsRoot=isMainMenuCommand||replyLabels.join("|")===menuLabels.join("|");
+  const rubikaInlineOptions=channel==="rubika"&&!showContactButton&&!rubikaIsRoot;
+  const rubikaKnownSig=conversation.rows[0]?.keypad_sig||rubikaKnownKeypad(accountId,String(message.chat.id));
+  const rubikaChatKeyboard=showContactButton||rubikaIsRoot?rubikaKeyboard:rubikaRootKeyboard;
+  const rubikaSig=rubikaKeypadSignature(rubikaChatKeyboard);
+  const rubikaRestoreRoot=rubikaInlineOptions&&Boolean(rubikaKnownSig&&rubikaKnownSig.includes("phone:"));
+  const rubikaKeypadType=rubikaInlineOptions
+    ?(rubikaRestoreRoot?"New":null)
+    :rubikaKeypadDecision(accountId,String(message.chat.id),rubikaSig,rubikaKnownSig);
+  const rubikaAppliedSig=rubikaKeypadType==="New"?rubikaSig:null;
   // Persist keypad signature only after a successful send (below): storing
   // it first meant a failed "New" was remembered as applied and every later
   // reply omitted the keypad with no/stale keypad on screen.
-  await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
-  if(channel==="rubika")console.log("Rubika keypad decision",JSON.stringify({scope:"dedicated",decision:rubikaKeypadType}));
+  // Button-map write before send only when photo inline buttons need it;
+  // Rubika option taps carry their text, so the write is deferred there.
+  if(channel!=="rubika"||photoItemsForButtons.length)await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]);
+  else deferBotWork(pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{interactiveButtons}',$2::jsonb,true),updated_at=now() WHERE id=$1",[conversationId,JSON.stringify(retainedButtons)]));
+  if(channel==="rubika")console.log("Rubika keypad decision",JSON.stringify({scope:"dedicated",decision:rubikaKeypadType,inlineOptions:rubikaInlineOptions}));
   try{
     const credential=await decryptCredential(env,account.rows[0].credentials_ciphertext);
     const formattedAnswer=formatChannelAnswer(answer);
@@ -5323,7 +5342,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       ?{label:String(replyLinkLabel||"🛍️ مشاهده فروشگاه و ثبت سفارش"),url:String(replyLinkUrl||visitorStorefrontUrl)}:null;
     const sendUrl=channel==="rubika"?"https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/sendMessage":(channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot")+credential.token+"/sendMessage";
     const sendBody=channel==="rubika"
-      ?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,...(rubikaKeypadType?{chat_keypad_type:rubikaKeypadType}:{}),...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaKeyboard)}:{}),...(rubikaInlineLink?{inline_keypad:makeRubikaInlineKeypad([[{id:"menu_link",type:"Link",button_text:rubikaInlineLink.label,button_link:rubikaInlineLink.url}]])}:{})}
+      ?{chat_id:String(message.chat.id),text:formattedAnswer,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,...(rubikaKeypadType?{chat_keypad_type:rubikaKeypadType}:{}),...(rubikaKeypadType==="New"?{chat_keypad:rubikaChatKeypad(rubikaChatKeyboard)}:{}),...((rubikaInlineOptions||rubikaInlineLink)?{inline_keypad:{rows:[...(rubikaInlineOptions?rubikaInlineKeypad.rows:[]),...(rubikaInlineLink?[{buttons:[{id:"menu_link",type:"Link",button_text:rubikaInlineLink.label,button_link:rubikaInlineLink.url}]}]:[])],resize_keyboard:true,on_time_keyboard:false}}:{})}
       :{chat_id:message.chat.id,text:formattedAnswer,...(channel==="bale"&&isGroupConversation?{reply_to_message_id:message.message_id}:{}),reply_markup:useInlineKeyboard?inlineKeyboard:{keyboard:regularKeyboard,resize_keyboard:true,is_persistent:true,one_time_keyboard:false,input_field_placeholder:"یکی از گزینه‌های منو را انتخاب کن"}};
     let sent=await fetch(sendUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(sendBody)});
     let rawSent=await sent.json() as any;
@@ -5338,7 +5357,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       const callbackBase=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
       await fetch(callbackBase+credential.token+"/answerCallbackQuery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callback_query_id:message.callbackQueryId})}).catch(()=>undefined);
     }
-    if(channel==="rubika"&&sentData.ok){rubikaKeypadCommitted(accountId,String(message.chat.id),rubikaSig);await pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{rubikaKeypadSig}',$2::jsonb,true) WHERE id=$1",[conversationId,JSON.stringify(rubikaSig)]).catch(()=>undefined);}
+    if(channel==="rubika"&&sentData.ok&&rubikaAppliedSig){rubikaKeypadCommitted(accountId,String(message.chat.id),rubikaAppliedSig);deferBotWork(pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{rubikaKeypadSig}',$2::jsonb,true) WHERE id=$1",[conversationId,JSON.stringify(rubikaAppliedSig)]));}
     if(sentData.ok&&sentData.result&&replyLinkUrl&&channel!=="rubika"){
       try{
         const linkLabel=String(replyLinkLabel||"🔗 باز کردن لینک"),linkUrl=String(replyLinkUrl);
@@ -5944,6 +5963,7 @@ export default {
     ctx.waitUntil(task);
   },
   async fetch(request: Request, env: Env, _ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
+    setDeferredWork((promise) => _ctx.waitUntil(promise));
     const url = new URL(request.url);
     let requestPool: Pool | undefined;
     const dbPool = () => requestPool ??= createRequestPool(env, request.method, safeDbRoute(url.pathname));
