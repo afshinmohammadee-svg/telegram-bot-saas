@@ -682,7 +682,7 @@ test("Rubika keypad stable, compact, single message", async () => {
   assert.ok(central.includes("mgmt_confirm_"), "inline management actions");
   assert.ok(central.includes("auxCommand"), "inline action parsed to command");
   // Customer confirmation before manager notification; dedupe released on failure.
-  assert.ok(central.indexOf("await sendFlow(\"شماره موبایل دریافت شد") < central.indexOf("await notifyManager();"), "customer first");
+  assert.ok(central.indexOf("await sendFlow(\"شماره موبایل دریافت شد") < central.indexOf("deferBotWork(notifyManager());"), "customer first");
   assert.ok(central.includes("DELETE FROM public.management_channel_updates"), "dedupe released for retry");
   // Self-heal claimed atomically after dedupe, not re-registered per message.
   assert.ok(central.indexOf("const dedupe") < central.indexOf("updateBotEndpoints\", { url: String(stored.rows[0].webhook_url)"), "self-heal after dedupe");
@@ -947,4 +947,28 @@ test("Jalali date picker wheel modal: single card, header, preview, day/month/ye
   assert.ok(css.includes(".hira-date-modal .hira-date-actions{") && css.includes("border-top:1px solid"), "footer inside card");
   assert.ok(css.includes(".hira-date-modal .hira-wheel{") && css.includes("touch-action:pan-y"), "date wheels own the drag");
   assert.ok(!css.includes("portal-mobile-bottom-nav"), "bottom nav untouched");
+});
+
+test("Rubika step options inline, stable chat keypad, deferred non-critical work", async () => {
+  const { rubikaInlineOptions, rubikaKnownKeypad, rubikaKeypadCommitted } = await import("../worker/bot-booking.ts");
+  const inline = rubikaInlineOptions([[{ text: "بله" }, { text: "خیر" }]]);
+  assert.equal(inline.rows[0].buttons[0].button_text, "بله");
+  assert.equal(inline.rows[0].buttons[0].type, "Simple");
+  rubikaKeypadCommitted("t2", "c9", "root-sig");
+  assert.equal(rubikaKnownKeypad("t2", "c9"), "root-sig");
+  const central = readFileSync(new URL("../worker/central-management.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
+  // Step options inline in both bots; chat keypad only root/phone.
+  assert.ok(central.includes("rubikaInlineOptions(customKeyboard)"), "central inline step options");
+  assert.ok(central.includes("inlineOptions"), "central inline decision");
+  assert.ok(index.includes("rubikaInlineOptions"), "dedicated inline step options");
+  assert.ok(index.includes("rubikaRestoreRoot"), "dedicated root restore after phone");
+  // No DB keypad query on warm sends; persistence/notifications deferred.
+  assert.ok(central.includes("known === null && pool"), "central cold-only keypad DB read");
+  assert.ok(central.includes("deferBotWork(pool.query(\"WITH upserted"), "central deferred sig write");
+  assert.ok(index.includes("setDeferredWork((promise) => _ctx.waitUntil(promise))"), "waitUntil registered");
+  assert.ok(index.includes("fallbackLabel"), "rubika inline text fallback");
+  // getChat parallel with dedupe, session state merged into upsert.
+  assert.ok(central.includes("nameLookup"), "getChat parallel");
+  assert.ok(central.includes("RETURNING metadata,verified_phone"), "session state merged");
 });
