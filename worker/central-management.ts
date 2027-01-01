@@ -17,6 +17,11 @@ const deferredScope = new AsyncLocalStorage<{ register: (promise: Promise<unknow
 export function runWithDeferredWork<T>(register: (promise: Promise<unknown>) => void, fn: () => Promise<T>): Promise<T> {
   return deferredScope.run({ register }, fn);
 }
+// Rubika keypad signature for the current central-bot request, seeded
+// from the already-loaded public_bot_sessions.metadata (no extra read):
+// isolate memory alone lost it on cold isolates, so the same fixed
+// numeric keypad was re-edited (flicker) on consecutive steps.
+const centralKeypadScope = new AsyncLocalStorage<{ senderId: string; knownSig: string | null }>();
 export function deferBotWork(promise: Promise<unknown>) {
   const safe = promise.catch(() => undefined);
   const scope = deferredScope.getStore();
@@ -294,7 +299,7 @@ function normalizeUpdate(platform: Platform, body: Record<string, any>) {
     : contact ? baseUpdateKey+":contact:"+sha256(contact.phone||"invalid").slice(0,16) : baseUpdateKey;
   return { senderId, chatId, attachment, text: contact ? "__platform_contact_shared__" : text, updateKey, isPrivate, username, displayName, contact };
 }
-async function sendMessage(pool: Pool|null, platform: Platform, token: string, chatId: string, text: string, customKeyboard: {text:string;request_contact?:boolean}[][] = keyboard, requestContact = false, inlineLink?: {label:string;url:string}, keepKeypad = false) {
+async function sendMessage(pool: Pool|null, platform: Platform, token: string, chatId: string, text: string, customKeyboard: {text:string;request_contact?:boolean}[][] = keyboard, requestContact = false, inlineLink?: {label:string;url:string}, keepKeypad = false, opts?: { keypadSigPersisted?: boolean }) {
   const sendStartedAt = Date.now();
   const payload: Record<string, unknown> = { chat_id: chatId, text };
   let signature = "";
@@ -314,10 +319,12 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
     const isRootMenu = (labels.includes("📅 رزرو وقت") && labels.includes("🛍️ محصولات و خدمات"))
       || (labels.includes("🏢 فضاهای کاری") && labels.includes("ℹ️ راهنما") && !labels.some(l => /^(تایید|تأیید|لغو) نوبت /.test(l)))
       || signature === rubikaKeypadSignature(keyboard);
-    // Memory-only decision: the cold-isolate DB read + deferred signature
-    // write cost 2 logical queries (8 statements) per Rubika step. A cold
-    // isolate now just sends one editChatKeypad (in-place, no flicker).
-    const known = rubikaKnownKeypad("central", chatId);
+    // Known signature from the session metadata already loaded for this
+    // request (centralKeypadScope); isolate memory is only a fallback for
+    // sends outside a public session (management/notifications). Reading
+    // it costs no extra query, so a cold isolate omits the edit when the
+    // keypad on screen is already this one.
+    const known = centralKeypadScope.getStore()?.knownSig ?? rubikaKnownKeypad("central", chatId);
     let decision: "New"|null = null;
     if (keepKeypad) {
       // Notification: never touch the current keypad.
@@ -354,6 +361,14 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
     }
     if (platform === "rubika" && appliedSignature) {
       rubikaKeypadCommitted("central", chatId, appliedSignature);
+      const keypadState = centralKeypadScope.getStore();
+      if (keypadState) keypadState.knownSig = appliedSignature;
+      // Persist deferred (off the reply path) into the session metadata
+      // the next request already loads. Numeric steps piggyback the sig
+      // on their rubikaNumeric write instead (keypadSigPersisted).
+      if (pool && !opts?.keypadSigPersisted) {
+        deferBotWork(pool.query("UPDATE public.public_bot_sessions SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{rubikaKeypadSig}',$4::jsonb,true) WHERE platform=$1 AND (external_user_id=$2 OR external_chat_id=$3)", [platform, keypadState?.senderId || "", chatId, JSON.stringify(appliedSignature)]));
+      }
     }
   } catch (error) {
     // Exactly one retry, plain text with chat_keypad_type omitted.
@@ -439,8 +454,9 @@ async function handlePublicBotMessageInner(
   const normalized=normalizeText(update.text);
   let slug=String(slugHint||"");
   if(!slug){
-    const session=await pool.query("SELECT workspace_slug FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
+    const session=await pool.query("SELECT workspace_slug,metadata FROM public.public_bot_sessions WHERE platform=$1 AND external_user_id=$2 LIMIT 1",[platform,update.senderId]);
     slug=String(session.rows[0]?.workspace_slug||"");
+    centralKeypadScope.enterWith({senderId:update.senderId,knownSig:session.rows[0]?.metadata?.rubikaKeypadSig||null});
   }
   if(!slug){
     await sendMessage(pool,platform,token,update.chatId,"سلام! برای ورود به صفحه یک کسب‌وکار، لینک اختصاصی همان کسب‌وکار را باز کن. اگر لینک را نداری، از صاحب کسب‌وکار بخواه لینک ربات عمومی‌اش را برایت بفرستد.",[[{text:"ℹ️ راهنما"}]]);
@@ -468,6 +484,7 @@ async function handlePublicBotMessageInner(
     return true;
   }
   const workspace=result.rows[0],workspaceId=String(workspace.id),workspaceSlug=String(workspace.slug);
+  centralKeypadScope.enterWith({senderId:update.senderId,knownSig:result.rows[0]?.metadata?.rubikaKeypadSig||null});
   const sessionRow=result;
   const config=workspace.config&&typeof workspace.config==="object"?workspace.config:{};
   const data=config.businessData&&typeof config.businessData==="object"?config.businessData:{};
@@ -488,8 +505,11 @@ async function handlePublicBotMessageInner(
     // is the exception: AskMyPhoneNumber must be on the chat keypad.
     if(platform==="rubika"&&!requestContact){
       const numeric=rubikaNumberedOptions(answer,options,page);
-      deferBotWork(pool.query("UPDATE public.public_bot_sessions SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{rubikaNumeric}',$3::jsonb,true) WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId,JSON.stringify({answer,options:numeric.options,page:numeric.page})]));
-      await sendMessage(pool,platform,token,update.chatId,numeric.text,RUBIKA_NUMERIC_KEYPAD,false,linkUrl?{label:"💳 پرداخت بیعانه",url:linkUrl}:undefined);
+      await sendMessage(pool,platform,token,update.chatId,numeric.text,RUBIKA_NUMERIC_KEYPAD,false,linkUrl?{label:"💳 پرداخت بیعانه",url:linkUrl}:undefined,false,{keypadSigPersisted:true});
+      // One deferred write after a successful send: numeric mapping +
+      // keypad signature together (no extra query), so the next step on
+      // any isolate compares against the persisted sig and omits edit.
+      deferBotWork(pool.query("UPDATE public.public_bot_sessions SET metadata=jsonb_set(jsonb_set(COALESCE(metadata,'{}'::jsonb),'{rubikaNumeric}',$3::jsonb,true),'{rubikaKeypadSig}',$4::jsonb,true) WHERE platform=$1 AND external_user_id=$2",[platform,update.senderId,JSON.stringify({answer,options:numeric.options,page:numeric.page}),JSON.stringify(rubikaKeypadSignature(RUBIKA_NUMERIC_KEYPAD))]));
       return true;
     }
     await sendMessage(pool,platform,token,update.chatId,answer,optionKeyboard(options,requestContact),requestContact,platform==="rubika"&&linkUrl?{label:"💳 پرداخت بیعانه",url:linkUrl}:undefined);

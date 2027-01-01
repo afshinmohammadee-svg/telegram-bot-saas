@@ -5341,7 +5341,11 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
   const rubikaSig=rubikaKeypadSignature(rubikaChatKeyboard);
   const rubikaKeypadType=rubikaKeypadDecision(accountId,String(message.chat.id),rubikaSig,rubikaKnownSig);
   const rubikaAppliedSig=rubikaKeypadType==="New"?rubikaSig:null;
-  // Persist keypad signature only after a successful send (below): storing
+  // Persist keypad signature only after a successful send, piggybacked
+  // on the outbound-message conversation update below (no extra query;
+  // the next request reads it from the conversation row it already
+  // loads, so a cold isolate omits the edit for an unchanged keypad).
+  // Storing
   // it first meant a failed "New" was remembered as applied and every later
   // reply omitted the keypad with no/stale keypad on screen.
   // Button-map write before send only when photo inline buttons need it;
@@ -5388,7 +5392,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       const callbackBase=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
       await fetch(callbackBase+credential.token+"/answerCallbackQuery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callback_query_id:message.callbackQueryId})}).catch(()=>undefined);
     }
-    if(channel==="rubika"&&sentData.ok&&rubikaAppliedSig){rubikaKeypadCommitted(accountId,String(message.chat.id),rubikaAppliedSig);deferBotWork(pool.query("UPDATE public.channel_conversations SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{rubikaKeypadSig}',$2::jsonb,true) WHERE id=$1",[conversationId,JSON.stringify(rubikaAppliedSig)]));}
+    if(channel==="rubika"&&sentData.ok&&rubikaAppliedSig)rubikaKeypadCommitted(accountId,String(message.chat.id),rubikaAppliedSig);
     if(sentData.ok&&sentData.result&&replyLinkUrl&&channel!=="rubika"){
       try{
         const linkLabel=String(replyLinkLabel||"🔗 باز کردن لینک"),linkUrl=String(replyLinkUrl);
@@ -5409,7 +5413,7 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
         VALUES($1,$2,'outbound','assistant',$3,$4::jsonb,to_timestamp($5),now(),'sent')
         ON CONFLICT(conversation_id,external_message_id) DO NOTHING RETURNING id
       )
-      UPDATE public.channel_conversations SET last_message_at=now() WHERE id=$1`,[conversationId,String(sentData.result.message_id),formattedAnswer,JSON.stringify(assistantMessageMetadata),Number(sentData.result.date)]);
+      UPDATE public.channel_conversations SET last_message_at=now(),metadata=CASE WHEN $6::text IS NULL THEN metadata ELSE jsonb_set(COALESCE(metadata,'{}'::jsonb),'{rubikaKeypadSig}',to_jsonb($6::text),true) END WHERE id=$1`,[conversationId,String(sentData.result.message_id),formattedAnswer,JSON.stringify(assistantMessageMetadata),Number(sentData.result.date),channel==="rubika"?rubikaAppliedSig:null]);
       if(aiTrace?.decision==="reply")await pool.query("UPDATE public.workspace_ai_usage_daily SET inbound_messages=inbound_messages+1,updated_at=now() WHERE workspace_id=$1 AND usage_date=current_date",[workspaceId]);
     }else console.error("Telegram sendMessage failed",sentData.description||"unknown Telegram API error");
     if(sentData.ok&&isMainMenuCommand&&typeof businessData?.botBanner==="string"&&businessData.botBanner){
