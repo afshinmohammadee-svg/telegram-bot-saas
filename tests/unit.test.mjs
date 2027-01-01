@@ -717,11 +717,23 @@ test("Rubika main menu has no phone button; duplicate endpoint shapes process on
     assert.ok(src.includes('endpoint:'), "endpoint kind logged");
     assert.ok(src.includes("Rubika keypad decision"), "keypad decision logged");
   }
-  // Central keypad decision is memory-only (no DB read/write per step);
-  // a cold isolate sends one in-place editChatKeypad instead.
-  assert.ok(!central.includes('"rubika-keypad:"+chatId'), "central no persisted keypad sig queries");
+  // Central keypad sig persists in the already-loaded session metadata:
+  // seeded into centralKeypadScope from sess.metadata (no extra read),
+  // compared before edit, written deferred after a successful send.
+  // Isolate memory alone re-edited the same sig on cold isolates
+  // (logs 18:56: same sig edit twice, no omit).
+  assert.ok(central.includes("centralKeypadScope.enterWith({senderId:update.senderId,knownSig:result.rows[0]?.metadata?.rubikaKeypadSig||null})"), "central sig seeded from loaded session");
+  assert.ok(central.includes("centralKeypadScope.getStore()?.knownSig ?? rubikaKnownKeypad"), "central compares persisted sig before edit");
+  assert.ok(central.includes("'{rubikaKeypadSig}'"), "central sig persisted deferred");
+  assert.ok(central.includes("keypadSigPersisted:true"), "central numeric sig piggybacks numeric write");
+  assert.ok(!central.includes('"rubika-keypad:"+chatId'), "central no extra keypad sig read query");
   assert.ok(central.includes("keepKeypad"), "notifications keep keypad");
+  // Dedicated: sig read from the conversation row already loaded and
+  // persisted on the outbound-message update (no extra query).
+  assert.ok(index.includes("metadata->>'rubikaKeypadSig' AS keypad_sig"), "dedicated sig from loaded conversation");
   assert.ok(index.includes("Persist keypad signature only after a successful send"), "dedicated sig after send");
+  assert.ok(index.includes("'{rubikaKeypadSig}',to_jsonb($6::text)"), "dedicated sig piggybacks outbound update");
+  assert.ok(!index.includes("'{rubikaKeypadSig}',$2::jsonb"), "dedicated no separate sig write query");
 });
 
 test("Worker placement near Neon Frankfurt and immutable asset cache", () => {
