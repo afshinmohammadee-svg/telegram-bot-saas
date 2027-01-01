@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaInlineOptions, rubikaButtonId, rubikaEditChatKeypadPayload, sendRubikaKeypadMessage, rubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, bookingDuration, bookingDateLabel, bookingResourceGroupsForService, findAvailableBookingResources, availableBusinessSlots, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, bookingIdempotencyKey, isBookingIdempotencyConflict, checkBookingGuard, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, DEPOSIT_STATUS_LABELS, RESERVATION_STATUS_LABELS, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaInlineOptions, rubikaButtonId, rubikaEditChatKeypadPayload, sendRubikaKeypadMessage, rubikaApiErrorLog, rubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
 
 type Platform = "telegram" | "bale" | "rubika";
 type Env = { APP_URL: string; PUBLIC_APP_URL?: string; CREDENTIALS_ENCRYPTION_KEY?: string; BOT_TOKEN_ENCRYPTION_KEY?: string; DEPLOY_ENV?: string };
@@ -72,10 +72,21 @@ async function callBot(platform: Platform, token: string, method: string, payloa
       ? `https://tapi.bale.ai/bot${token}/${method}`
       : `https://botapi.rubika.ir/v3/${token}/${method}`;
   const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-  const data = await response.json() as Record<string, any>;
-  if (!response.ok) throw new Error(`پاسخ سرویس ${platform} ناموفق بود (${response.status}).`);
+  const rawBody = await response.text();
+  let data: Record<string, any> = {};
+  try { data = JSON.parse(rawBody) as Record<string, any>; } catch { /* non-JSON body: status fields below stay empty */ }
+  if (!response.ok || (platform === "rubika" && data.status !== "OK")) {
+    // Carry HTTP + API status/detail for safe logging (rubikaApiErrorLog);
+    // the old throw discarded the body, so editChatKeypad failures logged
+    // no Rubika error at all.
+    const error = new Error(platform === "rubika"
+      ? String(data.status_det ?? data.status ?? `پاسخ سرویس ${platform} ناموفق بود (${response.status}).`)
+      : `پاسخ سرویس ${platform} ناموفق بود (${response.status}).`) as Error & Record<string, unknown>;
+    error.httpStatus = response.status;
+    if (platform === "rubika") { error.rubikaStatus = data.status; error.rubikaStatusDet = data.status_det; }
+    throw error;
+  }
   if (platform === "rubika") {
-    if (data.status !== "OK") throw new Error(String(data.status_det ?? data.status ?? "توکن ربات معتبر نیست."));
     return data.data as Record<string, any>;
   }
   if (data.ok !== true) throw new Error(String(data.description ?? "توکن ربات معتبر نیست."));
@@ -303,18 +314,10 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
     const isRootMenu = (labels.includes("📅 رزرو وقت") && labels.includes("🛍️ محصولات و خدمات"))
       || (labels.includes("🏢 فضاهای کاری") && labels.includes("ℹ️ راهنما") && !labels.some(l => /^(تایید|تأیید|لغو) نوبت /.test(l)))
       || signature === rubikaKeypadSignature(keyboard);
-    let known = rubikaKnownKeypad("central", chatId);
-    if (!keepKeypad && known === null && pool) {
-      // Cold isolate only: one DB read to learn the chat's current keypad.
-      // Warm sends decide from memory — the previous version queried the DB
-      // before EVERY Rubika send, which is part of the slower reaction.
-      try {
-        const current = await pool.query("SELECT update_key FROM public.management_channel_updates WHERE platform='rubika' AND update_key LIKE $1 ORDER BY received_at DESC LIMIT 1", ["rubika-keypad:"+chatId+":%"]);
-        // Signature itself is not stored (only its hash); a hash match with
-        // the target means unchanged, anything else means "some other menu".
-        if (current.rowCount) known = current.rows[0].update_key === "rubika-keypad:"+chatId+":"+sha256(signature).slice(0,24) ? signature : "other:"+String(current.rows[0].update_key);
-      } catch { /* KV unavailable: memory decision stands */ }
-    }
+    // Memory-only decision: the cold-isolate DB read + deferred signature
+    // write cost 2 logical queries (8 statements) per Rubika step. A cold
+    // isolate now just sends one editChatKeypad (in-place, no flicker).
+    const known = rubikaKnownKeypad("central", chatId);
     let decision: "New"|null = null;
     if (keepKeypad) {
       // Notification: never touch the current keypad.
@@ -345,18 +348,12 @@ async function sendMessage(pool: Pool|null, platform: Platform, token: string, c
         sendPlain: () => callBot(platform, token, "sendMessage", payload),
         sendWithNewKeypad: () => callBot(platform, token, "sendMessage", { ...payload, chat_keypad_type: "New", chat_keypad: rubikaChatKeypad(rubikaChatKeyboard) }),
       });
-      if (sentVia.keypadVia === "new-fallback") console.warn("Rubika editChatKeypad failed, used sendMessage New fallback", { scope: "central" });
+      if (sentVia.keypadVia === "new-fallback") console.warn("Rubika editChatKeypad failed, used sendMessage New fallback", JSON.stringify({ scope: "central", ...rubikaApiErrorLog(sentVia.editError) }));
     } else {
       await callBot(platform, token, "sendMessage", payload);
     }
     if (platform === "rubika" && appliedSignature) {
       rubikaKeypadCommitted("central", chatId, appliedSignature);
-      if (pool) {
-        const key = "rubika-keypad:"+chatId+":"+sha256(appliedSignature).slice(0,24);
-        // Deferred + one round-trip: previously two awaited writes after
-        // every send delayed the webhook response (slower next reaction).
-        deferBotWork(pool.query("WITH upserted AS (INSERT INTO public.management_channel_updates(platform,update_key) VALUES('rubika',$1) ON CONFLICT (platform,update_key) DO UPDATE SET received_at=now() RETURNING update_key) DELETE FROM public.management_channel_updates WHERE platform='rubika' AND update_key LIKE $2 AND update_key<>$1", [key, "rubika-keypad:"+chatId+":%"]));
-      }
     }
   } catch (error) {
     // Exactly one retry, plain text with chat_keypad_type omitted.
@@ -450,21 +447,28 @@ async function handlePublicBotMessageInner(
     return true;
   }
   setContext?.({publicSlug:slug});
-  const result=await pool.query(`SELECT w.id,w.name,w.slug,b.config,b.template_key
-    FROM public.workspaces w JOIN public.bots b ON b.workspace_id=w.id
-    WHERE w.slug=$1 AND w.status='active' ORDER BY b.updated_at DESC LIMIT 1`,[slug]);
+  // One logical query for workspace + session upsert (was two = 8 DB
+  // statements with BEGIN/set_config/COMMIT wrapping each).
+  const result=await pool.query(`WITH ws AS (
+      SELECT w.id,w.name,w.slug,b.config,b.template_key
+      FROM public.workspaces w JOIN public.bots b ON b.workspace_id=w.id
+      WHERE w.slug=$1 AND w.status='active' ORDER BY b.updated_at DESC LIMIT 1
+    ), sess AS (
+      INSERT INTO public.public_bot_sessions(platform,external_user_id,external_chat_id,workspace_id,workspace_slug,display_name,username,last_seen_at,bot_mode)
+      SELECT $2,$3,$4,ws.id,ws.slug,$5,$6,now(),'public' FROM ws
+      ON CONFLICT(platform,external_user_id) DO UPDATE SET external_chat_id=EXCLUDED.external_chat_id,
+        workspace_id=EXCLUDED.workspace_id,workspace_slug=EXCLUDED.workspace_slug,display_name=EXCLUDED.display_name,
+        username=EXCLUDED.username,bot_mode='public',last_seen_at=now()
+      RETURNING metadata,verified_phone
+    )
+    SELECT ws.id,ws.name,ws.slug,ws.config,ws.template_key,sess.metadata,sess.verified_phone FROM ws CROSS JOIN sess`,
+    [slug,platform,update.senderId,update.chatId,update.displayName,update.username]);
   if(!result.rowCount){
     await sendMessage(pool,platform,token,update.chatId,"این صفحه کسب‌وکار در دسترس نیست یا هنوز فعال نشده است.");
     return true;
   }
   const workspace=result.rows[0],workspaceId=String(workspace.id),workspaceSlug=String(workspace.slug);
-  const sessionRow=await pool.query(`INSERT INTO public.public_bot_sessions(platform,external_user_id,external_chat_id,workspace_id,workspace_slug,display_name,username,last_seen_at,bot_mode)
-    VALUES($1,$2,$3,$4,$5,$6,$7,now(),'public')
-    ON CONFLICT(platform,external_user_id) DO UPDATE SET external_chat_id=EXCLUDED.external_chat_id,
-      workspace_id=EXCLUDED.workspace_id,workspace_slug=EXCLUDED.workspace_slug,display_name=EXCLUDED.display_name,
-      username=EXCLUDED.username,bot_mode='public',last_seen_at=now()
-    RETURNING metadata,verified_phone`,
-    [platform,update.senderId,update.chatId,workspaceId,workspaceSlug,update.displayName,update.username]);
+  const sessionRow=result;
   const config=workspace.config&&typeof workspace.config==="object"?workspace.config:{};
   const data=config.businessData&&typeof config.businessData==="object"?config.businessData:{};
   const info=data.businessInfo&&typeof data.businessInfo==="object"?data.businessInfo:{};
@@ -1460,14 +1464,34 @@ export async function managementWebhook(request: Request, platform: Platform, pa
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const supplied = platform === "telegram" ? request.headers.get("x-telegram-bot-api-secret-token") || "" : pathSecret || "";
   setRequestContext?.({managementPlatform:platform,managementWebhookSecretHash:supplied?sha256(supplied):""});
-  const stored = await pool.query("SELECT encrypted_token,webhook_secret_hash,webhook_url,updated_at FROM public.central_bot_integrations WHERE platform=$1 AND status='active' LIMIT 1", [platform]);
-  if (!stored.rowCount) return json({ error: "Management bot is not configured" }, 404);
-  const token = decryptToken(String(stored.rows[0].encrypted_token), env);
-  if (!safeEqualHex(sha256(supplied), String(stored.rows[0].webhook_secret_hash))) return json({ error: "Unauthorized" }, 401);
   let body: Record<string, any>;
   try { body = await request.json() as Record<string, any>; } catch { return json({ error: "Invalid update" }, 400); }
   const update = normalizeUpdate(platform, body);
   if (!update.senderId || !update.chatId || !update.isPrivate) return json({ ok: true });
+  setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
+  // Integration auth + dedupe claim in ONE logical query (was two).
+  // The dedupe insert only runs when the secret hash matches; Rubika
+  // button/contact keys carry no event second (the two endpoint shapes
+  // can differ by 1-2s): same key within 4s = one tap, after that a
+  // genuine repeat tap processes again. Other keys stay claim-once.
+  const stored = await pool.query(`WITH integ AS (
+      SELECT encrypted_token,webhook_secret_hash,webhook_url,updated_at
+      FROM public.central_bot_integrations WHERE platform=$1 AND status='active' LIMIT 1
+    ), claim AS (
+      INSERT INTO public.management_channel_updates(platform,update_key)
+      SELECT $1,$2 FROM integ WHERE integ.webhook_secret_hash=$3
+      ON CONFLICT (platform,update_key) DO UPDATE SET received_at=now()
+      WHERE (management_channel_updates.update_key LIKE 'rubika:btn:%' OR management_channel_updates.update_key LIKE 'rubika:contact:%')
+        AND management_channel_updates.received_at<now()-interval '4 seconds'
+      RETURNING update_key
+    )
+    SELECT integ.encrypted_token,integ.webhook_secret_hash,integ.webhook_url,integ.updated_at,
+      EXISTS(SELECT 1 FROM claim) AS claimed
+    FROM integ`, [platform, update.updateKey, sha256(supplied)]);
+  if (!stored.rowCount) return json({ error: "Management bot is not configured" }, 404);
+  const token = decryptToken(String(stored.rows[0].encrypted_token), env);
+  if (!safeEqualHex(sha256(supplied), String(stored.rows[0].webhook_secret_hash))) return json({ error: "Unauthorized" }, 401);
+  if (!stored.rows[0].claimed) return json({ ok: true, duplicate: true });
   // getChat (name lookup) runs in parallel with the dedupe claim instead of
   // serially before it; the name is only needed once handling starts.
   let nameLookup: Promise<void>|null = null;
@@ -1477,12 +1501,6 @@ export async function managementWebhook(request: Request, platform: Platform, pa
     else nameLookup = (async () => { try { const info = rubikaChatDisplayName(await callBot(platform, token, "getChat", { chat_id: update.chatId })); if (info.displayName) update.displayName = info.displayName; if (!update.username && info.username) update.username = info.username; rubikaNameCache.set(update.chatId, { displayName: update.displayName, username: update.username, expires: Date.now() + 3600_000 }); }
       catch (error) { console.error("Rubika getChat failed (central)", error instanceof Error ? error.message : String(error)); } })();
   }
-  setRequestContext?.({managementPlatform:platform,managementExternalUserId:update.senderId});
-  // Rubika button/contact keys carry no event second (the two endpoint
-  // shapes can differ by 1-2s): same key within 4s = one tap, after that a
-  // genuine repeat tap processes again. Other keys stay claim-once.
-  const dedupe = await pool.query("INSERT INTO public.management_channel_updates(platform,update_key) VALUES($1,$2) ON CONFLICT (platform,update_key) DO UPDATE SET received_at=now() WHERE (management_channel_updates.update_key LIKE 'rubika:btn:%' OR management_channel_updates.update_key LIKE 'rubika:contact:%') AND management_channel_updates.received_at<now()-interval '4 seconds' RETURNING update_key", [platform, update.updateKey]);
-  if (!dedupe.rowCount) return json({ ok: true, duplicate: true });
   if (nameLookup) await nameLookup;
   if (platform === "rubika" && stored.rows[0].webhook_url && new Date(stored.rows[0].updated_at).getTime() < Date.parse("2026-12-31T16:45:00Z")) {
     // One-time self-heal, atomically claimed: exactly one request registers

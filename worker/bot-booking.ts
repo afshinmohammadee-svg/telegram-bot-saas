@@ -450,15 +450,15 @@ export function rubikaKeypadSignature(rows:KeypadButtonLike[][]):string{
   return rows.map(row=>row.map(b=>(b.request_contact?"phone:":"")+b.text).join("|")).join("/");
 }
 export function rubikaChatKeypad(rows:KeypadButtonLike[][]){
-  // Rubika's Keypad model carries resize_keyboard/on_time_keyboard (its own
-  // spelling, not Telegram's one_time_keyboard). Without resize_keyboard
+  // Official rubika.ir/botapi Keypad model: resize_keyboard +
+  // one_time_keyboard. Without resize_keyboard
   // the client stretches the keypad to fill half the screen — a single
   // بله/خیر/منوی اصلی row rendered as giant full-height buttons.
-  return {rows:rows.map(row=>({buttons:row.map(item=>({id:item.request_contact?"ask_phone":rubikaButtonId(item.text),type:item.request_contact?"AskMyPhoneNumber":"Simple",button_text:item.text}))})),resize_keyboard:true,on_time_keyboard:false};
+  return {rows:rows.map(row=>({buttons:row.map(item=>({id:item.request_contact?"ask_phone":rubikaButtonId(item.text),type:item.request_contact?"AskMyPhoneNumber":"Simple",button_text:item.text}))})),resize_keyboard:true,one_time_keyboard:false};
 }
 export function rubikaInlineKeypad(rows:{id:string;type:string;button_text:string;button_link?:string}[][]){
   // Documented inline Keypad model is only {rows}; resize_keyboard /
-  // on_time_keyboard belong to chat_keypad and are omitted here.
+  // one_time_keyboard belong to chat_keypad and are omitted here.
   return {rows:rows.map(row=>({buttons:row}))};
 }
 // In-isolate memory of the last keypad sent per chat. A cold isolate sends
@@ -476,7 +476,21 @@ export function rubikaInlineOptions(rows:KeypadButtonLike[][]){
   return rubikaInlineKeypad(rows.map(row=>row.map(item=>({id:rubikaButtonId(item.text),type:"Simple",button_text:item.text}))));
 }
 export function rubikaEditChatKeypadPayload(chatId:string,rows:KeypadButtonLike[][]){
-  return {chat_id:chatId,chat_keypad:rubikaChatKeypad(rows)};
+  // Official editChatKeypad (rubika.ir/botapi/methods): chat_keypad_type
+  // must be "New" for an edit ("Remove" deletes). Omitting it made every
+  // edit fail and fall back to sendMessage+"New" (flicker).
+  return {chat_id:chatId,chat_keypad_type:"New",chat_keypad:rubikaChatKeypad(rows)};
+}
+// Safe Rubika API error fields for logs: HTTP status + API status/detail
+// only, truncated, token/chat-id shaped values scrubbed. Never log the
+// request URL (it embeds the bot token) or the raw body.
+export function rubikaApiErrorLog(error:unknown):{httpStatus?:number;status?:string;statusDet?:string;message:string}{
+  const scrub=(v:unknown)=>String(v??"").replace(/[A-Za-z0-9_-]{24,}/g,"[redacted]").slice(0,300);
+  const e=(error&&typeof error==="object"?error:{}) as any;
+  return {httpStatus:typeof e.httpStatus==="number"?e.httpStatus:undefined,
+    status:e.rubikaStatus?scrub(e.rubikaStatus):undefined,
+    statusDet:e.rubikaStatusDet?scrub(e.rubikaStatusDet):undefined,
+    message:scrub(error instanceof Error?error.message:String(error))};
 }
 // Changing the keypad via sendMessage chat_keypad_type:"New" makes the
 // Rubika client hide/show (flicker) the menu on every step. The separate
@@ -488,10 +502,10 @@ export async function sendRubikaKeypadMessage<T>(opts:{
   editKeypad:()=>Promise<unknown>;
   sendPlain:()=>Promise<T>;
   sendWithNewKeypad:()=>Promise<T>;
-}):Promise<{result:T;keypadVia:"omit"|"edit"|"new-fallback"}>{
+}):Promise<{result:T;keypadVia:"omit"|"edit"|"new-fallback";editError?:unknown}>{
   if(!opts.keypadChanged)return {result:await opts.sendPlain(),keypadVia:"omit"};
   try{await opts.editKeypad();}
-  catch{return {result:await opts.sendWithNewKeypad(),keypadVia:"new-fallback"};}
+  catch(editError){return {result:await opts.sendWithNewKeypad(),keypadVia:"new-fallback",editError};}
   return {result:await opts.sendPlain(),keypadVia:"edit"};
 }
 export function rubikaKeypadCommitted(scope:string,chatId:string,signature:string){

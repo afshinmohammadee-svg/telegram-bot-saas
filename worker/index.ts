@@ -7,7 +7,7 @@ import { normalizeMenuUrl, normalizeMenuPhone, menuLocationUrl } from "../src/li
 import { sanitizeWorkspaceDeposit, sanitizeServiceDeposit, resolveServicesDeposit } from "../src/lib/deposit-settings";
 import { objectStorageConfigured, putImage, getImage, deleteImage } from "./object-storage";
 import { validateImage, newImageKey, imageSha256, decodeImageDataUrl, exceedsImageQuota, isStoredImageRef, MAX_IMAGES_PER_WORKSPACE } from "./image-assets";
-import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaEditChatKeypadPayload, rubikaInlineKeypad as makeRubikaInlineKeypad, rubikaEventKey, rubikaEventSecond } from "./bot-booking";
+import { normalizeBookingText, normalizeIranMobile, bookingTimezone, localDateInZone, addIsoDays, localDateTimeToUtc, bookingDuration, bookingDateLabel, bookingDayName, resourceHasCapacity, bookingResourcesForService, bookingResourceGroupsForService, bookingResourceGroupsForServices, bookingHoursForDate, findAvailableBookingResources, availableBusinessSlots, canTransitionReservationStatus, bookingDeposit, depositInstructionsText, availableBookingDates, logBookingInsertFailure, submitDepositReceipt, extractDepositReference, reservationSourceLabel, formatReservationLine, bookingIdempotencyKey, checkBookingGuard, isBookingIdempotencyConflict, findPhoneInPayload, logRubikaPayloadShape, rubikaChatDisplayName, compactKeypadRows, rubikaChatKeypad, rubikaKeypadSignature, rubikaKeypadDecision, rubikaKeypadCommitted, rubikaKnownKeypad, rubikaEditChatKeypadPayload, rubikaInlineKeypad as makeRubikaInlineKeypad, rubikaEventKey, rubikaEventSecond, rubikaApiErrorLog } from "./bot-booking";
 import { generateEmailCode, hashEmailCode, isValidEmailCodeFormat, sendEmailCode, resolveEmailProvider } from "./email-otp";
 import { managementBotsApi, managementLinkChallengeApi, managementLinkStatusApi, managementWebhook, runWithDeferredWork, deferBotWork, notifyManagementWorkspace, notifyCustomerByPhone, notifyCustomerConversation, sendCustomerStatus, notifyReservationCustomer } from "./central-management";
 
@@ -93,7 +93,10 @@ function recordDbFailure(context:RlsRequestContext){const metrics=requestDbMetri
 function safeDbRoute(path: string) {
   const patterns: Array<[RegExp,string]> = [
     [new RegExp("^/api/webhooks/(telegram|bale|rubika)/[^/]+(?:/[^/]+)?$","i"), "/api/webhooks/$1/:account"],
-    [new RegExp("^/api/management/webhook/(bale|rubika)/[^/]+/[^/]+$","i"), "/api/management/webhook/$1/:account/:secret"],
+    // Central webhook URL is /api/management/webhook/{platform}/{secret}
+    // (ONE segment): the old two-segment pattern never matched, so the
+    // raw webhook secret landed in db-metrics route logs.
+    [new RegExp("^/api/management/webhook/(bale|rubika)/[^/]+$","i"), "/api/management/webhook/$1/:secret"],
     [new RegExp("^/api/inbox/(channel|legacy)/[^/]+$","i"), "/api/inbox/$1/:conversation"],
   ];
   for (const [pattern,label] of patterns) if(pattern.test(path)) return path.replace(pattern,label);
@@ -5348,9 +5351,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
     if(channel==="rubika"&&rubikaKeypadType==="New"){
       try{
         const editRes=await fetch("https://botapi.rubika.ir/v3/"+encodeURIComponent(credential.token)+"/editChatKeypad",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(rubikaEditChatKeypadPayload(String(message.chat.id),rubikaChatKeyboard))});
-        const editData=await editRes.json() as any;
-        if(!editRes.ok||editData.status!=="OK")throw new Error(String(editData.status_det||editData.status||"editChatKeypad failed"));
-      }catch(error){rubikaUseNewKeypad=true;console.warn("Rubika editChatKeypad failed, used sendMessage New fallback",{scope:"dedicated",error:error instanceof Error?error.message:String(error)});}
+        const editRaw=await editRes.text();let editData:any={};try{editData=JSON.parse(editRaw);}catch{}
+        if(!editRes.ok||editData.status!=="OK"){const e=new Error(String(editData.status_det||editData.status||"editChatKeypad failed")) as Error&Record<string,unknown>;e.httpStatus=editRes.status;e.rubikaStatus=editData.status;e.rubikaStatusDet=editData.status_det;throw e;}
+      }catch(error){rubikaUseNewKeypad=true;console.warn("Rubika editChatKeypad failed, used sendMessage New fallback",JSON.stringify({scope:"dedicated",...rubikaApiErrorLog(error)}));}
     }
     const sendBody=channel==="rubika"
       ?{chat_id:String(message.chat.id),text:rubikaText,reply_to_message_id:isGroupConversation?String(message.message_id):undefined,...(rubikaUseNewKeypad?{chat_keypad_type:"New",chat_keypad:rubikaChatKeypad(rubikaChatKeyboard)}:{})}
@@ -6264,7 +6267,7 @@ export default {
       const workspaceForbidden = code === "WORKSPACE_FORBIDDEN";
       const rowSecurityError = code === "42501" && /row-level security/i.test(message);
       const diagnosticId = crypto.randomUUID();
-      console.error("worker request failed", { diagnosticId, path: url.pathname, code, message, stack: error instanceof Error ? error.stack : undefined });
+      console.error("worker request failed", { diagnosticId, path: safeDbRoute(url.pathname), code, message, stack: error instanceof Error ? error.stack : undefined });
       // A read-only request can safely retry once after Neon wakes or replaces a dropped connection.
       if (request.method === "GET" && transientDbError && request.headers.get("x-db-retry") !== "1") {
         await new Promise(resolve => setTimeout(resolve, 300));
