@@ -706,11 +706,11 @@ test("Rubika main menu has no phone button; duplicate endpoint shapes process on
   const b = rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",eventSecond:rubikaEventSecond("1767225600"),fallback:"msg-2"});
   assert.equal(a, b);
   // Seconds 1-2s apart (or missing) across endpoint shapes = same tap key;
-  // the 4s claim window in both claim queries separates genuine repeats.
+  // the 10s claim window in both claim queries separates genuine repeats.
   assert.equal(a, rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",eventSecond:"1767225602",fallback:"msg-3"}));
   assert.equal(a, rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b1",fallback:"msg-4"}));
   assert.notEqual(a, rubikaEventKey({chatId:"u01",senderId:"u01",buttonId:"b2",eventSecond:"1767225600",fallback:"msg-5"}));
-  for (const src of [central, index]) assert.ok(src.includes("interval '4 seconds'"), "rubika dedupe window");
+  for (const src of [central, index]) assert.ok(src.includes("interval '10 seconds'"), "rubika dedupe window");
   assert.equal(rubikaEventKey({chatId:"u01",senderId:"u01",fallback:"msg-9"}), "msg-9");
   for (const src of [central, index]) {
     assert.ok(src.includes("rubikaEventKey({"), "shape-independent event key");
@@ -733,6 +733,8 @@ test("Rubika main menu has no phone button; duplicate endpoint shapes process on
   assert.ok(index.includes("metadata->>'rubikaKeypadSig' AS keypad_sig"), "dedicated sig from loaded conversation");
   assert.ok(index.includes("Persist keypad signature only after a successful send"), "dedicated sig after send");
   assert.ok(index.includes("'{rubikaKeypadSig}',to_jsonb($6::text)"), "dedicated sig piggybacks outbound update");
+  assert.ok(index.includes('if(channel==="rubika"&&!sentData.ok)'), "failed Rubika send is surfaced for webhook retry");
+  assert.ok(index.includes('if(channel==="rubika")throw error;'), "failed Rubika reply is not marked complete");
   assert.ok(!index.includes("'{rubikaKeypadSig}',$2::jsonb"), "dedicated no separate sig write query");
 });
 
