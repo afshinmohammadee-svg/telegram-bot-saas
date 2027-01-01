@@ -868,3 +868,29 @@ test("Declutter nav search, global button lock, themed pickers, compact calendar
   assert.ok(css.includes("overflow-x:hidden!important"), "picker no horizontal overflow");
   assert.ok(css.includes("grid-template-columns:repeat(6,1fr)"), "compact time chip grid");
 });
+
+test("Idea v2 calendar agenda + wheel picker layout", () => {
+  const panel = readFileSync(new URL("../src/BusinessToolsPanel.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/modern-ui.css", import.meta.url), "utf8");
+  const time = readFileSync(new URL("../src/components/TimePicker.tsx", import.meta.url), "utf8");
+  const picker = readFileSync(new URL("../src/components/JalaliDatePicker.tsx", import.meta.url), "utf8");
+  // Header month/year trigger like reference, single-letter weekdays.
+  assert.ok(panel.includes("triggerText=") && picker.includes("triggerText"), "month year header");
+  assert.ok(panel.includes('["ی","د","س","چ","پ","ج","ش"]'), "single letter weekdays");
+  assert.ok(panel.includes("has-events"), "event day pill");
+  // Agenda covers whole week grouped by day, header row, all events.
+  assert.ok(panel.includes("hira-cal-agenda-head"), "agenda date/events header");
+  assert.ok(!panel.includes("calendarDays.filter(day=>calendarReservationsForDay(day).length>0"), "agenda all seven days");
+  assert.ok(!panel.includes("entries.slice(0,3)"), "all events shown as bars");
+  assert.ok(css.includes(".hira-cal-day::before"), "agenda vertical timeline");
+  assert.ok(css.includes(".hira-cal-date::after"), "agenda timeline dot");
+  assert.ok(css.includes(".portal .hira-cal{background:var(--ds-surface);border:0"), "flat calendar no card");
+  // Weekly report / big empty state out of calendar view.
+  assert.ok(panel.includes('{reservationView==="requests"&&weeklyReport&&'), "no stats clutter in calendar");
+  // Time picker: colored header, preview, boxed center row, text footer.
+  assert.ok(time.includes("hira-time-head") && time.includes("hira-time-preview"), "picker header + preview");
+  assert.ok(css.includes(".hira-time-head{border-radius:10px 10px 0 0;background:var(--portal-accent"), "colored picker header");
+  assert.ok(css.includes("border-top:1.5px solid var(--portal-accent"), "boxed wheel center row");
+  assert.ok(css.includes(".hira-picker-ok{border:0!important;background:transparent!important"), "text OK footer");
+  assert.ok(!css.includes("portal-mobile-bottom-nav"), "bottom nav untouched");
+});
