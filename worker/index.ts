@@ -1602,7 +1602,7 @@ function hasWorkspaceChannel(entitlement:{features?:Record<string,unknown>}|null
 }
 async function claimChannelWebhookEvent(pool:Pool,accountId:string,eventId:string,payloadHash:string){
   const claimed=await pool.query(
-    "INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash,processing_error) VALUES($1,$2,$3,'processing') ON CONFLICT(channel_account_id,external_event_id) DO UPDATE SET payload_hash=EXCLUDED.payload_hash,received_at=now(),processing_error='processing',processed_at=NULL WHERE (channel_webhook_events.processed_at IS NULL AND (channel_webhook_events.processing_error IS DISTINCT FROM 'processing' OR channel_webhook_events.received_at<now()-interval '60 seconds')) OR ((channel_webhook_events.external_event_id LIKE 'rubika:btn:%' OR channel_webhook_events.external_event_id LIKE 'rubika:contact:%') AND channel_webhook_events.received_at<now()-interval '4 seconds') RETURNING id",
+    "INSERT INTO public.channel_webhook_events(channel_account_id,external_event_id,payload_hash,processing_error) VALUES($1,$2,$3,'processing') ON CONFLICT(channel_account_id,external_event_id) DO UPDATE SET payload_hash=EXCLUDED.payload_hash,received_at=now(),processing_error='processing',processed_at=NULL WHERE (channel_webhook_events.processed_at IS NULL AND (channel_webhook_events.processing_error IS DISTINCT FROM 'processing' OR channel_webhook_events.received_at<now()-interval '60 seconds')) OR ((channel_webhook_events.external_event_id LIKE 'rubika:btn:%' OR channel_webhook_events.external_event_id LIKE 'rubika:contact:%') AND channel_webhook_events.received_at<now()-interval '10 seconds') RETURNING id",
     [accountId,eventId,payloadHash],
   );
   if(claimed.rowCount)return {id:String(claimed.rows[0].id),retry:false};
@@ -5388,6 +5388,9 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
       rawSent=await sent.json() as any;
       sentData=channel==="rubika"?{ok:sent.ok&&rawSent.status==="OK",description:rawSent.status_det,result:{message_id:rawSent.data?.message_id||rawSent.message_id,date:Date.now()/1000}}:rawSent;
     }
+    if(channel==="rubika"&&!sentData.ok){
+      throw new Error("Rubika sendMessage failed after plain-text retry: "+String(sentData.description||"unknown Rubika API error"));
+    }
     if(message.callbackQueryId){
       const callbackBase=channel==="bale"?"https://tapi.bale.ai/bot":"https://api.telegram.org/bot";
       await fetch(callbackBase+credential.token+"/answerCallbackQuery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callback_query_id:message.callbackQueryId})}).catch(()=>undefined);
@@ -5481,7 +5484,12 @@ async function channelWebhook(request: Request,channel: "telegram"|"bale"|"rubik
         }catch(error){console.error("Catalog image delivery failed",{channel,itemId:item.id,error:error instanceof Error?error.message:String(error)});}
       }
     }
-  }catch(error){console.error("Telegram reply delivery failed",error)}
+  }catch(error){
+    console.error("Channel reply delivery failed",{channel,error:error instanceof Error?error.message:String(error)});
+    // Rubika must be retried by the webhook provider when delivery fails.
+    // Do not mark the event complete after a failed send.
+    if(channel==="rubika")throw error;
+  }
   await completeChannelWebhookEvent(pool,activeEventId);
   activeEventId=null;
   return json({ok:true});
